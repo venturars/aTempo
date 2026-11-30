@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { useText } from '../lang/useText'
+import { spanishText } from '../lang/useText'
 import { useLoginStore } from '../login/loginStore'
 import { useSessionStore } from '../session/sessionStore'
 import { ThemeToggle } from '../shared/ThemeToggle'
@@ -12,7 +12,7 @@ export function AdminEntry({
   dark: boolean
   onTheme: () => void
 }): React.JSX.Element {
-  const t = useText()
+  const t = spanishText
   const [showSignUpNotice, setShowSignUpNotice] = useState(false)
   const email = useLoginStore((state) => state.email)
   const password = useLoginStore((state) => state.password)
@@ -38,7 +38,7 @@ export function AdminEntry({
       <section className="page-enter panel-card flex w-full max-w-md flex-col gap-7 rounded-box p-6 sm:p-10">
         <div className="flex items-center justify-between gap-4">
           <p className="text-lg font-semibold">aTempo</p>
-          <ThemeToggle dark={dark} onToggle={onTheme} />
+          <ThemeToggle dark={dark} label={t('app.darkTheme')} onToggle={onTheme} />
         </div>
         <div className="flex flex-col gap-2">
           <h1 className="text-2xl font-semibold tracking-tight">Administración</h1>
