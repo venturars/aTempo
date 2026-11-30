@@ -225,7 +225,7 @@ describe('Web authentication cookies (e2e)', () => {
     await request(app.getHttpServer()).get('/auth/me').expect(401)
   })
 
-  it('GET /auth/me restores the web profile from HttpOnly cookies', async () => {
+  it('GET /auth/me derives the web profile from the verified access token', async () => {
     mockSuccessfulLogin()
     const agent = request.agent(app.getHttpServer())
     await agent
@@ -247,6 +247,76 @@ describe('Web authentication cookies (e2e)', () => {
       .get('/auth/me')
       .set('Cookie', 'atempo_access=unknown-token')
       .expect(401)
+  })
+
+  it('GET /auth/me ignores a forged atempo_identity cookie', async () => {
+    const accessToken = createAccessToken(
+      tokenClaims('auth0|student-user', 'ada.lopez@clase.test'),
+    )
+    mockJwks()
+    const forgedIdentity = encodeURIComponent(
+      JSON.stringify({
+        email: 'profesor@atempo.test',
+        profile: 'admin',
+      }),
+    )
+    await request(app.getHttpServer())
+      .get('/auth/me')
+      .set(
+        'Cookie',
+        `atempo_access=${accessToken}; atempo_identity=${forgedIdentity}`,
+      )
+      .expect(200)
+      .expect({
+        email: 'ada.lopez@clase.test',
+        profile: 'student',
+      })
+  })
+
+  it('POST /auth/refresh rewrites atempo_identity from the renewed access token', async () => {
+    mockSuccessfulLogin('auth0|student-user', 'ada.lopez@clase.test')
+    const renewedAccessToken = createAccessToken(
+      tokenClaims('auth0|student-user', 'ada.lopez@clase.test'),
+    )
+    const agent = request.agent(app.getHttpServer())
+    await agent
+      .post('/auth/login')
+      .set('Origin', 'http://localhost:5191')
+      .send({ email: 'ada.lopez@clase.test', password: 'test-password' })
+      .expect(200)
+
+    const forgedIdentity = encodeURIComponent(
+      JSON.stringify({
+        email: 'profesor@atempo.test',
+        profile: 'admin',
+      }),
+    )
+    fetchMock.mockResolvedValueOnce(
+      auth0Response({
+        access_token: renewedAccessToken,
+        refresh_token: 'rotated-refresh-token',
+        expires_in: 300,
+      }),
+    )
+    mockJwks()
+
+    const refresh = await agent
+      .post('/auth/refresh')
+      .set('Origin', 'http://localhost:5191')
+      .set(
+        'Cookie',
+        `atempo_refresh=private-refresh-token; atempo_identity=${forgedIdentity}`,
+      )
+      .send({})
+      .expect(200)
+    const setCookie = decodeURIComponent(String(refresh.headers['set-cookie']))
+    expect(setCookie).toContain('ada.lopez@clase.test')
+    expect(setCookie).not.toContain('profesor@atempo.test')
+
+    await agent.get('/auth/me').expect(200).expect({
+      email: 'ada.lopez@clase.test',
+      profile: 'student',
+    })
   })
 
   it('POST /auth/refresh renews cookies without exposing tokens in JSON', async () => {

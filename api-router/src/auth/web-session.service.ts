@@ -40,6 +40,19 @@ export class WebSessionService {
     }
   }
 
+  profileForEmail(email: string): WebProfile | undefined {
+    return allowedProfiles[email.trim().toLowerCase()]
+  }
+
+  sessionFromVerifiedEmail(email: string): WebSessionDto {
+    const normalized = email.trim().toLowerCase()
+    const profile = allowedProfiles[normalized]
+    if (profile === undefined) {
+      throw this.invalidCredentials()
+    }
+    return { email: normalized, profile }
+  }
+
   serializeIdentity(email: string, profile: WebProfile): string {
     return JSON.stringify({ email, profile })
   }
