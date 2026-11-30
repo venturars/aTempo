@@ -1,6 +1,9 @@
 import { useRef, useState } from 'react'
+import { usePagination } from 'atempo-ui'
 import { formatTime } from '../lang/format'
 import { useText } from '../lang/useText'
+import { PagedListFooter } from '../navigation/PagedListFooter'
+import { pageSize } from '../navigation/pageSize'
 import { markBadge, markLabel } from './marks'
 import { sessionDateLabel, sessionWeekday, timeRangeLabel, type HistoryEntry } from './roster'
 
@@ -8,13 +11,14 @@ export function StudentHistory({ entries }: { entries: HistoryEntry[] }): React.
   const t = useText()
   const dialog = useRef<HTMLDialogElement>(null)
   const [document, setDocument] = useState<HistoryEntry | null>(null)
+  const pages = usePagination(entries, pageSize)
   return (
     <section aria-labelledby="student-history-title">
       <h2 id="student-history-title" className="py-3 text-base font-medium">
         {t('history.title')}
       </h2>
       <ul className="divide-y divide-base-content/4">
-        {entries.map((entry) => (
+        {pages.items.map((entry) => (
           <li key={entry.sessionId} className="flex flex-col gap-2 py-3">
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0">
@@ -51,6 +55,12 @@ export function StudentHistory({ entries }: { entries: HistoryEntry[] }): React.
           </li>
         ))}
       </ul>
+      <PagedListFooter
+        pages={pages}
+        range="history.range"
+        navigation="history.pages"
+        className="border-t border-base-content/4 py-3"
+      />
       <dialog ref={dialog} className="modal" aria-labelledby="student-document-title">
         <div className="modal-box">
           <h2 id="student-document-title" className="text-lg font-medium">

@@ -37,6 +37,24 @@ test('the admin account opens the same administration as the web', async () => {
   }
 })
 
+test('follows the desktop language in the administration', async () => {
+  const { app, window } = await openAdmin()
+  try {
+    await window
+      .getByRole('group', { name: 'Idioma' })
+      .getByRole('button', { name: 'English' })
+      .click()
+    const nav = window.getByRole('navigation', { name: 'Administration', exact: true })
+    await expect(nav.getByRole('link')).toHaveText(['Home', 'People', 'Courses', 'My classes'])
+    await expect(window.getByRole('button', { name: 'Log out', exact: true })).toBeVisible()
+    await nav.getByRole('link', { name: 'People', exact: true }).click()
+    await expect(window.getByRole('heading', { level: 1, name: 'People' })).toBeVisible()
+    await expect(window.locator('html')).toHaveAttribute('lang', 'en')
+  } finally {
+    await app.close()
+  }
+})
+
 test('invites a person from Electron', async () => {
   const { app, window } = await openAdmin()
   try {

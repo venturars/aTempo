@@ -2,6 +2,7 @@ import type { PersonCourse } from '../../shared/types/person-course'
 import {
   DELETE_PERSON_COURSE,
   INSERT_PERSON_COURSE,
+  LIST_PERSON_COURSES,
   LOOKUP_PERSON_COURSE,
   PERSON_HAS_COURSES,
 } from '../queries/person-course'
@@ -54,4 +55,11 @@ export async function removePersonCourseRow(
 ): Promise<PersonCourse> {
   const result = await run(DELETE_PERSON_COURSE, [personId, courseId])
   return requireRow<PersonCourse>(result, 'person_course', 'missing')
+}
+
+export async function retrieveAllPersonCourseRows(
+  run: PostgresQuery = query,
+): Promise<PersonCourse[]> {
+  const result = await run(LIST_PERSON_COURSES)
+  return result.rows as PersonCourse[]
 }

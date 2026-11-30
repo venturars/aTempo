@@ -57,6 +57,23 @@ jobs:
             done
           fi
 
+          # api-postgresql enlaza estos dos paquetes: un cambio en ellos puede romperlo
+          if grep -qE '^(data-access/postgres|errors/node)/' <<<"$changed" &&
+            [[ " ${selected[*]} " != *" api-postgresql "* ]]; then
+            selected+=(api-postgresql)
+          fi
+
+          # Un paquete que instala otro con «file:» (web/ y desktop/ usan ui/) se comprueba también cuando cambia ese otro
+          for package in "${all[@]}"; do
+            while IFS= read -r target; do
+              dependency=$(realpath -m --relative-to=. "$package/$target")
+              if printf '%s\n' "${selected[@]}" | grep -qx "$dependency"; then
+                selected+=("$package")
+              fi
+            done < <(grep -so '"file:[^"]*"' "$package/package.json" | sed 's/^"file://; s/"$//')
+          done
+          mapfile -t selected < <(printf '%s\n' "${selected[@]}" | sed '/^$/d' | sort -u)
+
           packages=$(printf '%s\n' "${selected[@]}" | jq -Rc 'select(length > 0)' | jq -sc .)
           echo "packages=$packages" >> "$GITHUB_OUTPUT"
 
@@ -107,6 +124,28 @@ jobs:
       # activa con ese script; uno nuevo entra solo, sin tocar este workflow.
       - run: pnpm run --if-present test:ci
 
+  # Paquetes Python con uv: «uv sync --locked» instala lo que dice uv.lock, también
+  # atempo-errors como editable desde ../../errors/python, y falla si el lock no está al día
+  python:
+    needs: select-packages
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [data-access/sqlite, errors/python]
+    defaults:
+      run:
+        working-directory: ${{ matrix.package }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.12.15"
+          python-version: "3.11"
+      - run: uv sync --locked
+      - run: uv run python -m unittest discover -s tests -v
+
   # Tests de administración de desktop (Playwright, sin Electron). Necesitan desktop/ y web/ a la vez,
   # por eso no caben en la matriz «check». Si «select-packages» dice admin=false, el job se salta y «ci» lo da por bueno.
   admin-tests:
@@ -154,7 +193,7 @@ jobs:
 
   # El resumen del resultado: falla si algún job falló o se canceló. Pasa si no había paquetes que comprobar.
   ci:
-    needs: [select-packages, check, admin-tests]
+    needs: [select-packages, check, admin-tests, python]
     if: always()
     runs-on: ubuntu-latest
     steps:

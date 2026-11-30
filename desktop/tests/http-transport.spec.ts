@@ -219,6 +219,64 @@ test('runs the Today tab through main with --api-transport=http', async () => {
   }
 })
 
+test('the open list shows a student arrival registered on the router without reloading', async () => {
+  const session = { ...sampleSession(localDay()), state: 'open' }
+  const students = sampleStudents()
+  const records = students.map((student) => ({
+    studentId: student.studentId,
+    name: student.name,
+    status: 'pending',
+    checkedInAt: null,
+    updatedBy: null,
+    updatedAt: null,
+    reason: null
+  }))
+  const arrived = { ...records[0], status: 'present', updatedBy: records[0].studentId }
+  let attendanceReads = 0
+  const stub = await startStub((request) => {
+    const path = request.url.split('?')[0]
+    if (path === '/sessions') return { status: 200, body: [session] }
+    if (path === `/sessions/${session.id}`) return { status: 200, body: session }
+    if (path === `/sessions/${session.id}/check-in-code`) {
+      return {
+        status: 200,
+        body: { code: '123456', expiresAt: new Date(Date.now() + 30_000).toISOString() }
+      }
+    }
+    if (path === `/sessions/${session.id}/attendances`) {
+      attendanceReads += 1
+      // A partir de la segunda lectura, el primer alumno ya registró su llegada con el QR.
+      if (attendanceReads === 1) return { status: 200, body: records }
+      return {
+        status: 200,
+        body: [{ ...arrived, checkedInAt: `${localDay()}T09:04:00+01:00` }, ...records.slice(1)]
+      }
+    }
+    if (path === `/courses/${session.courseId}/students`) return { status: 200, body: students }
+    return { status: 404, body: { statusCode: 404, code: 'NOT_FOUND', message: path } }
+  })
+  const originalUrl = process.env.ATEMPO_API_ROUTER_URL
+  process.env.ATEMPO_API_ROUTER_URL = stub.url
+  const app = await launchHiddenElectron(['--api-transport=http'])
+  try {
+    const window = await app.firstWindow()
+    await expect(window.getByRole('button', { name: 'Entrar' })).toBeVisible()
+    await window.evaluate(() => {
+      globalThis.location.hash = '#/teacher/panel'
+    })
+    await expect(window.getByRole('heading', { level: 1, name: 'Hoy' })).toBeVisible()
+    const firstRow = window.getByRole('button', { name: records[0].name, exact: true })
+    await expect(firstRow).toBeVisible()
+    await expect(window.getByText('09:04', { exact: true })).toBeVisible({ timeout: 10_000 })
+    expect(attendanceReads).toBeGreaterThan(1)
+  } finally {
+    await app.close()
+    await stub.close()
+    if (originalUrl === undefined) delete process.env.ATEMPO_API_ROUTER_URL
+    else process.env.ATEMPO_API_ROUTER_URL = originalUrl
+  }
+})
+
 test('refreshes the token once after a 401 and retries the request', async () => {
   const stub = await startStub((request) =>
     request.authorization === 'Bearer fresh'

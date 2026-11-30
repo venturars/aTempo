@@ -64,10 +64,45 @@ export function sampleSession(day: string): SessionDto {
   }
 }
 
+// Ada López es la alumna de demo de la web (ada.lopez@clase.test en Auth0). Está en la clase
+// para que pueda registrar su llegada con el QR del profesor (POST /check-ins).
+const webDemoStudent: CourseStudentDto = {
+  studentId: 'student-ada-lopez',
+  name: 'Ada López',
+  email: 'ada.lopez@clase.test',
+}
+
 export function sampleStudents(): CourseStudentDto[] {
-  return rosterNames.map((name) => ({
-    studentId: `student-${slugOf(name)}`,
-    name,
-    email: `${slugOf(name)}@atempo.test`,
-  }))
+  return [
+    { ...webDemoStudent },
+    ...rosterNames.map((name) => ({
+      studentId: `student-${slugOf(name)}`,
+      name,
+      email: `${slugOf(name)}@atempo.test`,
+    })),
+  ]
+}
+
+// El código del QR cambia cada 30 segundos con la misma regla que la web del alumno
+// (web/src/student/classCode.ts) y el mock del escritorio:
+//   periodo = floor(ahora / 30000)
+//   código  = FNV-1a de «ATEMPO-CLASE-1109:<periodo>», módulo 1000000, con 6 cifras
+export const checkInClassId = 'ATEMPO-CLASE-1109'
+export const codePeriodMilliseconds = 30_000
+
+function fnv1a(text: string): number {
+  let hash = 0x811c9dc5
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index)
+    hash = Math.imul(hash, 0x01000193)
+  }
+  return hash >>> 0
+}
+
+export function codePeriodOf(now: number): number {
+  return Math.floor(now / codePeriodMilliseconds)
+}
+
+export function codeForPeriod(period: number): string {
+  return String(fnv1a(`${checkInClassId}:${period}`) % 1000000).padStart(6, '0')
 }

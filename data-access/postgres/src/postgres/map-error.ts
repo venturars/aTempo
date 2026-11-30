@@ -1,4 +1,4 @@
-import { DomainError } from '@atempo/errors'
+import { AtempoError } from '@atempo/errors'
 import { buildError } from '../shared/errors'
 
 /**
@@ -28,7 +28,7 @@ function pgField(
   return typeof value === 'string' ? value : undefined
 }
 
-export function errorFromPg(error: object): DomainError | undefined {
+export function errorFromPg(error: object): AtempoError | undefined {
   const code = pgField(error, 'code')
   const constraint = pgField(error, 'constraint') ?? ''
 
@@ -76,7 +76,7 @@ export function errorFromPg(error: object): DomainError | undefined {
 }
 
 export function rethrowPg(error: unknown): never {
-  if (error instanceof DomainError) {
+  if (error instanceof AtempoError) {
     throw error
   }
 

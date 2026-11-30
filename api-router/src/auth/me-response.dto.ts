@@ -1,6 +1,10 @@
 import { ApiProperty } from '@nestjs/swagger'
+import { PersonResponseDto } from '../person/person-response.dto'
 
 export class MeResponseDto {
   @ApiProperty({ example: 'profesor@atempo.test' })
   email!: string
+
+  @ApiProperty({ type: PersonResponseDto, nullable: true })
+  person!: PersonResponseDto | null
 }

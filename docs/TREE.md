@@ -10,17 +10,23 @@ web/
       adminStore.ts      # CRUD mock de organización, personas, cursos y sesiones
       AdminLayout.tsx    # panel Auth0, navegación, tema y salida
       AdminHome.tsx
-      PeopleScreen.tsx
-      CoursesScreen.tsx
-      CourseDetails.tsx  # detalle reutilizado para gestión y Mis clases
+      PeopleScreen.tsx   # PeopleTable va por páginas
+      CoursesScreen.tsx  # CoursesTable va por páginas
+      CourseDetails.tsx  # detalle reutilizado para gestión y Mis clases; sesiones y alumnos por páginas
       SessionDetails.tsx # listado pendiente del curso
       PersonForm.tsx     # creación y edición de personas
       CourseForm.tsx     # creación y edición de cursos
       SessionForm.tsx    # creación y edición de sesiones
       DeleteConfirmation.tsx # confirmación compartida de borrado
       adminUi.tsx
+      adminText.tsx      # textos de la administración: proveedor de idioma, useAdminText y useAdminDate
+      locales/
+        es.json          # textos originales y reserva
+        en.json
     shared/
       ThemeToggle.tsx    # control existente compartido con StudentLayout
+      PagedListFooter.tsx # rango y páginas de una lista, con los textos traducidos
+      pageSize.ts        # 20 elementos por página
     routes/
       admin.tsx
       admin/
@@ -40,7 +46,7 @@ web/
     routeTree.gen.ts     # generado por Vite, no se edita a mano
 ```
 
-Las pruebas focales de admin están en `desktop/tests/admin-store.spec.ts` y `desktop/tests/admin-web.spec.ts`, con `desktop/playwright.admin.config.ts`.
+Las pruebas focales de admin están en `desktop/tests/admin-store.spec.ts` y `desktop/tests/admin-web.spec.ts`, con `desktop/playwright.admin.config.ts`. Esa configuración también ejecuta `desktop/tests/list-pagination.spec.ts`, el marcado de cada lista paginada; sus capturas están en `list-pagination-visual.spec.ts`, dentro de `test:visual`.
 
 # Árbol de almacenes
 
@@ -112,48 +118,134 @@ data-access/
     src/
       index.ts
       shared/
-        errors.ts           # catálogo (reasons, labels, mensajes), domainError() y fail()
+        errors.ts           # catálogo (reasons, labels, mensajes), buildError() y fail()
         types/              # solo tipos: interface por entidad, RoleName y derivados
-          organization.ts
-          person.ts
           course.ts
+          organization.ts
           person-course.ts
-          role.ts
           person-role.ts
+          person.ts
+          role.ts
         validation/         # assert*, normalize*, is* y ROLE_NAMES
           assert.ts         # genéricos: string, uuid, fecha, objeto
-          organization.ts
-          person.ts
           course.ts
+          organization.ts
           person-course.ts
-          role.ts
           person-role.ts
+          person.ts
+          role.ts
       postgres/
-        columns.ts          # Proyección ISO UTC y YYYY-MM-DD
-        pool.ts             # Pool con DATABASE_URL, timeout 3 s, withTransaction
-        map-error.ts        # 23505/23503 a errores de dominio
         check.ts            # check(): SELECT 1
+        columns.ts          # Proyección ISO UTC y YYYY-MM-DD
+        map-error.ts        # 23505/23503 y P0001 de person_role_student_is_exclusive a errores de aTempo
+        pool.ts             # Pool con DATABASE_URL, timeout 3 s, withTransaction
         queries/            # SQL por entidad
+          course.ts
+          organization.ts
+          person-course.ts
+          person-role.ts
+          person.ts
+          role.ts
         executors/          # Ejecutan las queries
+          course.ts
+          id-row.ts
+          organization.ts
+          person-course.ts
+          person-role.ts
+          person.ts
+          require-row.ts
+          role.ts
+          run-parent-delete.ts
         rows/               # personFromRow y courseFromRow: forma de la fila leída
-      organization/
-      person/
-      course/
-      role/
-      person-course/
-      person-role/
+          course.ts
+          person.ts
+      organizations/
+        modify-organization.ts
+        register-organization.ts
+        remove-organization.ts
+        retrieve-all-organizations.ts
+        retrieve-organization-by-id.ts
+        rules.ts
+      people/
+        add-person.ts
+        modify-person.ts
+        remove-person.ts
+        retrieve-all-persons.ts
+        retrieve-person-by-id.ts
+        rules.ts
+      courses/
+        add-course.ts
+        modify-course.ts
+        remove-course.ts
+        retrieve-all-courses-by-organization.ts
+        retrieve-all-courses.ts
+        retrieve-course-by-id.ts
+        rules.ts
+      roles/
+        assign-role.ts
+        change-role.ts
+        retrieve-all-person-roles.ts
+        retrieve-all-persons-by-role.ts
+        retrieve-all-roles-by-person.ts
+        retrieve-all-roles.ts
+        revoke-role.ts
+        rules.ts
+      enrollment/
+        enroll-person.ts
+        retrieve-all-courses-by-person.ts
+        retrieve-all-person-courses.ts
+        retrieve-all-persons-by-course.ts
+        unenroll-person.ts
     test/
       jest.json
       helpers.ts
       postgres.spec.ts
       types.spec.ts
       reads.spec.ts
+      live-reads.spec.ts    # lecturas contra PostgreSQL real; se salta sin DATABASE_URL
       filters.spec.ts
       writes.spec.ts
       rules.spec.ts
       pool.spec.ts
       errors.spec.ts
       structure.spec.ts     # shared/types sin valores y API pública
+  sqlite/
+    pyproject.toml          # atempo-data-access-sqlite; atempo-errors editable desde ../../errors/python
+    uv.lock
+    README.md
+    data_access_sqlite/
+      __init__.py           # API pública
+      shared/
+        errors.py           # catálogo (reasons, labels, mensajes), build_error() y fail()
+        types/              # contratos: modelos Pydantic estrictos e inmutables y alias Literal
+          contract.py       # Contract: base común (strict, frozen, campos ausentes a None)
+          session.py        # SessionCreate, Session, SessionStatus
+          attendance.py     # Attendance, AttendanceStatus, PresentStatus, AbsentStatus
+        validation/
+          assert_values.py  # assert_* genéricos: string, uuid, instante, entero
+          fields.py         # tipos de campo (Uuid, Instant…) que validan con assert_*
+          model.py          # validate_model(Modelo, valor): valida y nunca deja salir un error de Pydantic
+          attendance.py     # assert_checked_in_at_in_session: fichaje dentro de la sesión
+      sqlite/
+        columns.py
+        pool.py             # SQLITE_DATABASE_URL, BEGIN y BEGIN IMMEDIATE
+        check.py            # check(): SELECT 1
+        map_error.py        # UNIQUE/FK a errores de aTempo
+        queries/            # SQL por entidad
+        executors/          # Ejecutan las queries
+        rows/               # session_from_row, attendance_from_row: forma de la fila leída
+      session/
+      attendance/
+    tests/
+      helpers.py
+      test_sqlite.py
+      test_errors.py
+      test_types.py
+      test_reads.py
+      test_filters.py
+      test_writes.py
+      test_rules.py
+      test_structure.py     # shared/types solo con modelos y alias; API pública
 ```
 
 # Árbol de `errors/`
@@ -170,11 +262,22 @@ errors/
     README.md
     src/
       index.ts
-      errors.ts             # DomainError, subclases por kind y labelParts()
-      fail.ts               # createErrorFactory(catalog): domainError() y fail()
+      errors.ts             # AtempoError, subclases por kind y labelParts()
+      fail.ts               # createErrorFactory(catalog): buildError() y fail()
     test/
       jest.json
       errors.spec.ts
+      structure.spec.ts     # API pública: valores y tipos de src/index.ts
+  python/
+    pyproject.toml          # atempo-errors, sin dependencias
+    uv.lock
+    README.md
+    atempo_errors/
+      __init__.py
+      errors.py             # AtempoError, subclases por kind y label_parts()
+      fail.py               # create_error_factory(catalog): build_error() y fail()
+    tests/
+      test_errors.py
 ```
 
 # Árbol de `sdk/`
@@ -232,6 +335,32 @@ sdk/
       create-sdk.ts
 ```
 
+# Árbol de `ui/`
+
+```text
+ui/
+  README.md
+  package.json           # atempo-ui; código TypeScript sin compilar; react como peerDependency
+  pnpm-lock.yaml
+  tsconfig.json
+  vitest.config.ts       # Vitest con jsdom
+  eslint.config.mjs
+  .prettierrc.yaml
+  .prettierignore
+  src/
+    index.ts             # lo que importan las apps
+    pagination/
+      Pagination.tsx     # nav con join y btn; textos y tamaño por props
+      ListPages.tsx      # rango y Pagination debajo de una lista; nada con una página
+      pageItems.ts       # botones de página con huecos; clampPage
+      usePagination.ts   # corta una lista en el cliente
+  test/
+    ListPages.test.tsx
+    Pagination.test.tsx
+    pageItems.test.ts
+    usePagination.test.tsx
+```
+
 # Árbol de `api-sqlite/`
 
 ```text
@@ -265,10 +394,15 @@ api-postgresql/
     main.ts              # puerto 3001, o PORT
     configure-app.ts     # CORS, ValidationPipe, Swagger /docs
     app.module.ts
+    domain-error.filter.ts   # errores de data-access/postgres a HTTP
     postgres/
       postgres.module.ts
       postgres.service.ts  # pg con DATABASE_URL; mock si no hay URL
-      postgres-mock.ts     # filas de prueba para los listados
+      postgres-mock.ts     # filas de prueba
+      uses-mock.ts         # cuándo se usan datos de prueba
+      course/
+        data-access-course.repository.ts  # cursos con data-access/postgres
+        mock-course.repository.ts         # cursos de prueba
     health/
       health.module.ts
       health.controller.ts
@@ -282,6 +416,7 @@ api-postgresql/
       course.module.ts
       course.controller.ts
       course.service.ts
+      course.repository.ts   # contrato de acceso a los cursos
       course-response.dto.ts
       create-course.dto.ts
       patch-course.dto.ts
@@ -304,12 +439,19 @@ api-postgresql/
   test/
     health.e2e-spec.ts
     course.e2e-spec.ts
+    course-data-access.e2e-spec.ts
+    course-stored-data.e2e-spec.ts
+    domain-error.e2e-spec.ts
     person.e2e-spec.ts
     person-role.e2e-spec.ts
     person-course.e2e-spec.ts
     organization.e2e-spec.ts
     swagger.e2e-spec.ts
     jest-e2e.json
+    db/                      # tests contra PostgreSQL (pnpm test:db)
+      course.db-spec.ts
+      test-database.ts
+      jest.json
 ```
 
 # Árbol de `api-rustfs/`
@@ -497,12 +639,14 @@ desktop/
           messages.ts           # textos de cada idioma y tipo TextKey
           useText.ts            # text() y useText(): huecos y plurales
           format.ts             # fechas, horas, números y calendario con Intl
-          LanguagePicker.tsx    # Del dispositivo, Español, English
+          LanguagePicker.tsx    # Español, English; marca el idioma en uso
         locales/
           es.json               # textos en español, el original
           en.json               # textos en inglés
         navigation/
           BackButton.tsx        # volver a la pantalla anterior
+          PagedListFooter.tsx   # rango y páginas de una lista, con los textos traducidos
+          pageSize.ts           # 20 elementos por página
         panel/
           AccountMenu.tsx    # menú de la cuenta con Ajustes, «Cambiar contraseña» y «Cerrar sesión», abajo en la barra lateral
           AttendanceStatus.tsx

@@ -1,5 +1,6 @@
 import { expect, test, type BrowserContext, type Page, type Route } from '@playwright/test'
 import { codeForPeriod } from '../../web/src/student/classCode'
+import { FakeAdminServer, routeAdminApi } from './adminApiFake'
 
 const apiPath = /\/api\/auth\/(login|me|refresh|logout)$/
 
@@ -12,6 +13,12 @@ const mockSessions = new WeakMap<BrowserContext, MockSessionState>()
 async function mockWebSession(context: BrowserContext): Promise<MockSessionState> {
   const state: MockSessionState = { session: null, logoutFails: false }
   mockSessions.set(context, state)
+  const adminApi = new FakeAdminServer()
+  await routeAdminApi(context, adminApi)
+  const withPerson = (session: WebSession): WebSession & { person: unknown } => ({
+    ...session,
+    person: adminApi.sessionPerson(session.email)
+  })
   await context.route(apiPath, async (route: Route) => {
     const { pathname } = new URL(route.request().url())
     if (pathname.endsWith('/login')) {
@@ -30,7 +37,7 @@ async function mockWebSession(context: BrowserContext): Promise<MockSessionState
       state.session = { email: email!, profile }
       await route.fulfill({
         status: 200,
-        json: state.session,
+        json: withPerson(state.session),
         headers: {
           'set-cookie':
             'atempo_access=test-access; Path=/; HttpOnly; SameSite=Lax, atempo_refresh=test-refresh; Path=/; HttpOnly; SameSite=Lax, atempo_identity=test-identity; Path=/; HttpOnly; SameSite=Lax'
@@ -43,7 +50,7 @@ async function mockWebSession(context: BrowserContext): Promise<MockSessionState
       const hasSessionCookie = /(?:^|;\s*)atempo_access=test-access(?:;|$)/.test(cookie)
       await route.fulfill({
         status: state.session === null || !hasSessionCookie ? 401 : 200,
-        json: state.session === null || !hasSessionCookie ? {} : state.session
+        json: state.session === null || !hasSessionCookie ? {} : withPerson(state.session)
       })
       return
     }
@@ -74,6 +81,41 @@ async function signIn(page: Page, email: string): Promise<void> {
   await page.getByLabel('Correo', { exact: true }).fill(email)
   await page.getByLabel('Contraseña', { exact: true }).fill('auth0-password')
   await page.getByRole('button', { name: 'Entrar', exact: true }).click()
+}
+
+// POST /check-ins del router: cada prueba dice qué responde. Guarda los códigos que recibe.
+type CheckInAnswer = { status: number; json: unknown }
+
+async function mockCheckIns(
+  context: BrowserContext,
+  answer: (code: string) => CheckInAnswer
+): Promise<string[]> {
+  const received: string[] = []
+  await context.route(/\/api\/check-ins$/, async (route) => {
+    const { code } = route.request().postDataJSON() as { code: string }
+    received.push(code)
+    await route.fulfill(answer(code))
+  })
+  return received
+}
+
+function checkInRecord(status: 'present' | 'late', checkedInAt: Date): CheckInAnswer {
+  return {
+    status: 201,
+    json: {
+      studentId: 'student-ada-lopez',
+      name: 'Ada López',
+      status,
+      checkedInAt: checkedInAt.toISOString(),
+      updatedBy: 'student-ada-lopez',
+      updatedAt: checkedInAt.toISOString(),
+      reason: null
+    }
+  }
+}
+
+function checkInError(status: number, code: string): CheckInAnswer {
+  return { status, json: { statusCode: status, code, message: code } }
 }
 
 test.beforeEach(async ({ context }) => {
@@ -129,7 +171,9 @@ test('restores the server session after reload and logs out across protected rou
     session: JSON.stringify(sessionStorage),
     cookies: document.cookie
   }))
-  expect(JSON.stringify(browserState)).not.toMatch(/test-access|test-refresh|accessToken|refreshToken/)
+  expect(JSON.stringify(browserState)).not.toMatch(
+    /test-access|test-refresh|accessToken|refreshToken/
+  )
   expect(JSON.stringify(browserState)).not.toContain('auth0-password')
   await page.reload()
   await expect(page.getByRole('navigation', { name: 'Administración' })).toBeVisible()
@@ -148,14 +192,91 @@ test('keeps a pending class QR check-in through Ada login', async ({ page }) => 
   await page.clock.install({ time: scannedAt })
   const period = Math.floor(scannedAt.getTime() / 30_000)
   const code = codeForPeriod('ATEMPO-CLASE-1109', period)
-  const arrival = `${String(scannedAt.getHours()).padStart(2, '0')}:${String(scannedAt.getMinutes()).padStart(2, '0')}`
+  const arrival = '10:00'
+  const received = await mockCheckIns(page.context(), () => checkInRecord('late', scannedAt))
 
   await page.goto(`/student/check-in?code=ATEMPO-CLASE-1109-${code}`)
   await expect(page.getByText('Entra para registrar tu asistencia.')).toBeVisible()
+  expect(received).toEqual([])
   await signIn(page, 'ada.lopez@clase.test')
   await expect(page).toHaveURL(/\/student\/registered/)
   await expect(page.getByRole('heading', { level: 1, name: 'Disfruta la clase' })).toBeVisible()
   await expect(page.getByText(arrival, { exact: true })).toBeVisible()
+  expect(received).toEqual([code])
+})
+
+test.describe('class QR check-in through the router', () => {
+  const scannedAt = new Date('2026-11-25T09:04:00+01:00')
+  const qr = '/student/check-in?code=ATEMPO-CLASE-1109-123456'
+
+  test.beforeEach(async ({ page }) => {
+    await page.clock.install({ time: scannedAt })
+    await page.goto('/')
+    await signIn(page, 'ada.lopez@clase.test')
+    await expect(page).toHaveURL(/\/student\/dashboard/)
+  })
+
+  test('registers the arrival with the time and status the server decides', async ({ page }) => {
+    const received = await mockCheckIns(page.context(), () => checkInRecord('present', scannedAt))
+    await page.goto(qr)
+    await expect(page.getByRole('heading', { level: 1, name: 'Disfruta la clase' })).toBeVisible()
+    await expect(page.getByText('09:04', { exact: true })).toBeVisible()
+    expect(received).toEqual(['123456'])
+    await page.getByRole('link', { name: 'Volver al inicio', exact: true }).click()
+    await page.goto(qr.replace('123456', '654321'))
+    await expect(page).toHaveURL(/\/student\/dashboard/)
+    await expect(
+      page.getByText('Ya estás dentro desde las 09:04. Disfruta la clase.')
+    ).toBeVisible()
+  })
+
+  for (const [code, status, heading] of [
+    ['CHECK_IN_CODE_EXPIRED', 400, 'Este QR ya no vale'],
+    ['CHECK_IN_CODE_INVALID', 400, 'Este QR no es de tu clase'],
+    ['STUDENT_NOT_ENROLLED', 404, 'No estás en esta clase'],
+    ['SERVICE_UNAVAILABLE', 503, 'No se ha podido registrar']
+  ] as const) {
+    test(`shows its own screen when the server answers ${code}`, async ({ page }) => {
+      await mockCheckIns(page.context(), () => checkInError(status, code))
+      await page.goto(qr)
+      await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible()
+      await expect(page.getByRole('link', { name: 'Escribir el código' })).toBeVisible()
+    })
+  }
+
+  // Las capturas se hacen en macOS, como las de Electron: en Linux cambian las fuentes.
+  test('matches the not enrolled screen at 390 px', async ({ page }) => {
+    test.skip(process.platform !== 'darwin', 'Las capturas de referencia son de macOS.')
+    await page.setViewportSize({ width: 390, height: 844 })
+    await mockCheckIns(page.context(), () => checkInError(404, 'STUDENT_NOT_ENROLLED'))
+    await page.goto(qr)
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'No estás en esta clase' })
+    ).toBeVisible()
+    await page.evaluate(() => document.fonts.ready)
+    await expect(page).toHaveScreenshot('web-check-in-not-enrolled-390.png', {
+      animations: 'disabled',
+      fullPage: true
+    })
+  })
+
+  test('a typed code goes to the server and its error stays on the scan screen', async ({
+    page
+  }) => {
+    const answers = [checkInError(400, 'CHECK_IN_CODE_EXPIRED'), checkInRecord('late', scannedAt)]
+    const received = await mockCheckIns(page.context(), () => answers.shift()!)
+    await page.goto('/student/scan?escribir=true')
+    const field = page.getByLabel('Código de la clase', { exact: true })
+    await field.fill('111111')
+    await page.getByRole('button', { name: 'Registrar', exact: true }).click()
+    await expect(
+      page.getByText('Ese código no vale ahora. Prueba con el que se ve en la pantalla de clase.')
+    ).toBeVisible()
+    await field.fill('222222')
+    await page.getByRole('button', { name: 'Registrar', exact: true }).click()
+    await expect(page).toHaveURL(/\/student\/registered/)
+    expect(received).toEqual(['111111', '222222'])
+  })
 })
 
 test('keeps the authenticated area open when the router cannot complete logout', async ({

@@ -36,8 +36,9 @@ jobs:
 
       - name: Verify Linux dependencies stay in Docker volumes
         run: |
-          for path in desktop/node_modules docs/storybook/node_modules sdk/node_modules api-router/node_modules \
-            api-postgresql/node_modules api-rustfs/node_modules api-sqlite/.venv; do
+          for path in desktop/node_modules docs/storybook/node_modules sdk/node_modules ui/node_modules api-router/node_modules \
+            api-postgresql/node_modules api-rustfs/node_modules api-sqlite/.venv \
+            data-access/postgres/node_modules errors/node/node_modules; do
             if [[ -d "$path" ]]; then
               contents="$(find "$path" -mindepth 1 -print -quit)"
               [[ -z "$contents" ]] || { echo "Host dependency found under $path" >&2; exit 1; }
@@ -46,11 +47,11 @@ jobs:
 
       - name: Check Node APIs
         run: |
-          for service in sdk api-router api-postgresql api-rustfs; do
+          for service in sdk ui api-router api-postgresql api-rustfs; do
             docker compose run --rm "$service" pnpm typecheck
             docker compose run --rm "$service" pnpm lint
             docker compose run --rm "$service" pnpm test
-            docker compose run --rm "$service" pnpm build
+            docker compose run --rm "$service" pnpm run --if-present build
           done
 
       - name: Check blockend

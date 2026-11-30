@@ -1,11 +1,11 @@
 export {
+  AtempoError,
   ConflictError,
   ConfigurationError,
-  DomainError,
   NotFoundError,
   PersistenceError,
   ValidationError,
-  type DomainErrorKind,
+  type ErrorKind,
 } from '@atempo/errors'
 export type { ErrorId, ErrorReasonName } from './shared/errors'
 
@@ -134,6 +134,10 @@ export {
   type RetrieveAllPersonsByRoleInput,
   type RetrieveAllPersonsByRoleOutput,
 } from './roles/retrieve-all-persons-by-role'
+export {
+  retrieveAllPersonRoles,
+  type RetrieveAllPersonRolesOutput,
+} from './roles/retrieve-all-person-roles'
 
 // courses: alta, cambios, baja y consulta de cursos
 export {
@@ -187,3 +191,7 @@ export {
   type RetrieveAllCoursesByPersonInput,
   type RetrieveAllCoursesByPersonOutput,
 } from './enrollment/retrieve-all-courses-by-person'
+export {
+  retrieveAllPersonCourses,
+  type RetrieveAllPersonCoursesOutput,
+} from './enrollment/retrieve-all-person-courses'

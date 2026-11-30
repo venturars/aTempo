@@ -21,7 +21,7 @@ export default defineConfig({
         '@web': resolve('../web/src')
       },
       // El código de web/ debe usar las mismas copias que el renderer, o los hooks se rompen.
-      dedupe: ['react', 'react-dom', 'zustand', '@tanstack/react-router']
+      dedupe: ['react', 'react-dom', 'zustand', '@tanstack/react-router', 'atempo-ui']
     },
     server: {
       fs: {

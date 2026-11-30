@@ -1,15 +1,19 @@
 {
   "language": {
     "name": "English",
-    "title": "Language",
-    "device": "Device"
+    "title": "Language"
   },
   "common": {
     "back": "Back",
     "close": "Close",
     "logOut": "Log out",
     "cancel": "Cancel",
-    "save": "Save"
+    "save": "Save",
+    "pagination": {
+      "previous": "Previous page",
+      "next": "Next page",
+      "page": "Page {page}"
+    }
   },
   "app": {
     "backTo": "Back to {screen}",
@@ -154,7 +158,9 @@
         "other": "{count} excused"
       },
       "absencesNote": "Absences out of the expected student-session records. Excused absences are included in the table.",
-      "delaysNote": "Late arrivals out of attendances with a check-in: from minute 11, with a 10-minute grace period. The actual start time is used if the teacher gave notice."
+      "delaysNote": "Late arrivals out of attendances with a check-in: from minute 11, with a 10-minute grace period. The actual start time is used if the teacher gave notice.",
+      "range": "{from}–{to} of {total} courses",
+      "pages": "Course pages"
     },
     "students": {
       "heading": "Students to support",
@@ -166,7 +172,9 @@
       "delayPattern": {
         "one": "{count} late arrival in {sessions} sessions",
         "other": "{count} late arrivals in {sessions} sessions"
-      }
+      },
+      "range": "{from}–{to} of {total} students",
+      "pages": "Student pages"
     },
     "pending": {
       "heading": "Organization to-dos",
@@ -243,7 +251,9 @@
       "date": "Date",
       "attendance": "Attendance",
       "students": "Students",
-      "cancelled": "Cancelled"
+      "cancelled": "Cancelled",
+      "range": "{from}–{to} of {total} sessions",
+      "pages": "Session pages"
     },
     "student": {
       "attendance": "Attendance",
@@ -372,7 +382,9 @@
       "buttonWithPending": "Absence notes · {pending}",
       "pending": "Pending",
       "approved": "Approved",
-      "empty": "There are no absence notes."
+      "empty": "There are no absence notes.",
+      "range": "{from}–{to} of {total} absence notes",
+      "pages": "Absence note pages"
     },
     "mobile": {
       "attendanceByStudent": "Attendance by student",
@@ -387,7 +399,9 @@
       },
       "sessionsOf": "Sessions for {name}",
       "viewProfile": "View profile"
-    }
+    },
+    "range": "{from}–{to} of {total} sessions",
+    "pages": "History pages"
   },
   "settings": {
     "attendance": {
