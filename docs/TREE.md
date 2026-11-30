@@ -425,13 +425,13 @@ desktop/
   package.json
   pnpm-lock.yaml
   .npmrc
-  electron.vite.config.ts
+  electron.vite.config.ts # alias @web a ../web/src y una sola copia de React, Zustand y TanStack Router
   electron-builder.yml
   playwright.config.ts
   eslint.config.mjs
   tsconfig.json
   tsconfig.node.json
-  tsconfig.web.json
+  tsconfig.web.json       # compila también web/src/admin con los tipos del escritorio
   README.md
   src/
     main/
@@ -458,6 +458,16 @@ desktop/
             dashboard.tsx  # /organization/dashboard, Resumen de la organización
           teacher/
             panel.tsx      # /teacher/panel, PanelScreen
+          admin.tsx        # /admin, AdminDesktopLayout
+          admin/           # las rutas de web/src/routes/admin, con los mismos nombres
+            index.tsx      # /admin/, Inicio
+            people.tsx     # /admin/people, Personas
+            courses/       # /admin/courses/ y /admin/courses/$courseId
+            sessions/      # /admin/sessions/$sessionId
+            my-classes/    # /admin/my-classes/, su curso y su sesión
+        admin/
+          AdminDesktopLayout.tsx # cabecera de la administración con la sesión de Electron
+          adminPages.tsx         # lee los parámetros de cada ruta y pinta la página de web/src/admin
         env.d.ts          # tipo de VITE_STUDENT_SITE_URL
         styles/
           app.css       # importa docs/storybook/src/system.css
@@ -477,6 +487,7 @@ desktop/
           invitations.ts        # invitaciones de ejemplo de profesor y alumno
           teacherAccounts.ts    # cuentas de profesor en memoria
           teacherDemoAccount.ts # cuenta pública de ejemplo del profesor
+          adminDemoAccount.ts   # cuenta pública de ejemplo de la administración
           validateLogin.ts
           validateActivation.ts
           trimesterExample.ts
