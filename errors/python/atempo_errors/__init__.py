@@ -1,8 +1,8 @@
 from atempo_errors.errors import (
+    AtempoError,
     ConflictError,
     ConfigurationError,
-    DomainError,
-    DomainErrorKind,
+    ErrorKind,
     NotFoundError,
     PersistenceError,
     ValidationError,
@@ -11,10 +11,10 @@ from atempo_errors.errors import (
 from atempo_errors.fail import ErrorFactory, ErrorReason, create_error_factory
 
 __all__ = [
+    "AtempoError",
     "ConflictError",
     "ConfigurationError",
-    "DomainError",
-    "DomainErrorKind",
+    "ErrorKind",
     "ErrorFactory",
     "ErrorReason",
     "NotFoundError",

@@ -218,8 +218,8 @@ errors/
     README.md
     atempo_errors/
       __init__.py
-      errors.py             # DomainError, subclases por kind y label_parts()
-      fail.py               # create_error_factory(reasons, messages): domain_error() y fail()
+      errors.py             # AtempoError, subclases por kind y label_parts()
+      fail.py               # create_error_factory(reasons, messages): build_error() y fail()
     tests/
       test_errors.py
 ```

@@ -4,10 +4,10 @@ Paquete `atempo-errors` (se importa como `atempo_errors`). Clases de error y una
 
 ## Qué exporta
 
-- `DomainError` y sus subclases `ValidationError`, `NotFoundError`, `ConflictError`, `ConfigurationError` y `PersistenceError`. Heredan de `Exception`. Cada error lleva `kind` e `id`. Los que crea la fábrica llevan también `entity` y, solo si la label tiene punto, `field`.
-- El tipo `DomainErrorKind` (`VALIDATION`, `NOT_FOUND`, `CONFLICT`, `CONFIGURATION`, `PERSISTENCE`).
+- `AtempoError` y sus subclases `ValidationError`, `NotFoundError`, `ConflictError`, `ConfigurationError` y `PersistenceError`. Heredan de `Exception`. Cada error lleva `kind` e `id`. Los que crea la fábrica llevan también `entity` y, solo si la label tiene punto, `field`.
+- El tipo `ErrorKind` (`VALIDATION`, `NOT_FOUND`, `CONFLICT`, `CONFIGURATION`, `PERSISTENCE`).
 - `label_parts(label)`, que parte `session.end_at` en `{"entity": "session", "field": "end_at"}`. Una label sin punto, como `session`, da `{"entity": "session"}`.
-- `create_error_factory(reasons, messages=None)`, que devuelve `ErrorFactory(domain_error, fail)`. `domain_error(label, reason)` devuelve el error con `id` `label.reason`; `fail(label, reason, cause=...)` lo lanza con `raise ... from cause`. El mensaje sale de `messages[id]` si existe y, si no, de `reasons[reason]["message"](label)`. Una reason que no está en el catálogo lanza `KeyError`.
+- `create_error_factory(reasons, messages=None)`, que devuelve `ErrorFactory(build_error, fail)`. `build_error(label, reason)` devuelve el error con `id` `label.reason`; `fail(label, reason, cause=...)` lo lanza con `raise ... from cause`. El mensaje sale de `messages[id]` si existe y, si no, de `reasons[reason]["message"](label)`. Una reason que no está en el catálogo lanza `KeyError`.
 - Los tipos `ErrorReason` y `ErrorFactory`.
 
 ```python
@@ -20,7 +20,7 @@ factory = create_error_factory({
 factory.fail("thing.code", "taken")  # lanza ConflictError con id thing.code.taken
 ```
 
-El paquete que usa la fábrica envuelve `domain_error` y `fail` con su tipo escrito (sus `Literal` de labels y reasons), como hace `data-access/sqlite/data_access_sqlite/shared/errors.py`. Así el analizador de tipos rechaza una label o una reason fuera del catálogo.
+El paquete que usa la fábrica envuelve `build_error` y `fail` con su tipo escrito (sus `Literal` de labels y reasons), como hace `data-access/sqlite/data_access_sqlite/shared/errors.py`. Así el analizador de tipos rechaza una label o una reason fuera del catálogo.
 
 ## Cómo se instala
 

@@ -1,6 +1,6 @@
 from typing import Literal
 
-DomainErrorKind = Literal[
+ErrorKind = Literal[
     "VALIDATION",
     "NOT_FOUND",
     "CONFLICT",
@@ -9,12 +9,12 @@ DomainErrorKind = Literal[
 ]
 
 
-class DomainError(Exception):
+class AtempoError(Exception):
     def __init__(
         self,
         message: str,
         *,
-        kind: DomainErrorKind,
+        kind: ErrorKind,
         id: str,
         entity: str | None = None,
         field: str | None = None,
@@ -26,7 +26,7 @@ class DomainError(Exception):
         self.field = field
 
 
-class ValidationError(DomainError):
+class ValidationError(AtempoError):
     def __init__(
         self,
         message: str,
@@ -44,7 +44,7 @@ class ValidationError(DomainError):
         )
 
 
-class NotFoundError(DomainError):
+class NotFoundError(AtempoError):
     def __init__(
         self,
         message: str,
@@ -62,7 +62,7 @@ class NotFoundError(DomainError):
         )
 
 
-class ConflictError(DomainError):
+class ConflictError(AtempoError):
     def __init__(
         self,
         message: str,
@@ -80,7 +80,7 @@ class ConflictError(DomainError):
         )
 
 
-class ConfigurationError(DomainError):
+class ConfigurationError(AtempoError):
     def __init__(
         self,
         message: str,
@@ -98,7 +98,7 @@ class ConfigurationError(DomainError):
         )
 
 
-class PersistenceError(DomainError):
+class PersistenceError(AtempoError):
     def __init__(
         self,
         message: str,

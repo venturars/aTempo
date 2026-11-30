@@ -2,10 +2,10 @@ from collections.abc import Callable, Mapping
 from typing import NamedTuple, Never, TypedDict
 
 from atempo_errors.errors import (
+    AtempoError,
     ConflictError,
     ConfigurationError,
-    DomainError,
-    DomainErrorKind,
+    ErrorKind,
     NotFoundError,
     PersistenceError,
     ValidationError,
@@ -14,16 +14,16 @@ from atempo_errors.errors import (
 
 
 class ErrorReason(TypedDict):
-    kind: DomainErrorKind
+    kind: ErrorKind
     message: Callable[[str], str]
 
 
 class ErrorFactory(NamedTuple):
-    domain_error: Callable[[str, str], DomainError]
+    build_error: Callable[[str, str], AtempoError]
     fail: Callable[..., Never]
 
 
-ERROR_BY_KIND: dict[DomainErrorKind, type[DomainError]] = {
+ERROR_BY_KIND: dict[ErrorKind, type[AtempoError]] = {
     "VALIDATION": ValidationError,
     "NOT_FOUND": NotFoundError,
     "CONFLICT": ConflictError,
@@ -36,15 +36,15 @@ def create_error_factory(
     reasons: Mapping[str, ErrorReason],
     messages: Mapping[str, str] | None = None,
 ) -> ErrorFactory:
-    """Crea `domain_error` y `fail` a partir del catálogo de un paquete.
+    """Crea `build_error` y `fail` a partir del catálogo de un paquete.
 
-    `domain_error(label, reason)` devuelve el error con id `label.reason`.
+    `build_error(label, reason)` devuelve el error con id `label.reason`.
     `fail(label, reason)` lo lanza. El mensaje sale de `messages[id]` si existe
     y, si no, de `reasons[reason]["message"](label)`.
     """
     overrides: Mapping[str, str] = messages or {}
 
-    def domain_error(label: str, reason: str) -> DomainError:
+    def build_error(label: str, reason: str) -> AtempoError:
         error_id = f"{label}.{reason}"
         spec = reasons[reason]
         message = overrides.get(error_id, spec["message"](label))
@@ -63,9 +63,9 @@ def create_error_factory(
         *,
         cause: BaseException | None = None,
     ) -> Never:
-        error = domain_error(label, reason)
+        error = build_error(label, reason)
         if cause is not None:
             raise error from cause
         raise error
 
-    return ErrorFactory(domain_error=domain_error, fail=fail)
+    return ErrorFactory(build_error=build_error, fail=fail)

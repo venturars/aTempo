@@ -1,10 +1,10 @@
 """SDK Python de aTempo. Session y attendance sobre SQLite."""
 
 from atempo_errors import (
+    AtempoError,
     ConfigurationError,
     ConflictError,
-    DomainError,
-    DomainErrorKind,
+    ErrorKind,
     NotFoundError,
     PersistenceError,
     ValidationError,
@@ -91,8 +91,8 @@ __all__ = [
     "AddSessionOutput",
     "RemoveSessionInput",
     "RemoveSessionOutput",
-    "DomainError",
-    "DomainErrorKind",
+    "AtempoError",
+    "ErrorKind",
     "ErrorId",
     "RetrieveSessionByIdInput",
     "RetrieveSessionByIdOutput",

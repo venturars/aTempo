@@ -1,6 +1,6 @@
 from typing import Literal, Never
 
-from atempo_errors import DomainError, ErrorReason, create_error_factory
+from atempo_errors import AtempoError, ErrorReason, create_error_factory
 
 ERROR_REASONS: dict[str, ErrorReason] = {
     "string": {
@@ -190,8 +190,8 @@ ERROR_MESSAGES: dict[str, str] = {
 _factory = create_error_factory(ERROR_REASONS, ERROR_MESSAGES)
 
 
-def build_error(label: ErrorLabel, reason: ErrorReasonName) -> DomainError:
-    return _factory.domain_error(label, reason)
+def build_error(label: ErrorLabel, reason: ErrorReasonName) -> AtempoError:
+    return _factory.build_error(label, reason)
 
 
 def fail(
@@ -200,7 +200,7 @@ def fail(
     *,
     cause: BaseException | None = None,
 ) -> Never:
-    """Lanza el error de dominio de `label.reason`.
+    """Lanza el error de aTempo de `label.reason`.
 
     Lleva su tipo escrito: el analizador solo acepta labels y reasons del
     catálogo, y solo estrecha el tipo después de una llamada que devuelve

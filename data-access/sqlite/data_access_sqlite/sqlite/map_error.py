@@ -1,6 +1,6 @@
 from typing import Never
 
-from atempo_errors import DomainError
+from atempo_errors import AtempoError
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from data_access_sqlite.shared.errors import build_error
@@ -13,7 +13,7 @@ def _integrity_message(error: IntegrityError) -> str:
     return str(orig)
 
 
-def error_from_sqlite(error: BaseException) -> DomainError | None:
+def error_from_sqlite(error: BaseException) -> AtempoError | None:
     if not isinstance(error, IntegrityError):
         return None
 
@@ -40,15 +40,15 @@ def _is_delete(error: IntegrityError) -> bool:
 
 
 def rethrow_sqlite(error: BaseException) -> Never:
-    """Traduce un error de SQLite a un error de dominio.
+    """Traduce un error de SQLite a un error de aTempo.
 
-    Un error de dominio (una regla que falló dentro de la transacción) sale tal
+    Un error de aTempo (una regla que falló dentro de la transacción) sale tal
     cual. Un UNIQUE o FOREIGN KEY sale con su error propio. Cualquier otro error
     que lanza SQLite ("database is locked", "no such table", un CHECK) es
     PersistenceError. El resto (un parámetro que falta en la SQL, por ejemplo)
     son fallos de programación y salen sin tocar.
     """
-    if isinstance(error, DomainError):
+    if isinstance(error, AtempoError):
         raise error
     mapped = error_from_sqlite(error)
     if mapped is not None:
