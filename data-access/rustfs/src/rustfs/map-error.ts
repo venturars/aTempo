@@ -1,5 +1,5 @@
 import { NoSuchBucket, NoSuchKey, NotFound } from '@aws-sdk/client-s3'
-import { DomainError } from '@atempo/errors'
+import { AtempoError } from '@atempo/errors'
 import { fail } from '../shared/errors'
 
 function stringField(error: object, field: string): string | undefined {
@@ -112,7 +112,7 @@ export function isKeyTakenError(error: unknown): boolean {
 }
 
 export function rethrowS3(error: unknown): never {
-  if (error instanceof DomainError) {
+  if (error instanceof AtempoError) {
     throw error
   }
 

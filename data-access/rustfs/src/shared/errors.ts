@@ -1,7 +1,7 @@
 import {
   createErrorFactory,
-  type DomainError,
-  type DomainErrorKind,
+  type AtempoError,
+  type ErrorKind,
 } from '@atempo/errors'
 
 export const ERROR_REASONS = {
@@ -52,7 +52,7 @@ export const ERROR_REASONS = {
   },
 } as const satisfies Record<
   string,
-  { kind: DomainErrorKind; message: (label: string) => string }
+  { kind: ErrorKind; message: (label: string) => string }
 >
 
 export type ErrorReasonName = keyof typeof ERROR_REASONS
@@ -97,7 +97,7 @@ export const buildError: (
   label: ErrorLabel,
   reason: ErrorReasonName,
   options?: { cause?: Error },
-) => DomainError = factory.domainError
+) => AtempoError = factory.buildError
 
 /**
  * Lleva su tipo escrito: TypeScript solo estrecha después de una llamada que

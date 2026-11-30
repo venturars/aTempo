@@ -1,11 +1,11 @@
 export {
+  AtempoError,
   ConflictError,
   ConfigurationError,
-  DomainError,
   NotFoundError,
   PersistenceError,
   ValidationError,
-  type DomainErrorKind,
+  type ErrorKind,
 } from '@atempo/errors'
 export type { ErrorId, ErrorReasonName } from './shared/errors'
 

@@ -8,9 +8,9 @@ const SHARED_TYPES_DIR = join(SRC_DIR, 'shared', 'types')
 const INDEX_FILE = join(SRC_DIR, 'index.ts')
 
 const EXPECTED_VALUE_NAMES = [
+  'AtempoError',
   'ConfigurationError',
   'ConflictError',
-  'DomainError',
   'NotFoundError',
   'PersistenceError',
   'ValidationError',
@@ -29,8 +29,8 @@ const EXPECTED_VALUE_NAMES = [
 ]
 
 const EXPECTED_TYPE_NAMES = [
-  'DomainErrorKind',
   'ErrorId',
+  'ErrorKind',
   'ErrorReasonName',
   'GetJustificationInput',
   'GetJustificationOutput',
