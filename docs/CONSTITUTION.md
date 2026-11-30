@@ -20,7 +20,7 @@ aTempo de escritorio es la aplicación del profesor. Sirve para registrar la asi
 
 ## 3. Stack de `data-access/`
 
-`data-access/` es la SDK de PostgreSQL: carpeta en la raíz, hermana de `desktop/`, `sdk/` y `api-postgresql/`. Dentro hay un paquete TypeScript. No es un servicio HTTP: sin servidor, sin Swagger y sin Docker Compose.
+`data-access/` es la SDK de acceso a datos: carpeta en la raíz, hermana de `desktop/`, `sdk/`, `api-postgresql/` y `api-sqlite/`. Dentro hay un paquete TypeScript para PostgreSQL y un paquete Python para SQLite. No es un servicio HTTP: sin servidor, sin Swagger y sin Docker Compose.
 
 ### `data-access/postgres/`
 
@@ -30,6 +30,17 @@ aTempo de escritorio es la aplicación del profesor. Sirve para registrar la asi
 - **pnpm** es el gestor de paquetes. Las versiones van fijas, sin `^`.
 
 Fija los tipos del core (`organization`, `person`, `course`, `person_course`, `role`, `person_role`), las lecturas, las escrituras y las reglas que copia de PostgreSQL: `end_at > start_at`, `contract_address` `0x`+40 hex, student exclusivo y unicidades. El email se guarda recortado y en minúsculas, igual que `normalizeEmail` del escritorio. `contract_address` se guarda en hex minúsculas. `start_at` y `end_at` entran con `Z` o un desfase (`+01:00`) y salen en ISO UTC; `birth_date` en `YYYY-MM-DD`. Un delete quita en la misma transacción las filas hijas (`person_role`, `person_course`, cursos de la organización): o se borra todo o no se borra nada. `role` no se escribe. Si un objeto no cumple esos campos o reglas, o si una matrícula, un rol o un id no existen o ya están, lanza y no escribe en PostgreSQL. El paquete se organiza por funcionalidad (`organizations`, `people`, `roles`, `courses`, `enrollment`), no por tabla. Los cambios son parciales (`modify*`) y ninguna escritura devuelve `null`: si no escribe, lanza. `organization_admin` solo lo recibe quien registra la organización; no se asigna, no se quita y no se borra.
+
+### `data-access/sqlite/`
+
+- **Python** escribe el paquete.
+- **SQLAlchemy Core 2.0.44** abre SQLite (`SQLITE_DATABASE_URL`).
+- **Pydantic 2.14.4** define los contratos de `session` y `attendance` en `shared/types/`: modelos con `strict=True` y `frozen=True`. Cada campo valida con un `assert_*` de `shared/validation/` y lanza el error del catálogo.
+- **atempo-errors** (`errors/python/`) da las clases de error y `create_error_factory`. Se enlaza como editable con `[tool.uv.sources]` y no se publica en PyPI.
+- **uv 0.12.15** instala el paquete y fija las versiones en `uv.lock` (`uv sync --locked`).
+- Las dependencias van fijadas en `data-access/sqlite/pyproject.toml`.
+
+Fija los tipos de `session` y `attendance`, las lecturas, las escrituras y las reglas que copia de SQLite: `end_at > start_at`, `status` `open`/`closing`/`closed`, `closed_at` solo en `closed`, estados de asistencia y `check_in_method`. `start_at`, `end_at`, `closed_at` y `checked_in_at` entran con `Z` o un desfase y se guardan en ISO UTC (`2026-09-01T08:00:00.000Z`). Los UUID se guardan en minúsculas. `present` y `present_late` llevan `check_in_method` y `checked_in_at` dentro de la sesión; `absent` y `notified_absence` van sin fichaje. No comprueba la matrícula: `course_id` y `student_id` son referencias lógicas al core, sin FK. Un delete de sesión quita en la misma transacción las filas de `attendance`. Si un objeto no cumple esos campos o reglas, o si la sesión no existe o la asistencia ya está, lanza y no escribe. `api-sqlite/` importará este paquete: Flask transforma HTTP, delega en `data-access/sqlite/` y no escribe SQL.
 
 ## 4. Stack de `api-router/`
 
@@ -68,10 +79,10 @@ El API-router no accede a RustFS; `data-access/postgres/` lo consumirá cuando e
 - **Flasgger** sirve Swagger UI y OpenAPI para comprobar el servicio.
 - **Python** ejecuta el paquete, que tiene sus dependencias fijadas en `api-sqlite/pyproject.toml`.
 
-`api-sqlite/` es el servicio de persistencia local. La SQLite de este servicio es independiente de `desktop/atempo.sqlite`.
+`api-sqlite/` delegará en `data-access/sqlite/` las lecturas y escrituras. La SQLite de este servicio es independiente de `desktop/atempo.sqlite`.
 
 ## 8. Dónde seguir
 
 - [STYLE.md](STYLE.md): los dos temas y el enlace a la guía visual.
-- [ARCHITECTURE.md](ARCHITECTURE.md): capas del escritorio, flujo de `api-router/` y `sdk/`, flujo previsto Frontend → `api-postgresql` → `data-access/postgres` → PostgreSQL, las APIs de persistencia y los almacenes.
-- [TREE.md](TREE.md): árboles de `desktop/`, `api-router/`, `sdk/`, `data-access/postgres/`, `errors/node/`, `api-postgresql/`, `api-rustfs/`, `api-sqlite/` y los almacenes.
+- [ARCHITECTURE.md](ARCHITECTURE.md): capas del escritorio, flujo de `api-router/` y `sdk/`, flujos previstos Frontend → `api-postgresql` → `data-access/postgres` → PostgreSQL y Frontend → `api-sqlite` → `data-access/sqlite` → SQLite, las APIs de persistencia y los almacenes.
+- [TREE.md](TREE.md): árboles de `desktop/`, `api-router/`, `sdk/`, `data-access/postgres/`, `data-access/sqlite/`, `errors/node/`, `errors/python/`, `api-postgresql/`, `api-rustfs/`, `api-sqlite/` y los almacenes.
