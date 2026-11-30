@@ -214,6 +214,8 @@ sdk/
       create-course.ts
       list-courses.ts
       get-course.ts
+      modify-course.ts
+      remove-course.ts
       enroll-person-in-course.ts
       unenroll-person-from-course.ts
       list-course-people.ts
@@ -305,6 +307,8 @@ api-postgresql/
       course.controller.ts
       course.service.ts
       course-response.dto.ts
+      create-course.dto.ts
+      patch-course.dto.ts
     person-role/
       person-role.module.ts
       person-role.controller.ts
@@ -419,6 +423,7 @@ api-router/
       organization-course-people.controller.ts
       organization-course-students.controller.ts
       course.service.ts
+      patch-course.dto.ts
     mock-api/
       mock-api.module.ts
       sessions.controller.ts # /sessions del contrato API v1
@@ -500,6 +505,15 @@ desktop/
           validateActivation.ts
           trimesterExample.ts
           weekExample.ts        # semana de ejemplo del panel de la invitación
+        lang/
+          languageStore.ts      # idioma elegido, idioma y región resueltos, <html lang>
+          messages.ts           # textos de cada idioma y tipo TextKey
+          useText.ts            # text() y useText(): huecos y plurales
+          format.ts             # fechas, horas, números y calendario con Intl
+          LanguagePicker.tsx    # Del dispositivo, Español, English
+        locales/
+          es.json               # textos en español, el original
+          en.json               # textos en inglés
         navigation/
           BackButton.tsx        # volver a la pantalla anterior
         panel/

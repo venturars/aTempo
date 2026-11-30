@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { useLanguageStore } from '../src/renderer/src/lang/languageStore'
 import { SessionsTable } from '../src/renderer/src/panel/SessionsTable'
 import {
   classSessions,
@@ -25,6 +26,10 @@ function renderTable(sessions: ClassSession[]): string {
 }
 
 test.describe('Sesiones pagination', () => {
+  test.beforeEach(() => {
+    useLanguageStore.setState({ choice: 'es', lang: 'es', region: 'es-ES' })
+  })
+
   test('shows the first 20 of 45 sessions with the page buttons', () => {
     const sessions = longTrimester(45)
     const html = renderTable(sessions)
@@ -44,5 +49,15 @@ test.describe('Sesiones pagination', () => {
 
     expect(html.match(/<tbody>.*<\/tbody>/s)?.[0].match(/<tr/g)).toHaveLength(classSessions.length)
     expect(html).not.toContain('Páginas de sesiones')
+  })
+
+  test('writes the page range and buttons in English', () => {
+    useLanguageStore.setState({ choice: 'en', lang: 'en', region: 'en-GB' })
+    const html = renderTable(longTrimester(45))
+
+    expect(html).toContain('1–20 of 45 sessions')
+    expect(html).toContain('aria-label="Session pages"')
+    expect(html).toContain('aria-label="Next page"')
+    expect(html).toContain('aria-label="Page 3"')
   })
 })

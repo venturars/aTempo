@@ -1,6 +1,8 @@
 import { Pagination, usePagination } from 'atempo-ui'
+import { useText } from '../lang/useText'
 import { usePanelStore } from './panelStore'
 import {
+  percentLabel,
   rowsWithMarks,
   sessionCounts,
   sessionDateLabel,
@@ -14,6 +16,7 @@ export function SessionsTable({ sessions }: { sessions: ClassSession[] }): React
   const openClass = usePanelStore((state) => state.openClass)
   const sessionMarks = usePanelStore((state) => state.sessionMarks)
   const sessionsPage = usePagination(sessions, sessionsPerPage)
+  const t = useText()
 
   return (
     <section className="card w-full overflow-hidden bg-base-100 shadow-sm">
@@ -22,22 +25,22 @@ export function SessionsTable({ sessions }: { sessions: ClassSession[] }): React
         <thead>
           <tr>
             <th colSpan={5} scope="colgroup" className="text-center">
-              Alumnos
+              {t('panel.sessions.students')}
             </th>
           </tr>
           <tr>
-            <th scope="col">Fecha</th>
+            <th scope="col">{t('panel.sessions.date')}</th>
             <th scope="col" className="text-center">
-              Asistencia
+              {t('panel.sessions.attendance')}
             </th>
             <th scope="col" className="text-center">
-              Presentes
+              {t('panel.counts.present')}
             </th>
             <th scope="col" className="text-center">
-              Tarde
+              {t('panel.counts.late')}
             </th>
             <th scope="col" className="text-center">
-              Ausentes
+              {t('panel.counts.absent')}
             </th>
           </tr>
         </thead>
@@ -47,7 +50,7 @@ export function SessionsTable({ sessions }: { sessions: ClassSession[] }): React
             const counts = session.rows === null ? null : sessionCounts(rows)
             const linked = !session.cancel && counts !== null
             const attendance = session.cancel
-              ? 'Cancelada'
+              ? t('panel.sessions.cancelled')
               : counts === null
                 ? '—'
                 : attendanceShare(counts)
@@ -89,14 +92,23 @@ export function SessionsTable({ sessions }: { sessions: ClassSession[] }): React
       {sessionsPage.pageCount > 1 ? (
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-base-content/4 px-5 py-3">
           <p className="text-sm tabular-nums text-base-content/60">
-            {sessionsPage.from}–{sessionsPage.to} de {sessionsPage.total} sesiones
+            {t('panel.sessions.range', {
+              from: sessionsPage.from,
+              to: sessionsPage.to,
+              total: sessionsPage.total
+            })}
           </p>
           <Pagination
             page={sessionsPage.page}
             pageCount={sessionsPage.pageCount}
             onPageChange={sessionsPage.setPage}
             size="sm"
-            labels={{ navigation: 'Páginas de sesiones' }}
+            labels={{
+              navigation: t('panel.sessions.pages'),
+              previous: t('panel.sessions.previousPage'),
+              next: t('panel.sessions.nextPage'),
+              page: (page) => t('panel.sessions.page', { page })
+            }}
           />
         </div>
       ) : null}
@@ -118,7 +130,7 @@ function attendanceShare(counts: { p: number; r: number; a: number }): string {
   if (total === 0) {
     return '—'
   }
-  return `${Math.round(((counts.p + counts.r) / total) * 100)} %`
+  return percentLabel(Math.round(((counts.p + counts.r) / total) * 100))
 }
 
 function SessionCount({
