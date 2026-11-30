@@ -1,18 +1,17 @@
-import { randomUUID } from 'node:crypto'
+import { closePool } from '@atempo/data-access-postgres'
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common'
 import { Pool } from 'pg'
-import type { CourseResponseDto } from '../course/course-response.dto'
 import type { OrganizationResponseDto } from '../organization/organization-response.dto'
 import type { PersonCourseResponseDto } from '../person-course/person-course-response.dto'
 import type { PersonResponseDto } from '../person/person-response.dto'
 import type { PersonRoleResponseDto } from '../person-role/person-role-response.dto'
 import {
-  POSTGRES_MOCK_COURSES,
   POSTGRES_MOCK_ORGANIZATIONS,
   POSTGRES_MOCK_PERSON_COURSES,
   POSTGRES_MOCK_PERSONS,
   POSTGRES_MOCK_PERSON_ROLES,
 } from './postgres-mock'
+import { usesMock } from './uses-mock'
 
 const MOCK_PERSON_COURSE = POSTGRES_MOCK_PERSON_COURSES[0]!
 
@@ -26,36 +25,6 @@ type PersonRow = {
   phone: string | null
 }
 
-type CourseRow = {
-  id: string
-  organization_id: string
-  name: string
-  acronym: string
-  start_at: Date | string
-  end_at: Date | string
-  contract_address: string
-}
-
-type AddCourseInput = {
-  organization_id: string
-  name: string
-  acronym: string
-  start_at: string
-  end_at: string
-  contract_address: string
-}
-
-type ModifyCourseInput = {
-  name?: string
-  acronym?: string
-  start_at?: string
-  end_at?: string
-  contract_address?: string
-}
-
-const COURSE_COLUMNS =
-  'id, organization_id, name, acronym, start_at, end_at, contract_address'
-
 // birth_date se formatea en SQL: pg lo convierte en medianoche local y
 // toISOString() lo pasaría a UTC, restando un día en zonas al este de UTC.
 const PERSON_COLUMNS = `id, identification_document, email, first_name, last_name,
@@ -67,9 +36,7 @@ export class PostgresService implements OnModuleDestroy {
   private pool: Pool | undefined
 
   usesMock(): boolean {
-    if (process.env.POSTGRES_MOCK === '1') return true
-    const connectionString = process.env.DATABASE_URL
-    return connectionString === undefined || connectionString.trim() === ''
+    return usesMock()
   }
 
   private poolFor(connectionString: string): Pool {
@@ -104,141 +71,6 @@ export class PostgresService implements OnModuleDestroy {
       [id],
     )
     return result.rows[0] ?? null
-  }
-
-  async retrieveAllCourses(): Promise<CourseResponseDto[]> {
-    if (this.usesMock()) return POSTGRES_MOCK_COURSES
-    const result = await this.poolFor(process.env.DATABASE_URL!).query<CourseRow>(
-      `SELECT ${COURSE_COLUMNS} FROM course`,
-    )
-    return result.rows.map(toCourseDto)
-  }
-
-  async retrieveCourseById(id: string): Promise<CourseResponseDto | null> {
-    if (this.usesMock()) {
-      return POSTGRES_MOCK_COURSES.find((course) => course.id === id) ?? null
-    }
-    const result = await this.poolFor(process.env.DATABASE_URL!).query<CourseRow>(
-      `SELECT ${COURSE_COLUMNS} FROM course WHERE id = $1`,
-      [id],
-    )
-    const row = result.rows[0]
-    return row ? toCourseDto(row) : null
-  }
-
-  async addCourse(input: AddCourseInput): Promise<CourseResponseDto> {
-    if (this.usesMock()) {
-      const organizationExists = POSTGRES_MOCK_ORGANIZATIONS.some(
-        (organization) => organization.id === input.organization_id,
-      )
-      if (!organizationExists) {
-        throw postgresError('23503', 'organization does not exist')
-      }
-      const duplicate = POSTGRES_MOCK_COURSES.some(
-        (course) =>
-          (course.organization_id === input.organization_id &&
-            course.acronym === input.acronym) ||
-          course.contract_address.toLowerCase() ===
-            input.contract_address.toLowerCase(),
-      )
-      if (duplicate) {
-        throw postgresError('23505', 'course already exists')
-      }
-      return {
-        id: randomUUID(),
-        organization_id: input.organization_id,
-        name: input.name,
-        acronym: input.acronym,
-        start_at: input.start_at,
-        end_at: input.end_at,
-        contract_address: input.contract_address,
-      }
-    }
-
-    const result = await this.poolFor(process.env.DATABASE_URL!).query<CourseRow>(
-      `INSERT INTO course (organization_id, name, acronym, start_at, end_at, contract_address)
-VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING ${COURSE_COLUMNS}`,
-      [
-        input.organization_id,
-        input.name,
-        input.acronym,
-        input.start_at,
-        input.end_at,
-        input.contract_address,
-      ],
-    )
-    return toCourseDto(result.rows[0]!)
-  }
-
-  async modifyCourse(
-    id: string,
-    patch: ModifyCourseInput,
-  ): Promise<CourseResponseDto | null> {
-    if (this.usesMock()) {
-      const existing = POSTGRES_MOCK_COURSES.find((course) => course.id === id)
-      if (!existing) return null
-      const next: CourseResponseDto = {
-        ...existing,
-        ...(patch.name !== undefined ? { name: patch.name } : {}),
-        ...(patch.acronym !== undefined ? { acronym: patch.acronym } : {}),
-        ...(patch.start_at !== undefined ? { start_at: patch.start_at } : {}),
-        ...(patch.end_at !== undefined ? { end_at: patch.end_at } : {}),
-        ...(patch.contract_address !== undefined
-          ? { contract_address: patch.contract_address }
-          : {}),
-      }
-      const duplicate = POSTGRES_MOCK_COURSES.some(
-        (course) =>
-          course.id !== id &&
-          ((course.organization_id === next.organization_id &&
-            course.acronym === next.acronym) ||
-            course.contract_address.toLowerCase() ===
-              next.contract_address.toLowerCase()),
-      )
-      if (duplicate) {
-        throw postgresError('23505', 'course already exists')
-      }
-      return next
-    }
-
-    const assignments: string[] = []
-    const values: unknown[] = []
-    const add = (column: string, value: string | undefined) => {
-      if (value === undefined) return
-      values.push(value)
-      assignments.push(`${column} = $${values.length}`)
-    }
-    add('name', patch.name)
-    add('acronym', patch.acronym)
-    add('start_at', patch.start_at)
-    add('end_at', patch.end_at)
-    add('contract_address', patch.contract_address)
-
-    if (assignments.length === 0) {
-      return this.retrieveCourseById(id)
-    }
-
-    values.push(id)
-    const result = await this.poolFor(process.env.DATABASE_URL!).query<CourseRow>(
-      `UPDATE course SET ${assignments.join(', ')} WHERE id = $${values.length}
-RETURNING ${COURSE_COLUMNS}`,
-      values,
-    )
-    const row = result.rows[0]
-    return row ? toCourseDto(row) : null
-  }
-
-  async removeCourse(id: string): Promise<boolean> {
-    if (this.usesMock()) {
-      return POSTGRES_MOCK_COURSES.some((course) => course.id === id)
-    }
-
-    const result = await this.poolFor(process.env.DATABASE_URL!).query(
-      'DELETE FROM course WHERE id = $1',
-      [id],
-    )
-    return (result.rowCount ?? 0) > 0
   }
 
   async listOrganizations(): Promise<OrganizationResponseDto[]> {
@@ -318,22 +150,8 @@ RETURNING person_id, course_id`,
 
   async onModuleDestroy(): Promise<void> {
     await this.pool?.end()
-  }
-}
-
-function formatTimestamp(value: Date | string): string {
-  return value instanceof Date ? value.toISOString() : value
-}
-
-function toCourseDto(row: CourseRow): CourseResponseDto {
-  return {
-    id: row.id,
-    organization_id: row.organization_id,
-    name: row.name,
-    acronym: row.acronym,
-    start_at: formatTimestamp(row.start_at),
-    end_at: formatTimestamp(row.end_at),
-    contract_address: row.contract_address,
+    // El pool de data-access/postgres, que usan los cursos.
+    await closePool()
   }
 }
 

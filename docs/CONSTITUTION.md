@@ -54,7 +54,8 @@ La SDK de lógica de negocio es el paquete `atempo-sdk` en `sdk/`, al mismo nive
 ## 5. Stack de `api-postgresql/`
 
 - **NestJS 11** expone REST hacia PostgreSQL.
-- **pg** abre hoy la conexión en `PostgresService`, hasta que el servicio importe `data-access/postgres`.
+- **@atempo/data-access-postgres** (`data-access/postgres/`) lee y escribe los cursos. Se enlaza con `link:../data-access/postgres`, y `@atempo/errors` con `link:../errors/node`.
+- **pg** abre hoy la conexión del resto de rutas en `PostgresService`, hasta que pasen a `data-access/postgres`.
 - **@nestjs/swagger** documenta la API y sirve Swagger UI en `/docs` para pruebas manuales.
 - **TypeScript** escribe el servicio.
 - **pnpm** es el gestor de paquetes de `api-postgresql/`. Las versiones van fijas, sin `^`.

@@ -1,6 +1,5 @@
 import {
   Body,
-  ConflictException,
   Controller,
   Delete,
   Get,
@@ -10,7 +9,6 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
-  ServiceUnavailableException,
 } from '@nestjs/common'
 import {
   ApiBadRequestResponse,
@@ -23,6 +21,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger'
 import { CourseResponseDto } from './course-response.dto'
+import { CourseChanges, CourseRecord, NewCourse } from './course.repository'
 import { CourseService } from './course.service'
 import { CreateCourseDto } from './create-course.dto'
 import { PatchCourseDto } from './patch-course.dto'
@@ -36,17 +35,15 @@ export class CourseController {
   @ApiOkResponse({ type: CourseResponseDto, isArray: true })
   @ApiServiceUnavailableResponse({ description: 'PostgreSQL no responde' })
   async retrieveAllCourses(): Promise<CourseResponseDto[]> {
-    try {
-      return await this.courseService.retrieveAllCourses()
-    } catch {
-      throw new ServiceUnavailableException()
-    }
+    const courses = await this.courseService.retrieveAllCourses()
+    return courses.map(toCourseResponse)
   }
 
   @Post()
   @ApiCreatedResponse({ type: CourseResponseDto })
   @ApiBadRequestResponse({
-    description: 'El cuerpo es inválido o organization_id no es UUID',
+    description:
+      'El cuerpo es inválido, organization_id no es UUID, una fecha no lleva zona horaria o end_at no es posterior a start_at',
   })
   @ApiNotFoundResponse({ description: 'No existe la organización' })
   @ApiConflictResponse({
@@ -54,18 +51,8 @@ export class CourseController {
   })
   @ApiServiceUnavailableResponse({ description: 'PostgreSQL no responde' })
   async addCourse(@Body() body: CreateCourseDto): Promise<CourseResponseDto> {
-    try {
-      return await this.courseService.addCourse(body)
-    } catch (error) {
-      const code = postgresErrorCode(error)
-      if (code === FOREIGN_KEY_VIOLATION) {
-        throw new NotFoundException()
-      }
-      if (code === UNIQUE_VIOLATION) {
-        throw new ConflictException()
-      }
-      throw new ServiceUnavailableException()
-    }
+    const course = await this.courseService.addCourse(toNewCourse(body))
+    return toCourseResponse(course)
   }
 
   @Get(':id')
@@ -76,25 +63,18 @@ export class CourseController {
   async retrieveCourseById(
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<CourseResponseDto> {
-    let course: CourseResponseDto | null
-
-    try {
-      course = await this.courseService.retrieveCourseById(id)
-    } catch {
-      throw new ServiceUnavailableException()
-    }
-
+    const course = await this.courseService.retrieveCourseById(id)
     if (course === null) {
       throw new NotFoundException()
     }
-
-    return course
+    return toCourseResponse(course)
   }
 
   @Patch(':id')
   @ApiOkResponse({ type: CourseResponseDto })
   @ApiBadRequestResponse({
-    description: 'El id no es un UUID o el cuerpo es inválido',
+    description:
+      'El id no es un UUID, el cuerpo es inválido o no trae cambios, una fecha no lleva zona horaria o end_at no es posterior a start_at',
   })
   @ApiNotFoundResponse({ description: 'No existe un curso con ese id' })
   @ApiConflictResponse({
@@ -105,51 +85,56 @@ export class CourseController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: PatchCourseDto,
   ): Promise<CourseResponseDto> {
-    let course: CourseResponseDto | null
-
-    try {
-      course = await this.courseService.modifyCourse(id, body)
-    } catch (error) {
-      const code = postgresErrorCode(error)
-      if (code === UNIQUE_VIOLATION) {
-        throw new ConflictException()
-      }
-      throw new ServiceUnavailableException()
-    }
-
-    if (course === null) {
-      throw new NotFoundException()
-    }
-
-    return course
+    const course = await this.courseService.modifyCourse(
+      id,
+      toCourseChanges(body),
+    )
+    return toCourseResponse(course)
   }
 
   @Delete(':id')
   @HttpCode(204)
-  @ApiNoContentResponse()
+  @ApiNoContentResponse({ description: 'Borra el curso y sus matrículas' })
   @ApiBadRequestResponse({ description: 'El id no es un UUID' })
   @ApiNotFoundResponse({ description: 'No existe un curso con ese id' })
   @ApiServiceUnavailableResponse({ description: 'PostgreSQL no responde' })
   async removeCourse(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
-    try {
-      const deleted = await this.courseService.removeCourse(id)
-      if (!deleted) {
-        throw new NotFoundException()
-      }
-    } catch (error) {
-      if (error instanceof NotFoundException) throw error
-      throw new ServiceUnavailableException()
-    }
+    await this.courseService.removeCourse(id)
   }
 }
 
-const FOREIGN_KEY_VIOLATION = '23503'
-const UNIQUE_VIOLATION = '23505'
-
-function postgresErrorCode(error: unknown): string | undefined {
-  if (typeof error === 'object' && error !== null && 'code' in error) {
-    const code = error.code
-    return typeof code === 'string' ? code : undefined
+function toNewCourse(body: CreateCourseDto): NewCourse {
+  return {
+    organization_id: body.organization_id,
+    name: body.name,
+    acronym: body.acronym,
+    start_at: body.start_at,
+    end_at: body.end_at,
+    contract_address: body.contract_address,
   }
-  return undefined
+}
+
+// Solo viajan los campos que trae la petición.
+function toCourseChanges(body: PatchCourseDto): CourseChanges {
+  return {
+    ...(body.name !== undefined ? { name: body.name } : {}),
+    ...(body.acronym !== undefined ? { acronym: body.acronym } : {}),
+    ...(body.start_at !== undefined ? { start_at: body.start_at } : {}),
+    ...(body.end_at !== undefined ? { end_at: body.end_at } : {}),
+    ...(body.contract_address !== undefined
+      ? { contract_address: body.contract_address }
+      : {}),
+  }
+}
+
+function toCourseResponse(course: CourseRecord): CourseResponseDto {
+  return {
+    id: course.id,
+    organization_id: course.organization_id,
+    name: course.name,
+    acronym: course.acronym,
+    start_at: course.start_at,
+    end_at: course.end_at,
+    contract_address: course.contract_address,
+  }
 }

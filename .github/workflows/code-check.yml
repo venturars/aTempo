@@ -57,6 +57,12 @@ jobs:
             done
           fi
 
+          # api-postgresql enlaza estos dos paquetes: un cambio en ellos puede romperlo
+          if grep -qE '^(data-access/postgres|errors/node)/' <<<"$changed" &&
+            [[ " ${selected[*]} " != *" api-postgresql "* ]]; then
+            selected+=(api-postgresql)
+          fi
+
           packages=$(printf '%s\n' "${selected[@]}" | jq -Rc 'select(length > 0)' | jq -sc .)
           echo "packages=$packages" >> "$GITHUB_OUTPUT"
 
