@@ -112,42 +112,91 @@ data-access/
     src/
       index.ts
       shared/
-        errors.ts           # catálogo (reasons, labels, mensajes), domainError() y fail()
+        errors.ts           # catálogo (reasons, labels, mensajes), buildError() y fail()
         types/              # solo tipos: interface por entidad, RoleName y derivados
-          organization.ts
-          person.ts
           course.ts
+          organization.ts
           person-course.ts
-          role.ts
           person-role.ts
+          person.ts
+          role.ts
         validation/         # assert*, normalize*, is* y ROLE_NAMES
           assert.ts         # genéricos: string, uuid, fecha, objeto
-          organization.ts
-          person.ts
           course.ts
+          organization.ts
           person-course.ts
-          role.ts
           person-role.ts
+          person.ts
+          role.ts
       postgres/
-        columns.ts          # Proyección ISO UTC y YYYY-MM-DD
-        pool.ts             # Pool con DATABASE_URL, timeout 3 s, withTransaction
-        map-error.ts        # 23505/23503 a errores de dominio
         check.ts            # check(): SELECT 1
+        columns.ts          # Proyección ISO UTC y YYYY-MM-DD
+        map-error.ts        # 23505/23503 a errores de dominio
+        pool.ts             # Pool con DATABASE_URL, timeout 3 s, withTransaction
         queries/            # SQL por entidad
+          course.ts
+          organization.ts
+          person-course.ts
+          person-role.ts
+          person.ts
+          role.ts
         executors/          # Ejecutan las queries
+          course.ts
+          id-row.ts
+          organization.ts
+          person-course.ts
+          person-role.ts
+          person.ts
+          require-row.ts
+          role.ts
+          run-parent-delete.ts
         rows/               # personFromRow y courseFromRow: forma de la fila leída
-      organization/
-      person/
-      course/
-      role/
-      person-course/
-      person-role/
+          course.ts
+          person.ts
+      organizations/
+        modify-organization.ts
+        register-organization.ts
+        remove-organization.ts
+        retrieve-all-organizations.ts
+        retrieve-organization-by-id.ts
+        rules.ts
+      people/
+        add-person.ts
+        modify-person.ts
+        remove-person.ts
+        retrieve-all-persons.ts
+        retrieve-person-by-id.ts
+        rules.ts
+      courses/
+        add-course.ts
+        modify-course.ts
+        remove-course.ts
+        retrieve-all-courses-by-organization.ts
+        retrieve-all-courses.ts
+        retrieve-course-by-id.ts
+        rules.ts
+      roles/
+        assign-role.ts
+        change-role.ts
+        retrieve-all-person-roles.ts
+        retrieve-all-persons-by-role.ts
+        retrieve-all-roles-by-person.ts
+        retrieve-all-roles.ts
+        revoke-role.ts
+        rules.ts
+      enrollment/
+        enroll-person.ts
+        retrieve-all-courses-by-person.ts
+        retrieve-all-person-courses.ts
+        retrieve-all-persons-by-course.ts
+        unenroll-person.ts
     test/
       jest.json
       helpers.ts
       postgres.spec.ts
       types.spec.ts
       reads.spec.ts
+      live-reads.spec.ts    # lecturas contra PostgreSQL real; se salta sin DATABASE_URL
       filters.spec.ts
       writes.spec.ts
       rules.spec.ts
