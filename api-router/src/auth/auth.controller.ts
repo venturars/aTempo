@@ -217,7 +217,10 @@ export class AuthController {
     const user = await this.authService.getAuthenticatedUser(
       `Bearer ${accessToken}`,
     )
-    return this.webSessionService.sessionFromVerifiedEmail(user.email)
+    return {
+      ...this.webSessionService.sessionFromVerifiedEmail(user.email),
+      person: user.person,
+    }
   }
 
   private isWebOrigin(origin: string | undefined): boolean {

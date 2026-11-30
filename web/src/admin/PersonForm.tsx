@@ -38,18 +38,26 @@ export function PersonForm({
   )
   const [teaches, setTeaches] = useState(person?.roles.includes('teacher') ?? false)
   const [error, setError] = useState('')
+  const [isSaving, setIsSaving] = useState(false)
 
   function change(field: keyof PersonFields, value: string): void {
     setFields((current) => ({ ...current, [field]: value }))
   }
 
-  function onSubmit(event: FormEvent<HTMLFormElement>): void {
+  async function onSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
-    const result = isAdmin
-      ? updateAdmin({ ...fields, teaches })
-      : person
-        ? updatePerson(person.id, { ...fields, role })
-        : invitePerson({ ...fields, role })
+    if (isSaving) return
+    setIsSaving(true)
+    let result: Awaited<ReturnType<typeof invitePerson>>
+    try {
+      result = isAdmin
+        ? await updateAdmin({ ...fields, teaches })
+        : person
+          ? await updatePerson(person.id, { ...fields, role })
+          : await invitePerson({ ...fields, role })
+    } finally {
+      setIsSaving(false)
+    }
     if (!result.ok) {
       setError(result.error)
       return
@@ -60,7 +68,7 @@ export function PersonForm({
   return (
     <form
       noValidate
-      onSubmit={onSubmit}
+      onSubmit={(event) => void onSubmit(event)}
       className="flex max-w-2xl flex-col gap-5"
       aria-label={person ? 'Editar persona' : 'Invitar persona'}
     >
@@ -94,6 +102,8 @@ export function PersonForm({
           label="Correo"
           type="email"
           autoComplete="email"
+          hint={isAdmin ? 'Es el correo con el que entras en aTempo.' : ''}
+          disabled={isAdmin}
           value={fields.email}
           onChange={(value) => change('email', value)}
         />
@@ -141,8 +151,8 @@ export function PersonForm({
       )}
       <FormError message={error} />
       <div className="flex flex-wrap gap-3">
-        <button className="btn btn-primary" type="submit">
-          {person ? 'Guardar cambios' : 'Preparar invitación'}
+        <button className="btn btn-primary" type="submit" disabled={isSaving}>
+          {isSaving ? 'Guardando…' : person ? 'Guardar cambios' : 'Preparar invitación'}
         </button>
         <button className="btn btn-ghost" type="button" onClick={onCancel}>
           Cancelar
@@ -159,6 +169,7 @@ function TextField({
   type = 'text',
   autoComplete,
   autoFocus = false,
+  disabled = false,
   value,
   onChange
 }: {
@@ -168,6 +179,7 @@ function TextField({
   type?: 'text' | 'email' | 'date' | 'tel'
   autoComplete: string
   autoFocus?: boolean
+  disabled?: boolean
   value: string
   onChange: (value: string) => void
 }): React.JSX.Element {
@@ -180,6 +192,7 @@ function TextField({
         className="input w-full"
         type={type}
         autoComplete={autoComplete}
+        disabled={disabled}
         value={value}
         aria-describedby={hint ? `${id}-hint` : undefined}
         onChange={(event) => onChange(event.target.value)}

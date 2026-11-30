@@ -1,3 +1,4 @@
+import { ValidationError } from '@atempo/errors'
 import { retrieveCourseById } from '../src/courses/retrieve-course-by-id'
 import { retrieveAllCourses } from '../src/courses/retrieve-all-courses'
 import { retrieveOrganizationById } from '../src/organizations/retrieve-organization-by-id'
@@ -5,10 +6,13 @@ import { retrieveAllOrganizations } from '../src/organizations/retrieve-all-orga
 import { retrievePersonById } from '../src/people/retrieve-person-by-id'
 import { retrieveAllPersons } from '../src/people/retrieve-all-persons'
 import { retrieveAllRoles } from '../src/roles/retrieve-all-roles'
+import { retrieveAllPersonRoles } from '../src/roles/retrieve-all-person-roles'
+import { retrieveAllPersonCourses } from '../src/enrollment/retrieve-all-person-courses'
 import {
   COURSE_ID,
   emptyResult,
   mockDriver,
+  OTHER_ID,
   ORG_ID,
   PERSON_ID,
   resetDriver,
@@ -16,6 +20,8 @@ import {
   validCourse,
   validOrganization,
   validPerson,
+  validPersonCourse,
+  validPersonRole,
 } from './helpers'
 
 describe('lecturas', () => {
@@ -121,6 +127,137 @@ describe('lecturas', () => {
     })
     await expect(retrieveAllRoles()).resolves.toEqual({
       roles: [{ name: 'student' }],
+    })
+  })
+
+  it('lists every person_role row without filter', async () => {
+    const rows = [
+      { person_id: PERSON_ID, role: 'teacher' },
+      { person_id: OTHER_ID, role: 'student' },
+    ]
+    const calls = mockDriver(async (sql) => {
+      if (sql.includes('FROM person_role')) {
+        return rowsResult(rows)
+      }
+      if (sql.includes('FROM person_course')) {
+        return emptyResult()
+      }
+      if (sql.includes('FROM person')) {
+        throw new Error('la lectura de person_role no debe leer person')
+      }
+      return emptyResult()
+    })
+
+    await expect(retrieveAllPersonRoles()).resolves.toEqual({
+      personRoles: rows,
+    })
+    expect(calls).toHaveLength(1)
+    expect(calls[0].sql).toContain('FROM person_role')
+    expect(calls[0].sql).not.toContain('WHERE')
+    expect(calls[0].params).toEqual([])
+  })
+
+  it('lists every person_course row without filter', async () => {
+    const rows = [
+      { person_id: PERSON_ID, course_id: COURSE_ID },
+      { person_id: OTHER_ID, course_id: COURSE_ID },
+    ]
+    const calls = mockDriver(async (sql) => {
+      if (sql.includes('FROM person_role')) {
+        return emptyResult()
+      }
+      if (sql.includes('FROM person_course')) {
+        return rowsResult(rows)
+      }
+      if (sql.includes('FROM person')) {
+        throw new Error('la lectura de person_course no debe leer person')
+      }
+      return emptyResult()
+    })
+
+    await expect(retrieveAllPersonCourses()).resolves.toEqual({
+      personCourses: rows,
+    })
+    expect(calls).toHaveLength(1)
+    expect(calls[0].sql).toContain('FROM person_course')
+    expect(calls[0].sql).not.toContain('WHERE')
+    expect(calls[0].params).toEqual([])
+  })
+
+  it('returns empty lists when the junction tables have no rows', async () => {
+    mockDriver(async () => emptyResult())
+
+    await expect(retrieveAllPersonRoles()).resolves.toEqual({
+      personRoles: [],
+    })
+    await expect(retrieveAllPersonCourses()).resolves.toEqual({
+      personCourses: [],
+    })
+  })
+
+  it('lowercases the uuids of person_role and person_course rows', async () => {
+    mockDriver(async (sql) => {
+      if (sql.includes('FROM person_role')) {
+        return rowsResult([
+          { person_id: PERSON_ID.toUpperCase(), role: 'teacher' },
+        ])
+      }
+      if (sql.includes('FROM person_course')) {
+        return rowsResult([
+          {
+            person_id: PERSON_ID.toUpperCase(),
+            course_id: COURSE_ID.toUpperCase(),
+          },
+        ])
+      }
+      return emptyResult()
+    })
+
+    await expect(retrieveAllPersonRoles()).resolves.toEqual({
+      personRoles: [validPersonRole],
+    })
+    await expect(retrieveAllPersonCourses()).resolves.toEqual({
+      personCourses: [validPersonCourse],
+    })
+  })
+
+  it('rejects a person_role row whose person_id is not a uuid', async () => {
+    mockDriver(async (sql) => {
+      if (sql.includes('FROM person_role')) {
+        return rowsResult([
+          validPersonRole,
+          { person_id: 'no-es-uuid', role: 'student' },
+        ])
+      }
+      return emptyResult()
+    })
+
+    await expect(retrieveAllPersonRoles()).rejects.toBeInstanceOf(
+      ValidationError,
+    )
+    await expect(retrieveAllPersonRoles()).rejects.toMatchObject({
+      id: 'person_role.person_id.uuid',
+      kind: 'VALIDATION',
+    })
+  })
+
+  it('rejects a person_course row whose course_id is not a uuid', async () => {
+    mockDriver(async (sql) => {
+      if (sql.includes('FROM person_course')) {
+        return rowsResult([
+          validPersonCourse,
+          { person_id: PERSON_ID, course_id: 'no-es-uuid' },
+        ])
+      }
+      return emptyResult()
+    })
+
+    await expect(retrieveAllPersonCourses()).rejects.toBeInstanceOf(
+      ValidationError,
+    )
+    await expect(retrieveAllPersonCourses()).rejects.toMatchObject({
+      id: 'person_course.course_id.uuid',
+      kind: 'VALIDATION',
     })
   })
 })
