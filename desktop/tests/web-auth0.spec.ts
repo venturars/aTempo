@@ -237,6 +237,22 @@ test.describe('class QR check-in through the router', () => {
     })
   }
 
+  // Las capturas se hacen en macOS, como las de Electron: en Linux cambian las fuentes.
+  test('matches the not enrolled screen at 390 px', async ({ page }) => {
+    test.skip(process.platform !== 'darwin', 'Las capturas de referencia son de macOS.')
+    await page.setViewportSize({ width: 390, height: 844 })
+    await mockCheckIns(page.context(), () => checkInError(404, 'STUDENT_NOT_ENROLLED'))
+    await page.goto(qr)
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'No estás en esta clase' })
+    ).toBeVisible()
+    await page.evaluate(() => document.fonts.ready)
+    await expect(page).toHaveScreenshot('web-check-in-not-enrolled-390.png', {
+      animations: 'disabled',
+      fullPage: true
+    })
+  })
+
   test('a typed code goes to the server and its error stays on the scan screen', async ({
     page
   }) => {
