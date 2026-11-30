@@ -4,7 +4,7 @@ import { pageSize } from '../shared/pageSize'
 import { useAdminStore, type Person } from './adminStore'
 import { PersonForm } from './PersonForm'
 import { DeleteConfirmation } from './DeleteConfirmation'
-import { PageHeading, PersonState, personRole } from './adminUi'
+import { PageHeading, PersonState, pageRange, personRole } from './adminUi'
 
 export function PeopleScreen(): React.JSX.Element {
   const people = useAdminStore((state) => state.people)
@@ -74,28 +74,30 @@ export function PeopleScreen(): React.JSX.Element {
           {notice}
         </p>
       ) : null}
-      {creating || editing ? null : (
-        <PeopleTable
-          people={members}
-          currentPersonId={currentPersonId}
-          onEdit={(person) => {
-            setCreating(false)
-            setEditing(person)
-            setNotice('')
-          }}
-          onDelete={setDeleting}
-        />
-      )}
+      {/* Oculta y no desmontada: así conserva la página en la que estabas al editar o invitar. */}
+      <PeopleTable
+        hidden={creating || editing !== null}
+        people={members}
+        currentPersonId={currentPersonId}
+        onEdit={(person) => {
+          setCreating(false)
+          setEditing(person)
+          setNotice('')
+        }}
+        onDelete={setDeleting}
+      />
     </>
   )
 }
 
 export function PeopleTable({
+  hidden = false,
   people,
   currentPersonId,
   onEdit,
   onDelete
 }: {
+  hidden?: boolean
   people: Person[]
   currentPersonId: string | null
   onEdit: (person: Person) => void
@@ -103,67 +105,69 @@ export function PeopleTable({
 }): React.JSX.Element {
   const pages = usePagination(people, pageSize)
   return (
-    <div className="panel-card min-w-0 overflow-x-auto rounded-box">
-      <table className="table panel-table">
-        <caption className="sr-only">Personas de la organización</caption>
-        <thead>
-          <tr>
-            <th>Nombre</th>
-            <th>Documento</th>
-            <th>Correo</th>
-            <th>Rol</th>
-            <th>Estado</th>
-            <th>
-              <span className="sr-only">Acciones</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {pages.items.map((person) => (
-            <tr key={person.id}>
-              <td>
-                <span className="font-medium">{person.name}</span>
-                {person.id === currentPersonId ? (
-                  <span className="mt-1 block max-w-40 whitespace-normal text-xs text-base-content/60">
-                    No puedes eliminar tu propia cuenta.
-                  </span>
-                ) : null}
-              </td>
-              <td>{person.identificationDocument}</td>
-              <td>{person.email}</td>
-              <td>{personRole(person)}</td>
-              <td>
-                <PersonState person={person} />
-              </td>
-              <td>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    aria-label={`Editar ${person.name}`}
-                    onClick={() => onEdit(person)}
-                  >
-                    Editar
-                  </button>
-                  {person.id !== currentPersonId ? (
+    <div className="panel-card min-w-0 overflow-hidden rounded-box" hidden={hidden}>
+      <div className="overflow-x-auto">
+        <table className="table panel-table">
+          <caption className="sr-only">Personas de la organización</caption>
+          <thead>
+            <tr>
+              <th>Nombre</th>
+              <th>Documento</th>
+              <th>Correo</th>
+              <th>Rol</th>
+              <th>Estado</th>
+              <th>
+                <span className="sr-only">Acciones</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {pages.items.map((person) => (
+              <tr key={person.id}>
+                <td>
+                  <span className="font-medium">{person.name}</span>
+                  {person.id === currentPersonId ? (
+                    <span className="mt-1 block max-w-40 whitespace-normal text-xs text-base-content/60">
+                      No puedes eliminar tu propia cuenta.
+                    </span>
+                  ) : null}
+                </td>
+                <td>{person.identificationDocument}</td>
+                <td>{person.email}</td>
+                <td>{personRole(person)}</td>
+                <td>
+                  <PersonState person={person} />
+                </td>
+                <td>
+                  <div className="flex gap-2">
                     <button
                       type="button"
-                      className="btn btn-ghost btn-sm text-error"
-                      aria-label={`Eliminar ${person.name}`}
-                      onClick={() => onDelete(person)}
+                      className="btn btn-ghost btn-sm"
+                      aria-label={`Editar ${person.name}`}
+                      onClick={() => onEdit(person)}
                     >
-                      Eliminar
+                      Editar
                     </button>
-                  ) : null}
-                </div>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+                    {person.id !== currentPersonId ? (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm text-error"
+                        aria-label={`Eliminar ${person.name}`}
+                        onClick={() => onDelete(person)}
+                      >
+                        Eliminar
+                      </button>
+                    ) : null}
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       <ListPages
         pages={pages}
-        range={`${pages.from}–${pages.to} de ${pages.total} personas`}
+        range={pageRange(pages, 'personas')}
         labels={{ navigation: 'Páginas de personas' }}
         className="border-t border-base-content/4 px-5 py-3"
       />

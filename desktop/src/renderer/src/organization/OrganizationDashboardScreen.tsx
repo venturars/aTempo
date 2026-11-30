@@ -249,43 +249,45 @@ export function CourseOverview({ model }: { model: OrganizationDashboard }): Rea
         {model.courses.length === 0 ? (
           <p className="py-6 text-sm text-base-content/70">{t('organization.courses.empty')}</p>
         ) : (
-          <div className="min-w-0 overflow-x-auto">
-            <table className="table w-full">
-              <caption className="sr-only">{t('organization.courses.caption')}</caption>
-              <thead>
-                <tr>
-                  <th scope="col">{t('organization.courses.columns.course')}</th>
-                  <th scope="col">{t('organization.courses.columns.absences')}</th>
-                  <th scope="col">{t('organization.courses.columns.delays')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {pages.items.map((course) => (
-                  <tr key={course.id}>
-                    <th scope="row" className="min-w-36 py-4 font-normal normal-case">
-                      <span className="block text-sm font-medium">{course.name}</span>
-                      <span className="mt-1 block text-meta text-base-content/60">
-                        {course.teacher}
-                      </span>
-                      {course.provisional ? (
-                        <span className="mt-2 block text-meta font-normal text-warning">
-                          {t('organization.pendingConfirmation')}
-                        </span>
-                      ) : null}
-                    </th>
-                    <td>
-                      <MetricValue metric={course.absences} />
-                      <span className="mt-1 block whitespace-nowrap text-meta text-base-content/60">
-                        {t('organization.courses.justified', { count: course.justifiedAbsences })}
-                      </span>
-                    </td>
-                    <td>
-                      <MetricValue metric={course.delays} />
-                    </td>
+          <div className="min-w-0">
+            <div className="overflow-x-auto">
+              <table className="table w-full">
+                <caption className="sr-only">{t('organization.courses.caption')}</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">{t('organization.courses.columns.course')}</th>
+                    <th scope="col">{t('organization.courses.columns.absences')}</th>
+                    <th scope="col">{t('organization.courses.columns.delays')}</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {pages.items.map((course) => (
+                    <tr key={course.id}>
+                      <th scope="row" className="min-w-36 py-4 font-normal normal-case">
+                        <span className="block text-sm font-medium">{course.name}</span>
+                        <span className="mt-1 block text-meta text-base-content/60">
+                          {course.teacher}
+                        </span>
+                        {course.provisional ? (
+                          <span className="mt-2 block text-meta font-normal text-warning">
+                            {t('organization.pendingConfirmation')}
+                          </span>
+                        ) : null}
+                      </th>
+                      <td>
+                        <MetricValue metric={course.absences} />
+                        <span className="mt-1 block whitespace-nowrap text-meta text-base-content/60">
+                          {t('organization.courses.justified', { count: course.justifiedAbsences })}
+                        </span>
+                      </td>
+                      <td>
+                        <MetricValue metric={course.delays} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
             <PagedListFooter
               pages={pages}
               range="organization.courses.range"

@@ -6,7 +6,7 @@ import { useAdminStore, type ClassSession, type Person } from './adminStore'
 import { CourseForm } from './CourseForm'
 import { SessionForm } from './SessionForm'
 import { DeleteConfirmation } from './DeleteConfirmation'
-import { PageHeading, PersonState, formatDate } from './adminUi'
+import { PageHeading, PersonState, formatDate, pageRange } from './adminUi'
 
 export function CourseDetails({
   courseId,
@@ -113,11 +113,7 @@ export function CourseDetails({
         {courseSessions.length === 0 ? (
           <p className="text-base-content/60">Todavía no hay sesiones programadas.</p>
         ) : (
-          <CourseSessionsTable
-            courseId={course.id}
-            sessions={courseSessions}
-            readOnly={readOnly}
-          />
+          <CourseSessionsTable courseId={course.id} sessions={courseSessions} readOnly={readOnly} />
         )}
       </section>
       <section className="flex min-w-0 flex-col gap-4">
@@ -143,54 +139,56 @@ export function CourseSessionsTable({
 }): React.JSX.Element {
   const pages = usePagination(sessions, pageSize)
   return (
-    <div className="panel-card min-w-0 overflow-x-auto rounded-box">
-      <table className="table panel-table">
-        <caption className="sr-only">Sesiones del curso</caption>
-        <thead>
-          <tr>
-            <th>Fecha</th>
-            <th>Horario</th>
-            <th>Aula</th>
-            <th>Estado</th>
-          </tr>
-        </thead>
-        <tbody>
-          {pages.items.map((session) => (
-            <tr key={session.id}>
-              <td className="font-medium">
-                {readOnly ? (
-                  <Link
-                    className="link link-hover"
-                    to="/admin/my-classes/$courseId/$sessionId"
-                    params={{
-                      courseId,
-                      sessionId: session.id
-                    }}
-                  >
-                    {formatDate(session.date)}
-                  </Link>
-                ) : (
-                  <Link
-                    className="link link-hover"
-                    to="/admin/sessions/$sessionId"
-                    params={{ sessionId: session.id }}
-                  >
-                    {formatDate(session.date)}
-                  </Link>
-                )}
-              </td>
-              <td>
-                {session.startsAt}–{session.endsAt}
-              </td>
-              <td>{session.room}</td>
-              <td>Programada</td>
+    <div className="panel-card min-w-0 overflow-hidden rounded-box">
+      <div className="overflow-x-auto">
+        <table className="table panel-table">
+          <caption className="sr-only">Sesiones del curso</caption>
+          <thead>
+            <tr>
+              <th>Fecha</th>
+              <th>Horario</th>
+              <th>Aula</th>
+              <th>Estado</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {pages.items.map((session) => (
+              <tr key={session.id}>
+                <td className="font-medium">
+                  {readOnly ? (
+                    <Link
+                      className="link link-hover"
+                      to="/admin/my-classes/$courseId/$sessionId"
+                      params={{
+                        courseId,
+                        sessionId: session.id
+                      }}
+                    >
+                      {formatDate(session.date)}
+                    </Link>
+                  ) : (
+                    <Link
+                      className="link link-hover"
+                      to="/admin/sessions/$sessionId"
+                      params={{ sessionId: session.id }}
+                    >
+                      {formatDate(session.date)}
+                    </Link>
+                  )}
+                </td>
+                <td>
+                  {session.startsAt}–{session.endsAt}
+                </td>
+                <td>{session.room}</td>
+                <td>Programada</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       <ListPages
         pages={pages}
-        range={`${pages.from}–${pages.to} de ${pages.total} sesiones`}
+        range={pageRange(pages, 'sesiones')}
         labels={{ navigation: 'Páginas de sesiones' }}
         className="border-t border-base-content/4 px-5 py-3"
       />
@@ -212,7 +210,7 @@ export function EnrolledStudents({ students }: { students: Person[] }): React.JS
       </ul>
       <ListPages
         pages={pages}
-        range={`${pages.from}–${pages.to} de ${pages.total} alumnos`}
+        range={pageRange(pages, 'alumnos')}
         labels={{ navigation: 'Páginas de alumnos matriculados' }}
         className="border-t border-base-content/4 pt-3"
       />

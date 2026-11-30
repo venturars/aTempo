@@ -3,7 +3,7 @@ import { Link } from '@tanstack/react-router'
 import { ListPages, usePagination } from 'atempo-ui'
 import { pageSize } from '../shared/pageSize'
 import { useAdminStore, type Course, type Person } from './adminStore'
-import { PageHeading } from './adminUi'
+import { PageHeading, pageRange } from './adminUi'
 import { CourseForm } from './CourseForm'
 
 export function CoursesScreen({ mine = false }: { mine?: boolean }): React.JSX.Element {
@@ -58,32 +58,36 @@ export function CoursesTable({
 }): React.JSX.Element {
   const pages = usePagination(courses, pageSize)
   return (
-    <div className="panel-card min-w-0 overflow-x-auto rounded-box">
-      <table className="table panel-table">
-        <caption className="sr-only">{mine ? 'Mis cursos' : 'Cursos de la organización'}</caption>
-        <thead>
-          <tr>
-            <th>Curso</th>
-            <th>Profesor</th>
-            <th>Alumnos</th>
-          </tr>
-        </thead>
-        <tbody>
-          {pages.items.map((course) => (
-            <tr key={course.id}>
-              <td className="font-medium">
-                <CourseLink course={course} mine={mine} />
-              </td>
-              <td>{people.find((person) => person.id === course.teacherId)?.name}</td>
-              <td>{course.studentIds.length}</td>
+    <div className="panel-card min-w-0 overflow-hidden rounded-box">
+      <div className="overflow-x-auto">
+        <table className="table panel-table">
+          <caption className="sr-only">{mine ? 'Mis cursos' : 'Cursos de la organización'}</caption>
+          <thead>
+            <tr>
+              <th>Curso</th>
+              <th>Profesor</th>
+              <th>Alumnos</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {pages.items.map((course) => (
+              <tr key={course.id}>
+                <td className="font-medium">
+                  <CourseLink course={course} mine={mine} />
+                </td>
+                <td>{people.find((person) => person.id === course.teacherId)?.name}</td>
+                <td>{course.studentIds.length}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       <ListPages
         pages={pages}
-        range={`${pages.from}–${pages.to} de ${pages.total} cursos`}
-        labels={{ navigation: mine ? 'Páginas de mis cursos' : 'Páginas de cursos' }}
+        range={pageRange(pages, 'cursos')}
+        labels={{
+          navigation: mine ? 'Páginas de mis cursos' : 'Páginas de cursos'
+        }}
         className="border-t border-base-content/4 px-5 py-3"
       />
     </div>

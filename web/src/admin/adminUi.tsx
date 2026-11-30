@@ -1,3 +1,4 @@
+import type { PaginationState } from 'atempo-ui'
 import type { Person } from './adminStore'
 
 export function personRole(person: Person): string {
@@ -48,4 +49,9 @@ export function formatDate(date: string): string {
     dateStyle: 'long',
     timeZone: 'UTC'
   }).format(new Date(`${date}T12:00:00Z`))
+}
+
+export function pageRange(pages: PaginationState<unknown>, items: string): string {
+  const number = new Intl.NumberFormat('es')
+  return `${number.format(pages.from)}–${number.format(pages.to)} de ${number.format(pages.total)} ${items}`
 }
