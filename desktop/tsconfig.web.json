@@ -38,6 +38,8 @@
   },
   "exclude": [
     "../web/src/admin/AdminLayout.tsx",
-    "../web/src/admin/AdminEntry.tsx"
+    "../web/src/admin/AdminEntry.tsx",
+    "../web/src/admin/SignUpForm.tsx",
+    "../web/src/admin/signUpStore.ts"
   ]
 }
