@@ -11,11 +11,12 @@ import {
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common'
-import type { Sdk } from 'atempo-sdk'
+import type { Person, Sdk } from 'atempo-sdk'
 import { ATEMPO_SDK } from '../shared/atempo-sdk.token'
 import { LoginResponseDto } from './login-response.dto'
 import { LogoutResponseDto } from './logout-response.dto'
 import { MeResponseDto } from './me-response.dto'
+import { toPersonJson } from '../person/person-response.dto'
 import { RefreshResponseDto } from './refresh-response.dto'
 import { RegisterResponseDto } from './register-response.dto'
 
@@ -378,9 +379,12 @@ export class AuthService {
       throw this.invalidToken()
     }
 
-    await this.runAfterAuth(payload.email)
+    const person = await this.runAfterAuth(payload.email)
 
-    return { email: normalizeAuthEmail(payload.email) }
+    return {
+      email: normalizeAuthEmail(payload.email),
+      person: person === null ? null : toPersonJson(person),
+    }
   }
 
   private getAuth0Config(): {
@@ -460,9 +464,9 @@ export class AuthService {
 
   // Login y register validan @IsEmail; GET /auth/me exige email no vacío en el JWT.
   // VALIDATION de afterAuth no llega por HTTP; se mapea a 400 por si la SDK lo devuelve.
-  private async runAfterAuth(email: string): Promise<void> {
+  private async runAfterAuth(email: string): Promise<Person | null> {
     const result = await this.sdk.afterAuth({ email })
-    if (result.ok) return
+    if (result.ok) return result.value.person
 
     if (result.error.code === 'VALIDATION') {
       throw new BadRequestException({ code: 'VALIDATION' })
@@ -476,6 +480,8 @@ export class AuthService {
         code: 'POSTGRES_API_UNAVAILABLE',
       })
     }
+
+    return null
   }
 
   private invalidToken(): UnauthorizedException {

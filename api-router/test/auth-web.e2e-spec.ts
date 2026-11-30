@@ -135,7 +135,7 @@ describe('Web authentication cookies (e2e)', () => {
         .set('Origin', 'http://localhost:5191')
         .send({ email, password: 'test-password' })
         .expect(200)
-        .expect({ email, profile })
+        .expect({ email, profile, person: null })
 
       const setCookie = String(response.headers['set-cookie'])
       expect(setCookie).toMatch(/atempo_access=/)
@@ -237,6 +237,7 @@ describe('Web authentication cookies (e2e)', () => {
     await agent.get('/auth/me').expect(200).expect({
       email: 'profesor@atempo.test',
       profile: 'admin',
+      person: null,
     })
   })
 
@@ -295,6 +296,7 @@ describe('Web authentication cookies (e2e)', () => {
     await agent.get('/auth/me').expect(200).expect({
       email: 'ada.lopez@clase.test',
       profile: 'student',
+      person: null,
     })
   })
 
@@ -351,6 +353,7 @@ describe('Web authentication cookies (e2e)', () => {
       .expect({
         email: 'profesor@atempo.test',
         profile: 'admin',
+        person: null,
       })
 
     const revokeCall = fetchMock.mock.calls.find(([url]) =>
@@ -385,6 +388,7 @@ describe('Web authentication cookies (e2e)', () => {
     await agent.get('/auth/me').expect(200).expect({
       email: 'ada.lopez@clase.test',
       profile: 'student',
+      person: null,
     })
   })
 

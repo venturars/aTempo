@@ -215,10 +215,13 @@ export class AuthController {
       return this.authService.getAuthenticatedUser(authorization)
     }
     response.setHeader('Cache-Control', 'no-store')
-    await this.authService.getAuthenticatedUser(`Bearer ${accessToken}`)
+    const user = await this.authService.getAuthenticatedUser(
+      `Bearer ${accessToken}`,
+    )
     return {
       email: identity.email,
       profile: identity.profile,
+      person: user.person,
     }
   }
 

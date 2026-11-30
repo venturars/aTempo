@@ -1,6 +1,7 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common'
 import { AuthService } from './auth.service'
 import { LoginResponseDto } from './login-response.dto'
+import { MeResponseDto } from './me-response.dto'
 import { WebSessionDto } from './web-session.dto'
 
 type WebProfile = WebSessionDto['profile']
@@ -27,8 +28,11 @@ export class WebSessionService {
       throw this.invalidCredentials()
     }
 
+    let user: MeResponseDto
     try {
-      await this.authService.getAuthenticatedUser(`Bearer ${tokens.accessToken}`)
+      user = await this.authService.getAuthenticatedUser(
+        `Bearer ${tokens.accessToken}`,
+      )
     } catch (error) {
       await this.revoke(tokens.refreshToken)
       throw error
@@ -36,7 +40,7 @@ export class WebSessionService {
 
     return {
       tokens,
-      user: { email, profile },
+      user: { email, profile, person: user.person },
     }
   }
 

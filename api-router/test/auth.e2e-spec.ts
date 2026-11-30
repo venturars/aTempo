@@ -280,10 +280,10 @@ describe('Authentication (e2e)', () => {
       .get('/auth/me')
       .set('Authorization', `Bearer ${token}`)
       .expect(200)
-      .expect({ email: 'profesor@atempo.test' })
+      .expect({ email: 'profesor@atempo.test', person: null })
       .expect(({ body }) => {
         expect(body).not.toHaveProperty('sub')
-        expect(Object.keys(body as object).sort()).toEqual(['email'])
+        expect(Object.keys(body as object).sort()).toEqual(['email', 'person'])
       })
   })
 
@@ -303,7 +303,7 @@ describe('Authentication (e2e)', () => {
         .get('/auth/me')
         .set('Authorization', `Bearer ${token}`)
         .expect(200)
-        .expect({ email: 'profesor@atempo.test' })
+        .expect({ email: 'profesor@atempo.test', person: null })
 
       expect(afterAuth).toHaveBeenCalledWith({
         email: '  Profesor@ATEMPO.TEST ',
@@ -311,6 +311,56 @@ describe('Authentication (e2e)', () => {
     } finally {
       afterAuth.mockRestore()
     }
+  })
+
+  it('me returns the person of the organization admin', async () => {
+    mockJwks()
+    const created = await app.get<Sdk>(ATEMPO_SDK).createOrganization({
+      name: 'Neoland',
+      taxId: 'B87654321',
+      firstName: 'Ventura',
+      lastName: 'Rodríguez',
+      identificationDocument: '12345678A',
+      email: 'profesor@atempo.test',
+    })
+    if (!created.ok) throw created.error
+    const token = createAccessToken({
+      iss: 'https://tenant.example.test/',
+      aud: auth0Config.AUTH0_AUDIENCE,
+      exp: Math.floor(Date.now() / 1000) + 300,
+      sub: 'auth0|test-user',
+      email: 'profesor@atempo.test',
+    })
+
+    await request(app.getHttpServer())
+      .get('/auth/me')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body.person).toMatchObject({
+          id: created.value.person.id,
+          organization_id: created.value.organization.id,
+          first_name: 'Ventura',
+          roles: ['organization_admin'],
+        })
+      })
+  })
+
+  it('me returns null person when the email is unknown', async () => {
+    mockJwks()
+    const token = createAccessToken({
+      iss: 'https://tenant.example.test/',
+      aud: auth0Config.AUTH0_AUDIENCE,
+      exp: Math.floor(Date.now() / 1000) + 300,
+      sub: 'auth0|test-user',
+      email: 'nadie@atempo.test',
+    })
+
+    await request(app.getHttpServer())
+      .get('/auth/me')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200)
+      .expect({ email: 'nadie@atempo.test', person: null })
   })
 
   it('GET /auth/me rejects a signed token without an email claim', async () => {
