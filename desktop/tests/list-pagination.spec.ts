@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { createElement, type ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { useAdminStore } from '../../web/src/admin/adminStore'
+import { toPerson } from '../../web/src/admin/adminStore'
 import { formatDate } from '../../web/src/admin/adminUi'
 import { CourseSessionsTable, EnrolledStudents } from '../../web/src/admin/CourseDetails'
 import { CoursesTable } from '../../web/src/admin/CoursesScreen'
@@ -34,6 +34,7 @@ import {
   type HistoryEntry,
   type RosterRow
 } from '../src/renderer/src/panel/roster'
+import { FakeAdminServer, localSeed } from './adminApiFake'
 
 const total = 45
 
@@ -81,10 +82,11 @@ const organization = {
   }))
 }
 
-const admin = useAdminStore.getState()
-const adminOrganization = admin.organization.id
-const samplePerson = admin.people.find((person) => person.organizationId === adminOrganization)!
-const sampleCourse = admin.courses.find((course) => course.organizationId === adminOrganization)!
+// El store de administración empieza vacío: los ejemplos salen de la API falsa de las pruebas.
+const adminServer = new FakeAdminServer()
+const adminOrganization = adminServer.organization.id
+const samplePerson = toPerson(adminServer.people[0])
+const sampleCourse = localSeed().courses[0]
 
 const people = ids.map((_, index) => ({
   ...samplePerson,
