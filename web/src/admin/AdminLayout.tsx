@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, Outlet, useNavigate } from '@tanstack/react-router'
 import { applyTheme, readTheme, useSessionStore } from '../session/sessionStore'
 import { LanguagePicker } from '../lang/LanguagePicker'
@@ -24,7 +24,7 @@ export function AdminLayout(): React.JSX.Element {
   const text = useText()
   const lang = useLanguageStore((state) => state.lang)
   const region = useLanguageStore((state) => state.region)
-  const locale = { lang, region }
+  const locale = useMemo(() => ({ lang, region }), [lang, region])
   const t = (key: AdminTextKey): string => adminText(locale, key)
   const logoutError = useSessionStore((state) => state.logoutError)
   const navigate = useNavigate()

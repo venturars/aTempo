@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, Navigate, Outlet, useNavigate } from '@tanstack/react-router'
 import { setAdminApi, useAdminStore } from '@web/admin/adminStore'
 import { adminText, AdminLocaleProvider, type AdminTextKey } from '@web/admin/adminText'
@@ -29,7 +29,7 @@ export function AdminDesktopLayout(): React.JSX.Element {
   const currentPerson = people.find((person) => person.id === currentPersonId)
   const lang = useLanguageStore((state) => state.lang)
   const region = useLanguageStore((state) => state.region)
-  const locale = { lang, region }
+  const locale = useMemo(() => ({ lang, region }), [lang, region])
   const t = (key: AdminTextKey): string => adminText(locale, key)
 
   useEffect(() => {
