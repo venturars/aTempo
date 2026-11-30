@@ -1,21 +1,21 @@
-export type DomainErrorKind =
+export type ErrorKind =
   'VALIDATION' | 'NOT_FOUND' | 'CONFLICT' | 'CONFIGURATION' | 'PERSISTENCE'
 
-export type DomainErrorOptions = {
-  kind: DomainErrorKind
+export type AtempoErrorOptions = {
+  kind: ErrorKind
   id: string
   entity?: string
   field?: string
   cause?: Error
 }
 
-export class DomainError extends Error {
-  readonly kind: DomainErrorKind
+export class AtempoError extends Error {
+  readonly kind: ErrorKind
   readonly id: string
   readonly entity?: string
   readonly field?: string
 
-  constructor(message: string, options: DomainErrorOptions) {
+  constructor(message: string, options: AtempoErrorOptions) {
     super(message, options.cause ? { cause: options.cause } : undefined)
     this.name = new.target.name
     this.kind = options.kind
@@ -25,32 +25,32 @@ export class DomainError extends Error {
   }
 }
 
-export class ValidationError extends DomainError {
-  constructor(message: string, options: Omit<DomainErrorOptions, 'kind'>) {
+export class ValidationError extends AtempoError {
+  constructor(message: string, options: Omit<AtempoErrorOptions, 'kind'>) {
     super(message, { ...options, kind: 'VALIDATION' })
   }
 }
 
-export class NotFoundError extends DomainError {
-  constructor(message: string, options: Omit<DomainErrorOptions, 'kind'>) {
+export class NotFoundError extends AtempoError {
+  constructor(message: string, options: Omit<AtempoErrorOptions, 'kind'>) {
     super(message, { ...options, kind: 'NOT_FOUND' })
   }
 }
 
-export class ConflictError extends DomainError {
-  constructor(message: string, options: Omit<DomainErrorOptions, 'kind'>) {
+export class ConflictError extends AtempoError {
+  constructor(message: string, options: Omit<AtempoErrorOptions, 'kind'>) {
     super(message, { ...options, kind: 'CONFLICT' })
   }
 }
 
-export class ConfigurationError extends DomainError {
-  constructor(message: string, options: Omit<DomainErrorOptions, 'kind'>) {
+export class ConfigurationError extends AtempoError {
+  constructor(message: string, options: Omit<AtempoErrorOptions, 'kind'>) {
     super(message, { ...options, kind: 'CONFIGURATION' })
   }
 }
 
-export class PersistenceError extends DomainError {
-  constructor(message: string, options: Omit<DomainErrorOptions, 'kind'>) {
+export class PersistenceError extends AtempoError {
+  constructor(message: string, options: Omit<AtempoErrorOptions, 'kind'>) {
     super(message, { ...options, kind: 'PERSISTENCE' })
   }
 }

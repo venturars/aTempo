@@ -3,7 +3,8 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { useAdminStore } from './adminStore'
 import { SessionForm } from './SessionForm'
 import { DeleteConfirmation } from './DeleteConfirmation'
-import { PageHeading, PersonState, formatDate } from './adminUi'
+import { useAdminDate, useAdminText } from './adminText'
+import { PageHeading, PersonState } from './adminUi'
 
 export function SessionDetails({
   sessionId,
@@ -19,6 +20,8 @@ export function SessionDetails({
   const [editing, setEditing] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const navigate = useNavigate()
+  const t = useAdminText()
+  const formatDate = useAdminDate()
   const session = sessions.find(
     (item) => item.id === sessionId && item.organizationId === organization.id
   )
@@ -32,12 +35,9 @@ export function SessionDetails({
   ) {
     return (
       <>
-        <PageHeading
-          title="Sesión no disponible"
-          description="No se ha encontrado esta sesión en tu vista actual."
-        />
+        <PageHeading title={t('session.unavailable')} description={t('session.unavailableText')} />
         <Link className="link w-fit" to={readOnly ? '/admin/my-classes' : '/admin/courses'}>
-          Volver a cursos
+          {t('common.backToCourses')}
         </Link>
       </>
     )
@@ -57,7 +57,7 @@ export function SessionDetails({
           to="/admin/my-classes/$courseId"
           params={{ courseId: course.id }}
         >
-          Volver al curso
+          {t('common.backToCourse')}
         </Link>
       ) : (
         <Link
@@ -65,7 +65,7 @@ export function SessionDetails({
           to="/admin/courses/$courseId"
           params={{ courseId: course.id }}
         >
-          Volver al curso
+          {t('common.backToCourse')}
         </Link>
       )}
       <PageHeading
@@ -75,14 +75,14 @@ export function SessionDetails({
         {!readOnly && !editing ? (
           <div className="flex flex-wrap gap-2">
             <button className="btn" type="button" onClick={() => setEditing(true)}>
-              Editar sesión
+              {t('session.edit')}
             </button>
             <button
               className="btn btn-ghost text-error"
               type="button"
               onClick={() => setDeleting(true)}
             >
-              Eliminar sesión
+              {t('session.delete')}
             </button>
           </div>
         ) : null}
@@ -98,8 +98,12 @@ export function SessionDetails({
       ) : null}
       {deleting && !readOnly ? (
         <DeleteConfirmation
-          title="Eliminar sesión"
-          description={`Se eliminará la sesión de «${course.name}» del ${formatDate(session.date)}, ${session.startsAt}–${session.endsAt}. El curso y sus alumnos se conservarán.`}
+          title={t('session.delete')}
+          description={t('session.deleteText', {
+            course: course.name,
+            date: formatDate(session.date),
+            time: `${session.startsAt}–${session.endsAt}`
+          })}
           onConfirm={() => deleteSession(session.id)}
           onCancel={() => setDeleting(false)}
           onDeleted={() => {
@@ -109,40 +113,40 @@ export function SessionDetails({
       ) : null}
       <dl className="flex flex-wrap gap-x-12 gap-y-5">
         <div>
-          <dt className="text-sm text-base-content/60">Profesor</dt>
+          <dt className="text-sm text-base-content/60">{t('common.teacher')}</dt>
           <dd className="mt-1">
-            {teacher?.name}
-            {teacher?.state === 'invited' ? ' · Invitación pendiente' : ''}
+            {teacher?.state === 'invited'
+              ? t('common.withPendingInvitation', { name: teacher.name })
+              : teacher?.name}
           </dd>
         </div>
         <div>
-          <dt className="text-sm text-base-content/60">Aula</dt>
+          <dt className="text-sm text-base-content/60">{t('common.room')}</dt>
           <dd className="mt-1">{session.room}</dd>
         </div>
         <div>
-          <dt className="text-sm text-base-content/60">Estado</dt>
-          <dd className="mt-1">Programada</dd>
+          <dt className="text-sm text-base-content/60">{t('common.state')}</dt>
+          <dd className="mt-1">{t('common.scheduled')}</dd>
         </div>
       </dl>
       <section className="flex min-w-0 flex-col gap-4">
         <div>
-          <h2 className="text-lg font-semibold">Listado de alumnos · {students.length}</h2>
-          <p className="mt-2 text-base-content/60">
-            El grupo está preparado. La asistencia se registrará al abrir la lista desde el panel
-            del profesor.
-          </p>
+          <h2 className="text-lg font-semibold">
+            {t('session.roster', { count: students.length })}
+          </h2>
+          <p className="mt-2 text-base-content/60">{t('session.rosterText')}</p>
         </div>
         {students.length === 0 ? (
-          <p className="text-base-content/60">Este curso todavía no tiene alumnos matriculados.</p>
+          <p className="text-base-content/60">{t('session.noStudents')}</p>
         ) : (
           <div className="panel-card min-w-0 overflow-x-auto rounded-box">
             <table className="table panel-table">
-              <caption className="sr-only">Listado de la sesión</caption>
+              <caption className="sr-only">{t('session.rosterCaption')}</caption>
               <thead>
                 <tr>
-                  <th>Alumno</th>
-                  <th>Cuenta</th>
-                  <th>Asistencia</th>
+                  <th>{t('session.student')}</th>
+                  <th>{t('session.account')}</th>
+                  <th>{t('session.attendance')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -152,7 +156,7 @@ export function SessionDetails({
                     <td>
                       <PersonState person={person} />
                     </td>
-                    <td>Pendiente</td>
+                    <td>{t('common.pending')}</td>
                   </tr>
                 ))}
               </tbody>

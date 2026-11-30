@@ -63,6 +63,17 @@ jobs:
             selected+=(api-postgresql)
           fi
 
+          # Un paquete que instala otro con «file:» (web/ y desktop/ usan ui/) se comprueba también cuando cambia ese otro
+          for package in "${all[@]}"; do
+            while IFS= read -r target; do
+              dependency=$(realpath -m --relative-to=. "$package/$target")
+              if printf '%s\n' "${selected[@]}" | grep -qx "$dependency"; then
+                selected+=("$package")
+              fi
+            done < <(grep -so '"file:[^"]*"' "$package/package.json" | sed 's/^"file://; s/"$//')
+          done
+          mapfile -t selected < <(printf '%s\n' "${selected[@]}" | sed '/^$/d' | sort -u)
+
           packages=$(printf '%s\n' "${selected[@]}" | jq -Rc 'select(length > 0)' | jq -sc .)
           echo "packages=$packages" >> "$GITHUB_OUTPUT"
 

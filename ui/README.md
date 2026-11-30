@@ -35,6 +35,7 @@ pnpm copia el paquete al instalar: tras cambiar `ui/`, vuelve a ejecutar `pnpm i
 
 - `Pagination`: `page` (empieza en 1), `pageCount` y `onPageChange`. Opcionales: `siblings` (vecinas de la página actual, 1 por defecto), `size` (`xs`, `sm` o `md`), `labels` (textos del `nav`, anterior, siguiente y cada página) y `className`. Con una página o ninguna no pinta nada.
 - `usePagination(items, pageSize)`: devuelve `page`, `pageCount`, `items` de la página, `from`, `to`, `total` y `setPage`.
+- `ListPages`: debajo de una lista, el rango («1–20 de 45 cursos») a la izquierda y `Pagination` a la derecha. Recibe `pages` (lo que devuelve `usePagination`), `range` (el texto del rango), y opcionalmente `labels` y `className`. Con una página no pinta nada.
 - `pageItems(page, pageCount, siblings)`: los botones de página, con `'gap'` en los huecos.
 
 ## Comprobaciones

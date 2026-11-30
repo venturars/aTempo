@@ -1,4 +1,4 @@
-import { DomainError } from '@atempo/errors'
+import { AtempoError } from '@atempo/errors'
 import {
   ArgumentsHost,
   BadRequestException,
@@ -32,7 +32,7 @@ export class DomainErrorFilter extends BaseExceptionFilter {
 }
 
 function toHttpException(error: unknown): HttpException {
-  if (!(error instanceof DomainError)) {
+  if (!(error instanceof AtempoError)) {
     return new ServiceUnavailableException()
   }
 
@@ -52,7 +52,7 @@ function toHttpException(error: unknown): HttpException {
 // Al log solo van nombres y códigos: el mensaje de un error de PostgreSQL puede
 // llevar datos personales o de conexión.
 function describeFailure(error: unknown): string {
-  if (error instanceof DomainError) {
+  if (error instanceof AtempoError) {
     return `${error.id}, causa: ${describeError(error.cause)}`
   }
   return describeError(error)

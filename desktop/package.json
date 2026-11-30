@@ -16,7 +16,7 @@
     "dev": "electron-vite dev",
     "dev:dashboard": "electron-vite dev -- --dashboard",
     "build": "pnpm run typecheck && electron-vite build",
-    "test:visual": "electron-vite build && playwright test",
+    "test:visual": "electron-vite build && pnpm --dir ../web run build && playwright test",
     "postinstall": "install-electron && electron-builder install-app-deps",
     "build:unpack": "pnpm run build && electron-builder --dir",
     "build:win": "pnpm run build && electron-builder --win",

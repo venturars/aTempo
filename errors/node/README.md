@@ -1,13 +1,13 @@
 # errors
 
-Paquete `@atempo/errors`. Clases de error y una fábrica que construye errores a partir de un catálogo. No conoce aTempo: no tiene labels, reasons ni mensajes propios. Cada paquete que lo usa trae su catálogo.
+Paquete `@atempo/errors`. Clases de error y una fábrica que construye errores a partir de un catálogo. No trae catálogo propio: ni labels, ni reasons, ni mensajes. Cada paquete que lo usa trae su catálogo.
 
 ## Qué exporta
 
-- `DomainError` y sus subclases `ValidationError`, `NotFoundError`, `ConflictError`, `ConfigurationError` y `PersistenceError`. Cada error lleva `kind` e `id`. Los que crea la fábrica llevan también `entity` y, solo si la label tiene punto, `field`.
-- Los tipos `DomainErrorKind` (`VALIDATION`, `NOT_FOUND`, `CONFLICT`, `CONFIGURATION`, `PERSISTENCE`) y `DomainErrorOptions`.
+- `AtempoError` y sus subclases `ValidationError`, `NotFoundError`, `ConflictError`, `ConfigurationError` y `PersistenceError`. Cada error lleva `kind` e `id`. Los que crea la fábrica llevan también `entity` y, solo si la label tiene punto, `field`.
+- Los tipos `ErrorKind` (`VALIDATION`, `NOT_FOUND`, `CONFLICT`, `CONFIGURATION`, `PERSISTENCE`) y `AtempoErrorOptions`.
 - `labelParts(label)`, que parte `person.email` en `{ entity: 'person', field: 'email' }`. Una label sin punto, como `person`, da `{ entity: 'person' }`: `entity` es la label entera y no hay `field`.
-- `createErrorFactory(catalog)`, que recibe `labels`, `reasons` y, opcionalmente, `messages`, y devuelve `{ domainError, fail }`. `domainError(label, reason)` devuelve el error con `id` `label.reason`; `fail(label, reason)` lo lanza. El mensaje sale de `messages[id]` si existe y, si no, de `reasons[reason].message(label)`. Una label o una reason que no está en el catálogo no compila.
+- `createErrorFactory(catalog)`, que recibe `labels`, `reasons` y, opcionalmente, `messages`, y devuelve `{ buildError, fail }`. `buildError(label, reason)` devuelve el error con `id` `label.reason`; `fail(label, reason)` lo lanza. El mensaje sale de `messages[id]` si existe y, si no, de `reasons[reason].message(label)`. Una label o una reason que no está en el catálogo no compila.
 - Los tipos `ErrorCatalog`, `ErrorReason` y `ErrorFactory`.
 
 ```ts

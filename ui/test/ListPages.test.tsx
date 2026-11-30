@@ -1,0 +1,44 @@
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ListPages, type PaginationState } from '../src'
+
+afterEach(cleanup)
+
+function pagesOf(page: number, pageCount: number): PaginationState<unknown> {
+  return {
+    page,
+    pageCount,
+    items: [],
+    from: (page - 1) * 20 + 1,
+    to: Math.min(page * 20, 45),
+    total: 45,
+    setPage: vi.fn()
+  }
+}
+
+describe('ListPages', () => {
+  it('shows the range and the page buttons', () => {
+    render(
+      <ListPages
+        pages={pagesOf(1, 3)}
+        range="1–20 de 45 cursos"
+        labels={{ navigation: 'Páginas de cursos' }}
+      />
+    )
+    expect(screen.getByText('1–20 de 45 cursos')).toBeTruthy()
+    const nav = screen.getByRole('navigation', { name: 'Páginas de cursos' })
+    expect(nav.textContent).toBe('«123»')
+  })
+
+  it('asks for the chosen page', () => {
+    const pages = pagesOf(1, 3)
+    render(<ListPages pages={pages} range="1–20 de 45" />)
+    fireEvent.click(screen.getByRole('button', { name: 'Página 2' }))
+    expect(pages.setPage).toHaveBeenCalledWith(2)
+  })
+
+  it('renders nothing with one page', () => {
+    const { container } = render(<ListPages pages={pagesOf(1, 1)} range="1–20 de 20" />)
+    expect(container.innerHTML).toBe('')
+  })
+})

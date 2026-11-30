@@ -1,27 +1,23 @@
-import { useLanguageStore, type LanguageChoice } from './languageStore'
+import { useLanguageStore } from './languageStore'
 import { languages, messages } from './messages'
 import { useText } from './useText'
 
 export function LanguagePicker({ size = 'sm' }: { size?: 'sm' | 'xs' }): React.JSX.Element {
   const t = useText()
-  const choice = useLanguageStore((state) => state.choice)
+  const lang = useLanguageStore((state) => state.lang)
   const choose = useLanguageStore((state) => state.choose)
-  const options: { value: LanguageChoice; label: string }[] = [
-    { value: 'device', label: t('language.device') },
-    ...languages.map((language) => ({ value: language, label: messages[language].language.name }))
-  ]
   return (
     <div className="join" role="group" aria-label={t('language.title')}>
-      {options.map((option) => (
+      {languages.map((language) => (
         <button
           type="button"
-          key={option.value}
-          lang={option.value === 'device' ? undefined : option.value}
-          aria-pressed={choice === option.value}
-          className={`btn join-item ${size === 'xs' ? 'btn-xs' : 'btn-sm min-w-24'} ${choice === option.value ? 'btn-primary' : ''}`}
-          onClick={() => choose(option.value)}
+          key={language}
+          lang={language}
+          aria-pressed={lang === language}
+          className={`btn join-item ${size === 'xs' ? 'btn-xs' : 'btn-sm min-w-24'} ${lang === language ? 'btn-primary' : ''}`}
+          onClick={() => choose(language)}
         >
-          {option.label}
+          {messages[language].language.name}
         </button>
       ))}
     </div>
