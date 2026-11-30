@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { useAdminStore, type Person } from './adminStore'
+import { useAdminText, type AdminError } from './adminText'
 import { FormError } from './adminUi'
 
 type PersonFields = {
@@ -37,8 +38,9 @@ export function PersonForm({
     person?.roles.includes('teacher') ? 'teacher' : 'student'
   )
   const [teaches, setTeaches] = useState(person?.roles.includes('teacher') ?? false)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<AdminError | ''>('')
   const [isSaving, setIsSaving] = useState(false)
+  const t = useAdminText()
 
   function change(field: keyof PersonFields, value: string): void {
     setFields((current) => ({ ...current, [field]: value }))
@@ -70,46 +72,48 @@ export function PersonForm({
       noValidate
       onSubmit={(event) => void onSubmit(event)}
       className="flex max-w-2xl flex-col gap-5"
-      aria-label={person ? 'Editar persona' : 'Invitar persona'}
+      aria-label={person ? t('personForm.edit') : t('personForm.invite')}
     >
-      <h2 className="text-lg font-semibold">{person ? 'Editar persona' : 'Nueva invitación'}</h2>
+      <h2 className="text-lg font-semibold">
+        {person ? t('personForm.edit') : t('personForm.newInvitation')}
+      </h2>
       <div className="grid gap-5 sm:grid-cols-2">
         <TextField
           autoFocus
           id="person-first-name"
-          label="Nombre"
+          label={t('personForm.firstName')}
           autoComplete="given-name"
           value={fields.firstName}
           onChange={(value) => change('firstName', value)}
         />
         <TextField
           id="person-last-name"
-          label="Apellidos"
+          label={t('personForm.lastName')}
           autoComplete="family-name"
           value={fields.lastName}
           onChange={(value) => change('lastName', value)}
         />
         <TextField
           id="person-document"
-          label="Documento de identidad"
-          hint="DNI, NIE o pasaporte."
+          label={t('personForm.document')}
+          hint={t('personForm.documentHint')}
           autoComplete="off"
           value={fields.identificationDocument}
           onChange={(value) => change('identificationDocument', value)}
         />
         <TextField
           id="person-email"
-          label="Correo"
+          label={t('personForm.email')}
           type="email"
           autoComplete="email"
-          hint={isAdmin ? 'Es el correo con el que entras en aTempo.' : ''}
+          hint={isAdmin ? t('personForm.ownEmailHint') : ''}
           disabled={isAdmin}
           value={fields.email}
           onChange={(value) => change('email', value)}
         />
         <TextField
           id="person-birth-date"
-          label="Fecha de nacimiento (opcional)"
+          label={t('personForm.birthDate')}
           type="date"
           autoComplete="off"
           value={fields.birthDate}
@@ -117,7 +121,7 @@ export function PersonForm({
         />
         <TextField
           id="person-phone"
-          label="Teléfono (opcional)"
+          label={t('personForm.phone')}
           type="tel"
           autoComplete="tel"
           value={fields.phone}
@@ -133,29 +137,33 @@ export function PersonForm({
             checked={teaches}
             onChange={(event) => setTeaches(event.target.checked)}
           />
-          También soy profesor
+          {t('personForm.alsoTeacher')}
         </label>
       ) : (
         <div className="field sm:max-w-xs">
-          <label htmlFor="person-role">Rol</label>
+          <label htmlFor="person-role">{t('personForm.role')}</label>
           <select
             id="person-role"
             className="select w-full"
             value={role}
             onChange={(event) => setRole(event.target.value === 'teacher' ? 'teacher' : 'student')}
           >
-            <option value="student">Alumno</option>
-            <option value="teacher">Profesor</option>
+            <option value="student">{t('roles.student')}</option>
+            <option value="teacher">{t('roles.teacher')}</option>
           </select>
         </div>
       )}
       <FormError message={error} />
       <div className="flex flex-wrap gap-3">
         <button className="btn btn-primary" type="submit" disabled={isSaving}>
-          {isSaving ? 'Guardando…' : person ? 'Guardar cambios' : 'Preparar invitación'}
+          {isSaving
+            ? t('common.saving')
+            : person
+              ? t('common.saveChanges')
+              : t('personForm.prepareInvitation')}
         </button>
         <button className="btn btn-ghost" type="button" onClick={onCancel}>
-          Cancelar
+          {t('common.cancel')}
         </button>
       </div>
     </form>

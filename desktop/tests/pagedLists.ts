@@ -6,7 +6,6 @@ import {
 } from '@tanstack/react-router'
 import { createElement, type ReactElement } from 'react'
 import { toPerson } from '../../web/src/admin/adminStore'
-import { formatDate } from '../../web/src/admin/adminUi'
 import { CourseSessionsTable, EnrolledStudents } from '../../web/src/admin/CourseDetails'
 import { CoursesTable } from '../../web/src/admin/CoursesScreen'
 import { PeopleTable } from '../../web/src/admin/PeopleScreen'
@@ -47,6 +46,13 @@ function dayIds(): string[] {
 }
 
 const ids = dayIds()
+
+// La administración sin proveedor de idioma escribe las fechas como useAdminDate en es-ES.
+function adminDate(date: string): string {
+  return new Intl.DateTimeFormat('es-ES', { dateStyle: 'long', timeZone: 'UTC' }).format(
+    new Date(`${date}T12:00:00Z`)
+  )
+}
 const sampleSession = classSessions[0]
 const sampleRow: RosterRow = (sampleSession.rows ?? [])[0]
 
@@ -85,7 +91,7 @@ const adminOrganization = adminServer.organization.id
 const samplePerson = toPerson(adminServer.people[0])
 const sampleCourse = localSeed().courses[0]
 
-const people = ids.map((_, index) => ({
+export const people = ids.map((_, index) => ({
   ...samplePerson,
   id: `person-${index + 1}`,
   name: `Persona ${index + 1}`,
@@ -216,7 +222,7 @@ export const lists: PagedList[] = [
       ),
     range: '1–20 de 45 sesiones',
     navigation: 'Páginas de sesiones',
-    item: (index) => `>${formatDate(ids[index])}<`
+    item: (index) => `>${adminDate(ids[index])}<`
   },
   {
     name: 'admin-enrolled-students',
