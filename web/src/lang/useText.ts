@@ -40,10 +40,6 @@ export function text(key: TextKey, values: TextValues = {}): string {
   return textIn(lang, region, key, values)
 }
 
-export function spanishText(key: TextKey, values: TextValues = {}): string {
-  return textIn('es', 'es-ES', key, values)
-}
-
 export function useText(): typeof text {
   useLanguageStore((state) => state.region)
   return text

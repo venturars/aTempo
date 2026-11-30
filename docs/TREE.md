@@ -10,17 +10,23 @@ web/
       adminStore.ts      # CRUD mock de organización, personas, cursos y sesiones
       AdminLayout.tsx    # panel Auth0, navegación, tema y salida
       AdminHome.tsx
-      PeopleScreen.tsx
-      CoursesScreen.tsx
-      CourseDetails.tsx  # detalle reutilizado para gestión y Mis clases
+      PeopleScreen.tsx   # PeopleTable va por páginas
+      CoursesScreen.tsx  # CoursesTable va por páginas
+      CourseDetails.tsx  # detalle reutilizado para gestión y Mis clases; sesiones y alumnos por páginas
       SessionDetails.tsx # listado pendiente del curso
       PersonForm.tsx     # creación y edición de personas
       CourseForm.tsx     # creación y edición de cursos
       SessionForm.tsx    # creación y edición de sesiones
       DeleteConfirmation.tsx # confirmación compartida de borrado
       adminUi.tsx
+      adminText.tsx      # textos de la administración: proveedor de idioma, useAdminText y useAdminDate
+      locales/
+        es.json          # textos originales y reserva
+        en.json
     shared/
       ThemeToggle.tsx    # control existente compartido con StudentLayout
+      PagedListFooter.tsx # rango y páginas de una lista, con los textos traducidos
+      pageSize.ts        # 20 elementos por página
     routes/
       admin.tsx
       admin/
@@ -40,7 +46,7 @@ web/
     routeTree.gen.ts     # generado por Vite, no se edita a mano
 ```
 
-Las pruebas focales de admin están en `desktop/tests/admin-store.spec.ts` y `desktop/tests/admin-web.spec.ts`, con `desktop/playwright.admin.config.ts`.
+Las pruebas focales de admin están en `desktop/tests/admin-store.spec.ts` y `desktop/tests/admin-web.spec.ts`, con `desktop/playwright.admin.config.ts`. Esa configuración también ejecuta `desktop/tests/list-pagination.spec.ts`, el marcado de cada lista paginada; sus capturas están en `list-pagination-visual.spec.ts`, dentro de `test:visual`.
 
 # Árbol de almacenes
 
@@ -385,9 +391,11 @@ ui/
     index.ts             # lo que importan las apps
     pagination/
       Pagination.tsx     # nav con join y btn; textos y tamaño por props
+      ListPages.tsx      # rango y Pagination debajo de una lista; nada con una página
       pageItems.ts       # botones de página con huecos; clampPage
       usePagination.ts   # corta una lista en el cliente
   test/
+    ListPages.test.tsx
     Pagination.test.tsx
     pageItems.test.ts
     usePagination.test.tsx
@@ -658,12 +666,14 @@ desktop/
           messages.ts           # textos de cada idioma y tipo TextKey
           useText.ts            # text() y useText(): huecos y plurales
           format.ts             # fechas, horas, números y calendario con Intl
-          LanguagePicker.tsx    # Del dispositivo, Español, English
+          LanguagePicker.tsx    # Español, English; marca el idioma en uso
         locales/
           es.json               # textos en español, el original
           en.json               # textos en inglés
         navigation/
           BackButton.tsx        # volver a la pantalla anterior
+          PagedListFooter.tsx   # rango y páginas de una lista, con los textos traducidos
+          pageSize.ts           # 20 elementos por página
         panel/
           AccountMenu.tsx    # menú de la cuenta con Ajustes, «Cambiar contraseña» y «Cerrar sesión», abajo en la barra lateral
           AttendanceStatus.tsx

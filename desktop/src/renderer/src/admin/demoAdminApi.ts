@@ -75,11 +75,7 @@ function ok<T>(value: T): Promise<ApiResult<T>> {
 }
 
 function notFound<T>(): Promise<ApiResult<T>> {
-  return Promise.resolve({
-    ok: false,
-    error: 'No se encuentra la persona en la organización.',
-    unauthenticated: false
-  })
+  return Promise.resolve({ ok: false, error: 'errors.personMissing', unauthenticated: false })
 }
 
 export const demoAdminApi: AdminApi = {
