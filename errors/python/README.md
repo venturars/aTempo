@@ -1,6 +1,6 @@
 # errors
 
-Paquete `atempo-errors` (se importa como `atempo_errors`). Clases de error y una fábrica que construye errores a partir de un catálogo. No conoce aTempo: no tiene labels, reasons ni mensajes propios. Cada paquete que lo usa trae su catálogo. Es el equivalente en Python de `@atempo/errors`.
+Paquete `atempo-errors` (se importa como `atempo_errors`). Clases de error y una fábrica que construye errores a partir de un catálogo. No trae catálogo propio: ni labels, ni reasons, ni mensajes. Cada paquete que lo usa trae su catálogo. Es el equivalente en Python de `@atempo/errors`.
 
 ## Qué exporta
 

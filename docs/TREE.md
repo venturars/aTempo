@@ -131,7 +131,7 @@ data-access/
       postgres/
         check.ts            # check(): SELECT 1
         columns.ts          # Proyección ISO UTC y YYYY-MM-DD
-        map-error.ts        # 23505/23503 a errores de dominio
+        map-error.ts        # 23505/23503 y P0001 de person_role_student_is_exclusive a errores de aTempo
         pool.ts             # Pool con DATABASE_URL, timeout 3 s, withTransaction
         queries/            # SQL por entidad
           course.ts
@@ -224,7 +224,7 @@ data-access/
         columns.py
         pool.py             # SQLITE_DATABASE_URL, BEGIN y BEGIN IMMEDIATE
         check.py            # check(): SELECT 1
-        map_error.py        # UNIQUE/FK a errores de dominio
+        map_error.py        # UNIQUE/FK a errores de aTempo
         queries/            # SQL por entidad
         executors/          # Ejecutan las queries
         rows/               # session_from_row, attendance_from_row: forma de la fila leída
@@ -256,11 +256,12 @@ errors/
     README.md
     src/
       index.ts
-      errors.ts             # DomainError, subclases por kind y labelParts()
-      fail.ts               # createErrorFactory(catalog): domainError() y fail()
+      errors.ts             # AtempoError, subclases por kind y labelParts()
+      fail.ts               # createErrorFactory(catalog): buildError() y fail()
     test/
       jest.json
       errors.spec.ts
+      structure.spec.ts     # API pública: valores y tipos de src/index.ts
   python/
     pyproject.toml          # atempo-errors, sin dependencias
     uv.lock
