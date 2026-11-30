@@ -1,13 +1,13 @@
 export {
+  AtempoError,
   ConflictError,
   ConfigurationError,
-  DomainError,
   NotFoundError,
   PersistenceError,
   ValidationError,
   labelParts,
-  type DomainErrorKind,
-  type DomainErrorOptions,
+  type AtempoErrorOptions,
+  type ErrorKind,
 } from './errors'
 export {
   createErrorFactory,
