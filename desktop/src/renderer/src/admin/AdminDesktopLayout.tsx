@@ -64,7 +64,7 @@ export function AdminDesktopLayout(): React.JSX.Element {
           </Link>
           <span className="hidden text-sm text-base-content/60 sm:block">{organization.name}</span>
           <div className="ml-auto flex items-center gap-4">
-            <ThemeToggle dark={theme === 'atempo-oscuro'} onToggle={onTheme} />
+            <ThemeToggle dark={theme === 'atempo-oscuro'} label="Tema oscuro" onToggle={onTheme} />
             <button className="btn btn-ghost btn-sm" type="button" onClick={onExit}>
               Cerrar sesión
             </button>

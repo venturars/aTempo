@@ -21,3 +21,6 @@ RETURNING person_id::text AS person_id, course_id::text AS course_id`
 export const PERSON_HAS_COURSES = `SELECT EXISTS (
   SELECT 1 FROM person_course WHERE person_id = $1::uuid
 ) AS has_courses`
+
+export const LIST_PERSON_COURSES = `SELECT person_id::text AS person_id, course_id::text AS course_id
+FROM person_course`

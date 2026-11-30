@@ -895,6 +895,26 @@ test('rejects a wrong password with the same message for any email', async ({ pa
   await expect(page.getByRole('navigation', { name: 'Administración', exact: true })).toHaveCount(0)
 })
 
+test.describe('with an English browser', () => {
+  test.use({ locale: 'en-GB' })
+
+  test('keeps the administration in Spanish', async ({ page }) => {
+    await page.goto('/admin')
+    await expect(page.locator('html')).toHaveAttribute('lang', 'es')
+    await expect(page.getByRole('switch', { name: 'Tema oscuro', exact: true })).toBeVisible()
+    await logInAdmin(page, 'profesor@atempo.test', 'otra-clave')
+    await expect(page.getByRole('alert')).toHaveText(
+      'El correo o la contraseña no son correctos. Revísalos y prueba otra vez.'
+    )
+    await logInAdmin(page)
+    await expect(
+      page.getByRole('navigation', { name: 'Administración', exact: true })
+    ).toBeVisible()
+    await expect(page.locator('html')).toHaveAttribute('lang', 'es')
+    await expect(page.getByRole('switch', { name: 'Tema oscuro', exact: true })).toBeVisible()
+  })
+})
+
 test('admin signup is unavailable while accounts are managed by Auth0', async ({ page }) => {
   await page.goto('/admin')
   await page.getByRole('button', { name: 'Crear cuenta', exact: true }).click()
