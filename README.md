@@ -38,6 +38,7 @@ Desde un arranque nuevo, usa el formulario **Entrar** con una de estas cuentas p
 | --- | --- | --- | --- |
 | Profesor | `profesor@atempo.test` | `Profesor123!` | Hoy, en el panel del profesor |
 | Alumno | `ada.lopez@clase.test` | `clase-2026` | Dashboard de Ada López |
+| Administración | `admin@atempo.test` | `admin-demo` | La misma administración que la web: Personas, Cursos y Mis clases |
 
 La pestaña Hoy usa un cliente de la API con datos simulados. Para depurar otro escenario con Electron aislado, arranca desde la raíz con `pnpm run demo:desktop -- --api-fixture=<nombre>`: `empty` (sin clases hoy), `denied` (sin acceso), `unauthenticated` (sesión caducada: vuelve al login), `network` (las escrituras no llegan), `timeout` (las escrituras no responden en 10 segundos), `server-error` (las escrituras responden 500), `conflict` (la clase se abrió desde otro sitio), `expired-code` (el primer código del QR llega caducado) o `code-unavailable` (las dos primeras peticiones del código fallan).
 
@@ -117,9 +118,9 @@ Abre <http://localhost:5191/> para el alumno o <http://localhost:5191/admin> par
 | `web/` | Web del alumno y demo de administración con Vite y React, en el puerto 5191. |
 | `api-router/` | API REST con NestJS entre los frontends y `atempo-sdk`. Auth0 permanece en `AuthService`; tras login, register y `me` llama a `afterAuth`. |
 | `sdk/` | Paquete `atempo-sdk`: capas shared, dominio, aplicación, infraestructura mock y composición. Expone `afterAuth({ email })`. No es un servicio HTTP. El CRUD HTTP y el GET del Resumen aún no están. |
-| `data-access/` | Acceso a datos de SQLite: `sqlite/` (Python, `atempo-data-access-sqlite`, SQLite de fichaje). No es un servicio HTTP. Ningún servicio lo importa todavía. |
-| `errors/` | `python/` es el paquete local `atempo-errors`: clases de error y fábrica `create_error_factory`. Lo enlaza `data-access/sqlite/` con uv (`[tool.uv.sources]`). No se publica en PyPI. |
-| `api-postgresql/` | API REST con NestJS entre la SDK y PostgreSQL. |
+| `data-access/` | Acceso a datos. `postgres/` (TypeScript, `@atempo/data-access-postgres`) es la SDK de PostgreSQL y `sqlite/` (Python, `atempo-data-access-sqlite`) la de SQLite de fichaje. No es un servicio HTTP. Ningún servicio lo importa todavía. |
+| `errors/` | `node/` es el paquete local `@atempo/errors` (clases de error y fábrica `createErrorFactory`); lo enlaza `data-access/postgres/` con `link:../../errors/node` y no se publica en npm. `python/` es el paquete local `atempo-errors` (clases de error y fábrica `create_error_factory`); lo enlaza `data-access/sqlite/` con uv (`[tool.uv.sources]`) y no se publica en PyPI. |
+| `api-postgresql/` | API REST con NestJS entre la SDK y PostgreSQL. El flujo previsto con `data-access/postgres` es Frontend → `api-postgresql` → `data-access/postgres` → PostgreSQL. |
 | `api-rustfs/` | API REST con Express entre la SDK y RustFS (persistencia de objetos). |
 | `api-sqlite/` | Servicio Flask con Pydantic y SQLAlchemy Core entre la SDK y SQLite. Delegará en `data-access/sqlite/` el acceso a SQLite. Aún no hay integración. |
 | `postgres/` | Core PostgreSQL y Drizzle Studio para ver sus tablas. No se abre desde el escritorio ni desde el API-router. |

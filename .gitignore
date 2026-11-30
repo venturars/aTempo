@@ -1,9 +1,17 @@
 # Dependencias
 node_modules/
 .pnpm-store/
+
+# Python
 .venv/
 __pycache__/
+*.py[cod]
+*$py.class
 *.egg-info/
+*.egg
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
 
 # Compilación de los paquetes Python. No es un build/ general: desktop/build/ se versiona
 api-sqlite/build/
