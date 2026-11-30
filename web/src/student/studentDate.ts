@@ -70,7 +70,7 @@ export function dateKeyFromOldLabel(label: string, today = new Date()): string |
   const month = oldMonths.indexOf(monthText)
   const day = Number(dayText)
   if (weekday === -1 || month === -1 || !Number.isInteger(day)) return null
-  for (let year = today.getFullYear(); year > today.getFullYear() - 7; year -= 1) {
+  for (let year = today.getFullYear() + 1; year > today.getFullYear() - 7; year -= 1) {
     const candidate = new Date(year, month, day)
     if (candidate.getMonth() === month && candidate.getDay() === weekday) return dateKey(candidate)
   }

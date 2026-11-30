@@ -1,6 +1,7 @@
 import { expect, test, type BrowserContext, type Page, type Route } from '@playwright/test'
 import es from '../../web/src/locales/es.json'
 import en from '../../web/src/locales/en.json'
+import { dateKeyFromOldLabel } from '../../web/src/student/studentDate'
 
 type Tree = { [key: string]: string | Tree }
 
@@ -69,6 +70,13 @@ test('es.json and en.json have the same keys, plurals and placeholders', () => {
     expect(typeof translated, key).toBe(typeof text)
     expect(holes(translated), key).toBe(holes(text))
   }
+})
+
+test('dates an old label in the closest year with its weekday', () => {
+  const december = new Date(2026, 11, 20)
+  expect(dateKeyFromOldLabel('Lun 4 ene', december)).toBe('2027-01-04')
+  expect(dateKeyFromOldLabel('Mar 10 nov', december)).toBe('2026-11-10')
+  expect(dateKeyFromOldLabel('Jue 5 nov', december)).toBe('2026-11-05')
 })
 
 test.describe('with an English browser', () => {
