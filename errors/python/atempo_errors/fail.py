@@ -1,5 +1,5 @@
 from collections.abc import Callable, Mapping
-from typing import NamedTuple, Never, TypedDict
+from typing import NamedTuple, Never, NotRequired, TypedDict
 
 from atempo_errors.errors import (
     AtempoError,
@@ -18,6 +18,11 @@ class ErrorReason(TypedDict):
     message: Callable[[str], str]
 
 
+class ErrorCatalog(TypedDict):
+    reasons: Mapping[str, ErrorReason]
+    messages: NotRequired[Mapping[str, str]]
+
+
 class ErrorFactory(NamedTuple):
     build_error: Callable[[str, str], AtempoError]
     fail: Callable[..., Never]
@@ -32,17 +37,17 @@ ERROR_BY_KIND: dict[ErrorKind, type[AtempoError]] = {
 }
 
 
-def create_error_factory(
-    reasons: Mapping[str, ErrorReason],
-    messages: Mapping[str, str] | None = None,
-) -> ErrorFactory:
+def create_error_factory(catalog: ErrorCatalog) -> ErrorFactory:
     """Crea `build_error` y `fail` a partir del catálogo de un paquete.
+
+    El catálogo trae `reasons` y, si quiere, `messages`.
 
     `build_error(label, reason)` devuelve el error con id `label.reason`.
     `fail(label, reason)` lo lanza. El mensaje sale de `messages[id]` si existe
     y, si no, de `reasons[reason]["message"](label)`.
     """
-    overrides: Mapping[str, str] = messages or {}
+    reasons = catalog["reasons"]
+    overrides = catalog.get("messages", {})
 
     def build_error(label: str, reason: str) -> AtempoError:
         error_id = f"{label}.{reason}"

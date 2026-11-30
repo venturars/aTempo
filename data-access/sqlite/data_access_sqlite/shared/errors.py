@@ -1,6 +1,6 @@
 from typing import Literal, Never
 
-from atempo_errors import AtempoError, ErrorReason, create_error_factory
+from atempo_errors import AtempoError, ErrorCatalog, ErrorReason, create_error_factory
 
 ERROR_REASONS: dict[str, ErrorReason] = {
     "string": {
@@ -187,7 +187,9 @@ ERROR_MESSAGES: dict[str, str] = {
     ),
 }
 
-_factory = create_error_factory(ERROR_REASONS, ERROR_MESSAGES)
+ERROR_CATALOG: ErrorCatalog = {"reasons": ERROR_REASONS, "messages": ERROR_MESSAGES}
+
+_factory = create_error_factory(ERROR_CATALOG)
 
 
 def build_error(label: ErrorLabel, reason: ErrorReasonName) -> AtempoError:
