@@ -132,7 +132,7 @@
       "classOver": "La clase de hoy ya terminó.",
       "signInFirst": "Entra para registrar tu asistencia.",
       "alreadyInsideSince": "Ya estás dentro desde las {time}. Disfruta la clase.",
-      "alreadyInside": "Ya estás dentro desde las —. Disfruta la clase.",
+      "alreadyInside": "Ya estás dentro. Disfruta la clase.",
       "scanTooOld": "Pasaron más de 10 minutos desde que escaneaste el QR. Escanéalo otra vez."
     }
   },
