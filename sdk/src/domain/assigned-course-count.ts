@@ -1,3 +1,4 @@
+import type { CourseRepository } from './course-repository'
 import type { EnrollmentRepository } from './enrollment-repository'
 import type { Uuid } from './scalars'
 
@@ -22,12 +23,16 @@ export function fixedAssignedCourseCount(count: number): AssignedCourseCount {
 }
 
 export function createEnrollmentAssignedCourseCount(
-  enrollments: EnrollmentRepository,
+  store: EnrollmentRepository & CourseRepository,
 ): AssignedCourseCount {
   return {
     async countAssignedCourses({ personId }) {
-      const courseIds = await enrollments.listCourseIdsByPerson(personId)
-      return courseIds.length
+      const courseIds = await store.listCourseIdsByPerson(personId)
+      let count = 0
+      for (const courseId of courseIds) {
+        if (await store.findById(courseId)) count++
+      }
+      return count
     },
   }
 }

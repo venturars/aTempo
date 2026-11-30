@@ -1,3 +1,6 @@
+import { compareText, formatDate, formatTime } from '../lang/format'
+import { text } from '../lang/useText'
+
 export const rosterNames = [
   'Diego Molero',
   'Diego Torres',
@@ -46,6 +49,10 @@ function arrivalThatDay(name: string, day: string): string {
   return `${h}:${m}`
 }
 
+// La fecha de la sesión de Hoy. Da su título y sus llegadas de ejemplo. Las marcas de Hoy
+// se guardan con el id de la sesión de la API, no con este.
+export const todaySessionId = '2026-11-11'
+
 export const todayEntry = rosterNames.map((name) => {
   if (name === 'Meghan Martin') {
     return '—'
@@ -56,24 +63,64 @@ export const todayEntry = rosterNames.map((name) => {
   if (name === 'Victor Chang') {
     return '09:14'
   }
-  return arrivalThatDay(name, '11')
+  return arrivalThatDay(name, String(sessionDate(todaySessionId).getDate()))
 })
 
-// Título de una sesión a partir de su id: «Mar 10 nov» → «Mar 10 nov 2026».
-export function sessionTitle(id: string): string {
-  return `${id} 2026`
+// El id de una sesión es su fecha, «2026-11-10». Se lee como fecha local: con
+// new Date('2026-11-10') sería medianoche en UTC y, al oeste de Greenwich, el día anterior.
+export function sessionDate(id: string): Date {
+  const [year, month, day] = id.split('-').map(Number)
+  return new Date(year, month - 1, day)
 }
 
-// La sesión de Hoy. Los cambios se guardan con este id, como los de las sesiones pasadas.
-export const todaySessionId = 'Mié 11 nov'
+function capitalized(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1)
+}
 
-export const todayLabel = sessionTitle(todaySessionId)
+// Día corto de la semana: «Mar».
+export function sessionShortWeekday(id: string): string {
+  return capitalized(formatDate(sessionDate(id), { weekday: 'short' }))
+}
 
-// La clase del Dashboard. Si cae en todayLabel, el título es Hoy. Si no, es la próxima.
-export const dashboardDate = todayLabel
+// Día de la semana: «Martes».
+export function sessionWeekday(id: string): string {
+  return capitalized(formatDate(sessionDate(id), { weekday: 'long' }))
+}
+
+// Fecha de una sesión: «10 nov 2026».
+export function sessionDateLabel(id: string): string {
+  return formatDate(sessionDate(id), {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric'
+  })
+}
+
+// Título de una sesión: «Mar 10 nov 2026».
+export function sessionTitle(id: string): string {
+  return text('roster.sessionTitle', {
+    weekday: sessionShortWeekday(id),
+    date: sessionDateLabel(id)
+  })
+}
+
+export function timeRangeLabel(range: string): string {
+  const [start, end] = range.split('–')
+  return `${formatTime(start)}–${formatTime(end)}`
+}
+
+export function percentLabel(value: number): string {
+  return text('roster.percent', { value })
+}
+
+const dashboardSessionId = todaySessionId
+
+export function dashboardDate(): string {
+  return sessionTitle(dashboardSessionId)
+}
 
 export function dashboardHeading(): string {
-  return dashboardDate === todayLabel ? 'Hoy' : 'Próxima clase'
+  return dashboardSessionId === todaySessionId ? text('roster.today') : text('roster.nextClass')
 }
 
 export const course = {
@@ -97,8 +144,6 @@ export type RosterRow = {
 
 export type ClassSession = {
   id: string
-  title: string
-  dow: string
   time: string
   room: string
   state: 'Cerrada' | 'Cancelada'
@@ -107,17 +152,8 @@ export type ClassSession = {
 }
 
 export type HistoryEntry = RosterRow & {
-  title: string
-  dow: string
+  sessionId: string
   sessionTime: string
-}
-
-const dowNames: Record<string, string> = {
-  Lun: 'Lunes',
-  Mar: 'Martes',
-  Mié: 'Miércoles',
-  Jue: 'Jueves',
-  Vie: 'Viernes'
 }
 
 const markRank: Record<Attendance | 'none', number> = {
@@ -134,21 +170,12 @@ function surnameOf(name: string): string {
 }
 
 export function compareByName(a: string, b: string): number {
-  return a.localeCompare(b, 'es')
+  return compareText(a, b)
 }
 
 export function compareStudentNames(a: string, b: string): number {
   const surname = (name: string): string => name.split(' ').slice(1).join(' ')
-  return surname(a).localeCompare(surname(b), 'es') || a.localeCompare(b, 'es')
-}
-
-export function sessionDateLabel(id: string): string {
-  const day = Number(id.split(' ')[1])
-  return new Date(2026, 10, day).toLocaleDateString('es', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric'
-  })
+  return compareText(surname(a), surname(b)) || compareText(a, b)
 }
 
 export function compareStudents(
@@ -159,11 +186,11 @@ export function compareStudents(
   if (byMark !== 0) {
     return byMark
   }
-  const bySurname = surnameOf(a.name).localeCompare(surnameOf(b.name), 'es')
+  const bySurname = compareText(surnameOf(a.name), surnameOf(b.name))
   if (bySurname !== 0) {
     return bySurname
   }
-  return a.name.localeCompare(b.name, 'es')
+  return compareText(a.name, b.name)
 }
 
 function buildSession(
@@ -172,8 +199,7 @@ function buildSession(
   absent: string[],
   just: Record<string, JustKey>
 ): ClassSession {
-  const day = id.split(' ')[1] ?? ''
-  const dow = dowNames[id.split(' ')[0] ?? ''] ?? ''
+  const day = String(sessionDate(id).getDate())
   const rows = rosterNames.map((name) => {
     const lateTime = late[name]
     const isAbsent = absent.includes(name)
@@ -190,8 +216,6 @@ function buildSession(
 
   return {
     id,
-    title: `Nov ${day} 2026`,
-    dow,
     time: course.time,
     room: course.room,
     state: 'Cerrada',
@@ -210,27 +234,27 @@ function markCancelled(session: ClassSession): ClassSession {
 
 export const classSessions: ClassSession[] = [
   buildSession(
-    'Mar 10 nov',
+    '2026-11-10',
     { 'Diego Molero': '09:14', 'Miguel Rodriguez': '09:18', 'Victor Chang': '09:21' },
     ['Diego Torres'],
     { 'Diego Torres': 'pend' }
   ),
-  buildSession('Lun 9 nov', { 'Miguel Rodriguez': '09:16' }, ['Meghan Martin', 'Esther Patino'], {
+  buildSession('2026-11-09', { 'Miguel Rodriguez': '09:16' }, ['Meghan Martin', 'Esther Patino'], {
     'Meghan Martin': 'ok',
     'Esther Patino': 'no'
   }),
   buildSession(
-    'Vie 6 nov',
+    '2026-11-06',
     { 'Miguel Rodriguez': '09:23', 'Victor Chang': '09:17' },
     ['Luis Duque'],
     { 'Luis Duque': 'no' }
   ),
-  buildSession('Jue 5 nov', { 'Sergio Cortes': '09:19' }, ['Meghan Martin'], {
+  buildSession('2026-11-05', { 'Sergio Cortes': '09:19' }, ['Meghan Martin'], {
     'Meghan Martin': 'no'
   }),
-  markCancelled(buildSession('Mié 4 nov', { 'Manuel Diaz': '09:15' }, [], {})),
-  buildSession('Mar 3 nov', {}, [], {}),
-  buildSession('Lun 2 nov', { 'Ella Deyavorsky': '09:13' }, [], {})
+  markCancelled(buildSession('2026-11-04', { 'Manuel Diaz': '09:15' }, [], {})),
+  buildSession('2026-11-03', {}, [], {}),
+  buildSession('2026-11-02', { 'Ella Deyavorsky': '09:13' }, [], {})
 ]
 
 function initials(name: string): string {
@@ -268,9 +292,9 @@ export function absenceRisk(name: string, book: SessionMarkBook = {}): RiskNotic
   }
   return {
     tone: 'warning',
-    label: 'Puede faltar',
-    header: 'Puede faltar hoy',
-    explanation: `Ha faltado ${missed.length} veces en las últimas 4 clases.`
+    label: text('roster.risk.absenceLabel'),
+    header: text('roster.risk.absenceHeader'),
+    explanation: text('roster.risk.absenceExplanation', { count: missed.length })
   }
 }
 
@@ -283,9 +307,9 @@ export function lateRisk(name: string, book: SessionMarkBook = {}): RiskNotice |
   }
   return {
     tone: 'info',
-    label: 'Puede llegar tarde',
-    header: 'Puede llegar tarde',
-    explanation: `Ha llegado tarde ${late.length} veces en las últimas 4 clases.`
+    label: text('roster.risk.lateLabel'),
+    header: text('roster.risk.lateHeader'),
+    explanation: text('roster.risk.lateExplanation', { count: late.length })
   }
 }
 
@@ -306,8 +330,7 @@ export function studentHistory(name: string, book: SessionMarkBook = {}): Histor
       {
         ...row,
         mark: book[session.id]?.[name] ?? row.mark,
-        title: `${session.id} 2026`,
-        dow: session.dow,
+        sessionId: session.id,
         sessionTime: session.time
       }
     ]
@@ -326,7 +349,9 @@ export function studentSummary(
   const late = history.filter((item) => item.mark === 'retraso').length
   const abs = history.filter((item) => item.mark === 'ausente').length
   const pct =
-    history.length === 0 ? '—' : `${Math.round(((history.length - abs) / history.length) * 100)} %`
+    history.length === 0
+      ? '—'
+      : percentLabel(Math.round(((history.length - abs) / history.length) * 100))
 
   return {
     pct,
