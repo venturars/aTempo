@@ -221,7 +221,10 @@ export function PeopleTable({
                 <td>{person.email}</td>
                 <td>{t(personRoleKey(person))}</td>
                 <td>
-                  <PersonState person={person} />
+                  {/* «Invitación pendiente» parte línea si no cabe, para que Eliminar no se salga a 1280 px. */}
+                  <span className="whitespace-normal">
+                    <PersonState person={person} />
+                  </span>
                 </td>
                 <td>
                   <div className="flex gap-2">
