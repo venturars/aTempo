@@ -1,24 +1,28 @@
 import type { Person } from './adminStore'
+import { useAdminText, type AdminTextKey } from './adminText'
 
-export function personRole(person: Person): string {
-  if (person.roles.includes('admin') && person.roles.includes('teacher'))
-    return 'Administrador y profesor'
-  if (person.roles.includes('admin')) return 'Administrador'
-  return person.roles.includes('teacher') ? 'Profesor' : 'Alumno'
+export function personRoleKey(person: Person): AdminTextKey {
+  if (person.roles.includes('admin') && person.roles.includes('teacher')) {
+    return 'roles.adminTeacher'
+  }
+  if (person.roles.includes('admin')) return 'roles.admin'
+  return person.roles.includes('teacher') ? 'roles.teacher' : 'roles.student'
 }
 
 export function PersonState({ person }: { person: Person }): React.JSX.Element {
+  const t = useAdminText()
   return (
     <span className="text-sm text-base-content/60">
-      {person.state === 'invited' ? 'Invitación pendiente' : 'Activo'}
+      {person.state === 'invited' ? t('common.pendingInvitation') : t('common.active')}
     </span>
   )
 }
 
-export function FormError({ message }: { message: string }): React.JSX.Element | null {
+export function FormError({ message }: { message: AdminTextKey | '' }): React.JSX.Element | null {
+  const t = useAdminText()
   return message ? (
     <p className="text-sm text-error" role="alert">
-      {message}
+      {t(message)}
     </p>
   ) : null
 }
@@ -41,11 +45,4 @@ export function PageHeading({
       {children}
     </div>
   )
-}
-
-export function formatDate(date: string): string {
-  return new Intl.DateTimeFormat('es', {
-    dateStyle: 'long',
-    timeZone: 'UTC'
-  }).format(new Date(`${date}T12:00:00Z`))
 }

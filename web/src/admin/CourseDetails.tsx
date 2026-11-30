@@ -4,7 +4,8 @@ import { useAdminStore } from './adminStore'
 import { CourseForm } from './CourseForm'
 import { SessionForm } from './SessionForm'
 import { DeleteConfirmation } from './DeleteConfirmation'
-import { PageHeading, PersonState, formatDate } from './adminUi'
+import { useAdminDate, useAdminText } from './adminText'
+import { PageHeading, PersonState } from './adminUi'
 
 export function CourseDetails({
   courseId,
@@ -19,6 +20,8 @@ export function CourseDetails({
   const [editing, setEditing] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const navigate = useNavigate()
+  const t = useAdminText()
+  const formatDate = useAdminDate()
   const deleteCourse = useAdminStore((state) => state.deleteCourse)
   const course = courses.find(
     (item) => item.id === courseId && item.organizationId === organization.id
@@ -43,11 +46,16 @@ export function CourseDetails({
   return (
     <>
       <Link className="link w-fit text-sm" to={readOnly ? '/admin/my-classes' : '/admin/courses'}>
-        {readOnly ? 'Volver a mis clases' : 'Volver a cursos'}
+        {readOnly ? t('common.backToMyClasses') : t('common.backToCourses')}
       </Link>
       <PageHeading
         title={course.name}
-        description={`Profesor: ${teacher?.name ?? 'Sin asignar'}${teacher?.state === 'invited' ? ' · Invitación pendiente' : ''}`}
+        description={t('course.teacherLine', {
+          name:
+            teacher?.state === 'invited'
+              ? t('common.withPendingInvitation', { name: teacher.name })
+              : (teacher?.name ?? t('common.unassigned'))
+        })}
       >
         {!readOnly && !creating && !editing ? (
           <div className="flex flex-wrap gap-2">
@@ -59,17 +67,17 @@ export function CourseDetails({
                 setCreating(true)
               }}
             >
-              Programar sesión
+              {t('course.scheduleSession')}
             </button>
             <button className="btn" type="button" onClick={() => setEditing(true)}>
-              Editar curso
+              {t('course.edit')}
             </button>
             <button
               className="btn btn-ghost text-error"
               type="button"
               onClick={() => setDeleting(true)}
             >
-              Eliminar curso
+              {t('course.delete')}
             </button>
           </div>
         ) : null}
@@ -84,8 +92,8 @@ export function CourseDetails({
       ) : null}
       {deleting && !readOnly ? (
         <DeleteConfirmation
-          title="Eliminar curso"
-          description={`Se eliminará «${course.name}» y sus ${courseSessions.length} sesiones programadas. Las personas seguirán en la organización.`}
+          title={t('course.delete')}
+          description={t('course.deleteText', { name: course.name, count: courseSessions.length })}
           onConfirm={() => deleteCourse(course.id)}
           onCancel={() => setDeleting(false)}
           onDeleted={() => {
@@ -100,26 +108,30 @@ export function CourseDetails({
           onRecurringSaved={(result) => {
             setCreating(false)
             setSessionNotice(
-              `${result.sessions.length} sesiones creadas de ${result.candidateCount} coincidencias. ${result.skippedCount} ya existentes omitidas.`
+              [
+                t('recurring.created', { count: result.sessions.length }),
+                t('recurring.ofMatches', { count: result.candidateCount }),
+                t('recurring.skipped', { count: result.skippedCount })
+              ].join(' ')
             )
           }}
         />
       ) : null}
       {sessionNotice ? <p role="status">{sessionNotice}</p> : null}
       <section className="flex min-w-0 flex-col gap-4">
-        <h2 className="text-lg font-semibold">Sesiones</h2>
+        <h2 className="text-lg font-semibold">{t('course.sessions')}</h2>
         {courseSessions.length === 0 ? (
-          <p className="text-base-content/60">Todavía no hay sesiones programadas.</p>
+          <p className="text-base-content/60">{t('course.noSessions')}</p>
         ) : (
           <div className="panel-card min-w-0 overflow-x-auto rounded-box">
             <table className="table panel-table">
-              <caption className="sr-only">Sesiones del curso</caption>
+              <caption className="sr-only">{t('course.sessionsCaption')}</caption>
               <thead>
                 <tr>
-                  <th>Fecha</th>
-                  <th>Horario</th>
-                  <th>Aula</th>
-                  <th>Estado</th>
+                  <th>{t('common.date')}</th>
+                  <th>{t('course.schedule')}</th>
+                  <th>{t('common.room')}</th>
+                  <th>{t('common.state')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -151,7 +163,7 @@ export function CourseDetails({
                       {session.startsAt}–{session.endsAt}
                     </td>
                     <td>{session.room}</td>
-                    <td>Programada</td>
+                    <td>{t('common.scheduled')}</td>
                   </tr>
                 ))}
               </tbody>
@@ -160,9 +172,11 @@ export function CourseDetails({
         )}
       </section>
       <section className="flex min-w-0 flex-col gap-4">
-        <h2 className="text-lg font-semibold">Alumnos matriculados · {students.length}</h2>
+        <h2 className="text-lg font-semibold">
+          {t('course.enrolled', { count: students.length })}
+        </h2>
         {students.length === 0 ? (
-          <p className="text-base-content/60">Este curso todavía no tiene alumnos.</p>
+          <p className="text-base-content/60">{t('course.noStudents')}</p>
         ) : (
           <ul className="flex flex-col gap-4">
             {students.map((person) => (
@@ -179,14 +193,12 @@ export function CourseDetails({
 }
 
 function UnavailableCourse({ readOnly }: { readOnly: boolean }): React.JSX.Element {
+  const t = useAdminText()
   return (
     <>
-      <PageHeading
-        title="Curso no disponible"
-        description="No se ha encontrado este curso en tu vista actual."
-      />
+      <PageHeading title={t('course.unavailable')} description={t('course.unavailableText')} />
       <Link className="link w-fit" to={readOnly ? '/admin/my-classes' : '/admin/courses'}>
-        {readOnly ? 'Volver a mis clases' : 'Volver a cursos'}
+        {readOnly ? t('common.backToMyClasses') : t('common.backToCourses')}
       </Link>
     </>
   )

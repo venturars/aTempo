@@ -1,9 +1,11 @@
 import { Link } from '@tanstack/react-router'
 import { useAdminStore } from './adminStore'
+import { useAdminText } from './adminText'
 import { PageHeading } from './adminUi'
 
 export function AdminHome(): React.JSX.Element {
   const { organization, people, courses, sessions, currentPersonId } = useAdminStore()
+  const t = useAdminText()
   const currentPerson = people.find((person) => person.id === currentPersonId)
   const localPeople = people.filter((person) => person.organizationId === organization.id)
   const pending = localPeople.filter((person) => person.state === 'invited').length
@@ -11,15 +13,18 @@ export function AdminHome(): React.JSX.Element {
   return (
     <>
       <PageHeading
-        title={`Hola, ${currentPerson?.name.split(' ')[0] ?? ''}`}
-        description={`Esta es la administración de ${organization.name}.`}
+        title={t('home.greeting', { name: currentPerson?.name.split(' ')[0] ?? '' })}
+        description={t('home.intro', { organization: organization.name })}
       />
       <div className="grid grid-cols-3 gap-6 py-2">
         {[
-          ['Personas', localPeople.length],
-          ['Cursos', courses.filter((course) => course.organizationId === organization.id).length],
+          [t('home.people'), localPeople.length],
           [
-            'Sesiones',
+            t('home.courses'),
+            courses.filter((course) => course.organizationId === organization.id).length
+          ],
+          [
+            t('home.sessions'),
             sessions.filter((session) => session.organizationId === organization.id).length
           ]
         ].map(([label, value]) => (
@@ -31,27 +36,21 @@ export function AdminHome(): React.JSX.Element {
       </div>
       <section className="flex flex-col gap-5">
         <div>
-          <h2 className="text-lg font-semibold">Prepara tu próxima clase</h2>
-          <p className="mt-2 text-base-content/60">
-            Empieza por las personas. Después, reúne al grupo en un curso y programa sus sesiones.
-          </p>
+          <h2 className="text-lg font-semibold">{t('home.prepareTitle')}</h2>
+          <p className="mt-2 text-base-content/60">{t('home.prepareText')}</p>
         </div>
         <div className="flex flex-wrap gap-3">
           <Link className="btn btn-primary" to="/admin/people">
-            Gestionar personas
+            {t('home.managePeople')}
           </Link>
           <Link className="btn" to="/admin/courses">
-            Ver cursos
+            {t('home.seeCourses')}
           </Link>
         </div>
       </section>
       <section className="flex flex-col gap-3">
-        <h2 className="text-lg font-semibold">Invitaciones</h2>
-        <p className="text-base-content/65">
-          {pending === 0
-            ? 'No tienes invitaciones pendientes.'
-            : `${pending} personas tienen una invitación pendiente de activar.`}
-        </p>
+        <h2 className="text-lg font-semibold">{t('home.invitationsTitle')}</h2>
+        <p className="text-base-content/65">{t('home.pendingInvitations', { count: pending })}</p>
       </section>
     </>
   )

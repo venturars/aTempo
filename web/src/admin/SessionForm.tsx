@@ -6,7 +6,8 @@ import {
   type ClassSession,
   type RecurringSessionResult
 } from './adminStore'
-import { FormError, formatDate } from './adminUi'
+import { useAdminDate, useAdminText, useWeekdayNames, type AdminTextKey } from './adminText'
+import { FormError } from './adminUi'
 
 export function SessionForm({
   courseId,
@@ -32,7 +33,10 @@ export function SessionForm({
   const [startsAt, setStartsAt] = useState(session?.startsAt ?? '09:00')
   const [endsAt, setEndsAt] = useState(session?.endsAt ?? '10:00')
   const [room, setRoom] = useState(session?.room ?? '')
-  const [error, setError] = useState('')
+  const [error, setError] = useState<AdminTextKey | ''>('')
+  const t = useAdminText()
+  const formatDate = useAdminDate()
+  const weekdayName = useWeekdayNames()
   const [notice, setNotice] = useState('')
   const recurrenceInput = { courseId, startDate: date, endDate, weekdays, startsAt, endsAt, room }
   const preview = weekly ? previewRecurringSessions(state, recurrenceInput) : null
@@ -48,7 +52,7 @@ export function SessionForm({
         return
       }
       if (result.value.sessions.length === 0) {
-        setNotice(`Nada nuevo: las ${result.value.candidateCount} sesiones ya existen.`)
+        setNotice(t('sessionForm.nothingNew', { count: result.value.candidateCount }))
         return
       }
       if (onRecurringSaved) onRecurringSaved(result.value)
@@ -80,12 +84,14 @@ export function SessionForm({
         setError('')
         setNotice('')
       }}
-      aria-label={session ? 'Editar sesión' : 'Programar sesión'}
+      aria-label={session ? t('sessionForm.edit') : t('sessionForm.schedule')}
     >
-      <h2 className="text-lg font-semibold">{session ? 'Editar sesión' : 'Nueva sesión'}</h2>
+      <h2 className="text-lg font-semibold">
+        {session ? t('sessionForm.edit') : t('sessionForm.new')}
+      </h2>
       {!session ? (
         <fieldset className="flex flex-wrap gap-4">
-          <legend className="mb-2 font-medium">Repetición</legend>
+          <legend className="mb-2 font-medium">{t('sessionForm.repetition')}</legend>
           {[false, true].map((value) => (
             <label className="flex min-h-11 items-center gap-2" key={String(value)}>
               <input
@@ -95,13 +101,15 @@ export function SessionForm({
                 checked={weekly === value}
                 onChange={() => setWeekly(value)}
               />
-              {value ? 'Semanal' : 'Una sesión'}
+              {value ? t('sessionForm.weekly') : t('sessionForm.once')}
             </label>
           ))}
         </fieldset>
       ) : null}
       <div className="field">
-        <label htmlFor="session-date">{weekly ? 'Fecha inicial' : 'Fecha'}</label>
+        <label htmlFor="session-date">
+          {weekly ? t('sessionForm.startDate') : t('sessionForm.date')}
+        </label>
         <input
           autoFocus
           id="session-date"
@@ -114,7 +122,7 @@ export function SessionForm({
       {weekly ? (
         <>
           <div className="field">
-            <label htmlFor="session-end-date">Fecha final (incluida)</label>
+            <label htmlFor="session-end-date">{t('sessionForm.endDate')}</label>
             <input
               id="session-end-date"
               className="input w-full"
@@ -124,31 +132,23 @@ export function SessionForm({
             />
           </div>
           <fieldset>
-            <legend className="mb-2 font-medium">Días de la semana</legend>
+            <legend className="mb-2 font-medium">{t('sessionForm.weekdays')}</legend>
             <div className="flex flex-wrap gap-x-5 gap-y-2">
-              {[
-                [1, 'Lunes'],
-                [2, 'Martes'],
-                [3, 'Miércoles'],
-                [4, 'Jueves'],
-                [5, 'Viernes'],
-                [6, 'Sábado'],
-                [0, 'Domingo']
-              ].map(([day, label]) => (
+              {[1, 2, 3, 4, 5, 6, 0].map((day) => (
                 <label className="flex min-h-11 items-center gap-2" key={day}>
                   <input
                     className="checkbox"
                     type="checkbox"
-                    checked={weekdays.includes(Number(day))}
+                    checked={weekdays.includes(day)}
                     onChange={(event) =>
                       setWeekdays((current) =>
                         event.target.checked
-                          ? [...current, Number(day)]
-                          : current.filter((value) => value !== Number(day))
+                          ? [...current, day]
+                          : current.filter((value) => value !== day)
                       )
                     }
                   />
-                  {label}
+                  {weekdayName(day)}
                 </label>
               ))}
             </div>
@@ -157,7 +157,7 @@ export function SessionForm({
       ) : null}
       <div className="grid grid-cols-2 gap-4">
         <div className="field">
-          <label htmlFor="session-start">Hora de inicio</label>
+          <label htmlFor="session-start">{t('sessionForm.startsAt')}</label>
           <input
             id="session-start"
             className="input w-full"
@@ -167,7 +167,7 @@ export function SessionForm({
           />
         </div>
         <div className="field">
-          <label htmlFor="session-end">Hora de fin</label>
+          <label htmlFor="session-end">{t('sessionForm.endsAt')}</label>
           <input
             id="session-end"
             className="input w-full"
@@ -178,7 +178,7 @@ export function SessionForm({
         </div>
       </div>
       <div className="field">
-        <label htmlFor="session-room">Aula</label>
+        <label htmlFor="session-room">{t('sessionForm.room')}</label>
         <input
           id="session-room"
           className="input w-full"
@@ -187,24 +187,34 @@ export function SessionForm({
         />
       </div>
       {preview?.ok ? (
-        <section className="flex flex-col gap-2" aria-label="Vista previa" aria-live="polite">
-          <h3 className="font-semibold">Vista previa</h3>
+        <section
+          className="flex flex-col gap-2"
+          aria-label={t('sessionForm.preview')}
+          aria-live="polite"
+        >
+          <h3 className="font-semibold">{t('sessionForm.preview')}</h3>
           <p>
-            {preview.value.candidateCount} coincidencias · {preview.value.newDates.length} por crear
-            · {preview.value.skippedCount} ya existentes.
+            {[
+              t('sessionForm.matches', { count: preview.value.candidateCount }),
+              t('sessionForm.toCreate', { count: preview.value.newDates.length }),
+              t('sessionForm.existing', { count: preview.value.skippedCount })
+            ].join(' · ')}
+            .
           </p>
           <p>
-            {formatDate(preview.value.dates[0])} –{' '}
-            {formatDate(preview.value.dates[preview.value.dates.length - 1])}. Máximo 366 sesiones
-            por lote.
+            {t('sessionForm.range', {
+              from: formatDate(preview.value.dates[0]),
+              to: formatDate(preview.value.dates[preview.value.dates.length - 1])
+            })}
           </p>
           <details>
-            <summary className="cursor-pointer">Ver fechas</summary>
+            <summary className="cursor-pointer">{t('sessionForm.seeDates')}</summary>
             <ul className="mt-2 flex max-h-48 flex-col gap-1 overflow-y-auto">
               {preview.value.dates.map((value) => (
                 <li key={value}>
-                  {formatDate(value)}
-                  {preview.value.newDates.includes(value) ? '' : ' · Ya existe'}
+                  {preview.value.newDates.includes(value)
+                    ? formatDate(value)
+                    : t('sessionForm.alreadyExists', { date: formatDate(value) })}
                 </li>
               ))}
             </ul>
@@ -215,10 +225,14 @@ export function SessionForm({
       {notice ? <p role="status">{notice}</p> : null}
       <div className="flex flex-wrap gap-3">
         <button className="btn btn-primary" type="submit">
-          {session ? 'Guardar cambios' : weekly ? 'Guardar sesiones' : 'Guardar sesión'}
+          {session
+            ? t('common.saveChanges')
+            : weekly
+              ? t('sessionForm.saveAll')
+              : t('sessionForm.saveOne')}
         </button>
         <button className="btn btn-ghost" type="button" onClick={onCancel}>
-          Cancelar
+          {t('common.cancel')}
         </button>
       </div>
     </form>

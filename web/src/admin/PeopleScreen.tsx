@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { useAdminStore, type Person } from './adminStore'
 import { PersonForm } from './PersonForm'
 import { DeleteConfirmation } from './DeleteConfirmation'
-import { PageHeading, PersonState, personRole } from './adminUi'
+import { useAdminText } from './adminText'
+import { PageHeading, PersonState, personRoleKey } from './adminUi'
 
 export function PeopleScreen(): React.JSX.Element {
   const people = useAdminStore((state) => state.people)
@@ -12,10 +13,11 @@ export function PeopleScreen(): React.JSX.Element {
   const [editing, setEditing] = useState<Person | null>(null)
   const [deleting, setDeleting] = useState<Person | null>(null)
   const { courses, currentPersonId, deletePerson } = useAdminStore()
+  const t = useAdminText()
 
   return (
     <>
-      <PageHeading title="Personas" description="El equipo y los alumnos de tu organización.">
+      <PageHeading title={t('people.title')} description={t('people.description')}>
         {!creating && !editing ? (
           <button
             className="btn btn-primary"
@@ -25,7 +27,7 @@ export function PeopleScreen(): React.JSX.Element {
               setCreating(true)
             }}
           >
-            Invitar persona
+            {t('people.invite')}
           </button>
         ) : null}
       </PageHeading>
@@ -34,7 +36,7 @@ export function PeopleScreen(): React.JSX.Element {
           onCancel={() => setCreating(false)}
           onSaved={(name) => {
             setCreating(false)
-            setNotice(`Invitación preparada para ${name}. Queda pendiente de activación.`)
+            setNotice(t('people.invited', { name }))
           }}
         />
       ) : null}
@@ -45,24 +47,31 @@ export function PeopleScreen(): React.JSX.Element {
           onCancel={() => setEditing(null)}
           onSaved={(name) => {
             setEditing(null)
-            setNotice(`Datos de ${name} actualizados.`)
+            setNotice(t('people.updated', { name }))
           }}
         />
       ) : null}
       {deleting ? (
         <DeleteConfirmation
-          title="Eliminar persona"
+          title={t('people.deleteTitle')}
           description={
             deleting.roles.includes('student')
-              ? `Se eliminará a ${deleting.name} y su matrícula en ${courses.filter((course) => course.organizationId === organization.id && course.studentIds.includes(deleting.id)).length} cursos. Las sesiones y los demás alumnos se conservarán.`
-              : `Se eliminará a ${deleting.name}. Si tiene cursos asignados, tendrás que reasignarlos antes.`
+              ? t('people.deleteStudent', {
+                  name: deleting.name,
+                  count: courses.filter(
+                    (course) =>
+                      course.organizationId === organization.id &&
+                      course.studentIds.includes(deleting.id)
+                  ).length
+                })
+              : t('people.deleteTeacher', { name: deleting.name })
           }
           onConfirm={() => deletePerson(deleting.id)}
           onCancel={() => setDeleting(null)}
           onDeleted={() => {
             if (editing?.id === deleting.id) setEditing(null)
             setDeleting(null)
-            setNotice('Persona eliminada.')
+            setNotice(t('people.deleted'))
           }}
         />
       ) : null}
@@ -74,16 +83,16 @@ export function PeopleScreen(): React.JSX.Element {
       {creating || editing ? null : (
         <div className="panel-card min-w-0 overflow-x-auto rounded-box">
         <table className="table panel-table">
-          <caption className="sr-only">Personas de la organización</caption>
+          <caption className="sr-only">{t('people.caption')}</caption>
           <thead>
             <tr>
-              <th>Nombre</th>
-              <th>Documento</th>
-              <th>Correo</th>
-              <th>Rol</th>
-              <th>Estado</th>
+              <th>{t('people.name')}</th>
+              <th>{t('people.document')}</th>
+              <th>{t('people.email')}</th>
+              <th>{t('people.role')}</th>
+              <th>{t('common.state')}</th>
               <th>
-                <span className="sr-only">Acciones</span>
+                <span className="sr-only">{t('people.actions')}</span>
               </th>
             </tr>
           </thead>
@@ -96,13 +105,13 @@ export function PeopleScreen(): React.JSX.Element {
                     <span className="font-medium">{person.name}</span>
                     {person.id === currentPersonId ? (
                       <span className="mt-1 block max-w-40 whitespace-normal text-xs text-base-content/60">
-                        No puedes eliminar tu propia cuenta.
+                        {t('people.cannotDeleteSelf')}
                       </span>
                     ) : null}
                   </td>
                   <td>{person.identificationDocument}</td>
                   <td>{person.email}</td>
-                  <td>{personRole(person)}</td>
+                  <td>{t(personRoleKey(person))}</td>
                   <td>
                     <PersonState person={person} />
                   </td>
@@ -111,23 +120,23 @@ export function PeopleScreen(): React.JSX.Element {
                       <button
                         type="button"
                         className="btn btn-ghost btn-sm"
-                        aria-label={`Editar ${person.name}`}
+                        aria-label={t('people.editPerson', { name: person.name })}
                         onClick={() => {
                           setCreating(false)
                           setEditing(person)
                           setNotice('')
                         }}
                       >
-                        Editar
+                        {t('common.edit')}
                       </button>
                       {person.id !== currentPersonId ? (
                         <button
                           type="button"
                           className="btn btn-ghost btn-sm text-error"
-                          aria-label={`Eliminar ${person.name}`}
+                          aria-label={t('people.deletePerson', { name: person.name })}
                           onClick={() => setDeleting(person)}
                         >
-                          Eliminar
+                          {t('common.delete')}
                         </button>
                       ) : null}
                     </div>
