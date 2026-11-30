@@ -17,6 +17,16 @@ export type {
 } from './application/create-course'
 export { createGetCourse } from './application/get-course'
 export type { GetCourseDeps, GetCourseInput } from './application/get-course'
+export { createModifyCourse } from './application/modify-course'
+export type {
+  ModifyCourseDeps,
+  ModifyCourseInput,
+} from './application/modify-course'
+export { createRemoveCourse } from './application/remove-course'
+export type {
+  RemoveCourseDeps,
+  RemoveCourseInput,
+} from './application/remove-course'
 export { createListCourses } from './application/list-courses'
 export type {
   ListCoursesDeps,

@@ -1,14 +1,18 @@
 # Arquitectura de aTempo
 
-## API-router, SDK y persistencia
+## API, SDK y persistencia
 
-Carpeta del router: `api-router/`. Persistencia relacional: `api-postgresql/` y `api-sqlite/`. Objetos en almacén S3-compatible: `api-rustfs/`.
+Carpeta de la SDK: `data-access/`, con `postgres/` (TypeScript, nombre npm `@atempo/data-access-postgres`). Clases de error y fábrica `createErrorFactory`: `errors/node/` (`@atempo/errors`), que `data-access/postgres/` enlaza con `link:../../errors/node` y que no conoce aTempo. HTTP de PostgreSQL: `api-postgresql/`. Persistencia SQLite: `api-sqlite/`. Objetos S3-compatible: `api-rustfs/`. `api-router/` sigue en el repositorio.
 
-Los frontends son Electron en `desktop/` y el portal web en `web/`. La web envía sus peticiones al API-router NestJS mediante el proxy de desarrollo Vite `/api`; Electron usa su integración Auth0 desde el proceso principal. El API-router transforma HTTP. Auth0 (`register`, `login`, `refresh`, `logout`, `me`) permanece en `AuthService`. Tras login, register o `me` correctos, el router llama a `afterAuth({ email })` de `atempo-sdk`. `GET /auth/me` sigue `{ email }` con Bearer y `{ email, profile }` con cookie web. `runAfterAuth` traduce `AppError`: `CONFIGURATION` o `PERSISTENCE` → 503 `POSTGRES_API_UNAVAILABLE`; `VALIDATION` → 400. Logout, refresh y Auth0 ko no llaman a la SDK. La **SDK (lógica de negocio)** es el paquete `atempo-sdk` en `sdk/`, hermano de `desktop/` y `api-router/` (`file:../sdk`). Capas: shared (`Result`, `AppError`), dominio, aplicación, infraestructura mock y composición. `afterAuth({ email })` normaliza el correo, comprueba `GET /health` de `api-postgresql` con `fetch` inyectable y busca la persona en el mock; si no hay persona, el resultado es ok y no crea. El router traduce HTTP en módulos Nest `organization/`, `person/` y `course/`: cada controller llama a su service y el service a `atempo-sdk`. CRUD mock: `POST /organizations`, `GET/PATCH /organizations/:organizationId`, `POST/GET /organizations/:organizationId/people`, `GET/PATCH/DELETE /people/:personId`, `POST/GET /organizations/:organizationId/courses`, `GET /organizations/:organizationId/courses/:courseId`, `GET /organizations/:organizationId/courses/:courseId/students`, `POST/GET /organizations/:organizationId/courses/:courseId/people`, `DELETE …/people/:personId`, con Bearer no vacío. No hay `GET /organization/dashboard` ni carpeta `api-router/src/sdk`. La UI del admin y el Resumen de Electron aún no consumen estas rutas. Compose del proyecto `atempo` monta `./api-router` y `./sdk` en el servicio `api-router` y pasa `API_POSTGRESQL_URL`. La SDK hablará con `api-postgresql/` para leer y escribir en PostgreSQL, con `api-sqlite/` para SQLite local y con `api-rustfs/` para objetos en RustFS; hoy solo el cliente de health de `afterAuth` apunta a Postgres. El API-router no habla con la base ni con RustFS. Redis, Postgres y el resto de microservicios del backend quedan fuera del escritorio.
+Los frontends son Electron en `desktop/` y el portal web en `web/`. La web envía sus peticiones al API-router NestJS mediante el proxy de desarrollo Vite `/api`; Electron usa su integración Auth0 desde el proceso principal. El API-router transforma HTTP. Auth0 (`register`, `login`, `refresh`, `logout`, `me`) permanece en `AuthService`. Tras login, register o `me` correctos, el router llama a `afterAuth({ email })` de `atempo-sdk`. `GET /auth/me` sigue `{ email }` con Bearer y `{ email, profile }` con cookie de access; el perfil web sale del JWT verificado, no de `atempo_identity`. `runAfterAuth` traduce `AppError`: `CONFIGURATION` o `PERSISTENCE` → 503 `POSTGRES_API_UNAVAILABLE`; `VALIDATION` → 400. Logout, refresh y Auth0 ko no llaman a la SDK. La **SDK (lógica de negocio)** es el paquete `atempo-sdk` en `sdk/`, hermano de `desktop/` y `api-router/` (`file:../sdk`). Capas: shared (`Result`, `AppError`), dominio, aplicación, infraestructura mock y composición. `afterAuth({ email })` normaliza el correo, comprueba `GET /health` de `api-postgresql` con `fetch` inyectable y busca la persona en el mock; si no hay persona, el resultado es ok y no crea. El router traduce HTTP en módulos Nest `organization/`, `person/` y `course/`: cada controller llama a su service y el service a `atempo-sdk`. CRUD mock: `POST /organizations`, `GET/PATCH /organizations/:organizationId`, `POST/GET /organizations/:organizationId/people`, `GET/PATCH/DELETE /people/:personId`, `POST/GET /organizations/:organizationId/courses`, `GET/PATCH/DELETE /organizations/:organizationId/courses/:courseId`, `GET /organizations/:organizationId/courses/:courseId/students`, `POST/GET /organizations/:organizationId/courses/:courseId/people`, `DELETE …/people/:personId`, con Bearer no vacío. No hay `GET /organization/dashboard` ni carpeta `api-router/src/sdk`. La UI del admin y el Resumen de Electron aún no consumen estas rutas. Compose del proyecto `atempo` monta `./api-router` y `./sdk` en el servicio `api-router` y pasa `API_POSTGRESQL_URL`. La SDK hablará con `api-postgresql/` para leer y escribir en PostgreSQL, con `api-sqlite/` para SQLite local y con `api-rustfs/` para objetos en RustFS; hoy solo el cliente de health de `afterAuth` apunta a Postgres. El API-router no habla con la base ni con RustFS. Redis, Postgres y el resto de microservicios del backend quedan fuera del escritorio.
 
-`api-router/` expone `GET /health`, `POST /auth/register`, `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout` y `GET /auth/me`. Electron y web usan esos mismos paths. El login y el alta intercambian credenciales con Auth0 mediante Resource Owner Password Grant (`offline_access`). `/auth/refresh` renueva el access token; `/auth/logout` revoca el refresh token; `/auth/me` valida el Bearer mediante JWKS, emisor, audiencia y caducidad, o la cookie de access en la web. Con origen `ATEMPO_WEB_ORIGIN` (por defecto `http://localhost:5191`) el login fija cookies HttpOnly `atempo_access` y `atempo_refresh` (SameSite=Lax, Path=/, sin Max-Age, Secure en HTTPS) y no devuelve tokens en JSON. Las funciones de cookie viven en `api-router/src/shared/`. El navegador llama a los mismos endpoints con `credentials: 'include'` y usa `/auth/refresh` cuando `/auth/me` responde 401. La web llama al router a través del proxy Vite `/api`; Electron gestiona Auth0 desde su proceso principal. El secreto de cliente solo vive en el router. Con `API_MOCK=true`, el router sirve además, con datos en memoria, los ocho endpoints del contrato API v1 que usa la pestaña Hoy (`src/mock-api/`); requieren un encabezado `Authorization: Bearer` no vacío. Compose lo arranca así y lo publica solo en `127.0.0.1`. La pestaña Hoy llama al router desde main solo con `--api-transport=http`; sin ese flag usa el transporte mock, descrito en «Renderer». `api-postgresql/` expone `GET /health`, los listados `GET /person`, `GET /course`, `GET /organization`, `GET /person-role` y `GET /person-course`, `GET /person/:id` (una fila de `person` por UUID: 200, 404 o 503), `POST /person-course` (una matrícula: 201, 404, 409 o 503) y `DELETE /person-course/:personId/:courseId` (una matrícula: 204, 404 o 503); con `DATABASE_URL` consulta PostgreSQL y sin ella usa un mock de prueba. `api-rustfs/` solo expone `GET /health`, que confirma que el servicio HTTP responde; su conexión S3 se comprueba aparte. `api-sqlite/` solo expone `GET /health`, que ejecuta `SELECT 1`. La activación de invitaciones no llama a estas APIs. Compose publica las cuatro APIs en 3000–3003. Las APIs se conectan por la red interna a PostgreSQL (`postgres:5432`) y RustFS (`rustfs:9000`); los mismos servicios también sirven al almacén operativo. PostgreSQL se publica en el host por `5433` y RustFS por `9000`/`9001`. Los volúmenes compartidos `postgres-data` y `rustfs-data`, junto con `api-sqlite-data`, conservan sus datos.
+`sdk/` y `data-access/` son dos capas distintas. `sdk/` une el API-router con las `api-xxx`. `data-access/` une las `api-xxx` con la base de datos; `data-access/postgres/` aún no lo importa ningún servicio. `data-access/` es la carpeta de la SDK de PostgreSQL, hermana de `desktop/`, `sdk/` y `api-postgresql/`. Su flujo previsto es Frontend → `api-postgresql` → `data-access/postgres` → PostgreSQL: `api-postgresql` transforma HTTP y `data-access/postgres` valida los tipos y las reglas del core y abre PostgreSQL. Nest no escribe SQL. `data-access/postgres/` cubre tipos, lecturas, escrituras y reglas de `organization`, `person`, `course`, `person_course`, `role` y `person_role`, agrupados en cinco módulos de negocio: `organizations/` (`registerOrganization` crea la organización con su `organization_admin`, el único que puede haber), `people/`, `roles/` (`assignRole`, `revokeRole`, `changeRole`), `courses/` y `enrollment/` (`enrollPerson`, `unenrollPerson`). El SQL de `src/postgres/` sigue por tabla. `modify*` cambia solo los campos que recibe. `role` no se escribe. Un delete de persona, curso u organización borra las filas hijas en una transacción. `start_at` y `end_at` entran con zona horaria y salen en ISO UTC. Si un objeto no cumple esos campos o reglas, lanza y no escribe en la base. El CHECK y el trigger de PostgreSQL se quedan.
 
-La documentación interactiva (OpenAPI y Swagger UI) de cada servicio vive en **`/docs`**. Compose publica `api-router/` en el puerto **3000**, `api-postgresql/` en el **3001**, `api-sqlite/` en el **3002** y `api-rustfs/` en el **3003**.
+`api-router/` expone `GET /health`, `POST /auth/register`, `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout` y `GET /auth/me`. Electron y web usan esos mismos paths. El login y el alta intercambian credenciales con Auth0 mediante Resource Owner Password Grant (`offline_access`). `/auth/refresh` renueva el access token; `/auth/logout` revoca el refresh token; `/auth/me` valida el Bearer mediante JWKS, emisor, audiencia y caducidad, o la cookie de access en la web. Con origen `ATEMPO_WEB_ORIGIN` (por defecto `http://localhost:5191`) el login fija cookies HttpOnly `atempo_access` y `atempo_refresh` (SameSite=Lax, Path=/, sin Max-Age, Secure en HTTPS) y no devuelve tokens en JSON. Las funciones de cookie viven en `api-router/src/shared/`. El navegador llama a los mismos endpoints con `credentials: 'include'` y usa `/auth/refresh` cuando `/auth/me` responde 401. La web llama al router a través del proxy Vite `/api`; Electron gestiona Auth0 desde su proceso principal. El secreto de cliente solo vive en el router. Con `API_MOCK=true`, el router sirve además, con datos en memoria, los ocho endpoints del contrato API v1 que usa la pestaña Hoy (`src/mock-api/`); requieren un encabezado `Authorization: Bearer` no vacío. Compose lo arranca así y lo publica solo en `127.0.0.1`. La pestaña Hoy llama al router desde main solo con `--api-transport=http`; sin ese flag usa el transporte mock, descrito en «Renderer». `api-postgresql/` expone `GET /health`, los listados `GET /person`, `GET /course`, `GET /organization`, `GET /person-role` y `GET /person-course`, `GET /person/:id` (una fila de `person` por UUID: 200, 404 o 503), `POST /course` (un curso: 201, 400, 404, 409 o 503), `GET /course/:id` (una fila de `course` por UUID: 200, 404 o 503), `PATCH /course/:id` (un curso: 200, 400, 404, 409 o 503), `DELETE /course/:id` (un curso: 204, 404 o 503), `POST /person-course` (una matrícula: 201, 404, 409 o 503) y `DELETE /person-course/:personId/:courseId` (una matrícula: 204, 404 o 503); con `DATABASE_URL` consulta PostgreSQL y sin ella usa un mock de prueba. `api-rustfs/` solo expone `GET /health`, que confirma que el servicio HTTP responde; su conexión S3 se comprueba aparte. `api-sqlite/` solo expone `GET /health`, que ejecuta `SELECT 1`. La activación de invitaciones no llama a estas APIs. Compose publica las cuatro APIs en 3000–3003. Las APIs se conectan por la red interna a PostgreSQL (`postgres:5432`) y RustFS (`rustfs:9000`); los mismos servicios también sirven al almacén operativo. PostgreSQL se publica en el host por `5433` y RustFS por `9000`/`9001`. Los volúmenes compartidos `postgres-data` y `rustfs-data`, junto con `api-sqlite-data`, conservan sus datos.
+
+Hoy `data-access/` existe y se prueba con un driver sustituido. `api-postgresql/` aún no lo importa: abre `pg` en `PostgresService`. `data-access/` no está en Docker Compose.
+
+La documentación interactiva (OpenAPI y Swagger UI) de cada servicio HTTP vive en **`/docs`**. Compose publica `api-router/` en el puerto **3000**, `api-postgresql/` en el **3001**, `api-sqlite/` en el **3002** y `api-rustfs/` en el **3003**.
 
 ```mermaid
 flowchart LR
@@ -16,40 +20,48 @@ flowchart LR
   web[FrontendWeb]
   router[APIRouterNest]
   sdk[sdk_atempoSdk]
+  apiPg[apiPostgresql]
+  postgresDataAccess[data_access_postgres]
+  postgres[(PostgreSQL)]
   sqliteApi[api_sqlite_Flask]
   serviceSqlite[(SQLite_del_servicio)]
-  apiPg[apiPostgresql]
-  postgres[(PostgreSQL)]
   objectApi[api_rustfs_Express]
   rustfs[(RustFS)]
-  electron --> router
-  web --> router
+  electron -->|login y API| router
+  web -->|login| router
   router --> sdk
-  sdk --> sqliteApi
-  sqliteApi --> serviceSqlite
   sdk --> apiPg
+  sdk --> sqliteApi
   sdk --> objectApi
   apiPg --> postgres
+  electron -.-> apiPg
+  web -.-> apiPg
+  apiPg -.-> postgresDataAccess
+  postgresDataAccess --> postgres
+  sqliteApi --> serviceSqlite
+  postgresDataAccess -.-> objectApi
   objectApi --> rustfs
 ```
 
 `sdk/` es el paquete de dominio `atempo-sdk`, hermano de `desktop/`, `api-router/`, `api-postgresql/`, `api-rustfs/` y `api-sqlite/`. El API-router lo consume: `AuthService` llama a `afterAuth` tras login, register y `me`. Los frontends usarán una SDK frontend distinta para llamar al router público; no consumirán directamente la SDK de dominio ni las APIs de persistencia. `api-postgresql/` ya está; `afterAuth` lee su `/health`. `api-rustfs/` espera a que la SDK lo use para objetos en RustFS.
 
+Las flechas discontinuas son el flujo previsto de `data-access/postgres/`: hoy los frontends no llaman a `api-postgresql/` y ese servicio no importa `data-access/postgres/`. `data-access/postgres/` hablará con `api-rustfs/` cuando esa persistencia entre en el paquete.
+
 ## api-sqlite
 
 Carpeta: `api-sqlite/`.
 
-Servicio Flask con modelos Pydantic y consultas mediante SQLAlchemy Core. La SDK delegará aquí la persistencia local. Hoy solo expone `GET /health`, que ejecuta `SELECT 1`; responde `200` si SQLite funciona y `503` si falla la conexión. Un cuerpo JSON inválido se rechaza antes de consultar la base. Swagger UI está en `/docs` y OpenAPI en `/docs-json`. Compose sirve en el puerto **3002** y ejecuta Flask escuchando en `0.0.0.0`. `SQLITE_DATABASE_URL` apunta a `sqlite:////var/lib/atempo/api-sqlite.sqlite`; el archivo persiste en el volumen `api-sqlite-data`. El entorno virtual Linux está en `api-sqlite-venv`; ambos son independientes de `.venv` y de la base de Electron.
+Servicio Flask con modelos Pydantic y consultas mediante SQLAlchemy Core. Hoy solo expone `GET /health`, que ejecuta `SELECT 1`; responde `200` si SQLite funciona y `503` si falla la conexión. Un cuerpo JSON inválido se rechaza antes de consultar la base. Swagger UI está en `/docs` y OpenAPI en `/docs-json`. Compose sirve en el puerto **3002** y ejecuta Flask escuchando en `0.0.0.0`. `SQLITE_DATABASE_URL` apunta a `sqlite:////var/lib/atempo/api-sqlite.sqlite`; el archivo persiste en el volumen `api-sqlite-data`. El entorno virtual Linux está en `api-sqlite-venv`; ambos son independientes de `.venv` y de la base de Electron.
 
 ## api-rustfs
 
 Carpeta: `api-rustfs/`.
 
-Servicio Express y TypeScript. La SDK delegará en él la lectura y escritura de objetos en RustFS. Hoy solo expone `GET /health`, que confirma que el servicio HTTP responde (igual que el health de `api-router/`). Swagger UI en **`/docs`** y OpenAPI en **`/docs-json`**, igual que en `api-router/`. Compose lo sirve en el puerto **3003** y conecta al servicio interno `rustfs:9000`. `/health` no comprueba RustFS; el workflow valida S3 aparte. El volumen compartido `rustfs-data` conserva los objetos. RustFS publica el puerto S3 `9000` y la consola `9001` en el host.
+Servicio Express y TypeScript. `data-access/postgres/` delegará en él la lectura y escritura de objetos en RustFS. Hoy solo expone `GET /health`, que confirma que el servicio HTTP responde (igual que `api-router/`). Swagger UI en **`/docs`** y OpenAPI en **`/docs-json`**, igual que en `api-router/`. Compose lo sirve en el puerto **3003** y conecta al servicio interno `rustfs:9000`. `/health` no comprueba RustFS; el workflow valida S3 aparte. El volumen compartido `rustfs-data` conserva los objetos. RustFS publica el puerto S3 `9000` y la consola `9001` en el host.
 
 ## api-postgresql
 
-`api-postgresql/` sirve NestJS en el puerto **3001**. Compose inicia PostgreSQL con el servicio interno `postgres` y espera a su healthcheck antes de arrancar la API. `GET /health` confirma la conexión. `ATEMPO_POSTGRES_PASSWORD` es obligatoria y `POSTGRES_PASSWORD` es su alternativa; ambas se leen desde `.env` ignorado por Git. Las APIs no montan el `.env`; Compose pasa solo las variables necesarias. PostgreSQL 17.12 comparte el volumen `postgres-data` y se publica en el host por `5433`; la API usa `postgres:5432`. Un volumen creado con PostgreSQL 16 requiere copia de seguridad y migración explícita antes de usarse con 17. CI usa un valor efímero.
+`api-postgresql/` sirve NestJS en el puerto **3001**. Compose inicia PostgreSQL con el servicio interno `postgres` y espera a su healthcheck antes de arrancar la API. `GET /health` confirma la conexión. `ATEMPO_POSTGRES_PASSWORD` es obligatoria y `POSTGRES_PASSWORD` es su alternativa; ambas se leen desde `.env` ignorado por Git. Las APIs no montan el `.env`; Compose pasa solo las variables necesarias. PostgreSQL 17.12 comparte el volumen `postgres-data` y se publica en el host por `5433`; la API usa `postgres:5432`. Un volumen creado con PostgreSQL 16 requiere copia de seguridad y migración explícita antes de usarse con 17. CI usa un valor efímero. Este servicio aún no importa `data-access/postgres/`.
 
 ## Web y administración
 
@@ -65,6 +77,10 @@ La sesión web se restaura en otra pestaña del mismo origen mientras las cookie
 
 Este store es un mock del prototipo, no una segunda SDK. El trabajo local de #90 se conserva por separado para una futura SDK frontend que consuma el API-router; la SDK de dominio mantiene las reglas de negocio y expone ya el CRUD mock y el JSON del Resumen por HTTP en el router. La web del admin aún no sustituye `adminStore` por esas rutas. Alcance, referencias y comprobaciones en [admin-prototype.md](admin-prototype.md); pasos para abrirlo en [web/README.md](../web/README.md#probar-administración).
 
+## UI compartida
+
+`ui/` es el paquete `atempo-ui`, con los componentes React que comparten `desktop/`, `web/` y Storybook. Exporta su código TypeScript desde `src/index.ts`, sin paso de compilación, y declara `react` como `peerDependency`. Las apps lo instalan con `file:` y pnpm copia el paquete resolviendo React con el de cada app, así que no hay dos copias. Cada app añade `@source` de `ui/src` a su CSS para que Tailwind genere las clases del paquete. La historia de Storybook pinta el componente real. Hoy tiene la paginación: `pageItems(page, pageCount, siblings)` calcula los botones (primera, última, la actual con sus vecinas y huecos, siempre la misma cantidad), `usePagination(items, pageSize)` corta una lista en el cliente y baja a la última página que existe si la lista se acorta, y `Pagination` pinta un `nav` con `join` y `btn`, la página actual con `btn-primary` y `aria-current="page"`, y no pinta nada con una sola página. Sus textos tienen valores en español y se cambian por props. `desktop/` es la primera app que lo usa; `web/` todavía no.
+
 ## Almacenes
 
 Carpetas: `postgres/`, `sqlite/`, `rustfs/`, `blockend/`.
@@ -73,7 +89,7 @@ Son almacenes y cadena, no una capa del escritorio ni del API-router. Cada una t
 
 El modelo y los enlaces están en `docs/POSTGRES.md`, `docs/SQLITE.md`, `docs/RUSTFS.md`, `docs/BLOCKEND.md` y `permanent-data.md`.
 
-`api-postgresql/` comprueba la conexión con `GET /health`, ofrece cinco listados (incluidos `GET /organization` y `GET /person-course`), `GET /person/:id`, `POST /person-course` y `DELETE /person-course/:personId/:courseId`. `api-rustfs/` no abre RustFS en el health. El renderer y el API-router no abren estas bases. `afterAuth` en `sdk/` llama al health de Postgres con `fetch` inyectable; el resto de persistencia aún no pasa por la SDK.
+`api-postgresql/` comprueba la conexión con `GET /health`, ofrece cinco listados (incluidos `GET /organization` y `GET /person-course`), `GET /person/:id`, `POST /course`, `GET /course/:id`, `PATCH /course/:id`, `DELETE /course/:id`, `POST /person-course` y `DELETE /person-course/:personId/:courseId`. `data-access/postgres/` trae el pool, las lecturas y las escrituras del core; este servicio aún no lo importa. `api-rustfs/` no abre RustFS en el health. El renderer y el API-router no abren estas bases. `afterAuth` en `sdk/` llama al health de Postgres con `fetch` inyectable; el resto de persistencia aún no pasa por la SDK.
 
 ## aTempo de escritorio
 
@@ -124,7 +140,7 @@ Es el puente entre el proceso principal y la pantalla.
 
 Carpeta: `desktop/src/renderer/`.
 
-Es React. Pinta las pantallas de la app (login y activación de invitaciones, dashboards, escaneo e historial del alumno, y el panel del profesor) y guarda su estado en Zustand.
+Es React. Pinta las pantallas de la app (login y activación de invitaciones, dashboards, escaneo e historial del alumno, el panel del profesor y la administración) y guarda su estado en Zustand.
 
 El enrutado es TanStack Router con hash history. `main.tsx` crea el router con `createHashHistory` y `caseSensitive: true`, y pinta `RouterProvider`. Con `caseSensitive: true` las rutas distinguen mayúsculas: `#/Student/Dashboard` no es `/student/dashboard` y muestra el login. Cada pantalla tiene su archivo en `routes/`:
 
@@ -134,7 +150,12 @@ El enrutado es TanStack Router con hash history. `main.tsx` crea el router con `
 - `routes/student/history.tsx` → `/student/history`: el historial del alumno (`HistoryScreen`).
 - `routes/organization/dashboard.tsx` → `/organization/dashboard`: el Resumen de la organización (`OrganizationDashboardScreen`).
 - `routes/teacher/panel.tsx` → `/teacher/panel`: el panel del profesor (`PanelScreen`).
+- `routes/admin.tsx` → `/admin`: la cabecera de la administración (`AdminDesktopLayout`), con las rutas hijas de `routes/admin/`, con los mismos nombres que en la web: `/admin/` (Inicio), `/admin/people`, `/admin/courses/`, `/admin/courses/$courseId`, `/admin/sessions/$sessionId`, `/admin/my-classes/`, `/admin/my-classes/$courseId/` y `/admin/my-classes/$courseId/$sessionId`.
 - `routes/__root.tsx`: la ruta raíz. Su `notFoundComponent` es el login, así que un hash que no es una ruta conocida también muestra el login.
+
+Los textos de la interfaz están en `locales/es.json` y `locales/en.json`, sin librería de traducción. El español es el texto original: sus claves dan el tipo de `TextKey` y es la reserva si al inglés le falta un texto. `lang/languageStore.ts` guarda la elección (`device`, `es` o `en`) en `localStorage` con la clave `atempo-lang`, saca el idioma y la región de `navigator.language` y pone `<html lang>`. Con `device`, un sistema que no está en español ni en inglés sale en español. `lang/useText.ts` da `text(clave, valores)` y el hook `useText()`, que vuelve a pintar el componente al cambiar el idioma; rellena los huecos `{nombre}` y elige la forma de un plural (`one` / `other`) con `Intl.PluralRules`. `lang/format.ts` escribe fechas, horas y números con `Intl` en la región elegida, y da al calendario su `locale`. Los stores guardan la clave del texto, no el texto, para que siga al idioma. `LanguagePicker` es el grupo «Del dispositivo», «Español», «English»: está en la tarjeta Idioma de Ajustes y en la tarjeta del login y de la invitación.
+
+La administración es la de la web, no una copia (#265). Las pantallas y el store se importan de `web/src/admin/` con el alias `@web` de `electron.vite.config.ts`, que además deja una sola copia de React, Zustand y TanStack Router. `tsconfig.web.json` compila `web/src/admin` con los tipos del escritorio, así que TypeScript comprueba que cada enlace de esas pantallas existe en las rutas de Electron. `admin/adminPages.tsx` lee los parámetros de cada ruta y pinta la página de la web. `AdminDesktopLayout` repite la cabecera de la web con la sesión de Electron, porque la de la web depende de las cookies. Lo que cambie en `web/src/admin/` llega a la web y a Electron a la vez.
 
 `UnderConstructionScreen` (`underConstruction/UnderConstructionScreen.tsx`) sigue disponible como componente provisional; ninguna de las rutas actuales lo usa. Recibe la prop `title` y pinta un `h1` con ese título y el texto «En construcción».
 
@@ -142,19 +163,20 @@ El plugin de TanStack Router lee `routes/` y genera `routeTree.gen.ts` al lanzar
 
 Los paneles del login y de la invitación se pintan en el renderer y no salen de la base. El del login (`ClaimPanel`) lleva «aTempo», el `h1` «Pasar lista ya no es parte de la clase.», el `h2` «Trimestre de ejemplo» y la figura `trimesterDays` de `trimesterExample.ts`. El de la invitación (`InvitePanel`) explica qué hace aTempo sin datos de la persona: «aTempo», el `h2` «Pasar lista ya no es parte de la clase.», «Los alumnos se registran con el QR.», el `h3` «Semana de ejemplo», `weekPresence` («94 % presentes») y la figura `weekDays`, las dos de `login/weekExample.ts`. Los dos pintan su figura con `MarkChart`: una fila de puntos por día y la leyenda debajo.
 
-El login guarda el formulario en Zustand (`loginStore.ts`). Con `ATEMPO_API_ROUTER_URL` configurada, el renderer pide la autenticación al proceso principal de Electron. Este llama al router, cifra el Access Token y el Refresh Token con `safeStorage` y mantiene los bytes cifrados solo en memoria. El renderer no recibe los tokens. El proceso principal usa Bearer para `/auth/me`; si recibe `401`, intenta un refresh y reintenta `/auth/me` una vez. Descarta la sesión al fallar ese reintento, al pulsar «Cerrar sesión» (llama a `POST /auth/logout`) o al cerrar la aplicación. La URL del router debe ser HTTPS, salvo HTTP sobre loopback de desarrollo; en Linux se rechaza el backend `basic_text` de `safeStorage`. Los dos correos de prueba seleccionan paneles de demo; la autorización por recurso se implementará vinculando el correo normalizado del JWT (`GET /auth/me` devuelve solo `{ "email" }`) con `person` en PostgreSQL (`person.id` es el UUID técnico; `person.email` es UNIQUE con índice en minúsculas). Si el correo del formulario y el del token no coinciden tras normalizar, la sesión se descarta y el login falla. Sin URL del router, se usa el modo mock descrito a continuación. `validateLogin.ts` comprueba el formato del correo y los campos obligatorios. Después, `submit()` normaliza el correo con `normalizeEmail` (`trim().toLowerCase()`) y busca primero una cuenta de profesor en `useTeacherAccountsStore` (`teacherAccounts.ts`): la pública de `teacherDemoAccount.ts`, `profesor@atempo.test` / `Profesor123!`, o una invitación activada durante ese arranque. La contraseña debe coincidir exactamente. Si coincide, abre la sesión con `startTeacherSession(correo, nombre)`, vacía el formulario (correo y contraseña) y devuelve `true`. El correo y el nombre siguen guardados en la sesión. Con Auth0, la cuenta de ejemplo del profesor abre la sesión con su nombre de `teacherDemoAccount.ts`.
+El login guarda el formulario en Zustand (`loginStore.ts`). Con `ATEMPO_API_ROUTER_URL` configurada, el renderer pide la autenticación al proceso principal de Electron. Este llama al router, cifra el Access Token y el Refresh Token con `safeStorage` y mantiene los bytes cifrados solo en memoria. El renderer no recibe los tokens. El proceso principal usa Bearer para `/auth/me`; si recibe `401`, intenta un refresh y reintenta `/auth/me` una vez. Descarta la sesión al fallar ese reintento, al pulsar «Cerrar sesión» (llama a `POST /auth/logout`) o al cerrar la aplicación. La URL del router debe ser HTTPS, salvo HTTP sobre loopback de desarrollo; en Linux se rechaza el backend `basic_text` de `safeStorage`. Los dos correos de prueba seleccionan paneles de demo; la autorización por recurso se implementará vinculando el correo normalizado del JWT (`GET /auth/me` devuelve solo `{ "email" }`) con `person` en PostgreSQL (`person.id` es el UUID técnico; `person.email` es UNIQUE con índice en minúsculas). Si el correo del formulario y el del token no coinciden tras normalizar, la sesión se descarta y el login falla. Sin URL del router, se usa el modo mock descrito a continuación. `validateLogin.ts` comprueba el formato del correo y los campos obligatorios. Después, `submit()` normaliza el correo con `normalizeEmail` (`trim().toLowerCase()`). La cuenta pública `admin@atempo.test` / `admin-demo` (`adminDemoAccount.ts`) abre la administración con `startSession('admin', correo)`. Si no es esa, busca primero una cuenta de profesor en `useTeacherAccountsStore` (`teacherAccounts.ts`): la pública de `teacherDemoAccount.ts`, `profesor@atempo.test` / `Profesor123!`, o una invitación activada durante ese arranque. La contraseña debe coincidir exactamente. Si coincide, abre la sesión con `startTeacherSession(correo, nombre)`, vacía el formulario (correo y contraseña) y devuelve `true`. El correo y el nombre siguen guardados en la sesión. Con Auth0, la cuenta de ejemplo del profesor abre la sesión con su nombre de `teacherDemoAccount.ts`.
 
 No hay registro abierto: la organización invita. El correo de invitación lleva un enlace al login con `?invitation=<código>`; `routes/index.tsx` valida ese parámetro de búsqueda y `LoginScreen` lo lee con `useSearch`. Sin parámetro, `LoginScreen` pinta `ClaimPanel` y `LoginForm`, sin aviso. Con el código de una invitación pendiente (`invitations.ts`), `LoginScreen` pinta `InvitePanel` y `ActivateForm` (`activateStore.ts`), en la misma disposición que `ClaimPanel` y `LoginForm`. `ActivateForm` lleva el `h1` «Hola, `<nombre de pila>`», el texto «Te han invitado a aTempo. Elige una contraseña para entrar con `<correo>`.» y el campo «Contraseña», con la pista «Al menos 8 caracteres.» debajo. Si hay error, el error sustituye a la pista. `validateActivation.ts` exige 8 caracteres o más. «Entrar» comprueba antes si hay router: con Auth0 la cuenta se crea en el servidor, así que el formulario muestra «Las invitaciones todavía no están disponibles con tu organización. Entra con tu cuenta.» y no crea nada. Sin router, crea la cuenta de profesor o de alumno, abre la sesión, vacía el formulario y navega al dashboard de su perfil. Una invitación está usada si ya hay una cuenta con su correo (`isInvitationUsed`). Con un código usado o desconocido, `LoginScreen` pinta también `ClaimPanel` y `LoginForm`, y la tarjeta lleva encima de «Correo» un aviso con `role="status"`. Las casillas de `Field`, en el login y en la invitación, son `input w-full`: el sistema les da fondo `base-100` y un anillo de 1 px, así se ven sobre la tarjeta en los dos temas.
 
 Para otros correos, busca una cuenta en `useStudentAccountsStore`: la demo `ada.lopez@clase.test` / `clase-2026` o un alumno que activó su invitación durante ese arranque, como Bruno Sanz. Si la contraseña coincide, abre su sesión con `startStudentSession(account.email)`, vacía el formulario y devuelve `true`. Cualquier fallo (correo desconocido o contraseña incorrecta, de profesor o de alumno) muestra el mismo alert de error, para no revelar qué correos tienen cuenta. Los fallos devuelven `false`, sin crear sesión, navegar ni repetir las credenciales en el aviso. En modo mock, el login no llama a la red. Al salir de la pantalla, `LoginForm` llama a `reset()` y el formulario se vacía, también tras un intento fallido.
 
-La sesión está en `session/sessionStore.ts`. Define los tipos `Profile` (`'student'`, `'teacher'` u `'organization'`) y `DashboardPath`, la función `dashboardPathForProfile(profile)` y el store de Zustand `useSessionStore`, con `profile`, `email` y `name` a `null` al arrancar. `startStudentSession(email)` pone el perfil de alumno y su correo; la usan el login y la activación de una invitación de alumno. `startTeacherSession(email, name)` pone el perfil de profesor, su correo y su nombre, que el panel enseña y que firma las correcciones. `startSession(profile, email)` la usa el arranque con Auth0 para el alumno recuperado con `/auth/me`. `endSession()` vacía los tres y pide al proceso principal que borre el token de Auth0: «Salir», en el menú de la cuenta del panel y en el inicio del alumno, la llama y vuelve al login. `clearSession()` vacía la sesión sin llamar al puente, cuando Auth0 ya la dio por caducada. Las cuentas mock viven en memoria: al reiniciar la app se pierden las cuentas activadas con una invitación y se restablecen los datos de ejemplo. En modo mock, la sesión se vacía al recargar el renderer. En modo Auth0, el proceso principal conserva el token cifrado mientras vive y el renderer puede recuperar la sesión con `/auth/me` tras recargar; al cerrar la aplicación se exige un login nuevo.
+La sesión está en `session/sessionStore.ts`. Define los tipos `Profile` (`'student'`, `'teacher'`, `'organization'` o `'admin'`) y `DashboardPath`, la función `dashboardPathForProfile(profile)` y el store de Zustand `useSessionStore`, con `profile`, `email` y `name` a `null` al arrancar. `startStudentSession(email)` pone el perfil de alumno y su correo; la usan el login y la activación de una invitación de alumno. `startTeacherSession(email, name)` pone el perfil de profesor, su correo y su nombre, que el panel enseña y que firma las correcciones. `startSession(profile, email)` la usa el arranque con Auth0 para el alumno recuperado con `/auth/me`. `endSession()` vacía los tres y pide al proceso principal que borre el token de Auth0: «Salir», en el menú de la cuenta del panel y en el inicio del alumno, la llama y vuelve al login. `clearSession()` vacía la sesión sin llamar al puente, cuando Auth0 ya la dio por caducada. Las cuentas mock viven en memoria: al reiniciar la app se pierden las cuentas activadas con una invitación y se restablecen los datos de ejemplo. En modo mock, la sesión se vacía al recargar el renderer. En modo Auth0, el proceso principal conserva el token cifrado mientras vive y el renderer puede recuperar la sesión con `/auth/me` tras recargar; al cerrar la aplicación se exige un login nuevo.
 
 `dashboardPathForProfile` da la ruta de cada perfil:
 
 - `student` → `/student/dashboard`.
 - `teacher` → `/teacher/panel`.
 - `organization` → `/organization/dashboard`.
+- `admin` → `/admin`.
 
 Tras un envío correcto, el login lee el perfil actualizado con `useSessionStore.getState()` y navega con `navigate({ to: dashboardPathForProfile(profile) })`. El profesor abre Hoy en `/teacher/panel` y el alumno, `/student/dashboard`. Un envío fallido conserva la ruta del login.
 
@@ -181,6 +203,8 @@ Si una petición falla, la pestaña enseña el mensaje que corresponde a su `cod
 Con la lista cerrada (Hoy después de «Cerrar lista» y todas las sesiones pasadas), el menú de estado sigue activo, pero elegir otro estado abre «Cambiar a …» (`CorrectionDialog`, en `markCorrection.tsx`), con el motivo opcional. `correctSessionMark` solo acepta Presente, Tarde o Ausente, distinto del actual; una llegada aceptada por el lector tampoco pasa a Ausente después de cerrar. Cada cambio se añade a `changes` con la sesión, el alumno, el estado anterior y el nuevo, el motivo (vacío si no hay), el nombre del profesor de la sesión y la hora (`principles.md`, sección 11). Al pasar el ratón por encima del estado, o al llevarle el foco con el teclado, la nota de `MarkControl` enseña esos cambios, del más reciente al más antiguo, y el justificante si es una ausencia. La nota empieza en el borde de abajo de la zona del estado, sin hueco: el espacio de arriba es parte de la nota. Se cierra 300 ms después de que el ratón o el foco salgan del estado y de la nota, así que el ratón pasa del estado a la nota sin cerrarla. Los lectores de pantalla leen cada cambio (de qué estado a cuál, el motivo y quién) en un `sr-only`. Un cambio sin motivo no enseña esa línea. Un Ausente corregido en una sesión pasada no enseña hora de entrada. Los cambios viven en memoria, como el resto del panel.
 
 Las pantallas de detalle del panel (una sesión, la ficha de un alumno) tienen arriba un botón que vuelve a la anterior y dice a cuál: «Sesiones», «Hoy», «Estadísticas» o la fecha de la sesión (`navigation/BackButton.tsx`). Las secciones de la barra lateral no lo tienen.
+
+Sesiones enseña 20 sesiones por página con `usePagination` y `Pagination` de `atempo-ui`. Con más de una página, debajo de la tabla salen «desde–hasta de total sesiones» y los botones; con una sola, solo la tabla.
 
 Abajo en la barra lateral, `AccountMenu` (`panel/AccountMenu.tsx`) enseña el avatar de 32 px, el nombre del profesor y «Profesor». Al pulsar esa fila se abre hacia arriba un menú con «Ajustes», «Cambiar contraseña» (sin Auth0) y «Cerrar sesión». Ajustes no está en la navegación de secciones: se abre desde este menú y, como las secciones, no tiene botón de volver. Es un `details` `dropdown dropdown-top`: se cierra al pulsar otra vez, al pulsar fuera o con Escape, que devuelve el foco al nombre. `docs/storybook/src/system.css` oculta el `.dropdown-content` de un `details.dropdown` sin `[open]` y quita el marcador del `summary`.
 
@@ -222,7 +246,7 @@ Docker instala lo que el proyecto necesita con versiones comunes para el equipo:
 - La imagen parte de `node:24.22.3-trixie`. El binario oficial de APM se comprueba con su SHA-256. Python 3.13 y su soporte de venv se instalan desde un snapshot Debian fijado.
 - `apt-snapshot-install` desactiva la caducidad (`Valid-Until`) solo en su `apt-get update` del snapshot; la firma se sigue comprobando. Los `Release` de `trixie-updates` y `trixie-security` caducan unos siete días después de publicarse: sin eso, la construcción fallaría pocos días después de fijar la fecha, o el mismo día con una fecha antigua.
 - Las correcciones de seguridad de Debian solo llegan al subir `DEBIAN_SNAPSHOT`. El workflow `debian-snapshot.yml` lee el `Dockerfile` de `staging` el día 1 de cada mes y abre una issue `chore` si la fecha tiene más de 30 días.
-- `setup` ejecuta `apm install`, instala con lockfiles los paquetes Node de escritorio, Storybook, `sdk/`, las APIs, `blockend/` y `postgres/` (volumen `sdk-node-modules` para `sdk/`), y prepara el venv de `api-sqlite/`.
+- `setup` ejecuta `apm install`, instala con lockfiles los paquetes Node de `ui/`, escritorio, Storybook, `sdk/`, las APIs, `blockend/` y `postgres/` (volumen `sdk-node-modules` para `sdk/` y `ui-node-modules` para `ui/`, que se instala antes que las apps), y prepara el venv de `api-sqlite/`.
 - Las skills y agentes de delivery-workflow quedan en la carpeta del proyecto para Cursor, Codex y Claude Code.
 - Los `node_modules` y el venv Python viven en volúmenes Docker separados por paquete; pnpm comparte su caché. Compose los crea vacíos y de root. `docker/entrypoint.sh` los deja del usuario `node` en cada arranque y el comando sigue con ese usuario. Las dependencias Linux no se mezclan con las del ordenador.
 - Compose sirve Storybook en 6006 y las APIs en 3000–3003. El servicio `api-router` monta `./api-router` y `./sdk`. Las APIs alcanzan PostgreSQL y RustFS mediante sus nombres de servicio, y esos almacenes también conservan los puertos host de desarrollo. Los datos de `api-sqlite`, PostgreSQL y RustFS viven en volúmenes independientes.
@@ -244,3 +268,131 @@ Se descartó trabajar dentro de un Dev Container:
 | Windows                        | WSL o Git Bash para el flujo                            | Resuelto: el contenedor es Linux                       |
 
 `.devcontainer/devcontainer.json` usa la misma imagen para quien pueda abrir un Dev Container. Es opcional.
+
+## Mapa de capas
+
+El relato de arriba fija el flujo y las rutas. Estas tablas solo nombran el rol de las carpetas que ya existen. Las cuatro capas de la guía se aplican en `sdk/`. El resto de partes deja el dominio en la SDK o en el relato de escritorio y web.
+
+### `sdk/`
+
+| Rol | Ruta o glob | Notas |
+| --- | --- | --- |
+| Presentación | — | Este paquete no expone HTTP |
+| Aplicación | `sdk/src/application/*.ts` | Una función fábrica por caso de uso |
+| Dominio | `sdk/src/domain/` | Tipos, reglas y puertos |
+| Infraestructura | `sdk/src/infrastructure/` | Repositorios en memoria y cliente de health |
+| Shared | `sdk/src/shared/` | `Result` y `AppError` |
+| Platform | — | No hay carpeta |
+| Raíz de composición | `sdk/src/composition/create-sdk.ts` | `sdk/src/index.ts` reexporta la API pública |
+| Pruebas | `sdk/src/**/*.spec.ts` | Jest |
+
+### `api-router/`
+
+| Rol | Ruta o glob | Notas |
+| --- | --- | --- |
+| Presentación | `api-router/src/**/*.controller.ts`, `api-router/src/**/*.dto.ts`, `api-router/src/contract/`, `api-router/src/shared/bearer.guard.ts` | Valida la forma, llama a un caso de uso de la SDK y traduce `AppError` |
+| Aplicación | — | Los casos de uso viven en `sdk/src/application/` |
+| Dominio | — | Vive en `sdk/src/domain/` |
+| Infraestructura | — | No abre PostgreSQL ni RustFS |
+| Shared | `api-router/src/shared/` | Cookie, token de la SDK y guard de Bearer |
+| Platform | — | No hay carpeta |
+| Raíz de composición | `api-router/src/main.ts`, `api-router/src/app.module.ts`, `api-router/src/shared/atempo-sdk.module.ts` | Crea la SDK con `createSdk()` |
+| Pruebas | `api-router/test/*.e2e-spec.ts` | Jest y supertest |
+
+El service Nest de cada módulo (`course.service.ts` y los de organización y persona) es adaptador de presentación: un método llama a un caso de uso.
+
+### `api-postgresql/`
+
+| Rol | Ruta o glob | Notas |
+| --- | --- | --- |
+| Presentación | `api-postgresql/src/**/*.controller.ts`, `api-postgresql/src/**/*.dto.ts` | HTTP y ValidationPipe |
+| Aplicación | `api-postgresql/src/**/*.service.ts` salvo `postgres/` | Pasa la petición al servicio `pg` |
+| Dominio | — | La constitución deja las reglas de negocio fuera de este servicio |
+| Infraestructura | `api-postgresql/src/postgres/` | `pg` con `DATABASE_URL`; mock si `usesMock()` |
+| Shared | — | No hay carpeta |
+| Platform | — | No hay carpeta |
+| Raíz de composición | `api-postgresql/src/main.ts`, `api-postgresql/src/app.module.ts`, `api-postgresql/src/configure-app.ts` | Puerto 3001 y Swagger en `/docs` |
+| Pruebas | `api-postgresql/test/*.e2e-spec.ts` | Jest y supertest; el e2e de curso sustituye `PostgresService` |
+
+### `api-sqlite/` y `api-rustfs/`
+
+| Rol | Ruta o glob | Notas |
+| --- | --- | --- |
+| Presentación | `api-sqlite/api_sqlite/`, `api-rustfs/src/health/` | Hoy solo `GET /health` |
+| Infraestructura | `api-sqlite/api_sqlite/database.py`, `api-rustfs/src/rustfs/` | SQLite del servicio y cliente S3 |
+| Pruebas | `api-sqlite/tests/`, `api-rustfs/test/` | Health |
+
+### Escritorio y web
+
+La sección «aTempo de escritorio» fija proceso principal (`desktop/src/main/`), preload (`desktop/src/preload/`) y renderer (`desktop/src/renderer/`). `web/src/` es el portal y el prototipo admin. Esas partes no usan las cuatro carpetas de `sdk/`.
+
+## Módulos
+
+- `sdk/`: un directorio (organización, persona, curso y matrícula) repartido por capas, no por `modules/<nombre>`. La API pública es `sdk/src/index.ts`.
+- `api-router/`: un módulo Nest por carpeta (`auth`, `organization`, `person`, `course`, `health`, `mock-api`). Cada controller es la API HTTP de ese módulo.
+- `api-postgresql/`: un módulo Nest por tabla (`person`, `course`, `organization`, `person-role`, `person-course`) más `health` y `postgres`.
+- Cómo se reconoce un módulo: la carpeta de primer nivel dentro de `src/` (o `api_sqlite/` en Flask).
+
+## Framework
+
+| Ruta impuesta | Rol | Restricción |
+| --- | --- | --- |
+| `api-router/src/**/*.controller.ts`, `api-postgresql/src/**/*.controller.ts` | Presentación | NestJS 11. El controller delega; no abre SQL ni reimplementa la SDK |
+| `api-router/src/main.ts`, `api-postgresql/src/main.ts` | Raíz | Arranque Nest |
+| `desktop/src/main/`, `desktop/src/preload/`, `desktop/src/renderer/` | Las tres capas ya descritas | Electron, React, TanStack Router |
+| `web/src/` | Presentación | Vite y React |
+| `api-sqlite/api_sqlite/` | Presentación e infraestructura del servicio Flask | Pydantic y SQLAlchemy Core |
+| `api-rustfs/src/` | Presentación e infraestructura Express | Cliente `minio` |
+
+## Intensidad y organización
+
+- Intensidad:
+  - `sdk` curso, persona y organización: completa. Ya hay reglas: texto no vacío, `end_at > start_at`, unicidad y formato de `contract_address` en curso; roles y unicidad en persona y organización.
+  - `api-router`: ligera en negocio. Traduce HTTP y llama a la SDK.
+  - `api-postgresql`: ligera. Persistencia de filas; las reglas de negocio quedan en la SDK.
+  - `api-sqlite` y `api-rustfs`: ligera. Hoy solo health.
+  - `desktop` y `web`: la guía de cuatro capas no se aplica encima del mapa que este documento ya tiene.
+- Organización: en `sdk`, por capa. En los Nest, por módulo de carpeta y, dentro, controller, service y dto.
+- Nombres de archivo: los que ya usa cada paquete (`create-course.ts`, `organization-courses.controller.ts`, `course.service.ts`).
+- Unidades por archivo: un caso de uso por archivo en `sdk/src/application/`.
+
+## Estilo de los casos de uso
+
+Funciones fábrica. `createCreateCourse` devuelve `createCourse`. El mismo patrón vale para el resto de casos de uso de `sdk/src/application/`. No hay clases de caso de uso.
+
+## Errores de dominio
+
+- Cómo se entregan: valor `Result` y `AppError` en la SDK. Nest lanza excepciones en el router y en `api-postgresql`.
+- Dónde vive el catálogo: `sdk/src/shared/app-error.ts`.
+- `kind` además de `VALIDATION`, `NOT_FOUND` y `CONFLICT`: `CONFIGURATION` y `PERSISTENCE`.
+- Qué se hace fuera del dominio: `api-router/src/contract/map-app-error.ts` pasa `VALIDATION` a 400, `CONFLICT` a 409, `NOT_FOUND` a 404 y `CONFIGURATION` o `PERSISTENCE` a 503. `api-postgresql` traduce `23505` a 409 y `23503` a 404 en el alta de matrícula, y el resto de fallos de conexión a 503. El dominio no nombra HTTP.
+
+## Verificación de fronteras
+
+No hay analizador de dependencias en el repositorio. La herramienta es dependency-cruiser, una por paquete, con la versión fijada y sin `^`, como el resto de `devDependencies`.
+
+### `sdk/`
+
+- Herramienta: dependency-cruiser
+- Comando: `docker compose run --rm sdk pnpm exec depcruise --config .dependency-cruiser.cjs src`
+- Contrato: `application` importa `domain` y `shared`. `domain` importa `shared`. `infrastructure` importa `domain` y `shared`. `shared` no importa otras capas. `composition` es la raíz y puede importarlas. `application` no importa `infrastructure`.
+
+### `api-router/`
+
+- Herramienta: dependency-cruiser
+- Comando: `docker compose run --rm api-router pnpm exec depcruise --config .dependency-cruiser.cjs src`
+- Contrato: el paquete depende de `atempo-sdk` y no importa `api-postgresql`, `pg`, `api-sqlite` ni `api-rustfs`.
+
+### `api-postgresql/`
+
+- Herramienta: dependency-cruiser
+- Comando: `docker compose run --rm api-postgresql pnpm exec depcruise --config .dependency-cruiser.cjs src`
+- Contrato: no importa `atempo-sdk` ni `api-router`. Los controllers no importan `pg`. `postgres/` no importa controllers.
+
+## Excepciones y decisiones
+
+| Fecha | Regla | Decisión | Motivo |
+| --- | --- | --- | --- |
+| 2026-11-27 | R-GEN-01 | `api-router` y `api-postgresql` no tienen carpeta de dominio | La constitución deja las reglas de negocio en la SDK |
+| 2026-11-27 | R-GEN-05 | Escritorio y web conservan el mapa ya escrito en este documento | Proceso principal, preload, renderer y el portal no siguen las cuatro carpetas de `sdk/` |
+| 2026-11-27 | R-EST-06 | dependency-cruiser queda por instalar en `sdk`, `api-router` y `api-postgresql` | El repositorio no tiene herramienta de fronteras; eslint no declara contratos de capas |
