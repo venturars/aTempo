@@ -50,7 +50,7 @@ jobs:
             docker compose run --rm "$service" pnpm typecheck
             docker compose run --rm "$service" pnpm lint
             docker compose run --rm "$service" pnpm test
-            docker compose run --rm "$service" pnpm build
+            docker compose run --rm "$service" pnpm run --if-present build
           done
 
       - name: Check blockend
