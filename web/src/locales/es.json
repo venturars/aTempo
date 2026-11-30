@@ -12,7 +12,12 @@
   "common": {
     "close": "Cerrar",
     "signOut": "Cerrar sesión",
-    "signingOut": "Cerrando sesión…"
+    "signingOut": "Cerrando sesión…",
+    "pagination": {
+      "previous": "Página anterior",
+      "next": "Página siguiente",
+      "page": "Página {page}"
+    }
   },
   "login": {
     "title": "Hola de nuevo",
@@ -165,6 +170,10 @@
       "late": "Tarde",
       "absent": "Ausencia"
     },
-    "arrivalDetail": "Llegada {time}"
+    "arrivalDetail": "Llegada {time}",
+    "classesRange": "{from}–{to} de {total} clases",
+    "classesPages": "Páginas de tus clases",
+    "noticesRange": "{from}–{to} de {total} avisos",
+    "noticesPages": "Páginas de tus avisos"
   }
 }

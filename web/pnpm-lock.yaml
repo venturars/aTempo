@@ -14,6 +14,9 @@ importers:
       '@tanstack/react-router':
         specifier: 1.170.46
         version: 1.170.46(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      atempo-ui:
+        specifier: file:../ui
+        version: file:../ui(react@19.3.1)
       canvas-confetti:
         specifier: 1.9.4
         version: 1.9.4
@@ -456,6 +459,11 @@ packages:
   ansis@4.5.0:
     resolution: {integrity: sha512-KwIVkfFfJSSzBmZhDGuTmkhWqTdyB5oNVzzznBJbBZ5bZtHiqSrcugRF0RKJKT4Ss3d7ZrcjnlFVDlQNmtWfWw==}
     engines: {node: '>=14'}
+
+  atempo-ui@file:../ui:
+    resolution: {directory: ../ui, type: directory}
+    peerDependencies:
+      react: ^19.0.0
 
   babel-dead-code-elimination@1.0.12:
     resolution: {integrity: sha512-GERT7L2TiYcYDtYk1IpD+ASAYXjKbLTDPhBtYj7X1NuRMDTMtAx9kyBenub1Ev41lo91OHCKdmP+egTDmfQ7Ig==}
@@ -1235,6 +1243,10 @@ snapshots:
       vite: 8.3.6(jiti@2.7.0)
 
   ansis@4.5.0: {}
+
+  atempo-ui@file:../ui(react@19.3.1):
+    dependencies:
+      react: 19.3.1
 
   babel-dead-code-elimination@1.0.12:
     dependencies:
