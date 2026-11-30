@@ -66,7 +66,7 @@ export const useLoginStore = create<LoginState>((set, get) => ({
     // Sin Auth0, la cuenta de demo del admin abre la administración compartida con la web (#265).
     if (normalizeEmail(email) === adminDemoAccount.email) {
       if (password !== adminDemoAccount.password) {
-        set({ emailError: '', passwordError: '', loginError: loginErrorText })
+        set({ emailError: '', passwordError: '', loginError: loginErrorKey })
         return false
       }
       useSessionStore.getState().startSession('admin', adminDemoAccount.email)
