@@ -44,7 +44,11 @@ export function LoginScreen(): React.JSX.Element {
           <p className="text-lg font-semibold tracking-tight">aTempo</p>
           <div className="ml-auto flex items-center gap-3">
             <LanguagePicker size="xs" />
-            <ThemeToggle dark={theme === 'atempo-oscuro'} onToggle={onTheme} />
+            <ThemeToggle
+              dark={theme === 'atempo-oscuro'}
+              label={t('app.darkTheme')}
+              onToggle={onTheme}
+            />
           </div>
         </div>
         <div className="flex flex-col items-center gap-3 text-center">

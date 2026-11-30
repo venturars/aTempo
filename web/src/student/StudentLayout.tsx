@@ -72,7 +72,11 @@ export function StudentLayout({
               </Link>
             </nav>
             <div className="ml-auto flex items-center sm:pr-2">
-              <ThemeToggle dark={theme === 'atempo-oscuro'} onToggle={onTheme} />
+              <ThemeToggle
+                dark={theme === 'atempo-oscuro'}
+                label={t('app.darkTheme')}
+                onToggle={onTheme}
+              />
             </div>
             <details ref={accountMenu} className="dropdown dropdown-end flex items-center">
               <summary

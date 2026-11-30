@@ -1,5 +1,3 @@
-import { useText } from '../lang/useText'
-
 const sunIcon = (
   <svg
     width="16"
@@ -43,19 +41,20 @@ const moonIcon = (
 // Interruptor de tema: la bola se desliza al sol (claro) o a la luna (oscuro).
 export function ThemeToggle({
   dark,
+  label,
   onToggle
 }: {
   dark: boolean
+  label: string
   onToggle: () => void
 }): React.JSX.Element {
-  const t = useText()
   return (
     <button
       className="theme-switch"
       type="button"
       role="switch"
       aria-checked={dark}
-      aria-label={t('app.darkTheme')}
+      aria-label={label}
       onClick={onToggle}
     >
       {sunIcon}
