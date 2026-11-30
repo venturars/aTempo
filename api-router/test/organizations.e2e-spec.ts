@@ -45,9 +45,35 @@ describe('Organizations HTTP (e2e)', () => {
   it('accepts the web access cookie', async () => {
     await request(app.getHttpServer())
       .post('/organizations')
+      .set('Origin', 'http://localhost:5191')
       .set('Cookie', 'atempo_access=web-token')
       .send(adminBody)
       .expect(201)
+  })
+
+  it('rejects the web access cookie from another origin', async () => {
+    await request(app.getHttpServer())
+      .post('/organizations')
+      .set('Origin', 'http://localhost:6006')
+      .set('Cookie', 'atempo_access=web-token')
+      .send(adminBody)
+      .expect(403)
+      .expect(({ body }) => expect(body.code).toBe('WEB_ORIGIN_NOT_ALLOWED'))
+  })
+
+  it('rejects a cookie write without Origin', async () => {
+    await request(app.getHttpServer())
+      .post('/organizations')
+      .set('Cookie', 'atempo_access=web-token')
+      .send(adminBody)
+      .expect(403)
+  })
+
+  it('accepts a same-origin cookie read without Origin', async () => {
+    await request(app.getHttpServer())
+      .get('/organizations/00000000-0000-4000-8000-000000000000')
+      .set('Cookie', 'atempo_access=web-token')
+      .expect(404)
   })
 
   it('rejects requests without credentials', async () => {
