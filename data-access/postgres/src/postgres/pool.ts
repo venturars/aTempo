@@ -21,8 +21,18 @@ let queryOverride: PostgresQuery | undefined
  * Una conexión puede romperse (PostgreSQL se reinicia o se corta la red).
  * Sin un listener, el evento `error` de la conexión o del pool tumba Node.
  */
-function reportConnectionError(error: Error): void {
-  console.error('postgres: se ha roto una conexión', error)
+function reportConnectionError(error: Error & { code?: string }): void {
+  console.error(`postgres: se ha roto una conexión (${describeBreak(error)})`)
+}
+
+function describeBreak(error: Error & { code?: string }): string {
+  if (error.code) {
+    return `código ${error.code}`
+  }
+  if (error.message === 'Connection terminated unexpectedly') {
+    return 'cierre inesperado'
+  }
+  return 'sin código'
 }
 
 function getPool(): Pool {
