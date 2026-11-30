@@ -4,9 +4,11 @@ import request from 'supertest'
 import { App } from 'supertest/types'
 import { AppModule } from '../src/app.module'
 import { configureApp } from '../src/configure-app'
-import { OrganizationResponseDto } from '../src/organization/organization-response.dto'
+import {
+  OrganizationRecord,
+  OrganizationRepository,
+} from '../src/organization/organization.repository'
 import { POSTGRES_MOCK_ORGANIZATIONS } from '../src/postgres/postgres-mock'
-import { PostgresService } from '../src/postgres/postgres.service'
 
 describe('Organization (e2e)', () => {
   let app: INestApplication<App>
@@ -14,24 +16,15 @@ describe('Organization (e2e)', () => {
   const originalPostgresMock = process.env.POSTGRES_MOCK
 
   async function initApp(
-    postgres: Partial<Pick<PostgresService, 'listOrganizations'>> = {},
+    organizations?: Partial<OrganizationRepository>,
   ): Promise<void> {
-    const moduleFixture: TestingModule = await Test.createTestingModule({
-      imports: [AppModule],
-    })
-      .overrideProvider(PostgresService)
-      .useValue({
-        check: async () => undefined,
-        listOrganizations:
-          postgres.listOrganizations ??
-          (async () => POSTGRES_MOCK_ORGANIZATIONS),
-        listPersons: async () => [],
-        listPersonRoles: async () => [],
-        listPersonCourses: async () => [],
-        findPersonById: async () => null,
-        usesMock: () => true,
-      })
-      .compile()
+    const moduleBuilder = Test.createTestingModule({ imports: [AppModule] })
+    if (organizations) {
+      moduleBuilder
+        .overrideProvider(OrganizationRepository)
+        .useValue(organizations)
+    }
+    const moduleFixture: TestingModule = await moduleBuilder.compile()
 
     app = moduleFixture.createNestApplication()
     configureApp(app)
@@ -79,14 +72,14 @@ describe('Organization (e2e)', () => {
   it('GET /organization returns rows from the query layer', async () => {
     delete process.env.DATABASE_URL
     delete process.env.POSTGRES_MOCK
-    const rows: OrganizationResponseDto[] = [
+    const rows: OrganizationRecord[] = [
       {
         id: '11111111-1111-1111-1111-111111111111',
         name: 'Academia Norte',
         tax_id: 'A12345678',
       },
     ]
-    await initApp({ listOrganizations: async () => rows })
+    await initApp({ retrieveAllOrganizations: async () => rows })
 
     await request(app.getHttpServer())
       .get('/organization')
@@ -97,14 +90,14 @@ describe('Organization (e2e)', () => {
   it('GET /organization returns an empty array when there are no rows', async () => {
     delete process.env.DATABASE_URL
     delete process.env.POSTGRES_MOCK
-    await initApp({ listOrganizations: async () => [] })
+    await initApp({ retrieveAllOrganizations: async () => [] })
 
     await request(app.getHttpServer()).get('/organization').expect(200).expect([])
   })
 
   it('GET /organization returns 503 when PostgreSQL fails', async () => {
     await initApp({
-      listOrganizations: async () => {
+      retrieveAllOrganizations: async () => {
         throw new Error('PostgreSQL unavailable')
       },
     })

@@ -1,3 +1,4 @@
+import { ConflictError, NotFoundError } from '@atempo/errors'
 import { INestApplication } from '@nestjs/common'
 import { Test, TestingModule } from '@nestjs/testing'
 import request from 'supertest'
@@ -5,7 +6,7 @@ import { App } from 'supertest/types'
 import { AppModule } from '../src/app.module'
 import { configureApp } from '../src/configure-app'
 import { POSTGRES_MOCK_PERSON_COURSES } from '../src/postgres/postgres-mock'
-import { PostgresService } from '../src/postgres/postgres.service'
+import { PersonCourseRepository } from '../src/person-course/person-course.repository'
 
 const MOCK_ENROLLMENT = POSTGRES_MOCK_PERSON_COURSES[0]
 const UNKNOWN_PERSON_ID = '22222222-2222-2222-2222-222222222222'
@@ -17,14 +18,16 @@ describe('Person course (e2e)', () => {
   const originalPostgresMock = process.env.POSTGRES_MOCK
 
   async function initApp(
-    postgresService?: Partial<PostgresService>,
+    personCourses?: Partial<PersonCourseRepository>,
   ): Promise<void> {
     const moduleBuilder = Test.createTestingModule({
       imports: [AppModule],
     })
 
-    if (postgresService) {
-      moduleBuilder.overrideProvider(PostgresService).useValue(postgresService)
+    if (personCourses) {
+      moduleBuilder
+        .overrideProvider(PersonCourseRepository)
+        .useValue(personCourses)
     }
 
     const moduleFixture: TestingModule = await moduleBuilder.compile()
@@ -81,7 +84,7 @@ describe('Person course (e2e)', () => {
         course_id: 'a84c351e-80d1-4408-8d29-7915164ed167',
       },
     ]
-    await initApp({ listPersonCourses: async () => rows })
+    await initApp({ retrieveAllPersonCourses: async () => rows })
 
     await request(app.getHttpServer())
       .get('/person-course')
@@ -92,7 +95,7 @@ describe('Person course (e2e)', () => {
   it('returns an empty array when the table has no rows', async () => {
     delete process.env.DATABASE_URL
     delete process.env.POSTGRES_MOCK
-    await initApp({ listPersonCourses: async () => [] })
+    await initApp({ retrieveAllPersonCourses: async () => [] })
 
     await request(app.getHttpServer())
       .get('/person-course')
@@ -104,7 +107,7 @@ describe('Person course (e2e)', () => {
     process.env.DATABASE_URL = 'postgres://unused:unused@127.0.0.1:1/unused'
     delete process.env.POSTGRES_MOCK
     await initApp({
-      listPersonCourses: async () => {
+      retrieveAllPersonCourses: async () => {
         throw new Error('PostgreSQL unavailable')
       },
     })
@@ -170,10 +173,7 @@ describe('Person course (e2e)', () => {
     delete process.env.DATABASE_URL
     delete process.env.POSTGRES_MOCK
     await initApp({
-      deletePersonCourse: async () => ({
-        person_id: UNKNOWN_PERSON_ID,
-        course_id: UNKNOWN_COURSE_ID,
-      }),
+      unenrollPerson: async () => undefined,
     })
 
     await request(app.getHttpServer())
@@ -184,7 +184,11 @@ describe('Person course (e2e)', () => {
   it('DELETE returns 404 when the query layer finds no row', async () => {
     delete process.env.DATABASE_URL
     delete process.env.POSTGRES_MOCK
-    await initApp({ deletePersonCourse: async () => null })
+    await initApp({
+      unenrollPerson: async () => {
+        throw new NotFoundError('no existe', { id: 'person_course.missing' })
+      },
+    })
 
     await request(app.getHttpServer())
       .delete(`/person-course/${UNKNOWN_PERSON_ID}/${UNKNOWN_COURSE_ID}`)
@@ -195,7 +199,7 @@ describe('Person course (e2e)', () => {
     process.env.DATABASE_URL = 'postgres://unused:unused@127.0.0.1:1/unused'
     delete process.env.POSTGRES_MOCK
     await initApp({
-      deletePersonCourse: async () => {
+      unenrollPerson: async () => {
         throw new Error('PostgreSQL unavailable')
       },
     })
@@ -292,12 +296,7 @@ describe('Person course (e2e)', () => {
     it('returns 201 when the service inserts the row', async () => {
       delete process.env.DATABASE_URL
       delete process.env.POSTGRES_MOCK
-      await initApp({
-        createPersonCourse: async (personId, courseId) => ({
-          person_id: personId,
-          course_id: courseId,
-        }),
-      })
+      await initApp({ enrollPerson: async (enrollment) => enrollment })
 
       await request(app.getHttpServer())
         .post('/person-course')
@@ -306,12 +305,12 @@ describe('Person course (e2e)', () => {
         .expect(otherPair)
     })
 
-    it('returns 404 when Postgres reports a missing foreign key', async () => {
+    it('returns 404 when the person or the course is missing', async () => {
       delete process.env.DATABASE_URL
       delete process.env.POSTGRES_MOCK
       await initApp({
-        createPersonCourse: async () => {
-          throw Object.assign(new Error('foreign key'), { code: '23503' })
+        enrollPerson: async () => {
+          throw new NotFoundError('no existe', { id: 'person.missing' })
         },
       })
 
@@ -321,12 +320,12 @@ describe('Person course (e2e)', () => {
         .expect(404)
     })
 
-    it('returns 409 when Postgres reports a duplicate pair', async () => {
+    it('returns 409 when the pair cannot be enrolled', async () => {
       delete process.env.DATABASE_URL
       delete process.env.POSTGRES_MOCK
       await initApp({
-        createPersonCourse: async () => {
-          throw Object.assign(new Error('unique violation'), { code: '23505' })
+        enrollPerson: async () => {
+          throw new ConflictError('ya existe', { id: 'person_course.taken' })
         },
       })
 
@@ -340,7 +339,7 @@ describe('Person course (e2e)', () => {
       process.env.DATABASE_URL = 'postgres://unused:unused@127.0.0.1:1/unused'
       delete process.env.POSTGRES_MOCK
       await initApp({
-        createPersonCourse: async () => {
+        enrollPerson: async () => {
           throw new Error('PostgreSQL unavailable')
         },
       })

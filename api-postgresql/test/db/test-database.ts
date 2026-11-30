@@ -27,20 +27,47 @@ RETURNING id`,
   return result.rows[0]!.id
 }
 
+export async function insertCourse(
+  database: Pool,
+  organizationId: string,
+): Promise<string> {
+  const result = await database.query<{ id: string }>(
+    `INSERT INTO course (organization_id, name, acronym, start_at, end_at, contract_address)
+VALUES ($1, 'Curso de prueba', 'CP', '2026-01-01Z', '2026-06-30Z',
+  '0x0000000000000000000000000000000000000009')
+RETURNING id`,
+    [organizationId],
+  )
+  return result.rows[0]!.id
+}
+
+/** Inserta una persona con ese rol, o sin ninguno. */
+export async function insertPerson(
+  database: Pool,
+  role: 'organization_admin' | 'teacher' | 'student' | null,
+): Promise<string> {
+  const suffix = role ?? 'sin-rol'
+  const result = await database.query<{ id: string }>(
+    `INSERT INTO person (identification_document, email, first_name, last_name, birth_date, phone)
+VALUES ($1, $2, 'Ada', 'De Prueba', '2000-01-15', NULL)
+RETURNING id`,
+    [`DOC-${suffix}`, `${suffix}@atempo.test`],
+  )
+  const personId = result.rows[0]!.id
+  if (role !== null) {
+    await database.query(
+      'INSERT INTO person_role (person_id, role) VALUES ($1, $2)',
+      [personId, role],
+    )
+  }
+  return personId
+}
+
 export async function enrollNewStudent(
   database: Pool,
   courseId: string,
 ): Promise<void> {
-  const result = await database.query<{ id: string }>(
-    `INSERT INTO person (identification_document, email, first_name, last_name)
-VALUES ('00000000T', 'alumno@atempo.test', 'Alumno', 'De Prueba')
-RETURNING id`,
-  )
-  const personId = result.rows[0]!.id
-  await database.query(
-    `INSERT INTO person_role (person_id, role) VALUES ($1, 'student')`,
-    [personId],
-  )
+  const personId = await insertPerson(database, 'student')
   await database.query(
     'INSERT INTO person_course (person_id, course_id) VALUES ($1, $2)',
     [personId, courseId],

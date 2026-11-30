@@ -1,11 +1,11 @@
 import type { CourseRecord } from '../course/course.repository'
-import type { PersonResponseDto } from '../person/person-response.dto'
-import type { PersonCourseResponseDto } from '../person-course/person-course-response.dto'
-import type { PersonRoleResponseDto } from '../person-role/person-role-response.dto'
-import type { OrganizationResponseDto } from '../organization/organization-response.dto'
+import type { OrganizationRecord } from '../organization/organization.repository'
+import type { PersonCourseRecord } from '../person-course/person-course.repository'
+import type { PersonRoleRecord } from '../person-role/person-role.repository'
+import type { PersonRecord } from '../person/person.repository'
 
 /** Datos de prueba cuando no hay conexión PostgreSQL configurada. */
-export const POSTGRES_MOCK_PERSONS: PersonResponseDto[] = [
+export const POSTGRES_MOCK_PERSONS: PersonRecord[] = [
   {
     id: '3fa85f64-5717-4562-b3fc-2c963f66afa6',
     identification_document: 'string',
@@ -30,7 +30,7 @@ export const POSTGRES_MOCK_COURSES: CourseRecord[] = [
 ]
 
 // Organización de ejemplo para probar GET /organization sin PostgreSQL.
-export const POSTGRES_MOCK_ORGANIZATIONS: OrganizationResponseDto[] = [
+export const POSTGRES_MOCK_ORGANIZATIONS: OrganizationRecord[] = [
   {
     id: '3fa85f64-5717-4562-b3fc-2c963f66afa6',
     name: 'Academia Horizonte',
@@ -38,7 +38,7 @@ export const POSTGRES_MOCK_ORGANIZATIONS: OrganizationResponseDto[] = [
   },
 ]
 
-export const POSTGRES_MOCK_PERSON_ROLES: PersonRoleResponseDto[] = [
+export const POSTGRES_MOCK_PERSON_ROLES: PersonRoleRecord[] = [
   {
     person_id: '3fa85f64-5717-4562-b3fc-2c963f66afa6',
     role: 'teacher',
@@ -46,7 +46,7 @@ export const POSTGRES_MOCK_PERSON_ROLES: PersonRoleResponseDto[] = [
 ]
 
 // La relación de ejemplo permite probar GET y DELETE /person-course sin PostgreSQL.
-export const POSTGRES_MOCK_PERSON_COURSES: PersonCourseResponseDto[] = [
+export const POSTGRES_MOCK_PERSON_COURSES: PersonCourseRecord[] = [
   {
     person_id: '3fa85f64-5717-4562-b3fc-2c963f66afa6',
     course_id: '7c9e6679-7425-40de-944b-e07fc1f90ae7',

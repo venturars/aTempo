@@ -1,15 +1,12 @@
 import {
   Body,
-  ConflictException,
   Controller,
   Delete,
   Get,
   HttpCode,
-  NotFoundException,
   Param,
   ParseUUIDPipe,
   Post,
-  ServiceUnavailableException,
 } from '@nestjs/common'
 import {
   ApiBadRequestResponse,
@@ -23,6 +20,7 @@ import {
 } from '@nestjs/swagger'
 import { CreatePersonCourseDto } from './create-person-course.dto'
 import { PersonCourseResponseDto } from './person-course-response.dto'
+import { PersonCourseRecord } from './person-course.repository'
 import { PersonCourseService } from './person-course.service'
 
 @ApiTags('person-course')
@@ -34,11 +32,8 @@ export class PersonCourseController {
   @ApiOkResponse({ type: PersonCourseResponseDto, isArray: true })
   @ApiServiceUnavailableResponse({ description: 'PostgreSQL no responde' })
   async list(): Promise<PersonCourseResponseDto[]> {
-    try {
-      return await this.personCourse.list()
-    } catch {
-      throw new ServiceUnavailableException()
-    }
+    const personCourses = await this.personCourse.retrieveAllPersonCourses()
+    return personCourses.map(toPersonCourseResponse)
   }
 
   @Post()
@@ -50,24 +45,18 @@ export class PersonCourseController {
     description: 'No existe la persona o el curso',
   })
   @ApiConflictResponse({
-    description: 'Esa persona ya está matriculada en ese curso',
+    description:
+      'Esa persona ya está matriculada en ese curso, o no es student ni teacher',
   })
   @ApiServiceUnavailableResponse({ description: 'PostgreSQL no responde' })
   async create(
     @Body() body: CreatePersonCourseDto,
   ): Promise<PersonCourseResponseDto> {
-    try {
-      return await this.personCourse.create(body.person_id, body.course_id)
-    } catch (error) {
-      const code = postgresErrorCode(error)
-      if (code === FOREIGN_KEY_VIOLATION) {
-        throw new NotFoundException()
-      }
-      if (code === UNIQUE_VIOLATION) {
-        throw new ConflictException()
-      }
-      throw new ServiceUnavailableException()
-    }
+    const enrollment = await this.personCourse.enrollPerson({
+      person_id: body.person_id,
+      course_id: body.course_id,
+    })
+    return toPersonCourseResponse(enrollment)
   }
 
   @Delete(':personId/:courseId')
@@ -82,27 +71,18 @@ export class PersonCourseController {
     @Param('personId', ParseUUIDPipe) personId: string,
     @Param('courseId', ParseUUIDPipe) courseId: string,
   ): Promise<void> {
-    let deleted: PersonCourseResponseDto | null
-
-    try {
-      deleted = await this.personCourse.delete(personId, courseId)
-    } catch {
-      throw new ServiceUnavailableException()
-    }
-
-    if (deleted === null) {
-      throw new NotFoundException()
-    }
+    await this.personCourse.unenrollPerson({
+      person_id: personId,
+      course_id: courseId,
+    })
   }
 }
 
-const FOREIGN_KEY_VIOLATION = '23503'
-const UNIQUE_VIOLATION = '23505'
-
-function postgresErrorCode(error: unknown): string | undefined {
-  if (typeof error === 'object' && error !== null && 'code' in error) {
-    const code = error.code
-    return typeof code === 'string' ? code : undefined
+function toPersonCourseResponse(
+  enrollment: PersonCourseRecord,
+): PersonCourseResponseDto {
+  return {
+    person_id: enrollment.person_id,
+    course_id: enrollment.course_id,
   }
-  return undefined
 }

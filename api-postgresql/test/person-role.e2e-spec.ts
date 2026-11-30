@@ -5,26 +5,22 @@ import { App } from 'supertest/types'
 import { AppModule } from '../src/app.module'
 import { configureApp } from '../src/configure-app'
 import { POSTGRES_MOCK_PERSON_ROLES } from '../src/postgres/postgres-mock'
-import { PostgresService } from '../src/postgres/postgres.service'
-import { PersonRoleResponseDto } from '../src/person-role/person-role-response.dto'
+import {
+  PersonRoleRecord,
+  PersonRoleRepository,
+} from '../src/person-role/person-role.repository'
 
 describe('PersonRole (e2e)', () => {
   let app: INestApplication<App>
 
   async function initApp(
-    postgres: Partial<Pick<PostgresService, 'check' | 'listPersonRoles'>>,
+    personRoles: Partial<PersonRoleRepository>,
   ): Promise<void> {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
     })
-      .overrideProvider(PostgresService)
-      .useValue({
-        check: postgres.check ?? (async () => undefined),
-        listPersonRoles:
-          postgres.listPersonRoles ??
-          (async () => POSTGRES_MOCK_PERSON_ROLES),
-        usesMock: () => true,
-      })
+      .overrideProvider(PersonRoleRepository)
+      .useValue(personRoles)
       .compile()
 
     app = moduleFixture.createNestApplication()
@@ -57,14 +53,14 @@ describe('PersonRole (e2e)', () => {
   })
 
   it('GET /person-role returns rows from the query layer', async () => {
-    const rows: PersonRoleResponseDto[] = [
+    const rows: PersonRoleRecord[] = [
       {
         person_id: '11111111-1111-1111-1111-111111111111',
         role: 'student',
       },
     ]
 
-    await initApp({ listPersonRoles: async () => rows })
+    await initApp({ retrieveAllPersonRoles: async () => rows })
 
     await request(app.getHttpServer())
       .get('/person-role')
@@ -74,7 +70,7 @@ describe('PersonRole (e2e)', () => {
 
   it('GET /person-role returns 503 when PostgreSQL fails', async () => {
     await initApp({
-      listPersonRoles: async () => {
+      retrieveAllPersonRoles: async () => {
         throw new Error('connection refused')
       },
     })

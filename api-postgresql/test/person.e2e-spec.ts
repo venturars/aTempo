@@ -4,9 +4,11 @@ import request from 'supertest'
 import { App } from 'supertest/types'
 import { AppModule } from '../src/app.module'
 import { configureApp } from '../src/configure-app'
-import { PersonResponseDto } from '../src/person/person-response.dto'
+import {
+  PersonRecord,
+  PersonRepository,
+} from '../src/person/person.repository'
 import { POSTGRES_MOCK_PERSONS } from '../src/postgres/postgres-mock'
-import { PostgresService } from '../src/postgres/postgres.service'
 
 const MOCK_PERSON = POSTGRES_MOCK_PERSONS[0]
 const UNKNOWN_UUID = '22222222-2222-2222-2222-222222222222'
@@ -14,21 +16,12 @@ const UNKNOWN_UUID = '22222222-2222-2222-2222-222222222222'
 describe('Person (e2e)', () => {
   let app: INestApplication<App>
 
-  async function initApp(
-    postgres: Partial<Pick<PostgresService, 'listPersons' | 'findPersonById'>>,
-  ): Promise<void> {
+  async function initApp(persons: Partial<PersonRepository>): Promise<void> {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
     })
-      .overrideProvider(PostgresService)
-      .useValue({
-        check: async () => undefined,
-        listPersonRoles: async () => [],
-        listPersonCourses: async () => [],
-        listPersons: postgres.listPersons ?? (async () => POSTGRES_MOCK_PERSONS),
-        findPersonById: postgres.findPersonById ?? (async () => null),
-        usesMock: () => true,
-      })
+      .overrideProvider(PersonRepository)
+      .useValue(persons)
       .compile()
 
     app = moduleFixture.createNestApplication()
@@ -63,7 +56,7 @@ describe('Person (e2e)', () => {
   })
 
   it('GET /person returns rows from the query layer', async () => {
-    const rows: PersonResponseDto[] = [
+    const rows: PersonRecord[] = [
       {
         id: '11111111-1111-1111-1111-111111111111',
         identification_document: '12345678A',
@@ -75,14 +68,14 @@ describe('Person (e2e)', () => {
       },
     ]
 
-    await initApp({ listPersons: async () => rows })
+    await initApp({ retrieveAllPersons: async () => rows })
 
     await request(app.getHttpServer()).get('/person').expect(200).expect(rows)
   })
 
   it('GET /person returns 503 when PostgreSQL fails', async () => {
     await initApp({
-      listPersons: async () => {
+      retrieveAllPersons: async () => {
         throw new Error('connection refused')
       },
     })
@@ -114,7 +107,7 @@ describe('Person (e2e)', () => {
   })
 
   it('GET /person/:id returns the row from the query layer', async () => {
-    const row: PersonResponseDto = {
+    const row: PersonRecord = {
       id: UNKNOWN_UUID,
       identification_document: '12345678Z',
       email: 'ana@example.test',
@@ -124,7 +117,7 @@ describe('Person (e2e)', () => {
       phone: null,
     }
 
-    await initApp({ findPersonById: async () => row })
+    await initApp({ retrievePersonById: async () => row })
 
     await request(app.getHttpServer())
       .get(`/person/${UNKNOWN_UUID}`)
@@ -133,7 +126,7 @@ describe('Person (e2e)', () => {
   })
 
   it('GET /person/:id returns 404 when there is no row', async () => {
-    await initApp({ findPersonById: async () => null })
+    await initApp({ retrievePersonById: async () => null })
 
     await request(app.getHttpServer())
       .get(`/person/${UNKNOWN_UUID}`)
@@ -142,7 +135,7 @@ describe('Person (e2e)', () => {
 
   it('GET /person/:id returns 503 when PostgreSQL fails', async () => {
     await initApp({
-      findPersonById: async () => {
+      retrievePersonById: async () => {
         throw new Error('connection refused')
       },
     })

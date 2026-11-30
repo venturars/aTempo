@@ -5,12 +5,14 @@ import { OrganizationModule } from './organization/organization.module'
 import { PersonCourseModule } from './person-course/person-course.module'
 import { PersonModule } from './person/person.module'
 import { PersonRoleModule } from './person-role/person-role.module'
+import { PostgresModule } from './postgres/postgres.module'
 
 // La SDK (lógica de negocio) vivirá en sdk/ y hablará con este servicio.
 // El API-router no llama a PostgreSQL.
 
 @Module({
   imports: [
+    PostgresModule,
     HealthModule,
     OrganizationModule,
     PersonModule,

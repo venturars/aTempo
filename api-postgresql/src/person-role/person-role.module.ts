@@ -1,11 +1,22 @@
 import { Module } from '@nestjs/common'
-import { PostgresModule } from '../postgres/postgres.module'
+import { DataAccessPersonRoleRepository } from '../postgres/person-role/data-access-person-role.repository'
+import { MockPersonRoleRepository } from '../postgres/person-role/mock-person-role.repository'
+import { usesMock } from '../postgres/uses-mock'
 import { PersonRoleController } from './person-role.controller'
+import { PersonRoleRepository } from './person-role.repository'
 import { PersonRoleService } from './person-role.service'
 
+function createPersonRoleRepository(): PersonRoleRepository {
+  return usesMock()
+    ? new MockPersonRoleRepository()
+    : new DataAccessPersonRoleRepository()
+}
+
 @Module({
-  imports: [PostgresModule],
   controllers: [PersonRoleController],
-  providers: [PersonRoleService],
+  providers: [
+    PersonRoleService,
+    { provide: PersonRoleRepository, useFactory: createPersonRoleRepository },
+  ],
 })
 export class PersonRoleModule {}

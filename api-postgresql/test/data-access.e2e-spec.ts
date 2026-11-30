@@ -8,7 +8,7 @@ import { configureApp } from '../src/configure-app'
 // Nadie escucha en el puerto 1: el paquete real no puede conectar.
 const UNREACHABLE_DATABASE_URL = 'postgres://atempo:secreto@127.0.0.1:1/atempo'
 
-describe('Course sin PostgreSQL disponible (e2e)', () => {
+describe('Sin PostgreSQL disponible (e2e)', () => {
   let app: INestApplication<App>
   let logged: jest.SpyInstance
   const previousDatabaseUrl = process.env.DATABASE_URL
@@ -34,13 +34,32 @@ describe('Course sin PostgreSQL disponible (e2e)', () => {
     process.env.DATABASE_URL = previousDatabaseUrl
   })
 
-  it('GET /course responde 503 y registra el fallo sin la conexión', async () => {
-    await request(app.getHttpServer()).get('/course').expect(503)
+  it.each([
+    '/course',
+    '/person',
+    '/organization',
+    '/person-role',
+    '/person-course',
+  ])(
+    'GET %s responde 503 y registra el fallo sin la conexión',
+    async (path) => {
+      await request(app.getHttpServer()).get(path).expect(503)
+
+      const log = JSON.stringify(logged.mock.calls)
+      // La causa (ECONNREFUSED) no se comprueba aquí: dentro de Jest los errores
+      // de Node no pasan el instanceof Error del paquete. La cubre
+      // domain-error.e2e-spec.ts.
+      expect(log).toContain('postgres.unmapped')
+      expect(log).not.toContain('secreto')
+    },
+  )
+
+  it('GET /health responde 503 con su cuerpo y registra el fallo', async () => {
+    await request(app.getHttpServer())
+      .get('/health')
+      .expect(503, { status: 'error', postgres: 'error' })
 
     const log = JSON.stringify(logged.mock.calls)
-    // La causa (ECONNREFUSED) no se comprueba aquí: dentro de Jest los errores
-    // de Node no pasan el instanceof Error del paquete. La cubre
-    // domain-error.e2e-spec.ts.
     expect(log).toContain('postgres.unmapped')
     expect(log).not.toContain('secreto')
   })

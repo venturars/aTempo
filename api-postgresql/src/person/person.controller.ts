@@ -4,7 +4,6 @@ import {
   NotFoundException,
   Param,
   ParseUUIDPipe,
-  ServiceUnavailableException,
 } from '@nestjs/common'
 import {
   ApiBadRequestResponse,
@@ -14,6 +13,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger'
 import { PersonResponseDto } from './person-response.dto'
+import { PersonRecord } from './person.repository'
 import { PersonService } from './person.service'
 
 @ApiTags('person')
@@ -25,11 +25,8 @@ export class PersonController {
   @ApiOkResponse({ type: PersonResponseDto, isArray: true })
   @ApiServiceUnavailableResponse({ description: 'PostgreSQL no responde' })
   async listPersons(): Promise<PersonResponseDto[]> {
-    try {
-      return await this.personService.listAll()
-    } catch {
-      throw new ServiceUnavailableException()
-    }
+    const persons = await this.personService.retrieveAllPersons()
+    return persons.map(toPersonResponse)
   }
 
   @Get(':id')
@@ -40,18 +37,22 @@ export class PersonController {
   async getPerson(
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<PersonResponseDto> {
-    let person: PersonResponseDto | null
-
-    try {
-      person = await this.personService.findById(id)
-    } catch {
-      throw new ServiceUnavailableException()
-    }
-
+    const person = await this.personService.retrievePersonById(id)
     if (person === null) {
       throw new NotFoundException()
     }
+    return toPersonResponse(person)
+  }
+}
 
-    return person
+function toPersonResponse(person: PersonRecord): PersonResponseDto {
+  return {
+    id: person.id,
+    identification_document: person.identification_document,
+    email: person.email,
+    first_name: person.first_name,
+    last_name: person.last_name,
+    birth_date: person.birth_date,
+    phone: person.phone,
   }
 }

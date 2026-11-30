@@ -6,13 +6,13 @@ Carpeta de la SDK: `data-access/`, con `postgres/` (TypeScript, nombre npm `@ate
 
 Los frontends son Electron en `desktop/` y el portal web en `web/`. La web envía sus peticiones al API-router NestJS mediante el proxy de desarrollo Vite `/api`; Electron usa su integración Auth0 desde el proceso principal. El API-router transforma HTTP. Auth0 (`register`, `login`, `refresh`, `logout`, `me`) permanece en `AuthService`. Tras login, register o `me` correctos, el router llama a `afterAuth({ email })` de `atempo-sdk`. `GET /auth/me` devuelve `{ email, person }` con Bearer y `{ email, profile, person }` con cookie de access; el perfil web sale del JWT verificado, no de `atempo_identity`, y `person` es la persona que resuelve `afterAuth`, o `null`. `runAfterAuth` traduce `AppError`: `CONFIGURATION` o `PERSISTENCE` → 503 `POSTGRES_API_UNAVAILABLE`; `VALIDATION` → 400. Logout, refresh y Auth0 ko no llaman a la SDK. La **SDK (lógica de negocio)** es el paquete `atempo-sdk` en `sdk/`, hermano de `desktop/` y `api-router/` (`file:../sdk`). Capas: shared (`Result`, `AppError`), dominio, aplicación, infraestructura mock y composición. `afterAuth({ email })` normaliza el correo, comprueba `GET /health` de `api-postgresql` con `fetch` inyectable y busca la persona en el mock; si no hay persona, el resultado es ok y no crea. El router traduce HTTP en módulos Nest `organization/`, `person/` y `course/`: cada controller llama a su service y el service a `atempo-sdk`. CRUD mock: `POST /organizations`, `GET/PATCH /organizations/:organizationId`, `POST/GET /organizations/:organizationId/people`, `GET/PATCH/DELETE /people/:personId`, `POST/GET /organizations/:organizationId/courses`, `GET/PATCH/DELETE /organizations/:organizationId/courses/:courseId`, `GET /organizations/:organizationId/courses/:courseId/students`, `POST/GET /organizations/:organizationId/courses/:courseId/people`, `DELETE …/people/:personId`, con Bearer no vacío o la cookie web `atempo_access` enviada desde `ATEMPO_WEB_ORIGIN` (un `GET` sin `Origin` también vale); el guard no valida el JWT. No hay `GET /organization/dashboard` ni carpeta `api-router/src/sdk`. La administración web consume las rutas de organización y personas; las de cursos y el Resumen de Electron aún no. Compose del proyecto `atempo` monta `./api-router` y `./sdk` en el servicio `api-router` y pasa `API_POSTGRESQL_URL`. La SDK hablará con `api-postgresql/` para leer y escribir en PostgreSQL, con `api-sqlite/` para SQLite local y con `api-rustfs/` para objetos en RustFS; hoy solo el cliente de health de `afterAuth` apunta a Postgres. El API-router no habla con la base ni con RustFS. Redis, Postgres y el resto de microservicios del backend quedan fuera del escritorio.
 
-`sdk/` y `data-access/` son dos capas distintas. `sdk/` une el API-router con las `api-xxx`. `data-access/` une las `api-xxx` con la base de datos; de `data-access/postgres/`, `api-postgresql/` usa hoy los cursos. `data-access/` es la carpeta de la SDK de PostgreSQL y de SQLite, hermana de `desktop/`, `sdk/`, `api-postgresql/` y `api-sqlite/`. Su flujo previsto es Frontend → `api-postgresql` → `data-access/postgres` → PostgreSQL: `api-postgresql` transforma HTTP y `data-access/postgres` valida los tipos y las reglas del core y abre PostgreSQL. Nest no escribe SQL. `data-access/postgres/` cubre tipos, lecturas, escrituras y reglas de `organization`, `person`, `course`, `person_course`, `role` y `person_role`, agrupados en cinco módulos de negocio: `organizations/` (`registerOrganization` crea la organización con su `organization_admin`, el único que puede haber), `people/`, `roles/` (`assignRole`, `revokeRole`, `changeRole`), `courses/` y `enrollment/` (`enrollPerson`, `unenrollPerson`). El SQL de `src/postgres/` sigue por tabla. `modify*` cambia solo los campos que recibe. `role` no se escribe. Un delete de persona, curso u organización borra las filas hijas en una transacción. `start_at` y `end_at` entran con zona horaria y salen en ISO UTC. Si un objeto no cumple esos campos o reglas, lanza y no escribe en la base. El CHECK y el trigger de PostgreSQL se quedan.
+`sdk/` y `data-access/` son dos capas distintas. `sdk/` une el API-router con las `api-xxx`. `data-access/` une las `api-xxx` con la base de datos; `api-postgresql/` importa `data-access/postgres/`. `data-access/` es la carpeta de la SDK de PostgreSQL y de SQLite, hermana de `desktop/`, `sdk/`, `api-postgresql/` y `api-sqlite/`. Su flujo previsto es Frontend → `api-postgresql` → `data-access/postgres` → PostgreSQL: `api-postgresql` transforma HTTP y `data-access/postgres` valida los tipos y las reglas del core y abre PostgreSQL. Nest no escribe SQL. `data-access/postgres/` cubre tipos, lecturas, escrituras y reglas de `organization`, `person`, `course`, `person_course`, `role` y `person_role`, agrupados en cinco módulos de negocio: `organizations/` (`registerOrganization` crea la organización con su `organization_admin`, el único que puede haber), `people/`, `roles/` (`assignRole`, `revokeRole`, `changeRole`), `courses/` y `enrollment/` (`enrollPerson`, `unenrollPerson`). El SQL de `src/postgres/` sigue por tabla. `modify*` cambia solo los campos que recibe. `role` no se escribe. Un delete de persona, curso u organización borra las filas hijas en una transacción. `start_at` y `end_at` entran con zona horaria y salen en ISO UTC. Si un objeto no cumple esos campos o reglas, lanza y no escribe en la base. El CHECK y el trigger de PostgreSQL se quedan.
 
 `data-access/sqlite/` cubre `session` y `attendance` en SQLite: instantes a ISO UTC, UUID en minúsculas, fichaje coherente con el estado. Su flujo previsto es Frontend → `api-sqlite` → `data-access/sqlite` → SQLite: `api-sqlite` transforma HTTP y `data-access/sqlite` valida los tipos y las reglas de fichaje y abre SQLite. Flask no escribe SQL. `api-sqlite/` aún no lo importa.
 
 `api-router/` expone `GET /health`, `POST /auth/register`, `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout` y `GET /auth/me`. Electron y web usan esos mismos paths. El login y el alta intercambian credenciales con Auth0 mediante Resource Owner Password Grant (`offline_access`). `/auth/refresh` renueva el access token; `/auth/logout` revoca el refresh token; `/auth/me` valida el Bearer mediante JWKS, emisor, audiencia y caducidad, o la cookie de access en la web. Con origen `ATEMPO_WEB_ORIGIN` (por defecto `http://localhost:5191`) el login fija cookies HttpOnly `atempo_access` y `atempo_refresh` (SameSite=Lax, Path=/, sin Max-Age, Secure en HTTPS) y no devuelve tokens en JSON. Las funciones de cookie viven en `api-router/src/shared/`. El navegador llama a los mismos endpoints con `credentials: 'include'` y usa `/auth/refresh` cuando `/auth/me` responde 401. La web llama al router a través del proxy Vite `/api`; Electron gestiona Auth0 desde su proceso principal. El secreto de cliente solo vive en el router. Con `API_MOCK=true`, el router sirve además, con datos en memoria, los ocho endpoints del contrato API v1 que usa la pestaña Hoy (`src/mock-api/`); requieren un encabezado `Authorization: Bearer` no vacío. Compose lo arranca así y lo publica solo en `127.0.0.1`. La pestaña Hoy llama al router desde main solo con `--api-transport=http`; sin ese flag usa el transporte mock, descrito en «Renderer». `api-postgresql/` expone `GET /health`, los listados `GET /person`, `GET /course`, `GET /organization`, `GET /person-role` y `GET /person-course`, `GET /person/:id` (una fila de `person` por UUID: 200, 404 o 503), `POST /course` (un curso: 201, 400, 404, 409 o 503), `GET /course/:id` (una fila de `course` por UUID: 200, 404 o 503), `PATCH /course/:id` (un curso: 200, 400, 404, 409 o 503), `DELETE /course/:id` (un curso: 204, 404 o 503), `POST /person-course` (una matrícula: 201, 404, 409 o 503) y `DELETE /person-course/:personId/:courseId` (una matrícula: 204, 404 o 503); con `DATABASE_URL` consulta PostgreSQL y sin ella usa un mock de prueba. `api-rustfs/` solo expone `GET /health`, que confirma que el servicio HTTP responde; su conexión S3 se comprueba aparte. `api-sqlite/` solo expone `GET /health`, que ejecuta `SELECT 1`. La activación de invitaciones no llama a estas APIs. Compose publica las cuatro APIs en 3000–3003. Las APIs se conectan por la red interna a PostgreSQL (`postgres:5432`) y RustFS (`rustfs:9000`); los mismos servicios también sirven al almacén operativo. PostgreSQL se publica en el host por `5433` y RustFS por `9000`/`9001`. Los volúmenes compartidos `postgres-data` y `rustfs-data`, junto con `api-sqlite-data`, conservan sus datos.
 
-Hoy `data-access/postgres/` se prueba con un driver sustituido y `data-access/sqlite/` con SQLite en memoria. Las rutas de curso de `api-postgresql/` delegan en `data-access/postgres/`; el resto de sus rutas abre `pg` en `PostgresService`. `api-sqlite/` solo expone su health. `data-access/` no es un servicio de Docker Compose: el servicio `api-postgresql` monta `data-access/postgres/` y `errors/node/`, y guarda sus `node_modules` en volúmenes.
+Hoy `data-access/postgres/` se prueba con un driver sustituido y `data-access/sqlite/` con SQLite en memoria. `api-postgresql/` delega todas sus rutas en `data-access/postgres/` y no escribe SQL. `api-sqlite/` solo expone su health. `data-access/` no es un servicio de Docker Compose: el servicio `api-postgresql` monta `data-access/postgres/` y `errors/node/`, y guarda sus `node_modules` en volúmenes.
 
 La documentación interactiva (OpenAPI y Swagger UI) de cada servicio HTTP vive en **`/docs`**. Compose publica `api-router/` en el puerto **3000**, `api-postgresql/` en el **3001**, `api-sqlite/` en el **3002** y `api-rustfs/` en el **3003**.
 
@@ -40,10 +40,9 @@ flowchart LR
   web -.-> sqliteApi
   sqliteApi -.-> sqliteDataAccess
   sqliteDataAccess --> serviceSqlite
-  apiPg --> postgres
   electron -.-> apiPg
   web -.-> apiPg
-  apiPg -->|cursos| postgresDataAccess
+  apiPg --> postgresDataAccess
   postgresDataAccess --> postgres
   sqliteApi --> serviceSqlite
   postgresDataAccess -.-> objectApi
@@ -52,7 +51,7 @@ flowchart LR
 
 `sdk/` es el paquete de dominio `atempo-sdk`, hermano de `desktop/`, `api-router/`, `api-postgresql/`, `api-rustfs/` y `api-sqlite/`. El API-router lo consume: `AuthService` llama a `afterAuth` tras login, register y `me`. Los frontends usarán una SDK frontend distinta para llamar al router público; no consumirán directamente la SDK de dominio ni las APIs de persistencia. `api-postgresql/` ya está; `afterAuth` lee su `/health`. `api-rustfs/` espera a que la SDK lo use para objetos en RustFS.
 
-Las flechas discontinuas son los flujos previstos de `data-access/`. Hoy los frontends no llaman a `api-postgresql/` ni a `api-sqlite/`. `api-postgresql/` importa `data-access/postgres/` solo para los cursos y `api-sqlite/` aún no importa `data-access/sqlite/`. `data-access/postgres/` hablará con `api-rustfs/` cuando esa persistencia entre en el paquete.
+Las flechas discontinuas son los flujos previstos de `data-access/`. Hoy los frontends no llaman a `api-postgresql/` ni a `api-sqlite/`. `api-postgresql/` importa `data-access/postgres/` y `api-sqlite/` aún no importa `data-access/sqlite/`. `data-access/postgres/` hablará con `api-rustfs/` cuando esa persistencia entre en el paquete.
 
 ## api-sqlite
 
@@ -68,7 +67,7 @@ Servicio Express y TypeScript. `data-access/postgres/` delegará en él la lectu
 
 ## api-postgresql
 
-`api-postgresql/` sirve NestJS en el puerto **3001**. Compose inicia PostgreSQL con el servicio interno `postgres` y espera a su healthcheck antes de arrancar la API. `GET /health` confirma la conexión. `ATEMPO_POSTGRES_PASSWORD` es obligatoria y `POSTGRES_PASSWORD` es su alternativa; ambas se leen desde `.env` ignorado por Git. Las APIs no montan el `.env`; Compose pasa solo las variables necesarias. PostgreSQL 17.12 comparte el volumen `postgres-data` y se publica en el host por `5433`; la API usa `postgres:5432`. Un volumen creado con PostgreSQL 16 requiere copia de seguridad y migración explícita antes de usarse con 17. CI usa un valor efímero. Las rutas de curso delegan en `data-access/postgres/`: `CourseRepository` es su contrato, `src/postgres/course/` lo implementa con el paquete o con datos de prueba y `CourseModule` elige. `DomainErrorFilter` traduce a HTTP los errores del paquete. El resto de rutas usa todavía `PostgresService`.
+`api-postgresql/` sirve NestJS en el puerto **3001**. Compose inicia PostgreSQL con el servicio interno `postgres` y espera a su healthcheck antes de arrancar la API. `GET /health` confirma la conexión. `ATEMPO_POSTGRES_PASSWORD` es obligatoria y `POSTGRES_PASSWORD` es su alternativa; ambas se leen desde `.env` ignorado por Git. Las APIs no montan el `.env`; Compose pasa solo las variables necesarias. PostgreSQL 17.12 comparte el volumen `postgres-data` y se publica en el host por `5433`; la API usa `postgres:5432`. Un volumen creado con PostgreSQL 16 requiere copia de seguridad y migración explícita antes de usarse con 17. CI usa un valor efímero. Las rutas delegan en `data-access/postgres/`: cada módulo declara un contrato como clase abstracta (`PersonRepository`, `CourseRepository`, `DatabaseCheck`…), `src/postgres/<módulo>/` lo implementa con el paquete o con datos de prueba y el módulo Nest elige. `DomainErrorFilter` traduce a HTTP los errores del paquete y `PostgresConnection` cierra sus conexiones al cerrar la aplicación.
 
 ## Web y administración
 
@@ -98,7 +97,7 @@ Son almacenes y cadena, no una capa del escritorio ni del API-router. Cada una t
 
 El modelo y los enlaces están en `docs/POSTGRES.md`, `docs/SQLITE.md`, `docs/RUSTFS.md`, `docs/BLOCKEND.md` y `permanent-data.md`.
 
-`api-postgresql/` comprueba la conexión con `GET /health`, ofrece cinco listados (incluidos `GET /organization` y `GET /person-course`), `GET /person/:id`, `POST /course`, `GET /course/:id`, `PATCH /course/:id`, `DELETE /course/:id`, `POST /person-course` y `DELETE /person-course/:personId/:courseId`. `data-access/postgres/` trae el pool, las lecturas y las escrituras del core; este servicio lo usa para los cursos. `api-rustfs/` no abre RustFS en el health. El renderer y el API-router no abren estas bases. `afterAuth` en `sdk/` llama al health de Postgres con `fetch` inyectable; el resto de persistencia aún no pasa por la SDK. `data-access/sqlite/` abre SQLite; `api-sqlite/` aún no lo importa.
+`api-postgresql/` comprueba la conexión con `GET /health`, ofrece cinco listados (incluidos `GET /organization` y `GET /person-course`), `GET /person/:id`, `POST /course`, `GET /course/:id`, `PATCH /course/:id`, `DELETE /course/:id`, `POST /person-course` y `DELETE /person-course/:personId/:courseId`. `data-access/postgres/` trae el pool, las lecturas y las escrituras del core; este servicio lo usa en todas sus rutas. `api-rustfs/` no abre RustFS en el health. El renderer y el API-router no abren estas bases. `afterAuth` en `sdk/` llama al health de Postgres con `fetch` inyectable; el resto de persistencia aún no pasa por la SDK. `data-access/sqlite/` abre SQLite; `api-sqlite/` aún no lo importa.
 
 ## aTempo de escritorio
 
@@ -315,13 +314,13 @@ El service Nest de cada módulo (`course.service.ts` y los de organización y pe
 | Rol | Ruta o glob | Notas |
 | --- | --- | --- |
 | Presentación | `api-postgresql/src/**/*.controller.ts`, `api-postgresql/src/**/*.dto.ts`, `api-postgresql/src/domain-error.filter.ts` | HTTP, ValidationPipe y traducción de errores |
-| Aplicación | `api-postgresql/src/**/*.service.ts` salvo `postgres/`, `api-postgresql/src/**/*.repository.ts` salvo `postgres/` | Pasa la petición al contrato (curso) o al servicio `pg` (resto) |
+| Aplicación | `api-postgresql/src/**/*.service.ts`, `api-postgresql/src/**/*.repository.ts` y `api-postgresql/src/health/database-check.ts`, salvo `postgres/` | Pasa la petición al contrato |
 | Dominio | — | La constitución deja las reglas de negocio fuera de este servicio |
-| Infraestructura | `api-postgresql/src/postgres/` | `data-access/postgres` (curso) y `pg` (resto) con `DATABASE_URL`; mock si `usesMock()` |
-| Shared | — | No hay carpeta |
+| Infraestructura | `api-postgresql/src/postgres/` | `data-access/postgres` con `DATABASE_URL`; datos de prueba si `usesMock()` |
+| Shared | `api-postgresql/src/shared/` | Descripción de un fallo para el log |
 | Platform | — | No hay carpeta |
-| Raíz de composición | `api-postgresql/src/main.ts`, `api-postgresql/src/**/*.module.ts`, `api-postgresql/src/configure-app.ts` | Puerto 3001 y Swagger en `/docs`; `course.module.ts` elige la implementación de `CourseRepository` |
-| Pruebas | `api-postgresql/test/*.e2e-spec.ts` | Jest y supertest; los e2e de curso sustituyen `CourseRepository`. `test/db/` usa PostgreSQL |
+| Raíz de composición | `api-postgresql/src/main.ts`, `api-postgresql/src/**/*.module.ts`, `api-postgresql/src/configure-app.ts` | Puerto 3001 y Swagger en `/docs`; cada `*.module.ts` elige la implementación de su contrato |
+| Pruebas | `api-postgresql/test/*.e2e-spec.ts` | Jest y supertest; los e2e sustituyen los contratos. `test/db/` usa PostgreSQL |
 
 ### `api-sqlite/` y `api-rustfs/`
 
@@ -339,7 +338,7 @@ La sección «aTempo de escritorio» fija proceso principal (`desktop/src/main/`
 
 - `sdk/`: un directorio (organización, persona, curso y matrícula) repartido por capas, no por `modules/<nombre>`. La API pública es `sdk/src/index.ts`.
 - `api-router/`: un módulo Nest por carpeta (`auth`, `organization`, `person`, `course`, `health`, `mock-api`). Cada controller es la API HTTP de ese módulo.
-- `api-postgresql/`: un módulo Nest por tabla (`person`, `course`, `organization`, `person-role`, `person-course`) más `health` y `postgres`.
+- `api-postgresql/`: un módulo Nest por tabla (`person`, `course`, `organization`, `person-role`, `person-course`) más `health` y `postgres`; `shared/` guarda lo que usan varias capas.
 - Cómo se reconoce un módulo: la carpeta de primer nivel dentro de `src/` (o `api_sqlite/` en Flask).
 
 ## Framework
@@ -374,11 +373,11 @@ Funciones fábrica. `createCreateCourse` devuelve `createCourse`. El mismo patr�
 - Cómo se entregan: valor `Result` y `AppError` en la SDK. Nest lanza excepciones en el router y en `api-postgresql`.
 - Dónde vive el catálogo: `sdk/src/shared/app-error.ts`.
 - `kind` además de `VALIDATION`, `NOT_FOUND` y `CONFLICT`: `CONFIGURATION` y `PERSISTENCE`.
-- Qué se hace fuera del dominio: `api-router/src/contract/map-app-error.ts` pasa `VALIDATION` a 400, `CONFLICT` a 409, `NOT_FOUND` a 404 y `CONFIGURATION` o `PERSISTENCE` a 503. `api-postgresql/src/domain-error.filter.ts` pasa los errores de `data-access/postgres` a 400, 404, 409 o 503; en las matrículas, el controller traduce todavía `23505` a 409 y `23503` a 404. El dominio no nombra HTTP.
+- Qué se hace fuera del dominio: `api-router/src/contract/map-app-error.ts` pasa `VALIDATION` a 400, `CONFLICT` a 409, `NOT_FOUND` a 404 y `CONFIGURATION` o `PERSISTENCE` a 503. `api-postgresql/src/domain-error.filter.ts` pasa los errores de `data-access/postgres` a 400, 404, 409 o 503. El dominio no nombra HTTP.
 
 ## Verificación de fronteras
 
-No hay analizador de dependencias en el repositorio. La herramienta es dependency-cruiser, una por paquete, con la versión fijada y sin `^`, como el resto de `devDependencies`.
+La herramienta es dependency-cruiser, una por paquete, con la versión fijada y sin `^`, como el resto de `devDependencies`. Hoy la tiene `api-postgresql/`.
 
 ### `sdk/`
 
@@ -396,7 +395,7 @@ No hay analizador de dependencias en el repositorio. La herramienta es dependenc
 
 - Herramienta: dependency-cruiser
 - Comando: `docker compose run --rm api-postgresql pnpm exec depcruise --config .dependency-cruiser.cjs src`
-- Contrato: no importa `atempo-sdk` ni `api-router`. Los controllers no importan `pg` ni `@atempo/data-access-postgres`. `postgres/` no importa controllers.
+- Contrato: no importa `atempo-sdk` ni `api-router`; `src/` no importa `pg`; solo `src/postgres/` importa `@atempo/data-access-postgres`; solo los `*.module.ts` importan `src/postgres/`; `postgres/` no importa controllers, DTOs, filtros ni services; services y contratos no importan la presentación; `shared/` no importa capas; no hay ciclos.
 
 ## Excepciones y decisiones
 
@@ -404,4 +403,4 @@ No hay analizador de dependencias en el repositorio. La herramienta es dependenc
 | --- | --- | --- | --- |
 | 2026-11-27 | R-GEN-01 | `api-router` y `api-postgresql` no tienen carpeta de dominio | La constitución deja las reglas de negocio en la SDK |
 | 2026-11-27 | R-GEN-05 | Escritorio y web conservan el mapa ya escrito en este documento | Proceso principal, preload, renderer y el portal no siguen las cuatro carpetas de `sdk/` |
-| 2026-11-27 | R-EST-06 | dependency-cruiser queda por instalar en `sdk`, `api-router` y `api-postgresql` | El repositorio no tiene herramienta de fronteras; eslint no declara contratos de capas |
+| 2026-11-27 | R-EST-06 | dependency-cruiser queda por instalar en `sdk` y `api-router` | El repositorio no tiene herramienta de fronteras; eslint no declara contratos de capas |
