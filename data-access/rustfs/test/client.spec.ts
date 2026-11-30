@@ -1,9 +1,9 @@
 import * as sdk from '../src'
 import {
   check,
-  getJustification,
-  justificationExists,
-  putJustification,
+  retrieveJustification,
+  checkDocumentIdTaken,
+  submitJustification,
 } from '../src'
 import { ConfigurationError } from '@atempo/errors'
 import { endpointFromEnv } from '../src/rustfs/client'
@@ -93,18 +93,18 @@ describe('configuración del cliente', () => {
     },
   )
 
-  it('lanza ConfigurationError en put, get y exists si falta una variable y no hay driver', async () => {
+  it('lanza ConfigurationError en submit, retrieve y check si falta una variable y no hay driver', async () => {
     fillEnv()
     delete process.env.RUSTFS_ENDPOINT
 
     await expect(
-      putJustification({ justification: validJustification }),
+      submitJustification({ justification: validJustification }),
     ).rejects.toBeInstanceOf(ConfigurationError)
-    await expect(getJustification({ id: DOCUMENT_ID })).rejects.toBeInstanceOf(
+    await expect(retrieveJustification({ id: DOCUMENT_ID })).rejects.toBeInstanceOf(
       ConfigurationError,
     )
     await expect(
-      justificationExists({ id: DOCUMENT_ID }),
+      checkDocumentIdTaken({ id: DOCUMENT_ID }),
     ).rejects.toBeInstanceOf(ConfigurationError)
   })
 

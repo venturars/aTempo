@@ -29,17 +29,17 @@ export type {
 export { check } from './rustfs/check'
 
 export {
-  putJustification,
-  type PutJustificationInput,
-  type PutJustificationOutput,
-} from './justification/put-justification'
+  submitJustification,
+  type SubmitJustificationInput,
+  type SubmitJustificationOutput,
+} from './justification/submit-justification'
 export {
-  getJustification,
-  type GetJustificationInput,
-  type GetJustificationOutput,
-} from './justification/get-justification'
+  retrieveJustification,
+  type RetrieveJustificationInput,
+  type RetrieveJustificationOutput,
+} from './justification/retrieve-justification'
 export {
-  justificationExists,
-  type JustificationExistsInput,
-  type JustificationExistsOutput,
-} from './justification/justification-exists'
+  checkDocumentIdTaken,
+  type CheckDocumentIdTakenInput,
+  type CheckDocumentIdTakenOutput,
+} from './justification/check-document-id-taken'

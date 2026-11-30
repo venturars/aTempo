@@ -273,9 +273,9 @@ data-access/
         store/
           justification.ts
       justification/
-        put-justification.ts
-        get-justification.ts
-        justification-exists.ts
+        submit-justification.ts
+        retrieve-justification.ts
+        check-document-id-taken.ts
     test/
       jest.json
       helpers.ts

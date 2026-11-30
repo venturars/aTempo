@@ -8,9 +8,9 @@ import {
 import { buildError, fail } from '../src/shared/errors'
 import {
   check,
-  getJustification,
-  justificationExists,
-  putJustification,
+  retrieveJustification,
+  checkDocumentIdTaken,
+  submitJustification,
 } from '../src'
 import { assertUuid } from '../src/shared/validation/assert'
 import { endpointFromEnv } from '../src/rustfs/client'
@@ -135,7 +135,7 @@ describe('catálogo de errores', () => {
       throw notFound('NoSuchBucket')
     })
 
-    const error = await justificationExists({ id: DOCUMENT_ID }).catch(
+    const error = await checkDocumentIdTaken({ id: DOCUMENT_ID }).catch(
       (caught: unknown) => caught,
     )
     expect(error).toBeInstanceOf(PersistenceError)
@@ -152,7 +152,7 @@ describe('catálogo de errores', () => {
       Body: {},
     }))
 
-    await expect(getJustification({ id: DOCUMENT_ID })).rejects.toMatchObject({
+    await expect(retrieveJustification({ id: DOCUMENT_ID })).rejects.toMatchObject({
       id: 'justification.body.not_read',
       kind: 'PERSISTENCE',
       message: 'justification.body no se ha leído',
@@ -168,7 +168,7 @@ describe('catálogo de errores', () => {
     })
 
     await expect(
-      putJustification({ justification: validJustification }),
+      submitJustification({ justification: validJustification }),
     ).rejects.toMatchObject({
       id: 'justification.document_id.taken',
       kind: 'CONFLICT',

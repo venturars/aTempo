@@ -22,24 +22,24 @@ const EXPECTED_VALUE_NAMES = [
   'assertString',
   'assertUuid',
   'check',
-  'getJustification',
-  'justificationExists',
+  'checkDocumentIdTaken',
   'normalizeUuid',
-  'putJustification',
+  'retrieveJustification',
+  'submitJustification',
 ]
 
 const EXPECTED_TYPE_NAMES = [
+  'CheckDocumentIdTakenInput',
+  'CheckDocumentIdTakenOutput',
   'ErrorId',
   'ErrorKind',
   'ErrorReasonName',
-  'GetJustificationInput',
-  'GetJustificationOutput',
   'Justification',
   'JustificationCreate',
-  'JustificationExistsInput',
-  'JustificationExistsOutput',
-  'PutJustificationInput',
-  'PutJustificationOutput',
+  'RetrieveJustificationInput',
+  'RetrieveJustificationOutput',
+  'SubmitJustificationInput',
+  'SubmitJustificationOutput',
 ]
 
 function listSharedTypeFiles(): string[] {

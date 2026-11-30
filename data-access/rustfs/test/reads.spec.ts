@@ -5,8 +5,8 @@ import {
 } from '@aws-sdk/client-s3'
 import {
   assertJustification,
-  getJustification,
-  justificationExists,
+  retrieveJustification,
+  checkDocumentIdTaken,
   PersistenceError,
   ValidationError,
 } from '../src'
@@ -24,11 +24,11 @@ afterEach(() => {
   resetDriver()
 })
 
-describe('getJustification', () => {
+describe('retrieveJustification', () => {
   it('lanza ValidationError si el UUID es inválido y no envía comandos S3', async () => {
     const calls = mockSend()
 
-    await expect(getJustification({ id: 'no-es-uuid' })).rejects.toBeInstanceOf(
+    await expect(retrieveJustification({ id: 'no-es-uuid' })).rejects.toBeInstanceOf(
       ValidationError,
     )
     expect(calls).toEqual([])
@@ -42,7 +42,7 @@ describe('getJustification', () => {
       throw new Error(`comando inesperado ${command.constructor.name}`)
     })
 
-    await expect(getJustification({ id: DOCUMENT_ID })).resolves.toEqual({
+    await expect(retrieveJustification({ id: DOCUMENT_ID })).resolves.toEqual({
       justification: null,
     })
     expect(calls).toHaveLength(1)
@@ -67,7 +67,7 @@ describe('getJustification', () => {
     })
 
     await expect(
-      getJustification({ id: DOCUMENT_ID.toUpperCase() }),
+      retrieveJustification({ id: DOCUMENT_ID.toUpperCase() }),
     ).resolves.toEqual({
       justification: {
         document_id: DOCUMENT_ID,
@@ -82,7 +82,7 @@ describe('getJustification', () => {
     // Un objeto subido al bucket por otra herramienta, sin Content-Type.
     mockSend(async () => ({ Body: validJustification.body, ETag: '"etag-1"' }))
 
-    const { justification } = await getJustification({ id: DOCUMENT_ID })
+    const { justification } = await retrieveJustification({ id: DOCUMENT_ID })
     expect(justification?.content_type).toBe('application/octet-stream')
     // Lo leído cumple las reglas del propio paquete.
     expect(() => assertJustification(justification!)).not.toThrow()
@@ -96,7 +96,7 @@ describe('getJustification', () => {
       })
     })
 
-    await expect(getJustification({ id: DOCUMENT_ID })).resolves.toEqual({
+    await expect(retrieveJustification({ id: DOCUMENT_ID })).resolves.toEqual({
       justification: null,
     })
   })
@@ -109,7 +109,7 @@ describe('getJustification', () => {
       throw new Error(`comando inesperado ${command.constructor.name}`)
     })
 
-    await expect(getJustification({ id: DOCUMENT_ID })).resolves.toEqual({
+    await expect(retrieveJustification({ id: DOCUMENT_ID })).resolves.toEqual({
       justification: null,
     })
   })
@@ -119,7 +119,7 @@ describe('getJustification', () => {
       throw new Error('ECONNREFUSED')
     })
 
-    await expect(getJustification({ id: DOCUMENT_ID })).rejects.toBeInstanceOf(
+    await expect(retrieveJustification({ id: DOCUMENT_ID })).rejects.toBeInstanceOf(
       PersistenceError,
     )
   })
@@ -129,14 +129,14 @@ describe('getJustification', () => {
       throw missingBucketError()
     })
 
-    await expect(getJustification({ id: DOCUMENT_ID })).rejects.toBeInstanceOf(
+    await expect(retrieveJustification({ id: DOCUMENT_ID })).rejects.toBeInstanceOf(
       PersistenceError,
     )
   })
 })
 
-describe('justificationExists', () => {
-  it('devuelve { exists: false } si HeadBucket da 403 por credenciales que solo ven objetos', async () => {
+describe('checkDocumentIdTaken', () => {
+  it('devuelve { taken: false } si HeadBucket da 403 por credenciales que solo ven objetos', async () => {
     mockSend(async (command) => {
       if (command instanceof HeadObjectCommand) {
         throw missingKeyError()
@@ -147,8 +147,8 @@ describe('justificationExists', () => {
       })
     })
 
-    await expect(justificationExists({ id: DOCUMENT_ID })).resolves.toEqual({
-      exists: false,
+    await expect(checkDocumentIdTaken({ id: DOCUMENT_ID })).resolves.toEqual({
+      taken: false,
     })
   })
 
@@ -158,7 +158,7 @@ describe('justificationExists', () => {
     })
 
     await expect(
-      justificationExists({ id: DOCUMENT_ID }),
+      checkDocumentIdTaken({ id: DOCUMENT_ID }),
     ).rejects.toBeInstanceOf(PersistenceError)
     expect(
       calls.filter((command) => command instanceof HeadBucketCommand),
@@ -173,7 +173,7 @@ describe('justificationExists', () => {
     })
 
     await expect(
-      justificationExists({ id: DOCUMENT_ID }),
+      checkDocumentIdTaken({ id: DOCUMENT_ID }),
     ).rejects.toBeInstanceOf(PersistenceError)
   })
 
@@ -181,12 +181,12 @@ describe('justificationExists', () => {
     const calls = mockSend()
 
     await expect(
-      justificationExists({ id: 'no-es-uuid' }),
+      checkDocumentIdTaken({ id: 'no-es-uuid' }),
     ).rejects.toBeInstanceOf(ValidationError)
     expect(calls).toEqual([])
   })
 
-  it('devuelve { exists: true } si la clave está y { exists: false } si no', async () => {
+  it('devuelve { taken: true } si la clave está y { taken: false } si no', async () => {
     const calls = mockSend(async (command) => {
       if (command instanceof HeadBucketCommand) {
         return {}
@@ -200,14 +200,14 @@ describe('justificationExists', () => {
       throw missingKeyError()
     })
 
-    await expect(justificationExists({ id: DOCUMENT_ID })).resolves.toEqual({
-      exists: true,
+    await expect(checkDocumentIdTaken({ id: DOCUMENT_ID })).resolves.toEqual({
+      taken: true,
     })
     await expect(
-      justificationExists({
+      checkDocumentIdTaken({
         id: 'bbbbbbbb-bbbb-cccc-dddd-eeeeeeeeeeee',
       }),
-    ).resolves.toEqual({ exists: false })
+    ).resolves.toEqual({ taken: false })
 
     // La clave que falta pide además HeadBucket para confirmar el bucket.
     expect(calls).toHaveLength(3)
@@ -224,8 +224,8 @@ describe('justificationExists', () => {
     const calls = mockSend(async () => ({}))
 
     await expect(
-      justificationExists({ id: DOCUMENT_ID.toUpperCase() }),
-    ).resolves.toEqual({ exists: true })
+      checkDocumentIdTaken({ id: DOCUMENT_ID.toUpperCase() }),
+    ).resolves.toEqual({ taken: true })
     expect(calls).toHaveLength(1)
     expect(calls[0]).toBeInstanceOf(HeadObjectCommand)
     expect(calls[0].input).toEqual({
@@ -240,7 +240,7 @@ describe('justificationExists', () => {
     })
 
     await expect(
-      justificationExists({ id: DOCUMENT_ID }),
+      checkDocumentIdTaken({ id: DOCUMENT_ID }),
     ).rejects.toBeInstanceOf(PersistenceError)
   })
 
@@ -251,7 +251,7 @@ describe('justificationExists', () => {
     })
 
     await expect(
-      justificationExists({ id: DOCUMENT_ID }),
+      checkDocumentIdTaken({ id: DOCUMENT_ID }),
     ).rejects.toBeInstanceOf(PersistenceError)
   })
 })

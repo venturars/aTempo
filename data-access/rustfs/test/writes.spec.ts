@@ -2,7 +2,7 @@ import { PutObjectCommand } from '@aws-sdk/client-s3'
 import {
   ConflictError,
   PersistenceError,
-  putJustification,
+  submitJustification,
   ValidationError,
 } from '../src'
 import {
@@ -24,12 +24,12 @@ function s3Error(name: string, httpStatusCode: number): Error {
   })
 }
 
-describe('putJustification', () => {
+describe('submitJustification', () => {
   it('lanza ValidationError si el UUID es inválido y no envía comandos S3', async () => {
     const calls = mockSend()
 
     await expect(
-      putJustification({
+      submitJustification({
         justification: { ...validJustification, document_id: 'no-es-uuid' },
       }),
     ).rejects.toBeInstanceOf(ValidationError)
@@ -40,7 +40,7 @@ describe('putJustification', () => {
     const calls = mockSend()
 
     await expect(
-      putJustification({
+      submitJustification({
         justification: { ...validJustification, content_type: '' },
       }),
     ).rejects.toBeInstanceOf(ValidationError)
@@ -55,7 +55,7 @@ describe('putJustification', () => {
       throw new Error(`comando inesperado ${command.constructor.name}`)
     })
 
-    const result = await putJustification({
+    const result = await submitJustification({
       justification: {
         ...validJustification,
         document_id: DOCUMENT_ID.toUpperCase(),
@@ -89,14 +89,14 @@ describe('putJustification', () => {
     })
 
     await expect(
-      putJustification({ justification: validJustification }),
+      submitJustification({ justification: validJustification }),
     ).rejects.toMatchObject({
       id: 'justification.document_id.taken',
       kind: 'CONFLICT',
       field: 'document_id',
     })
     await expect(
-      putJustification({ justification: validJustification }),
+      submitJustification({ justification: validJustification }),
     ).rejects.toBeInstanceOf(ConflictError)
   })
 
@@ -107,7 +107,7 @@ describe('putJustification', () => {
       throw s3Error('ConditionalRequestConflict', 409)
     })
 
-    const attempt = putJustification({ justification: validJustification })
+    const attempt = submitJustification({ justification: validJustification })
     await expect(attempt).rejects.toBeInstanceOf(PersistenceError)
     await expect(attempt).rejects.not.toBeInstanceOf(ConflictError)
   })
@@ -118,7 +118,7 @@ describe('putJustification', () => {
     })
 
     await expect(
-      putJustification({ justification: validJustification }),
+      submitJustification({ justification: validJustification }),
     ).rejects.toBeInstanceOf(PersistenceError)
   })
 
@@ -128,7 +128,7 @@ describe('putJustification', () => {
     })
 
     await expect(
-      putJustification({ justification: validJustification }),
+      submitJustification({ justification: validJustification }),
     ).rejects.toBeInstanceOf(PersistenceError)
   })
 })
