@@ -17,7 +17,12 @@ jest.mock('pg', () => ({
 }))
 
 import { removePerson } from '../src/people/remove-person'
-import { closePool, query, resetDb } from '../src/postgres/pool'
+import {
+  closePool,
+  query,
+  resetDb,
+  withTransaction,
+} from '../src/postgres/pool'
 import {
   commandResult,
   emptyResult,
@@ -28,6 +33,43 @@ import {
 
 function clientSql(): string[] {
   return mockClientQuery.mock.calls.map((call) => String(call[0]))
+}
+
+function serializedLog(calls: unknown[][]): string {
+  return JSON.stringify(calls)
+}
+
+function fakeBrokenConnection(): Error {
+  return Object.assign(
+    new Error('postgres://admin:s3cret@db.internal:5432/atempo'),
+    {
+      user: 'admin',
+      password: 's3cret',
+      host: 'db.internal',
+    },
+  )
+}
+
+async function emitIdleBreak(error: Error): Promise<void> {
+  await query('SELECT 1')
+  const [, onPoolError] = mockOn.mock.calls[0]
+  expect(() => onPoolError(error)).not.toThrow()
+}
+
+async function emitTransactionBreak(error: Error): Promise<void> {
+  mockClientQuery.mockImplementation(async (sql: string) => {
+    if (sql === 'SELECT 1') {
+      const [, onClientError] = mockClientOn.mock.calls[0]
+      expect(() => onClientError(error)).not.toThrow()
+      throw error
+    }
+    return emptyResult()
+  })
+  await expect(
+    withTransaction(async (run) => {
+      await run('SELECT 1')
+    }),
+  ).rejects.toMatchObject({ id: 'postgres.unmapped' })
 }
 
 describe('pool', () => {
@@ -71,13 +113,110 @@ describe('pool', () => {
     const consoleError = jest
       .spyOn(console, 'error')
       .mockImplementation(() => undefined)
-    await query('SELECT 1')
-    expect(mockOn).toHaveBeenCalledWith('error', expect.any(Function))
-
-    const [, onPoolError] = mockOn.mock.calls[0]
     const failure = new Error('Connection terminated unexpectedly')
-    expect(() => onPoolError(failure)).not.toThrow()
-    expect(consoleError).toHaveBeenCalledWith(expect.any(String), failure)
+    await emitIdleBreak(failure)
+    expect(mockOn).toHaveBeenCalledWith('error', expect.any(Function))
+    expect(consoleError.mock.calls).toEqual([
+      ['postgres: se ha roto una conexión (cierre inesperado)'],
+    ])
+
+    consoleError.mockRestore()
+  })
+
+  it('an idle client error with a code logs that code', async () => {
+    const consoleError = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined)
+    const failure = Object.assign(new Error('terminating connection'), {
+      code: '57P01',
+    })
+    await emitIdleBreak(failure)
+    expect(consoleError.mock.calls).toEqual([
+      ['postgres: se ha roto una conexión (código 57P01)'],
+    ])
+
+    consoleError.mockRestore()
+  })
+
+  it('an idle client error without a code logs sin código', async () => {
+    const consoleError = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined)
+    await emitIdleBreak(new Error('read ECONNRESET'))
+    expect(consoleError.mock.calls).toEqual([
+      ['postgres: se ha roto una conexión (sin código)'],
+    ])
+
+    consoleError.mockRestore()
+  })
+
+  it('a fake idle error does not log user password or host', async () => {
+    const consoleError = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined)
+    await emitIdleBreak(fakeBrokenConnection())
+    const logged = serializedLog(consoleError.mock.calls)
+    expect(logged).not.toContain('admin')
+    expect(logged).not.toContain('s3cret')
+    expect(logged).not.toContain('db.internal')
+    expect(consoleError.mock.calls).toEqual([
+      ['postgres: se ha roto una conexión (sin código)'],
+    ])
+
+    consoleError.mockRestore()
+  })
+
+  it('a transaction client error with a code logs that code', async () => {
+    const consoleError = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined)
+    const failure = Object.assign(new Error('terminating connection'), {
+      code: 'ECONNRESET',
+    })
+    await emitTransactionBreak(failure)
+    expect(consoleError.mock.calls).toEqual([
+      ['postgres: se ha roto una conexión (código ECONNRESET)'],
+    ])
+
+    consoleError.mockRestore()
+  })
+
+  it('a transaction client error without a code logs cierre inesperado', async () => {
+    const consoleError = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined)
+    await emitTransactionBreak(new Error('Connection terminated unexpectedly'))
+    expect(consoleError.mock.calls).toEqual([
+      ['postgres: se ha roto una conexión (cierre inesperado)'],
+    ])
+
+    consoleError.mockRestore()
+  })
+
+  it('a transaction client error without a code logs sin código', async () => {
+    const consoleError = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined)
+    await emitTransactionBreak(new Error('read ECONNRESET'))
+    expect(consoleError.mock.calls).toEqual([
+      ['postgres: se ha roto una conexión (sin código)'],
+    ])
+
+    consoleError.mockRestore()
+  })
+
+  it('a fake transaction error does not log user password or host', async () => {
+    const consoleError = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined)
+    await emitTransactionBreak(fakeBrokenConnection())
+    const logged = serializedLog(consoleError.mock.calls)
+    expect(logged).not.toContain('admin')
+    expect(logged).not.toContain('s3cret')
+    expect(logged).not.toContain('db.internal')
+    expect(consoleError.mock.calls).toEqual([
+      ['postgres: se ha roto una conexión (sin código)'],
+    ])
 
     consoleError.mockRestore()
   })
