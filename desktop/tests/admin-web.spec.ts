@@ -560,7 +560,7 @@ test('course edits update its session roster and course deletion removes its ses
   await page.getByRole('link', { name: 'Volver al curso', exact: true }).click()
   await page.getByRole('button', { name: 'Eliminar curso', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Eliminar curso', exact: true })
-  await expect(dialog).toContainText('1 sesiones programadas')
+  await expect(dialog).toContainText('1 sesión programada')
   await dialog.getByRole('button', { name: 'Cancelar', exact: true }).click()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Curso editado')
   await page.getByRole('button', { name: 'Eliminar curso', exact: true }).click()
@@ -763,11 +763,11 @@ test('weekly UI omits exact duplicates in other rooms and repeated submission cr
   await page.getByRole('link', { name: 'Volver al curso', exact: true }).click()
   await openWeeklyForm(page)
   await expect(page.getByRole('region', { name: 'Vista previa' })).toContainText(
-    '4 coincidencias · 3 por crear · 1 ya existentes'
+    '4 coincidencias · 3 por crear · 1 ya existente'
   )
   await page.getByRole('button', { name: 'Guardar sesiones', exact: true }).click()
   await expect(page.getByRole('status')).toContainText(
-    '3 sesiones creadas de 4 coincidencias. 1 ya existentes omitidas.'
+    '3 sesiones creadas de 4 coincidencias. 1 ya existente omitida.'
   )
   const table = page.getByRole('table', { name: 'Sesiones del curso' })
   await expect(table.getByRole('row')).toHaveCount(6)
@@ -873,22 +873,55 @@ test('rejects a wrong password with the same message for any email', async ({ pa
 })
 
 test.describe('with an English browser', () => {
-  test.use({ locale: 'en-GB' })
+  test.use({ locale: 'en-US' })
 
-  test('keeps the administration in Spanish', async ({ page }) => {
+  async function signIn(page: Page, password = 'auth0-password'): Promise<void> {
+    await page.getByLabel('Email', { exact: true }).fill('profesor@atempo.test')
+    await page.getByLabel('Password', { exact: true }).fill(password)
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  }
+
+  test('opens the entry in the browser language', async ({ page }) => {
     await page.goto('/admin')
-    await expect(page.locator('html')).toHaveAttribute('lang', 'es')
-    await expect(page.getByRole('switch', { name: 'Tema oscuro', exact: true })).toBeVisible()
-    await logInAdmin(page, 'profesor@atempo.test', 'otra-clave')
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+    await expect(page.getByRole('heading', { level: 1, name: 'Administration' })).toBeVisible()
+    await expect(page.getByRole('switch', { name: 'Dark theme', exact: true })).toBeVisible()
+    await signIn(page, 'otra-clave')
     await expect(page.getByRole('alert')).toHaveText(
-      'El correo o la contraseña no son correctos. Revísalos y prueba otra vez.'
+      "The email or password isn't right. Check them and try again."
     )
-    await logInAdmin(page)
-    await expect(
-      page.getByRole('navigation', { name: 'Administración', exact: true })
-    ).toBeVisible()
+    await page
+      .getByRole('group', { name: 'Language' })
+      .getByRole('button', { name: 'Español' })
+      .click()
+    await expect(page.getByRole('heading', { level: 1, name: 'Administración' })).toBeVisible()
     await expect(page.locator('html')).toHaveAttribute('lang', 'es')
-    await expect(page.getByRole('switch', { name: 'Tema oscuro', exact: true })).toBeVisible()
+  })
+
+  test('switches the header, dates and errors to English and back', async ({ page }) => {
+    await page.goto('/admin')
+    await signIn(page)
+    const nav = page.getByRole('navigation', { name: 'Administration', exact: true })
+    await expect(nav.getByRole('link')).toHaveText(['Home', 'People', 'Courses', 'My classes'])
+
+    await nav.getByRole('link', { name: 'Courses', exact: true }).click()
+    await page.getByRole('link', { name: 'AI Engineering', exact: true }).click()
+    await expect(page.getByRole('link', { name: 'November 19, 2026', exact: true })).toBeVisible()
+
+    await nav.getByRole('link', { name: 'People', exact: true }).click()
+    await page.getByRole('button', { name: 'Invite person', exact: true }).click()
+    await page.getByRole('button', { name: 'Prepare invitation', exact: true }).click()
+    await expect(page.getByRole('alert')).toHaveText("Enter the person's first name.")
+
+    await page
+      .getByRole('group', { name: 'Language' })
+      .getByRole('button', { name: 'Español' })
+      .click()
+    await expect(page.getByRole('alert')).toHaveText('Escribe el nombre de la persona.')
+    await expect(
+      page.getByRole('navigation', { name: 'Administración', exact: true }).getByRole('link')
+    ).toHaveText(['Inicio', 'Personas', 'Cursos', 'Mis clases'])
+    await expect(page.locator('html')).toHaveAttribute('lang', 'es')
   })
 })
 
