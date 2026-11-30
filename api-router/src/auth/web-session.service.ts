@@ -4,6 +4,7 @@ import { LoginResponseDto } from './login-response.dto'
 import { WebSessionDto } from './web-session.dto'
 
 type WebProfile = WebSessionDto['profile']
+type WebIdentity = Pick<WebSessionDto, 'email' | 'profile'>
 
 const allowedProfiles: Record<string, WebProfile> = {
   'profesor@atempo.test': 'admin',
@@ -22,10 +23,13 @@ export class WebSessionService {
     const tokens = await this.authService.login(email, password)
 
     try {
-      const verified = await this.authService.verifyAccessToken(
+      const verified = await this.authService.getAuthenticatedUser(
         `Bearer ${tokens.accessToken}`,
       )
-      const user = this.sessionFromVerifiedEmail(verified.email)
+      const user = {
+        ...this.sessionFromVerifiedEmail(verified.email),
+        person: verified.person,
+      }
       return { tokens, user }
     } catch (error) {
       await this.revoke(tokens.refreshToken)
@@ -33,7 +37,7 @@ export class WebSessionService {
     }
   }
 
-  sessionFromVerifiedEmail(email: string): WebSessionDto {
+  sessionFromVerifiedEmail(email: string): WebIdentity {
     const normalized = email.trim().toLowerCase()
     const profile = allowedProfiles[normalized]
     if (profile === undefined) {
