@@ -621,7 +621,7 @@ desktop/
           messages.ts           # textos de cada idioma y tipo TextKey
           useText.ts            # text() y useText(): huecos y plurales
           format.ts             # fechas, horas, números y calendario con Intl
-          LanguagePicker.tsx    # Del dispositivo, Español, English
+          LanguagePicker.tsx    # Español, English; marca el idioma en uso
         locales/
           es.json               # textos en español, el original
           en.json               # textos en inglés
