@@ -1,6 +1,9 @@
+import { usePagination } from 'atempo-ui'
 import { formatDateRange, formatNumber } from '../lang/format'
 import type { TextKey } from '../lang/messages'
 import { useText } from '../lang/useText'
+import { PagedListFooter } from '../navigation/PagedListFooter'
+import { pageSize } from '../navigation/pageSize'
 import {
   organizationExample,
   type CourseMetric,
@@ -231,8 +234,9 @@ function MetricValue({ metric }: { metric: CourseMetric }): React.JSX.Element {
   )
 }
 
-function CourseOverview({ model }: { model: OrganizationDashboard }): React.JSX.Element {
+export function CourseOverview({ model }: { model: OrganizationDashboard }): React.JSX.Element {
   const t = useText()
+  const pages = usePagination(model.courses, pageSize)
   return (
     <section aria-labelledby="courses-heading" className="card min-w-0 bg-base-100">
       <div className="card-body gap-4 p-6">
@@ -256,7 +260,7 @@ function CourseOverview({ model }: { model: OrganizationDashboard }): React.JSX.
                 </tr>
               </thead>
               <tbody>
-                {model.courses.map((course) => (
+                {pages.items.map((course) => (
                   <tr key={course.id}>
                     <th scope="row" className="min-w-36 py-4 font-normal normal-case">
                       <span className="block text-sm font-medium">{course.name}</span>
@@ -282,6 +286,12 @@ function CourseOverview({ model }: { model: OrganizationDashboard }): React.JSX.
                 ))}
               </tbody>
             </table>
+            <PagedListFooter
+              pages={pages}
+              range="organization.courses.range"
+              navigation="organization.courses.pages"
+              className="pt-3"
+            />
           </div>
         )}
         <div className="border-t border-base-300 pt-4 text-meta leading-relaxed text-base-content/60">
@@ -332,8 +342,9 @@ function StudentRow({ student }: { student: ReviewStudent }): React.JSX.Element 
   )
 }
 
-function ReviewStudents({ model }: { model: OrganizationDashboard }): React.JSX.Element {
+export function ReviewStudents({ model }: { model: OrganizationDashboard }): React.JSX.Element {
   const t = useText()
+  const pages = usePagination(model.students, pageSize)
   return (
     <section aria-labelledby="students-heading" className="card bg-base-100">
       <div className="card-body gap-5 p-6">
@@ -345,11 +356,19 @@ function ReviewStudents({ model }: { model: OrganizationDashboard }): React.JSX.
         {model.students.length === 0 ? (
           <p className="py-6 text-sm text-base-content/70">{t('organization.students.empty')}</p>
         ) : (
-          <ul className="divide-y divide-base-300">
-            {model.students.map((student) => (
-              <StudentRow key={student.id} student={student} />
-            ))}
-          </ul>
+          <>
+            <ul className="divide-y divide-base-300">
+              {pages.items.map((student) => (
+                <StudentRow key={student.id} student={student} />
+              ))}
+            </ul>
+            <PagedListFooter
+              pages={pages}
+              range="organization.students.range"
+              navigation="organization.students.pages"
+              className="border-t border-base-300 pt-4"
+            />
+          </>
         )}
       </div>
     </section>
