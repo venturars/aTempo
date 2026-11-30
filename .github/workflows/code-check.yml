@@ -57,6 +57,12 @@ jobs:
             done
           fi
 
+          # api-postgresql enlaza estos dos paquetes: un cambio en ellos puede romperlo
+          if grep -qE '^(data-access/postgres|errors/node)/' <<<"$changed" &&
+            [[ " ${selected[*]} " != *" api-postgresql "* ]]; then
+            selected+=(api-postgresql)
+          fi
+
           # Un paquete que instala otro con «file:» (web/ y desktop/ usan ui/) se comprueba también cuando cambia ese otro
           for package in "${all[@]}"; do
             while IFS= read -r target; do

@@ -1,5 +1,7 @@
 import { INestApplication, ValidationPipe } from '@nestjs/common'
+import { HttpAdapterHost } from '@nestjs/core'
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger'
+import { DomainErrorFilter } from './domain-error.filter'
 
 export function configureApp(app: INestApplication): void {
   app.enableCors()
@@ -9,6 +11,9 @@ export function configureApp(app: INestApplication): void {
       transform: true,
     }),
   )
+
+  const { httpAdapter } = app.get(HttpAdapterHost)
+  app.useGlobalFilters(new DomainErrorFilter(httpAdapter))
 
   const documentConfig = new DocumentBuilder()
     .setTitle('aTempo api-postgresql')

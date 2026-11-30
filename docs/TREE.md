@@ -394,10 +394,15 @@ api-postgresql/
     main.ts              # puerto 3001, o PORT
     configure-app.ts     # CORS, ValidationPipe, Swagger /docs
     app.module.ts
+    domain-error.filter.ts   # errores de data-access/postgres a HTTP
     postgres/
       postgres.module.ts
       postgres.service.ts  # pg con DATABASE_URL; mock si no hay URL
-      postgres-mock.ts     # filas de prueba para los listados
+      postgres-mock.ts     # filas de prueba
+      uses-mock.ts         # cuándo se usan datos de prueba
+      course/
+        data-access-course.repository.ts  # cursos con data-access/postgres
+        mock-course.repository.ts         # cursos de prueba
     health/
       health.module.ts
       health.controller.ts
@@ -411,6 +416,7 @@ api-postgresql/
       course.module.ts
       course.controller.ts
       course.service.ts
+      course.repository.ts   # contrato de acceso a los cursos
       course-response.dto.ts
       create-course.dto.ts
       patch-course.dto.ts
@@ -433,12 +439,19 @@ api-postgresql/
   test/
     health.e2e-spec.ts
     course.e2e-spec.ts
+    course-data-access.e2e-spec.ts
+    course-stored-data.e2e-spec.ts
+    domain-error.e2e-spec.ts
     person.e2e-spec.ts
     person-role.e2e-spec.ts
     person-course.e2e-spec.ts
     organization.e2e-spec.ts
     swagger.e2e-spec.ts
     jest-e2e.json
+    db/                      # tests contra PostgreSQL (pnpm test:db)
+      course.db-spec.ts
+      test-database.ts
+      jest.json
 ```
 
 # Árbol de `api-rustfs/`

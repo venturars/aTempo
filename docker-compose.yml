@@ -24,6 +24,8 @@ services:
       - sdk-node-modules:/work/sdk/node_modules
       - ui-node-modules:/work/ui/node_modules
       - api-postgresql-node-modules:/work/api-postgresql/node_modules
+      - data-access-postgres-node-modules:/work/data-access/postgres/node_modules
+      - errors-node-node-modules:/work/errors/node/node_modules
       - api-rustfs-node-modules:/work/api-rustfs/node_modules
       - api-sqlite-venv:/work/api-sqlite/.venv
       - blockend-node-modules:/work/blockend/node_modules
@@ -155,6 +157,11 @@ services:
     volumes:
       - ./api-postgresql:/work/api-postgresql
       - api-postgresql-node-modules:/work/api-postgresql/node_modules
+      # Paquetes enlazados con link: desde api-postgresql/package.json.
+      - ./data-access/postgres:/work/data-access/postgres
+      - data-access-postgres-node-modules:/work/data-access/postgres/node_modules
+      - ./errors/node:/work/errors/node
+      - errors-node-node-modules:/work/errors/node/node_modules
       - pnpm-store:/pnpm-store
 
   # API SQLite conserva sus datos en un volumen separado de Electron y sqlite/data.
@@ -389,6 +396,8 @@ volumes:
   sdk-node-modules:
   ui-node-modules:
   api-postgresql-node-modules:
+  data-access-postgres-node-modules:
+  errors-node-node-modules:
   api-rustfs-node-modules:
   api-sqlite-venv:
   api-sqlite-data:

@@ -1,4 +1,4 @@
-import type { CourseResponseDto } from '../course/course-response.dto'
+import type { CourseRecord } from '../course/course.repository'
 import type { PersonResponseDto } from '../person/person-response.dto'
 import type { PersonCourseResponseDto } from '../person-course/person-course-response.dto'
 import type { PersonRoleResponseDto } from '../person-role/person-role-response.dto'
@@ -17,7 +17,7 @@ export const POSTGRES_MOCK_PERSONS: PersonResponseDto[] = [
   },
 ]
 
-export const POSTGRES_MOCK_COURSES: CourseResponseDto[] = [
+export const POSTGRES_MOCK_COURSES: CourseRecord[] = [
   {
     id: '7c9e6679-7425-40de-944b-e07fc1f90ae7',
     organization_id: '3fa85f64-5717-4562-b3fc-2c963f66afa6',
