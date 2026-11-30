@@ -17,7 +17,7 @@ describe('Swagger (e2e)', () => {
       .useValue({
         check: async () => undefined,
         listPersons: async () => [],
-        listCourses: async () => [],
+        retrieveAllCourses: async () => [],
         listOrganizations: async () => [],
         listPersonRoles: async () => [],
         listPersonCourses: async () => [],
