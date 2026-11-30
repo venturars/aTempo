@@ -118,7 +118,10 @@
     },
     "errors": {
       "wrongClass": "That code isn't for this class. Check it and try again.",
-      "expired": "That code isn't valid now. Try the one on the classroom screen."
+      "expired": "That code isn't valid now. Try the one on the classroom screen.",
+      "notEnrolled": "You aren't enrolled in this class. Talk to your teacher.",
+      "unavailable": "aTempo can't be reached. Try again in a moment.",
+      "alreadyMarked": "Your teacher has already marked your attendance today."
     }
   },
   "checkIn": {
@@ -129,6 +132,18 @@
     "wrongClass": {
       "title": "This QR code isn't for your class",
       "body": "Scan your class's QR code or type the code below it."
+    },
+    "notEnrolled": {
+      "title": "You are not in this class",
+      "body": "This QR code is for a class you aren't enrolled in. Talk to your teacher."
+    },
+    "unavailable": {
+      "title": "Your attendance was not recorded",
+      "body": "aTempo can't be reached. Scan the QR code again in a moment or type the code below it."
+    },
+    "alreadyMarked": {
+      "title": "Your teacher has already taken attendance",
+      "body": "Today's attendance is already marked. If it's wrong, talk to your teacher."
     },
     "typeCode": "Type the code",
     "errors": {

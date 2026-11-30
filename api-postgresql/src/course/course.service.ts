@@ -1,48 +1,32 @@
 import { Injectable } from '@nestjs/common'
-import { PostgresService } from '../postgres/postgres.service'
-import { CourseResponseDto } from './course-response.dto'
-import { CreateCourseDto } from './create-course.dto'
-import { PatchCourseDto } from './patch-course.dto'
+import {
+  CourseChanges,
+  CourseRecord,
+  CourseRepository,
+  NewCourse,
+} from './course.repository'
 
 @Injectable()
 export class CourseService {
-  constructor(private readonly postgres: PostgresService) {}
+  constructor(private readonly courses: CourseRepository) {}
 
-  async retrieveAllCourses(): Promise<CourseResponseDto[]> {
-    return this.postgres.retrieveAllCourses()
+  retrieveAllCourses(): Promise<CourseRecord[]> {
+    return this.courses.retrieveAllCourses()
   }
 
-  async retrieveCourseById(id: string): Promise<CourseResponseDto | null> {
-    return this.postgres.retrieveCourseById(id)
+  retrieveCourseById(id: string): Promise<CourseRecord | null> {
+    return this.courses.retrieveCourseById(id)
   }
 
-  async addCourse(body: CreateCourseDto): Promise<CourseResponseDto> {
-    return this.postgres.addCourse({
-      organization_id: body.organization_id,
-      name: body.name,
-      acronym: body.acronym,
-      start_at: body.start_at,
-      end_at: body.end_at,
-      contract_address: body.contract_address,
-    })
+  addCourse(course: NewCourse): Promise<CourseRecord> {
+    return this.courses.addCourse(course)
   }
 
-  async modifyCourse(
-    id: string,
-    body: PatchCourseDto,
-  ): Promise<CourseResponseDto | null> {
-    return this.postgres.modifyCourse(id, {
-      ...(body.name !== undefined ? { name: body.name } : {}),
-      ...(body.acronym !== undefined ? { acronym: body.acronym } : {}),
-      ...(body.start_at !== undefined ? { start_at: body.start_at } : {}),
-      ...(body.end_at !== undefined ? { end_at: body.end_at } : {}),
-      ...(body.contract_address !== undefined
-        ? { contract_address: body.contract_address }
-        : {}),
-    })
+  modifyCourse(id: string, changes: CourseChanges): Promise<CourseRecord> {
+    return this.courses.modifyCourse(id, changes)
   }
 
-  async removeCourse(id: string): Promise<boolean> {
-    return this.postgres.removeCourse(id)
+  removeCourse(id: string): Promise<void> {
+    return this.courses.removeCourse(id)
   }
 }

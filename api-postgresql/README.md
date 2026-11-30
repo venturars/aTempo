@@ -1,8 +1,29 @@
 # api-postgresql
 
-Servicio de persistencia con NestJS y TypeScript. El flujo de producto es Frontend → `api-postgresql` → `data-access/postgres` → PostgreSQL. Este servicio transforma HTTP. El API-router no habla con la base.
+Servicio de persistencia con NestJS y TypeScript. El flujo de producto es Frontend → `api-postgresql` → `data-access/postgres` → PostgreSQL. Este servicio transforma HTTP. El API-router no habla con la base. Las rutas de curso ya siguen ese flujo; el resto consulta PostgreSQL con `pg` desde `PostgresService`.
 
 Expone `GET /health`, los listados `GET /person`, `GET /course`, `GET /organization`, `GET /person-role` y `GET /person-course`, `GET /person/:id`, `POST /person-course` y `DELETE /person-course/:personId/:courseId`. Con `DATABASE_URL`, cada listado consulta su tabla del esquema core (#32), `GET /person/:id` devuelve una fila por UUID, el POST inserta una matrícula y el DELETE borra una fila de `person_course`. Sin `DATABASE_URL`, el servicio usa un **mock de PostgreSQL** (`src/postgres/postgres-mock.ts`) y responde **200** con datos de prueba fijos (el DELETE de la pareja mock responde **204**). `POSTGRES_MOCK=1` fuerza el mock aunque exista `DATABASE_URL`. El escritorio no llama a este servicio.
+
+## Cursos
+
+`GET /course`, `GET /course/:id`, `POST /course`, `PATCH /course/:id` y `DELETE /course/:id` delegan en [`data-access/postgres`](../data-access/postgres/README.md). Con una base real valen sus reglas:
+
+- `start_at` y `end_at` se escriben como `AAAA-MM-DDTHH:MM`, con segundos opcionales, seguido de `Z` o de un desfase `±HH:MM`, y salen en ISO UTC. `end_at` es posterior a `start_at`. Si no, **400**. Otros formatos que PostgreSQL admite, como `+0100`, `+01` o un espacio en lugar de `T`, también responden **400**.
+- Un `PATCH` sin cambios responde **400**, exista o no el curso. Cuenta como sin cambios un cuerpo vacío o con solo campos que el servicio ignora, como `organization_id`.
+- `contract_address` se guarda en minúsculas. Un `PATCH` de cualquier campo pasa también a minúsculas la dirección ya guardada.
+- Siglas repetidas en la organización o dirección de contrato repetida: **409**. Organización o curso que no existen: **404**. Un alta con una organización que no existe responde **404** aunque la dirección esté repetida.
+- `DELETE` borra el curso y sus matrículas.
+- Si la base falla, **503** y el log registra el tipo y el código de la causa.
+
+Con datos de prueba no se aplican las reglas de fechas, de `PATCH` vacío ni de minúsculas.
+
+Para dar de alta un curso en una base real hace falta una organización, y la API todavía no la crea. Con Compose en marcha, créala una vez y usa el `id` que devuelve como `organization_id`:
+
+```sh
+echo "INSERT INTO organization (name, tax_id) VALUES ('Academia de prueba', 'B00000000') RETURNING id;" | docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+```
+
+El servicio enlaza `data-access/postgres/` y `errors/node/`, que se leen desde su `dist/`. `pnpm install` los instala y compila con el script `prepare`. `pnpm dev` no los recompila: tras cambiarlos, ejecuta `docker compose run --rm api-postgresql pnpm install` y reinicia el servicio.
 
 ## Arranque
 
@@ -33,6 +54,14 @@ docker compose run --rm api-postgresql pnpm typecheck
 docker compose run --rm api-postgresql pnpm lint
 docker compose run --rm api-postgresql pnpm test
 docker compose run --rm api-postgresql pnpm build
+```
+
+`pnpm test:db` prueba las rutas de curso contra PostgreSQL. Usa la base desechable `postgres-test-db` y vacía sus tablas; nunca usa `DATABASE_URL`:
+
+```sh
+docker compose --profile test up -d --wait postgres-test-db
+docker compose run --rm api-postgresql pnpm test:db
+docker compose --profile test stop postgres-test-db
 ```
 
 ### Arranque local
@@ -80,4 +109,4 @@ pnpm test
 pnpm build
 ```
 
-- `pnpm test` — e2e de los listados, `POST /person-course`, `DELETE /person-course` y Swagger con mocks en el propio servicio y sustitución de `PostgresService` donde hace falta; no requiere PostgreSQL. El mock no persiste: un POST **201** no añade filas al GET y un DELETE **204** no las quita. Con Postgres real, comprueba el paso 3 de la issue #151.
+- `pnpm test` — e2e de los listados, los cursos, `POST /person-course`, `DELETE /person-course` y Swagger con mocks en el propio servicio y sustitución de `CourseRepository` o `PostgresService` donde hace falta; no requiere PostgreSQL. El mock no persiste: un POST **201** no añade filas al GET y un DELETE **204** no las quita. Con Postgres real, comprueba el paso 3 de la issue #151.

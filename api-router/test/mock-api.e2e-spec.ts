@@ -1,10 +1,15 @@
-import { INestApplication } from '@nestjs/common'
+import { INestApplication, UnauthorizedException } from '@nestjs/common'
 import { Test, TestingModule } from '@nestjs/testing'
 import request from 'supertest'
 import { App } from 'supertest/types'
 import { configureApp } from '../src/configure-app'
 import { MockApiModule } from '../src/mock-api/mock-api.module'
-import { sampleDay } from '../src/mock-api/sample-data'
+import { AuthService } from '../src/auth/auth.service'
+import {
+  codeForPeriod,
+  codePeriodOf,
+  sampleDay,
+} from '../src/mock-api/sample-data'
 
 describe('Mock API v1 (e2e)', () => {
   let app: INestApplication<App>
@@ -14,9 +19,26 @@ describe('Mock API v1 (e2e)', () => {
   const auth = { Authorization: 'Bearer test-token' }
 
   beforeEach(async () => {
+    // POST /check-ins saca el correo del token; aquí cada token es un correo fijo.
+    const emailsByToken: Record<string, string> = {
+      'Bearer test-token': 'victor-chang@atempo.test',
+      'Bearer ada-token': 'ada.lopez@clase.test',
+      'Bearer outsider-token': 'nadie@otra.test',
+    }
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [MockApiModule],
-    }).compile()
+    })
+      .overrideProvider(AuthService)
+      .useValue({
+        getAuthenticatedUser: async (authorization?: string) => {
+          const email = emailsByToken[authorization ?? '']
+          if (email === undefined) {
+            throw new UnauthorizedException({ code: 'INVALID_TOKEN' })
+          }
+          return { email }
+        },
+      })
+      .compile()
 
     app = moduleFixture.createNestApplication()
     configureApp(app)
@@ -24,6 +46,7 @@ describe('Mock API v1 (e2e)', () => {
   })
 
   afterEach(async () => {
+    jest.restoreAllMocks()
     await app.close()
   })
 
@@ -78,7 +101,7 @@ describe('Mock API v1 (e2e)', () => {
       .get(`/sessions/${sessionId}/attendances`)
       .set(auth)
       .expect(200)
-    expect(attendances.body).toHaveLength(15)
+    expect(attendances.body).toHaveLength(16)
     expect(
       attendances.body.every(
         (record: { status: string }) => record.status === 'pending',
@@ -213,11 +236,156 @@ describe('Mock API v1 (e2e)', () => {
       .get('/courses/course-ai-engineering/students')
       .set(auth)
       .expect(200)
-    expect(response.body).toHaveLength(15)
+    expect(response.body).toHaveLength(16)
     expect(response.body[0]).toEqual({
-      studentId: 'student-diego-molero',
-      name: 'Diego Molero',
-      email: 'diego-molero@atempo.test',
+      studentId: 'student-ada-lopez',
+      name: 'Ada López',
+      email: 'ada.lopez@clase.test',
+    })
+  })
+  describe('POST /check-ins', () => {
+    // 09:05 y 09:30 en Madrid del mismo día: antes y después de 09:00 + 10 minutos.
+    const onTime = Date.parse('2026-11-30T08:05:00Z')
+    const late = Date.parse('2026-11-30T08:30:00Z')
+    const session = 'session-2026-11-30'
+    const ada = { Authorization: 'Bearer ada-token' }
+
+    async function openAt(now: number): Promise<void> {
+      jest.spyOn(Date, 'now').mockReturnValue(now)
+      await request(app.getHttpServer())
+        .post(`/sessions/${session}/open`)
+        .set(auth)
+        .expect(200)
+    }
+
+    it('registers the student as present with the code of the QR', async () => {
+      await openAt(onTime)
+      const code = await request(app.getHttpServer())
+        .get(`/sessions/${session}/check-in-code`)
+        .set(auth)
+        .expect(200)
+      expect(code.body.code).toBe(codeForPeriod(codePeriodOf(onTime)))
+
+      const response = await request(app.getHttpServer())
+        .post('/check-ins')
+        .set(ada)
+        .send({ code: code.body.code })
+        .expect(201)
+      expect(response.body).toMatchObject({
+        studentId: 'student-ada-lopez',
+        name: 'Ada López',
+        status: 'present',
+        checkedInAt: new Date(onTime).toISOString(),
+        updatedBy: 'student-ada-lopez',
+      })
+
+      const attendances = await request(app.getHttpServer())
+        .get(`/sessions/${session}/attendances`)
+        .set(auth)
+        .expect(200)
+      expect(
+        attendances.body.find(
+          (record: { studentId: string }) =>
+            record.studentId === 'student-ada-lopez',
+        ).status,
+      ).toBe('present')
+    })
+
+    it('marks late after the start plus lateMinutes and answers 200 to a repeat', async () => {
+      await openAt(late)
+      const code = codeForPeriod(codePeriodOf(late))
+      const first = await request(app.getHttpServer())
+        .post('/check-ins')
+        .set(ada)
+        .send({ code })
+        .expect(201)
+      expect(first.body.status).toBe('late')
+
+      jest.spyOn(Date, 'now').mockReturnValue(late + 20_000)
+      const repeat = await request(app.getHttpServer())
+        .post('/check-ins')
+        .set(ada)
+        .send({ code: codeForPeriod(codePeriodOf(late + 20_000)) })
+        .expect(200)
+      expect(repeat.body).toEqual(first.body)
+    })
+
+    it('accepts the previous code and rejects an older one as expired', async () => {
+      await openAt(onTime)
+      const scanned = codeForPeriod(codePeriodOf(onTime))
+      jest.spyOn(Date, 'now').mockReturnValue(onTime + 30_000)
+      await request(app.getHttpServer())
+        .post('/check-ins')
+        .set({ Authorization: 'Bearer test-token' })
+        .send({ code: scanned })
+        .expect(201)
+
+      jest.spyOn(Date, 'now').mockReturnValue(onTime + 90_000)
+      const expired = await request(app.getHttpServer())
+        .post('/check-ins')
+        .set(ada)
+        .send({ code: scanned })
+        .expect(400)
+      expect(expired.body.code).toBe('CHECK_IN_CODE_EXPIRED')
+    })
+
+    it('answers CHECK_IN_CODE_INVALID without an open session or with another code', async () => {
+      jest.spyOn(Date, 'now').mockReturnValue(onTime)
+      const closed = await request(app.getHttpServer())
+        .post('/check-ins')
+        .set(ada)
+        .send({ code: codeForPeriod(codePeriodOf(onTime)) })
+        .expect(400)
+      expect(closed.body.code).toBe('CHECK_IN_CODE_INVALID')
+
+      await openAt(onTime)
+      const other = await request(app.getHttpServer())
+        .post('/check-ins')
+        .set(ada)
+        .send({ code: codeForPeriod(codePeriodOf(onTime) + 5) })
+        .expect(400)
+      expect(other.body.code).toBe('CHECK_IN_CODE_INVALID')
+    })
+
+    it('answers 404 STUDENT_NOT_ENROLLED to someone outside the class', async () => {
+      await openAt(onTime)
+      const response = await request(app.getHttpServer())
+        .post('/check-ins')
+        .set({ Authorization: 'Bearer outsider-token' })
+        .send({ code: codeForPeriod(codePeriodOf(onTime)) })
+        .expect(404)
+      expect(response.body.code).toBe('STUDENT_NOT_ENROLLED')
+    })
+
+    it('accepts the web cookie only from the web origin', async () => {
+      await openAt(onTime)
+      const code = codeForPeriod(codePeriodOf(onTime))
+      await request(app.getHttpServer())
+        .post('/check-ins')
+        .send({ code })
+        .expect(401)
+      const foreign = await request(app.getHttpServer())
+        .post('/check-ins')
+        .set('Cookie', 'atempo_access=ada-token')
+        .set('Origin', 'https://otra.example')
+        .send({ code })
+        .expect(403)
+      expect(foreign.body.code).toBe('WEB_ORIGIN_NOT_ALLOWED')
+      await request(app.getHttpServer())
+        .post('/check-ins')
+        .set('Cookie', 'atempo_access=ada-token')
+        .set('Origin', 'http://localhost:5191')
+        .send({ code })
+        .expect(201)
+    })
+
+    it('rejects a code that is not 6 digits with VALIDATION_FAILED', async () => {
+      const response = await request(app.getHttpServer())
+        .post('/check-ins')
+        .set(ada)
+        .send({ code: '12ab' })
+        .expect(400)
+      expect(response.body.code).toBe('VALIDATION_FAILED')
     })
   })
 })

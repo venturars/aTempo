@@ -118,7 +118,10 @@
     },
     "errors": {
       "wrongClass": "Ese código no es de esta clase. Revísalo y prueba otra vez.",
-      "expired": "Ese código no vale ahora. Prueba con el que se ve en la pantalla de clase."
+      "expired": "Ese código no vale ahora. Prueba con el que se ve en la pantalla de clase.",
+      "notEnrolled": "No estás matriculado en esta clase. Habla con tu profesor.",
+      "unavailable": "No hay conexión con aTempo. Prueba otra vez en un momento.",
+      "alreadyMarked": "Tu profesor ya ha marcado tu asistencia de hoy."
     }
   },
   "checkIn": {
@@ -129,6 +132,18 @@
     "wrongClass": {
       "title": "Este QR no es de tu clase",
       "body": "Escanea el QR de tu clase o escribe el código que hay debajo."
+    },
+    "notEnrolled": {
+      "title": "No estás en esta clase",
+      "body": "Este QR es de una clase en la que no estás matriculado. Habla con tu profesor."
+    },
+    "unavailable": {
+      "title": "No se ha podido registrar",
+      "body": "No hay conexión con aTempo. Escanea el QR otra vez en un momento o escribe el código que hay debajo."
+    },
+    "alreadyMarked": {
+      "title": "Tu profesor ya ha pasado lista",
+      "body": "Tu asistencia de hoy ya está marcada. Si no es correcta, habla con tu profesor."
     },
     "typeCode": "Escribir el código",
     "errors": {
