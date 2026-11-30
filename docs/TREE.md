@@ -279,6 +279,30 @@ sdk/
       create-sdk.ts
 ```
 
+# Árbol de `ui/`
+
+```text
+ui/
+  README.md
+  package.json           # atempo-ui; código TypeScript sin compilar; react como peerDependency
+  pnpm-lock.yaml
+  tsconfig.json
+  vitest.config.ts       # Vitest con jsdom
+  eslint.config.mjs
+  .prettierrc.yaml
+  .prettierignore
+  src/
+    index.ts             # lo que importan las apps
+    pagination/
+      Pagination.tsx     # nav con join y btn; textos y tamaño por props
+      pageItems.ts       # botones de página con huecos; clampPage
+      usePagination.ts   # corta una lista en el cliente
+  test/
+    Pagination.test.tsx
+    pageItems.test.ts
+    usePagination.test.tsx
+```
+
 # Árbol de `api-sqlite/`
 
 ```text
@@ -472,13 +496,13 @@ desktop/
   package.json
   pnpm-lock.yaml
   .npmrc
-  electron.vite.config.ts
+  electron.vite.config.ts # alias @web a ../web/src y una sola copia de React, Zustand y TanStack Router
   electron-builder.yml
   playwright.config.ts
   eslint.config.mjs
   tsconfig.json
   tsconfig.node.json
-  tsconfig.web.json
+  tsconfig.web.json       # compila también web/src/admin con los tipos del escritorio
   README.md
   src/
     main/
@@ -505,6 +529,16 @@ desktop/
             dashboard.tsx  # /organization/dashboard, Resumen de la organización
           teacher/
             panel.tsx      # /teacher/panel, PanelScreen
+          admin.tsx        # /admin, AdminDesktopLayout
+          admin/           # las rutas de web/src/routes/admin, con los mismos nombres
+            index.tsx      # /admin/, Inicio
+            people.tsx     # /admin/people, Personas
+            courses/       # /admin/courses/ y /admin/courses/$courseId
+            sessions/      # /admin/sessions/$sessionId
+            my-classes/    # /admin/my-classes/, su curso y su sesión
+        admin/
+          AdminDesktopLayout.tsx # cabecera de la administración con la sesión de Electron
+          adminPages.tsx         # lee los parámetros de cada ruta y pinta la página de web/src/admin
         env.d.ts          # tipo de VITE_STUDENT_SITE_URL
         styles/
           app.css       # importa docs/storybook/src/system.css
@@ -524,6 +558,7 @@ desktop/
           invitations.ts        # invitaciones de ejemplo de profesor y alumno
           teacherAccounts.ts    # cuentas de profesor en memoria
           teacherDemoAccount.ts # cuenta pública de ejemplo del profesor
+          adminDemoAccount.ts   # cuenta pública de ejemplo de la administración
           validateLogin.ts
           validateActivation.ts
           trimesterExample.ts

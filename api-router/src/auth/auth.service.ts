@@ -300,8 +300,8 @@ export class AuthService {
     }
   }
 
-  async getAuthenticatedUser(authorization?: string): Promise<MeResponseDto> {
-    // La API valida el Access Token antes de aceptar rutas protegidas.
+  async verifyAccessToken(authorization?: string): Promise<MeResponseDto> {
+    // Valida el JWT sin llamar a afterAuth (refresh web y derivación de perfil).
     const token = authorization?.match(/^Bearer\s+([^\s]+)$/i)?.[1]
     if (token === undefined) throw this.invalidToken()
 
@@ -378,9 +378,13 @@ export class AuthService {
       throw this.invalidToken()
     }
 
-    await this.runAfterAuth(payload.email)
-
     return { email: normalizeAuthEmail(payload.email) }
+  }
+
+  async getAuthenticatedUser(authorization?: string): Promise<MeResponseDto> {
+    const user = await this.verifyAccessToken(authorization)
+    await this.runAfterAuth(user.email)
+    return user
   }
 
   private getAuth0Config(): {
