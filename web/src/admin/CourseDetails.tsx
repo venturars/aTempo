@@ -4,7 +4,7 @@ import { useAdminStore } from './adminStore'
 import { CourseForm } from './CourseForm'
 import { SessionForm } from './SessionForm'
 import { DeleteConfirmation } from './DeleteConfirmation'
-import { useAdminDate, useAdminText } from './adminText'
+import { useAdminDate, useAdminMessages, useAdminText, type AdminMessage } from './adminText'
 import { PageHeading, PersonState } from './adminUi'
 
 export function CourseDetails({
@@ -16,11 +16,12 @@ export function CourseDetails({
 }): React.JSX.Element {
   const { courses, sessions, people, currentPersonId, organization } = useAdminStore()
   const [creating, setCreating] = useState(false)
-  const [sessionNotice, setSessionNotice] = useState('')
+  const [sessionNotice, setSessionNotice] = useState<AdminMessage[]>([])
   const [editing, setEditing] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const navigate = useNavigate()
   const t = useAdminText()
+  const messages = useAdminMessages()
   const formatDate = useAdminDate()
   const deleteCourse = useAdminStore((state) => state.deleteCourse)
   const course = courses.find(
@@ -63,7 +64,7 @@ export function CourseDetails({
               className="btn btn-primary"
               type="button"
               onClick={() => {
-                setSessionNotice('')
+                setSessionNotice([])
                 setCreating(true)
               }}
             >
@@ -107,17 +108,15 @@ export function CourseDetails({
           onCancel={() => setCreating(false)}
           onRecurringSaved={(result) => {
             setCreating(false)
-            setSessionNotice(
-              [
-                t('recurring.created', { count: result.sessions.length }),
-                t('recurring.ofMatches', { count: result.candidateCount }),
-                t('recurring.skipped', { count: result.skippedCount })
-              ].join(' ')
-            )
+            setSessionNotice([
+              { key: 'recurring.created', values: { count: result.sessions.length } },
+              { key: 'recurring.ofMatches', values: { count: result.candidateCount } },
+              { key: 'recurring.skipped', values: { count: result.skippedCount } }
+            ])
           }}
         />
       ) : null}
-      {sessionNotice ? <p role="status">{sessionNotice}</p> : null}
+      {sessionNotice.length > 0 ? <p role="status">{messages(sessionNotice)}</p> : null}
       <section className="flex min-w-0 flex-col gap-4">
         <h2 className="text-lg font-semibold">{t('course.sessions')}</h2>
         {courseSessions.length === 0 ? (

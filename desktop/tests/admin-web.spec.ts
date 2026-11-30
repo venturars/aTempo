@@ -936,11 +936,24 @@ test.describe('with an English browser', () => {
     await page.getByRole('button', { name: 'Invite person', exact: true }).click()
     await page.getByRole('button', { name: 'Prepare invitation', exact: true }).click()
     await expect(page.getByRole('alert')).toHaveText("Enter the person's first name.")
+    await page.getByLabel('First name', { exact: true }).fill('Carla')
+    await page.getByLabel('Last name', { exact: true }).fill('Pérez')
+    await page.getByLabel('ID document', { exact: true }).fill('Y0000001')
+    await page.getByLabel('Email', { exact: true }).fill('carla@clase.test')
+    await page.getByRole('button', { name: 'Prepare invitation', exact: true }).click()
+    await expect(page.getByRole('status')).toHaveText(
+      "Invitation ready for Carla Pérez. It's waiting to be activated."
+    )
 
     await page
       .getByRole('group', { name: 'Language' })
       .getByRole('button', { name: 'Español' })
       .click()
+    await expect(page.getByRole('status')).toHaveText(
+      'Invitación preparada para Carla Pérez. Queda pendiente de activación.'
+    )
+    await page.getByRole('button', { name: 'Invitar persona', exact: true }).click()
+    await page.getByRole('button', { name: 'Preparar invitación', exact: true }).click()
     await expect(page.getByRole('alert')).toHaveText('Escribe el nombre de la persona.')
     await expect(
       page.getByRole('navigation', { name: 'Administración', exact: true }).getByRole('link')

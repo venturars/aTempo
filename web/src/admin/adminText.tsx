@@ -1,4 +1,4 @@
-import { createContext, useContext } from 'react'
+import { createContext, useContext, useMemo } from 'react'
 import es from './locales/es.json'
 import en from './locales/en.json'
 
@@ -19,6 +19,8 @@ export type AdminTextKey = Paths<typeof es>
 export type AdminTextValues = Record<string, string | number>
 
 export type AdminError = AdminTextKey | { server: string }
+
+export type AdminMessage = { key: AdminTextKey; values?: AdminTextValues }
 
 export type AdminLocale = { lang: AdminLanguage; region: string }
 
@@ -62,6 +64,12 @@ export function useAdminText(): (key: AdminTextKey, values?: AdminTextValues) =>
   return (key, values) => adminText(locale, key, values)
 }
 
+export function useAdminMessages(): (messages: AdminMessage[]) => string {
+  const locale = useContext(AdminLocaleContext)
+  return (messages) =>
+    messages.map((message) => adminText(locale, message.key, message.values)).join(' ')
+}
+
 export function useAdminErrorText(): (error: AdminError) => string {
   const locale = useContext(AdminLocaleContext)
   return (error) => (typeof error === 'string' ? adminText(locale, error) : error.server)
@@ -69,13 +77,19 @@ export function useAdminErrorText(): (error: AdminError) => string {
 
 export function useAdminDate(): (date: string) => string {
   const { region } = useContext(AdminLocaleContext)
-  const format = new Intl.DateTimeFormat(region, { dateStyle: 'long', timeZone: 'UTC' })
+  const format = useMemo(
+    () => new Intl.DateTimeFormat(region, { dateStyle: 'long', timeZone: 'UTC' }),
+    [region]
+  )
   return (date) => format.format(new Date(`${date}T12:00:00Z`))
 }
 
 export function useWeekdayNames(): (day: number) => string {
   const { region } = useContext(AdminLocaleContext)
-  const format = new Intl.DateTimeFormat(region, { weekday: 'long', timeZone: 'UTC' })
+  const format = useMemo(
+    () => new Intl.DateTimeFormat(region, { weekday: 'long', timeZone: 'UTC' }),
+    [region]
+  )
   return (day) => {
     const name = format.format(new Date(Date.UTC(2026, 0, 4 + day, 12)))
     return name.charAt(0).toLocaleUpperCase(region) + name.slice(1)

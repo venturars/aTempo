@@ -6,7 +6,14 @@ import {
   type ClassSession,
   type RecurringSessionResult
 } from './adminStore'
-import { useAdminDate, useAdminText, useWeekdayNames, type AdminError } from './adminText'
+import {
+  useAdminDate,
+  useAdminMessages,
+  useAdminText,
+  useWeekdayNames,
+  type AdminError,
+  type AdminMessage
+} from './adminText'
 import { FormError } from './adminUi'
 
 export function SessionForm({
@@ -35,16 +42,17 @@ export function SessionForm({
   const [room, setRoom] = useState(session?.room ?? '')
   const [error, setError] = useState<AdminError | ''>('')
   const t = useAdminText()
+  const messages = useAdminMessages()
   const formatDate = useAdminDate()
   const weekdayName = useWeekdayNames()
-  const [notice, setNotice] = useState('')
+  const [notice, setNotice] = useState<AdminMessage[]>([])
   const recurrenceInput = { courseId, startDate: date, endDate, weekdays, startsAt, endsAt, room }
   const preview = weekly ? previewRecurringSessions(state, recurrenceInput) : null
 
   function onSubmit(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault()
     setError('')
-    setNotice('')
+    setNotice([])
     if (weekly && !session) {
       const result = state.createRecurringSessions(recurrenceInput)
       if (!result.ok) {
@@ -52,7 +60,9 @@ export function SessionForm({
         return
       }
       if (result.value.sessions.length === 0) {
-        setNotice(t('sessionForm.nothingNew', { count: result.value.candidateCount }))
+        setNotice([
+          { key: 'sessionForm.nothingNew', values: { count: result.value.candidateCount } }
+        ])
         return
       }
       if (onRecurringSaved) onRecurringSaved(result.value)
@@ -82,7 +92,7 @@ export function SessionForm({
       onSubmit={onSubmit}
       onChange={() => {
         setError('')
-        setNotice('')
+        setNotice([])
       }}
       aria-label={session ? t('sessionForm.edit') : t('sessionForm.schedule')}
     >
@@ -222,7 +232,7 @@ export function SessionForm({
         </section>
       ) : null}
       <FormError message={error} />
-      {notice ? <p role="status">{notice}</p> : null}
+      {notice.length > 0 ? <p role="status">{messages(notice)}</p> : null}
       <div className="flex flex-wrap gap-3">
         <button className="btn btn-primary" type="submit">
           {session

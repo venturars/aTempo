@@ -2,18 +2,19 @@ import { useState } from 'react'
 import { useAdminStore, type Person } from './adminStore'
 import { PersonForm } from './PersonForm'
 import { DeleteConfirmation } from './DeleteConfirmation'
-import { useAdminText } from './adminText'
+import { useAdminMessages, useAdminText, type AdminMessage } from './adminText'
 import { PageHeading, PersonState, personRoleKey } from './adminUi'
 
 export function PeopleScreen(): React.JSX.Element {
   const people = useAdminStore((state) => state.people)
   const organization = useAdminStore((state) => state.organization)
   const [creating, setCreating] = useState(false)
-  const [notice, setNotice] = useState('')
+  const [notice, setNotice] = useState<AdminMessage[]>([])
   const [editing, setEditing] = useState<Person | null>(null)
   const [deleting, setDeleting] = useState<Person | null>(null)
   const { courses, currentPersonId, deletePerson } = useAdminStore()
   const t = useAdminText()
+  const messages = useAdminMessages()
 
   return (
     <>
@@ -23,7 +24,7 @@ export function PeopleScreen(): React.JSX.Element {
             className="btn btn-primary"
             type="button"
             onClick={() => {
-              setNotice('')
+              setNotice([])
               setCreating(true)
             }}
           >
@@ -36,7 +37,7 @@ export function PeopleScreen(): React.JSX.Element {
           onCancel={() => setCreating(false)}
           onSaved={(name) => {
             setCreating(false)
-            setNotice(t('people.invited', { name }))
+            setNotice([{ key: 'people.invited', values: { name } }])
           }}
         />
       ) : null}
@@ -47,7 +48,7 @@ export function PeopleScreen(): React.JSX.Element {
           onCancel={() => setEditing(null)}
           onSaved={(name) => {
             setEditing(null)
-            setNotice(t('people.updated', { name }))
+            setNotice([{ key: 'people.updated', values: { name } }])
           }}
         />
       ) : null}
@@ -71,13 +72,13 @@ export function PeopleScreen(): React.JSX.Element {
           onDeleted={() => {
             if (editing?.id === deleting.id) setEditing(null)
             setDeleting(null)
-            setNotice(t('people.deleted'))
+            setNotice([{ key: 'people.deleted' }])
           }}
         />
       ) : null}
-      {notice ? (
+      {notice.length > 0 ? (
         <p role="status" className="text-sm text-success">
-          {notice}
+          {messages(notice)}
         </p>
       ) : null}
       {creating || editing ? null : (
@@ -124,7 +125,7 @@ export function PeopleScreen(): React.JSX.Element {
                         onClick={() => {
                           setCreating(false)
                           setEditing(person)
-                          setNotice('')
+                          setNotice([])
                         }}
                       >
                         {t('common.edit')}
