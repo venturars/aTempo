@@ -1,5 +1,6 @@
 import { expect, test, type BrowserContext, type Page, type Route } from '@playwright/test'
 import { codeForPeriod } from '../../web/src/student/classCode'
+import { FakeAdminServer, routeAdminApi } from './adminApiFake'
 
 const apiPath = /\/api\/auth\/(login|me|refresh|logout)$/
 
@@ -12,6 +13,12 @@ const mockSessions = new WeakMap<BrowserContext, MockSessionState>()
 async function mockWebSession(context: BrowserContext): Promise<MockSessionState> {
   const state: MockSessionState = { session: null, logoutFails: false }
   mockSessions.set(context, state)
+  const adminApi = new FakeAdminServer()
+  await routeAdminApi(context, adminApi)
+  const withPerson = (session: WebSession): WebSession & { person: unknown } => ({
+    ...session,
+    person: adminApi.sessionPerson(session.email)
+  })
   await context.route(apiPath, async (route: Route) => {
     const { pathname } = new URL(route.request().url())
     if (pathname.endsWith('/login')) {
@@ -30,7 +37,7 @@ async function mockWebSession(context: BrowserContext): Promise<MockSessionState
       state.session = { email: email!, profile }
       await route.fulfill({
         status: 200,
-        json: state.session,
+        json: withPerson(state.session),
         headers: {
           'set-cookie':
             'atempo_access=test-access; Path=/; HttpOnly; SameSite=Lax, atempo_refresh=test-refresh; Path=/; HttpOnly; SameSite=Lax, atempo_identity=test-identity; Path=/; HttpOnly; SameSite=Lax'
@@ -43,7 +50,7 @@ async function mockWebSession(context: BrowserContext): Promise<MockSessionState
       const hasSessionCookie = /(?:^|;\s*)atempo_access=test-access(?:;|$)/.test(cookie)
       await route.fulfill({
         status: state.session === null || !hasSessionCookie ? 401 : 200,
-        json: state.session === null || !hasSessionCookie ? {} : state.session
+        json: state.session === null || !hasSessionCookie ? {} : withPerson(state.session)
       })
       return
     }
@@ -129,7 +136,9 @@ test('restores the server session after reload and logs out across protected rou
     session: JSON.stringify(sessionStorage),
     cookies: document.cookie
   }))
-  expect(JSON.stringify(browserState)).not.toMatch(/test-access|test-refresh|accessToken|refreshToken/)
+  expect(JSON.stringify(browserState)).not.toMatch(
+    /test-access|test-refresh|accessToken|refreshToken/
+  )
   expect(JSON.stringify(browserState)).not.toContain('auth0-password')
   await page.reload()
   await expect(page.getByRole('navigation', { name: 'Administración' })).toBeVisible()
@@ -148,7 +157,7 @@ test('keeps a pending class QR check-in through Ada login', async ({ page }) => 
   await page.clock.install({ time: scannedAt })
   const period = Math.floor(scannedAt.getTime() / 30_000)
   const code = codeForPeriod('ATEMPO-CLASE-1109', period)
-  const arrival = `${String(scannedAt.getHours()).padStart(2, '0')}:${String(scannedAt.getMinutes()).padStart(2, '0')}`
+  const arrival = '10:00'
 
   await page.goto(`/student/check-in?code=ATEMPO-CLASE-1109-${code}`)
   await expect(page.getByText('Entra para registrar tu asistencia.')).toBeVisible()

@@ -18,26 +18,50 @@ aTempo de escritorio es la aplicación del profesor. Sirve para registrar la asi
 - **SQLite** es la base local. Se abre con `node:sqlite` y la clase `DatabaseSync` en el proceso principal.
 - **pnpm** es el gestor de paquetes de `desktop/`. Las versiones van fijas, sin `^`.
 
-## 3. Stack de `api-router/`
+## 3. Stack de `data-access/`
+
+`data-access/` es la SDK de acceso a datos: carpeta en la raíz, hermana de `desktop/`, `sdk/`, `api-postgresql/` y `api-sqlite/`. Dentro hay un paquete TypeScript para PostgreSQL y un paquete Python para SQLite. No es un servicio HTTP: sin servidor, sin Swagger y sin Docker Compose.
+
+### `data-access/postgres/`
+
+- **TypeScript** escribe el paquete.
+- **pg 8.23.1** abre PostgreSQL (`DATABASE_URL`, timeout 3 s).
+- **@atempo/errors** (`errors/node/`) da las clases de error y `createErrorFactory`. Se enlaza con `link:../../errors/node` y no se publica en npm.
+- **pnpm** es el gestor de paquetes. Las versiones van fijas, sin `^`.
+
+Fija los tipos del core (`organization`, `person`, `course`, `person_course`, `role`, `person_role`), las lecturas, las escrituras y las reglas que copia de PostgreSQL: `end_at > start_at`, `contract_address` `0x`+40 hex, student exclusivo y unicidades. El email se guarda recortado y en minúsculas, igual que `normalizeEmail` del escritorio. `contract_address` se guarda en hex minúsculas. `start_at` y `end_at` entran con `Z` o un desfase (`+01:00`) y salen en ISO UTC; `birth_date` en `YYYY-MM-DD`. Un delete quita en la misma transacción las filas hijas (`person_role`, `person_course`, cursos de la organización): o se borra todo o no se borra nada. `role` no se escribe. Si un objeto no cumple esos campos o reglas, o si una matrícula, un rol o un id no existen o ya están, lanza y no escribe en PostgreSQL. El paquete se organiza por funcionalidad (`organizations`, `people`, `roles`, `courses`, `enrollment`), no por tabla. Los cambios son parciales (`modify*`) y ninguna escritura devuelve `null`: si no escribe, lanza. `organization_admin` solo lo recibe quien registra la organización; no se asigna, no se quita y no se borra.
+
+### `data-access/sqlite/`
+
+- **Python** escribe el paquete.
+- **SQLAlchemy Core 2.0.44** abre SQLite (`SQLITE_DATABASE_URL`).
+- **Pydantic 2.14.4** define los contratos de `session` y `attendance` en `shared/types/`: modelos con `strict=True` y `frozen=True`. Cada campo valida con un `assert_*` de `shared/validation/` y lanza el error del catálogo.
+- **atempo-errors** (`errors/python/`) da las clases de error y `create_error_factory`. Se enlaza como editable con `[tool.uv.sources]` y no se publica en PyPI.
+- **uv 0.12.15** instala el paquete y fija las versiones en `uv.lock` (`uv sync --locked`).
+- Las dependencias van fijadas en `data-access/sqlite/pyproject.toml`.
+
+Fija los tipos de `session` y `attendance`, las lecturas, las escrituras y las reglas que copia de SQLite: `end_at > start_at`, `status` `open`/`closing`/`closed`, `closed_at` solo en `closed`, estados de asistencia y `check_in_method`. `start_at`, `end_at`, `closed_at` y `checked_in_at` entran con `Z` o un desfase y se guardan en ISO UTC (`2026-09-01T08:00:00.000Z`). Los UUID se guardan en minúsculas. `present` y `present_late` llevan `check_in_method` y `checked_in_at` dentro de la sesión; `absent` y `notified_absence` van sin fichaje. No comprueba la matrícula: `course_id` y `student_id` son referencias lógicas al core, sin FK. Un delete de sesión quita en la misma transacción las filas de `attendance`. Si un objeto no cumple esos campos o reglas, o si la sesión no existe o la asistencia ya está, lanza y no escribe. `api-sqlite/` importará este paquete: Flask transforma HTTP, delega en `data-access/sqlite/` y no escribe SQL.
+
+## 4. Stack de `api-router/`
 
 - **NestJS 11** expone REST y transforma las peticiones de los frontends.
 - **@nestjs/swagger** documenta la API y sirve Swagger UI en `/docs` para pruebas manuales.
 - **TypeScript** escribe el servicio.
 - **pnpm** es el gestor de paquetes de `api-router/`. Las versiones van fijas, sin `^`.
 
-La SDK de lógica de negocio es el paquete `atempo-sdk` en `sdk/`, al mismo nivel que `desktop/` y `api-router/`. Capas: shared (`Result`, `AppError`), dominio, aplicación, infraestructura mock y composición. Expone `afterAuth({ email })`: el health de `api-postgresql` se inyecta (`fetch`); si no hay persona en el mock, el resultado es ok y no crea. Auth0 permanece en `AuthService`. Tras login, register o `me` correctos, el router llama a `afterAuth`. `GET /auth/me` sigue `{ email }` (Bearer) o `{ email, profile }` (cookie). 503 `POSTGRES_API_UNAVAILABLE` solo si `afterAuth` falla con `CONFIGURATION` o `PERSISTENCE`; `VALIDATION` → 400. El CRUD HTTP de organización y personas sale de módulos Nest `organization/` y `person/` (controller → service → SDK). Cursos y matrículas (`course/`) siguen el mismo patrón en memoria. No hay GET del Resumen. El API-router no implementa reglas de negocio; las delega en esta SDK.
+La SDK de lógica de negocio es el paquete `atempo-sdk` en `sdk/`, al mismo nivel que `desktop/` y `api-router/`. Capas: shared (`Result`, `AppError`), dominio, aplicación, infraestructura mock y composición. Expone `afterAuth({ email })`: el health de `api-postgresql` se inyecta (`fetch`); si no hay persona en el mock, el resultado es ok y no crea. Auth0 permanece en `AuthService`. Tras login, register o `me` correctos, el router llama a `afterAuth`. `GET /auth/me` sigue `{ email }` (Bearer) o `{ email, profile }` (cookie de access; el perfil se deriva del JWT, no de `atempo_identity`). 503 `POSTGRES_API_UNAVAILABLE` solo si `afterAuth` falla con `CONFIGURATION` o `PERSISTENCE`; `VALIDATION` → 400. El CRUD HTTP de organización y personas sale de módulos Nest `organization/` y `person/` (controller → service → SDK). Cursos y matrículas (`course/`) siguen el mismo patrón en memoria. No hay GET del Resumen. El API-router no implementa reglas de negocio; las delega en esta SDK.
 
-## 4. Stack de `api-postgresql/`
+## 5. Stack de `api-postgresql/`
 
-- **NestJS 11** expone la persistencia que usará la SDK para leer y escribir en PostgreSQL.
-- **pg** abre la conexión y comprueba que la base responde.
+- **NestJS 11** expone REST hacia PostgreSQL.
+- **pg** abre hoy la conexión en `PostgresService`, hasta que el servicio importe `data-access/postgres`.
 - **@nestjs/swagger** documenta la API y sirve Swagger UI en `/docs` para pruebas manuales.
 - **TypeScript** escribe el servicio.
 - **pnpm** es el gestor de paquetes de `api-postgresql/`. Las versiones van fijas, sin `^`.
 
-Este servicio no implementa reglas de negocio. El API-router no habla con PostgreSQL. El escritorio no llama a este servicio.
+El flujo de producto previsto es Frontend → `api-postgresql` → `data-access/postgres` → PostgreSQL. Nest transforma HTTP y delega en `data-access/postgres`. Ese paquete abre la base. Nest no escribe SQL. Hoy el escritorio todavía no llama a este servicio: su login y la pestaña Hoy van al `api-router`.
 
-## 5. Stack de `api-rustfs/`
+## 6. Stack de `api-rustfs/`
 
 - **Express 5** expone REST de persistencia de objetos en RustFS.
 - **Cliente npm `minio` (API S3)** habla con RustFS.
@@ -47,7 +71,7 @@ Este servicio no implementa reglas de negocio. El API-router no habla con Postgr
 
 El flujo de producto es Frontend → `api-rustfs` → `data-access/rustfs` → RustFS. `api-rustfs` aún no importa ese paquete; Express sigue con `minio`. El API-router no accede a RustFS.
 
-## 6. Stack de `data-access/rustfs/`
+## 7. Stack de `data-access/rustfs/`
 
 - **Paquete librería** `@atempo/data-access-rustfs` en `data-access/rustfs/`. No es un servicio HTTP.
 - **TypeScript** escribe el SDK.
@@ -57,7 +81,7 @@ El flujo de producto es Frontend → `api-rustfs` → `data-access/rustfs` → R
 
 El flujo de producto es Frontend → `api-rustfs` → `data-access/rustfs` → RustFS. El paquete abre el almacén. `api-rustfs` aún no lo importa.
 
-## 7. Stack de `api-sqlite/`
+## 8. Stack de `api-sqlite/`
 
 - **Flask** expone el servicio local de persistencia.
 - **Pydantic** valida los modelos de entrada y salida.
@@ -65,11 +89,10 @@ El flujo de producto es Frontend → `api-rustfs` → `data-access/rustfs` → R
 - **Flasgger** sirve Swagger UI y OpenAPI para comprobar el servicio.
 - **Python** ejecuta el paquete, que tiene sus dependencias fijadas en `api-sqlite/pyproject.toml`.
 
-`api-sqlite/` está detrás de la SDK: el `api-router` delega en la SDK y esta accede a las APIs de persistencia. La SQLite de este servicio es independiente de `desktop/atempo.sqlite`.
+`api-sqlite/` delegará en `data-access/sqlite/` las lecturas y escrituras. La SQLite de este servicio es independiente de `desktop/atempo.sqlite`.
 
-## 8. Dónde seguir
+## 9. Dónde seguir
 
 - [STYLE.md](STYLE.md): los dos temas y el enlace a la guía visual.
-- [ARCHITECTURE.md](ARCHITECTURE.md): capas del escritorio, flujo de `api-router/` y `sdk/`, las APIs de persistencia, `data-access/rustfs/` y los almacenes.
-- [TREE.md](TREE.md): árboles de `desktop/`, `api-router/`, `sdk/`, `api-postgresql/`, `api-rustfs/`, `data-access/rustfs/`, `errors/node/`, `api-sqlite/` y los almacenes.
-- [data-access/README.md](../data-access/README.md): paquetes librería de acceso a datos.
+- [ARCHITECTURE.md](ARCHITECTURE.md): capas del escritorio, flujo de `api-router/` y `sdk/`, flujos previstos Frontend → `api-postgresql` → `data-access/postgres` → PostgreSQL y Frontend → `api-sqlite` → `data-access/sqlite` → SQLite, las APIs de persistencia y los almacenes.
+- [TREE.md](TREE.md): árboles de `desktop/`, `api-router/`, `sdk/`, `data-access/postgres/`, `data-access/sqlite/`, `data-access/rustfs/`, `errors/node/`, `errors/python/`, `api-postgresql/`, `api-rustfs/`, `api-sqlite/` y los almacenes.

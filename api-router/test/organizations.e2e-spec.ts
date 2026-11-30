@@ -42,6 +42,55 @@ describe('Organizations HTTP (e2e)', () => {
     await request(app.getHttpServer()).post('/organizations').send(adminBody).expect(401)
   })
 
+  it('accepts the web access cookie', async () => {
+    await request(app.getHttpServer())
+      .post('/organizations')
+      .set('Origin', 'http://localhost:5191')
+      .set('Cookie', 'atempo_access=web-token')
+      .send(adminBody)
+      .expect(201)
+  })
+
+  it('rejects the web access cookie from another origin', async () => {
+    await request(app.getHttpServer())
+      .post('/organizations')
+      .set('Origin', 'http://localhost:6006')
+      .set('Cookie', 'atempo_access=web-token')
+      .send(adminBody)
+      .expect(403)
+      .expect(({ body }) => expect(body.code).toBe('WEB_ORIGIN_NOT_ALLOWED'))
+  })
+
+  it('rejects a cookie write without Origin', async () => {
+    await request(app.getHttpServer())
+      .post('/organizations')
+      .set('Cookie', 'atempo_access=web-token')
+      .send(adminBody)
+      .expect(403)
+  })
+
+  it('accepts a same-origin cookie read without Origin', async () => {
+    await request(app.getHttpServer())
+      .get('/organizations/00000000-0000-4000-8000-000000000000')
+      .set('Cookie', 'atempo_access=web-token')
+      .expect(404)
+  })
+
+  it('rejects requests without credentials', async () => {
+    await request(app.getHttpServer())
+      .get('/people/00000000-0000-4000-8000-000000000000')
+      .expect(401)
+      .expect(({ body }) => expect(body.code).toBe('UNAUTHENTICATED'))
+  })
+
+  it('rejects an empty web access cookie', async () => {
+    await request(app.getHttpServer())
+      .post('/organizations')
+      .set('Cookie', 'atempo_access=')
+      .send(adminBody)
+      .expect(401)
+  })
+
   it('creates an organization and lists its people', async () => {
     const created = await request(app.getHttpServer())
       .post('/organizations')

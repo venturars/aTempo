@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { FakeAdminServer, routeAdminApi, seedLocalAdminData } from './adminApiFake'
 
 async function enterStudent(page: Page): Promise<void> {
   await page.goto('/')
@@ -22,7 +23,11 @@ async function logInAdmin(
   await page.getByRole('button', { name: 'Entrar', exact: true }).click()
 }
 
+let api: FakeAdminServer
+
 test.beforeEach(async ({ context }) => {
+  api = new FakeAdminServer()
+  await routeAdminApi(context, api)
   let session: { email: string; profile: 'admin' | 'student' } | null = null
   await context.route(/\/api\/auth\/(login|me|refresh|logout)$/, async (route) => {
     const pathname = new URL(route.request().url()).pathname
@@ -42,7 +47,7 @@ test.beforeEach(async ({ context }) => {
       session = { email: email!, profile }
       await route.fulfill({
         status: 200,
-        json: session,
+        json: { ...session, person: api.sessionPerson(session.email) },
         headers: {
           'set-cookie':
             'atempo_access=test-access; Path=/; HttpOnly; SameSite=Lax, atempo_refresh=test-refresh; Path=/; HttpOnly; SameSite=Lax'
@@ -55,7 +60,10 @@ test.beforeEach(async ({ context }) => {
       const hasCookie = /(?:^|;\s*)atempo_access=test-access(?:;|$)/.test(cookie)
       await route.fulfill({
         status: hasCookie && session !== null ? 200 : 401,
-        json: hasCookie && session !== null ? session : {}
+        json:
+          hasCookie && session !== null
+            ? { ...session, person: api.sessionPerson(session.email) }
+            : {}
       })
       return
     }
@@ -72,6 +80,7 @@ async function enterAdmin(page: Page): Promise<void> {
   await page.goto('/admin')
   await logInAdmin(page)
   await expect(page.getByRole('navigation', { name: 'Administración', exact: true })).toBeVisible()
+  await seedLocalAdminData(page)
 }
 
 async function adminNav(page: Page, name: string): Promise<void> {
@@ -129,7 +138,7 @@ async function createCourse(
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(name)
 }
 
-test('invitation to course to session produces the exact pending roster without network writes', async ({
+test('invitation to course to session produces the exact pending roster and only invitations write to the API', async ({
   page
 }) => {
   const writes: string[] = []
@@ -177,7 +186,10 @@ test('invitation to course to session produces the exact pending roster without 
     page.getByRole('table', { name: 'Sesiones del curso' }).getByRole('row')
   ).toHaveCount(2)
   await expect(page.getByRole('row').filter({ hasText: 'Aula nueva' })).toContainText('Programada')
-  expect(writes.filter((write) => !write.includes('/api/auth/'))).toEqual([])
+  expect(writes.filter((write) => !write.includes('/api/auth/'))).toEqual([
+    'POST /api/organizations/org-neoland/people',
+    'POST /api/organizations/org-neoland/people'
+  ])
 })
 
 test('validates and cancels course and session forms', async ({ page }) => {
@@ -374,14 +386,16 @@ test('admin logout ends the server session and protects student routes', async (
   await expect(page).toHaveURL(/\/$/)
 })
 
-test('reload restores the server session and resets temporary admin data', async ({ page }) => {
+test('reload keeps the people saved in the API and resets local courses', async ({ page }) => {
   await enterAdmin(page)
   await invite(page, 'Temporal Prueba', 'temporal@clase.test', 'student')
   await page.reload()
   await expect(page.getByRole('navigation', { name: 'Administración', exact: true })).toBeVisible()
   await adminNav(page, 'Personas')
-  await expect(page.getByRole('row')).toHaveCount(5)
-  await expect(page.getByText('temporal@clase.test', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('row')).toHaveCount(6)
+  await expect(page.getByText('temporal@clase.test', { exact: true })).toBeVisible()
+  await adminNav(page, 'Cursos')
+  await expect(page.getByText('AI Engineering', { exact: true })).toHaveCount(0)
 })
 
 test('preserves student login, shared theme switch and logout', async ({ page }) => {
@@ -436,6 +450,10 @@ test('edits a person with prefilled fields, cancels changes and confirms deletio
   await dialog.getByRole('button', { name: 'Eliminar', exact: true }).click()
   await expect(dialog).toHaveCount(0)
   await expect(page.getByRole('row').filter({ hasText: 'editada@clase.test' })).toHaveCount(0)
+  const edited = api.requests.filter((request) => request.method === 'PATCH')
+  expect(edited).toHaveLength(1)
+  expect(api.requests.at(-1)).toMatchObject({ method: 'DELETE', path: edited[0].path })
+  expect(api.people.some((person) => person.email === 'editada@clase.test')).toBe(false)
 })
 
 test('nobody else can be made admin and the admin cannot delete their own account', async ({
@@ -486,6 +504,11 @@ test('the admin decides whether they also teach from their own account', async (
   const row = page.getByRole('row').filter({ hasText: 'profesor@atempo.test' })
   await expect(row).toContainText('Ventura José Rodríguez')
   await expect(row.getByRole('cell', { name: 'Administrador', exact: true })).toBeVisible()
+  expect(api.requests.at(-1)).toMatchObject({
+    method: 'PATCH',
+    path: '/people/person-admin',
+    body: { first_name: 'Ventura José', roles: ['organization_admin'] }
+  })
   await adminNav(page, 'Cursos')
   await page.getByRole('button', { name: 'Crear curso', exact: true }).click()
   await expect(
@@ -872,6 +895,26 @@ test('rejects a wrong password with the same message for any email', async ({ pa
   await expect(page.getByRole('navigation', { name: 'Administración', exact: true })).toHaveCount(0)
 })
 
+test.describe('with an English browser', () => {
+  test.use({ locale: 'en-GB' })
+
+  test('keeps the administration in Spanish', async ({ page }) => {
+    await page.goto('/admin')
+    await expect(page.locator('html')).toHaveAttribute('lang', 'es')
+    await expect(page.getByRole('switch', { name: 'Tema oscuro', exact: true })).toBeVisible()
+    await logInAdmin(page, 'profesor@atempo.test', 'otra-clave')
+    await expect(page.getByRole('alert')).toHaveText(
+      'El correo o la contraseña no son correctos. Revísalos y prueba otra vez.'
+    )
+    await logInAdmin(page)
+    await expect(
+      page.getByRole('navigation', { name: 'Administración', exact: true })
+    ).toBeVisible()
+    await expect(page.locator('html')).toHaveAttribute('lang', 'es')
+    await expect(page.getByRole('switch', { name: 'Tema oscuro', exact: true })).toBeVisible()
+  })
+})
+
 test('admin signup is unavailable while accounts are managed by Auth0', async ({ page }) => {
   await page.goto('/admin')
   await page.getByRole('button', { name: 'Crear cuenta', exact: true }).click()
@@ -921,4 +964,102 @@ test('matches the people table, the invitation form and the admin account form a
   await page.getByRole('button', { name: 'Editar Ventura Rodríguez', exact: true }).click()
   await expect(page.getByRole('switch', { name: 'También soy profesor' })).toBeChecked()
   await screen('admin-person-own-account-1280.png')
+})
+
+test.describe('people through api-router', () => {
+  test('loads the organization and people from the API', async ({ page }) => {
+    api.organization.name = 'Academia de la API'
+    api.people = api.people.filter((person) => person.id !== 'person-student-luis')
+    await enterAdmin(page)
+    await expect(page.getByText('Academia de la API', { exact: true })).toBeVisible()
+    await adminNav(page, 'Personas')
+    await expect(page.getByRole('row')).toHaveCount(4)
+    await expect(page.getByText('luis@neoland.example', { exact: true })).toHaveCount(0)
+  })
+
+  test('admin without organization sees the notice', async ({ page }) => {
+    api.people = []
+    await page.goto('/admin')
+    await logInAdmin(page)
+    await expect(
+      page.getByText('Tu cuenta todavía no tiene una organización en aTempo.', { exact: true })
+    ).toBeVisible()
+    expect(api.requests).toEqual([])
+    await page.getByRole('button', { name: 'Cerrar sesión', exact: true }).click()
+    await expect(adminEntry(page)).toBeVisible()
+  })
+
+  test('invitation is saved through the API', async ({ page }) => {
+    await enterAdmin(page)
+    await invite(page, 'Nora Nueva', 'nora@clase.test', 'teacher')
+    expect(api.requests.at(-1)).toMatchObject({
+      method: 'POST',
+      path: '/organizations/org-neoland/people',
+      body: { first_name: 'Nora', last_name: 'Nueva', email: 'nora@clase.test', role: 'teacher' }
+    })
+    expect(api.people.find((person) => person.email === 'nora@clase.test')?.invitation_status).toBe(
+      'pending'
+    )
+  })
+
+  test('shows the API message when the invitation fails', async ({ page }) => {
+    await enterAdmin(page)
+    await adminNav(page, 'Personas')
+    await page.getByRole('button', { name: 'Invitar persona', exact: true }).click()
+    await page.getByLabel('Nombre', { exact: true }).fill('Otra')
+    await page.getByLabel('Apellidos', { exact: true }).fill('Persona')
+    await page.getByLabel('Documento de identidad', { exact: true }).fill('Z1234567')
+    await page.getByLabel('Correo', { exact: true }).fill('otra@clase.test')
+    api.nextFailure = { status: 409, message: 'Ya existe una persona con ese documento.' }
+    await page.getByRole('button', { name: 'Preparar invitación', exact: true }).click()
+    await expect(page.getByRole('alert')).toContainText('Ya existe una persona con ese documento.')
+    await page.getByRole('button', { name: 'Cancelar', exact: true }).click()
+    await expect(page.getByRole('row')).toHaveCount(5)
+  })
+
+  test('edits and deletes a person through the API', async ({ page }) => {
+    await enterAdmin(page)
+    await adminNav(page, 'Personas')
+    await page.getByRole('button', { name: 'Editar Luis Martín', exact: true }).click()
+    await page.getByLabel('Teléfono (opcional)', { exact: true }).fill('+34 600 999 000')
+    await page.getByRole('button', { name: 'Guardar cambios', exact: true }).click()
+    await expect(page.getByRole('status')).toContainText('Datos de Luis Martín actualizados.')
+    expect(api.requests.at(-1)).toMatchObject({
+      method: 'PATCH',
+      path: '/people/person-student-luis',
+      body: { phone: '+34 600 999 000', roles: ['student'] }
+    })
+    await page.getByRole('button', { name: 'Eliminar Luis Martín', exact: true }).click()
+    await page
+      .getByRole('dialog', { name: 'Eliminar persona', exact: true })
+      .getByRole('button', { name: 'Eliminar', exact: true })
+      .click()
+    await expect(page.getByText('luis@neoland.example', { exact: true })).toHaveCount(0)
+    expect(api.requests.at(-1)).toMatchObject({
+      method: 'DELETE',
+      path: '/people/person-student-luis'
+    })
+  })
+
+  test('expired session returns to the admin login', async ({ page }) => {
+    await enterAdmin(page)
+    await adminNav(page, 'Personas')
+    await page.getByRole('button', { name: 'Editar Luis Martín', exact: true }).click()
+    api.nextFailure = { status: 401, message: 'La sesión no es válida o ha caducado.' }
+    await page.getByRole('button', { name: 'Guardar cambios', exact: true }).click()
+    await expect(adminEntry(page)).toBeVisible()
+  })
+
+  test('an unavailable API shows the notice and retries', async ({ page }) => {
+    api.nextFailure = { status: 503, message: 'POSTGRES_API_UNAVAILABLE' }
+    await page.goto('/admin')
+    await logInAdmin(page)
+    await expect(
+      page.getByText('No se ha podido conectar con aTempo. Prueba otra vez.', { exact: true })
+    ).toBeVisible()
+    await page.getByRole('button', { name: 'Reintentar', exact: true }).click()
+    await expect(
+      page.getByRole('navigation', { name: 'Administración', exact: true })
+    ).toBeVisible()
+  })
 })
