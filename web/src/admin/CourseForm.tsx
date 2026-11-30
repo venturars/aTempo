@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { useAdminStore, type Course } from './adminStore'
-import { useAdminText, type AdminTextKey } from './adminText'
+import { useAdminText, type AdminError } from './adminText'
 import { FormError } from './adminUi'
 
 export function CourseForm({
@@ -18,7 +18,7 @@ export function CourseForm({
   const [name, setName] = useState(course?.name ?? '')
   const [teacherId, setTeacherId] = useState(course?.teacherId ?? '')
   const [studentIds, setStudentIds] = useState<string[]>(course?.studentIds ?? [])
-  const [error, setError] = useState<AdminTextKey | ''>('')
+  const [error, setError] = useState<AdminError | ''>('')
   const t = useAdminText()
   const teachers = people.filter(
     (person) => person.organizationId === organization.id && person.roles.includes('teacher')

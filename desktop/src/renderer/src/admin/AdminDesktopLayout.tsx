@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Link, Navigate, Outlet, useNavigate } from '@tanstack/react-router'
-import { useAdminStore } from '@web/admin/adminStore'
+import { setAdminApi, useAdminStore } from '@web/admin/adminStore'
 import { adminText, AdminLocaleProvider, type AdminTextKey } from '@web/admin/adminText'
 import { ThemeToggle } from '@web/shared/ThemeToggle'
 import { LanguagePicker } from '../lang/LanguagePicker'
 import { useLanguageStore } from '../lang/languageStore'
 import { useSessionStore } from '../session/sessionStore'
 import { saveTheme } from '../theme'
+import { demoAdminApi } from './demoAdminApi'
 
 const pageWidth = 'mx-auto w-full max-w-5xl px-4 sm:px-6'
 
@@ -21,7 +22,8 @@ export function AdminDesktopLayout(): React.JSX.Element {
   const organization = useAdminStore((state) => state.organization)
   const people = useAdminStore((state) => state.people)
   const currentPersonId = useAdminStore((state) => state.currentPersonId)
-  const exitDemo = useAdminStore((state) => state.exitDemo)
+  const loadState = useAdminStore((state) => state.loadState)
+  const clearAdmin = useAdminStore((state) => state.clear)
   const navigate = useNavigate()
   const [theme, setTheme] = useState(currentTheme)
   const currentPerson = people.find((person) => person.id === currentPersonId)
@@ -31,14 +33,15 @@ export function AdminDesktopLayout(): React.JSX.Element {
   const t = (key: AdminTextKey): string => adminText(locale, key)
 
   useEffect(() => {
-    if (profile === 'admin' && currentPersonId === null) {
-      useAdminStore.getState().enterDemo()
+    if (profile === 'admin' && loadState === 'idle') {
+      setAdminApi(demoAdminApi)
+      void useAdminStore.getState().load()
     }
-  }, [currentPersonId, profile])
+  }, [loadState, profile])
 
   if (profile !== 'admin') return <Navigate to="/" replace />
 
-  if (currentPerson === undefined) {
+  if (loadState !== 'ready' || currentPerson === undefined) {
     return (
       <main className="flex min-h-screen items-center justify-center" role="status">
         <span className="loading loading-spinner loading-lg" aria-label={t('layout.opening')} />
@@ -54,7 +57,7 @@ export function AdminDesktopLayout(): React.JSX.Element {
   }
 
   function onExit(): void {
-    exitDemo()
+    clearAdmin()
     endSession()
     void navigate({ to: '/', replace: true })
   }

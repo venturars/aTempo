@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { MutationResult } from './adminStore'
-import { useAdminText, type AdminTextKey } from './adminText'
+import { useAdminText, type AdminError } from './adminText'
 import { FormError } from './adminUi'
 
 export function DeleteConfirmation({
@@ -12,14 +12,15 @@ export function DeleteConfirmation({
 }: {
   title: string
   description: string
-  onConfirm: () => MutationResult<null>
+  onConfirm: () => MutationResult<null> | Promise<MutationResult<null>>
   onCancel: () => void
   onDeleted: () => void
 }): React.JSX.Element {
   const dialog = useRef<HTMLDialogElement>(null)
   const headingId = useId()
   const descriptionId = useId()
-  const [error, setError] = useState<AdminTextKey | ''>('')
+  const [error, setError] = useState<AdminError | ''>('')
+  const [isDeleting, setIsDeleting] = useState(false)
   const t = useAdminText()
 
   useEffect(() => {
@@ -28,8 +29,15 @@ export function DeleteConfirmation({
     return () => element?.close()
   }, [])
 
-  function confirm(): void {
-    const result = onConfirm()
+  async function confirm(): Promise<void> {
+    if (isDeleting) return
+    setIsDeleting(true)
+    let result: MutationResult<null>
+    try {
+      result = await onConfirm()
+    } finally {
+      setIsDeleting(false)
+    }
     if (!result.ok) {
       setError(result.error)
       return
@@ -58,8 +66,13 @@ export function DeleteConfirmation({
           <button autoFocus type="button" className="btn" onClick={onCancel}>
             {t('common.cancel')}
           </button>
-          <button type="button" className="btn btn-error" onClick={confirm}>
-            {t('common.delete')}
+          <button
+            type="button"
+            className="btn btn-error"
+            disabled={isDeleting}
+            onClick={() => void confirm()}
+          >
+            {isDeleting ? t('common.deleting') : t('common.delete')}
           </button>
         </div>
       </div>

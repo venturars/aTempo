@@ -6,7 +6,7 @@ import {
   type ClassSession,
   type RecurringSessionResult
 } from './adminStore'
-import { useAdminDate, useAdminText, useWeekdayNames, type AdminTextKey } from './adminText'
+import { useAdminDate, useAdminText, useWeekdayNames, type AdminError } from './adminText'
 import { FormError } from './adminUi'
 
 export function SessionForm({
@@ -33,7 +33,7 @@ export function SessionForm({
   const [startsAt, setStartsAt] = useState(session?.startsAt ?? '09:00')
   const [endsAt, setEndsAt] = useState(session?.endsAt ?? '10:00')
   const [room, setRoom] = useState(session?.room ?? '')
-  const [error, setError] = useState<AdminTextKey | ''>('')
+  const [error, setError] = useState<AdminError | ''>('')
   const t = useAdminText()
   const formatDate = useAdminDate()
   const weekdayName = useWeekdayNames()

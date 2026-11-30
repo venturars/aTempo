@@ -1,5 +1,5 @@
 import type { Person } from './adminStore'
-import { useAdminText, type AdminTextKey } from './adminText'
+import { useAdminErrorText, useAdminText, type AdminError, type AdminTextKey } from './adminText'
 
 export function personRoleKey(person: Person): AdminTextKey {
   if (person.roles.includes('admin') && person.roles.includes('teacher')) {
@@ -18,11 +18,11 @@ export function PersonState({ person }: { person: Person }): React.JSX.Element {
   )
 }
 
-export function FormError({ message }: { message: AdminTextKey | '' }): React.JSX.Element | null {
-  const t = useAdminText()
+export function FormError({ message }: { message: AdminError | '' }): React.JSX.Element | null {
+  const errorText = useAdminErrorText()
   return message ? (
     <p className="text-sm text-error" role="alert">
-      {t(message)}
+      {errorText(message)}
     </p>
   ) : null
 }

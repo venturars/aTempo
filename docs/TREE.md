@@ -116,48 +116,134 @@ data-access/
     src/
       index.ts
       shared/
-        errors.ts           # catálogo (reasons, labels, mensajes), domainError() y fail()
+        errors.ts           # catálogo (reasons, labels, mensajes), buildError() y fail()
         types/              # solo tipos: interface por entidad, RoleName y derivados
-          organization.ts
-          person.ts
           course.ts
+          organization.ts
           person-course.ts
-          role.ts
           person-role.ts
+          person.ts
+          role.ts
         validation/         # assert*, normalize*, is* y ROLE_NAMES
           assert.ts         # genéricos: string, uuid, fecha, objeto
-          organization.ts
-          person.ts
           course.ts
+          organization.ts
           person-course.ts
-          role.ts
           person-role.ts
+          person.ts
+          role.ts
       postgres/
-        columns.ts          # Proyección ISO UTC y YYYY-MM-DD
-        pool.ts             # Pool con DATABASE_URL, timeout 3 s, withTransaction
-        map-error.ts        # 23505/23503 a errores de dominio
         check.ts            # check(): SELECT 1
+        columns.ts          # Proyección ISO UTC y YYYY-MM-DD
+        map-error.ts        # 23505/23503 a errores de dominio
+        pool.ts             # Pool con DATABASE_URL, timeout 3 s, withTransaction
         queries/            # SQL por entidad
+          course.ts
+          organization.ts
+          person-course.ts
+          person-role.ts
+          person.ts
+          role.ts
         executors/          # Ejecutan las queries
+          course.ts
+          id-row.ts
+          organization.ts
+          person-course.ts
+          person-role.ts
+          person.ts
+          require-row.ts
+          role.ts
+          run-parent-delete.ts
         rows/               # personFromRow y courseFromRow: forma de la fila leída
-      organization/
-      person/
-      course/
-      role/
-      person-course/
-      person-role/
+          course.ts
+          person.ts
+      organizations/
+        modify-organization.ts
+        register-organization.ts
+        remove-organization.ts
+        retrieve-all-organizations.ts
+        retrieve-organization-by-id.ts
+        rules.ts
+      people/
+        add-person.ts
+        modify-person.ts
+        remove-person.ts
+        retrieve-all-persons.ts
+        retrieve-person-by-id.ts
+        rules.ts
+      courses/
+        add-course.ts
+        modify-course.ts
+        remove-course.ts
+        retrieve-all-courses-by-organization.ts
+        retrieve-all-courses.ts
+        retrieve-course-by-id.ts
+        rules.ts
+      roles/
+        assign-role.ts
+        change-role.ts
+        retrieve-all-person-roles.ts
+        retrieve-all-persons-by-role.ts
+        retrieve-all-roles-by-person.ts
+        retrieve-all-roles.ts
+        revoke-role.ts
+        rules.ts
+      enrollment/
+        enroll-person.ts
+        retrieve-all-courses-by-person.ts
+        retrieve-all-person-courses.ts
+        retrieve-all-persons-by-course.ts
+        unenroll-person.ts
     test/
       jest.json
       helpers.ts
       postgres.spec.ts
       types.spec.ts
       reads.spec.ts
+      live-reads.spec.ts    # lecturas contra PostgreSQL real; se salta sin DATABASE_URL
       filters.spec.ts
       writes.spec.ts
       rules.spec.ts
       pool.spec.ts
       errors.spec.ts
       structure.spec.ts     # shared/types sin valores y API pública
+  sqlite/
+    pyproject.toml          # atempo-data-access-sqlite; atempo-errors editable desde ../../errors/python
+    uv.lock
+    README.md
+    data_access_sqlite/
+      __init__.py           # API pública
+      shared/
+        errors.py           # catálogo (reasons, labels, mensajes), build_error() y fail()
+        types/              # contratos: modelos Pydantic estrictos e inmutables y alias Literal
+          contract.py       # Contract: base común (strict, frozen, campos ausentes a None)
+          session.py        # SessionCreate, Session, SessionStatus
+          attendance.py     # Attendance, AttendanceStatus, PresentStatus, AbsentStatus
+        validation/
+          assert_values.py  # assert_* genéricos: string, uuid, instante, entero
+          fields.py         # tipos de campo (Uuid, Instant…) que validan con assert_*
+          model.py          # validate_model(Modelo, valor): valida y nunca deja salir un error de Pydantic
+          attendance.py     # assert_checked_in_at_in_session: fichaje dentro de la sesión
+      sqlite/
+        columns.py
+        pool.py             # SQLITE_DATABASE_URL, BEGIN y BEGIN IMMEDIATE
+        check.py            # check(): SELECT 1
+        map_error.py        # UNIQUE/FK a errores de dominio
+        queries/            # SQL por entidad
+        executors/          # Ejecutan las queries
+        rows/               # session_from_row, attendance_from_row: forma de la fila leída
+      session/
+      attendance/
+    tests/
+      helpers.py
+      test_sqlite.py
+      test_errors.py
+      test_types.py
+      test_reads.py
+      test_filters.py
+      test_writes.py
+      test_rules.py
+      test_structure.py     # shared/types solo con modelos y alias; API pública
 ```
 
 # Árbol de `errors/`
@@ -179,6 +265,16 @@ errors/
     test/
       jest.json
       errors.spec.ts
+  python/
+    pyproject.toml          # atempo-errors, sin dependencias
+    uv.lock
+    README.md
+    atempo_errors/
+      __init__.py
+      errors.py             # AtempoError, subclases por kind y label_parts()
+      fail.py               # create_error_factory(reasons, messages): build_error() y fail()
+    tests/
+      test_errors.py
 ```
 
 # Árbol de `sdk/`
@@ -234,6 +330,30 @@ sdk/
       in-memory-course-repository.ts
     composition/
       create-sdk.ts
+```
+
+# Árbol de `ui/`
+
+```text
+ui/
+  README.md
+  package.json           # atempo-ui; código TypeScript sin compilar; react como peerDependency
+  pnpm-lock.yaml
+  tsconfig.json
+  vitest.config.ts       # Vitest con jsdom
+  eslint.config.mjs
+  .prettierrc.yaml
+  .prettierignore
+  src/
+    index.ts             # lo que importan las apps
+    pagination/
+      Pagination.tsx     # nav con join y btn; textos y tamaño por props
+      pageItems.ts       # botones de página con huecos; clampPage
+      usePagination.ts   # corta una lista en el cliente
+  test/
+    Pagination.test.tsx
+    pageItems.test.ts
+    usePagination.test.tsx
 ```
 
 # Árbol de `api-sqlite/`
@@ -429,13 +549,13 @@ desktop/
   package.json
   pnpm-lock.yaml
   .npmrc
-  electron.vite.config.ts
+  electron.vite.config.ts # alias @web a ../web/src y una sola copia de React, Zustand y TanStack Router
   electron-builder.yml
   playwright.config.ts
   eslint.config.mjs
   tsconfig.json
   tsconfig.node.json
-  tsconfig.web.json
+  tsconfig.web.json       # compila también web/src/admin con los tipos del escritorio
   README.md
   src/
     main/
@@ -462,6 +582,16 @@ desktop/
             dashboard.tsx  # /organization/dashboard, Resumen de la organización
           teacher/
             panel.tsx      # /teacher/panel, PanelScreen
+          admin.tsx        # /admin, AdminDesktopLayout
+          admin/           # las rutas de web/src/routes/admin, con los mismos nombres
+            index.tsx      # /admin/, Inicio
+            people.tsx     # /admin/people, Personas
+            courses/       # /admin/courses/ y /admin/courses/$courseId
+            sessions/      # /admin/sessions/$sessionId
+            my-classes/    # /admin/my-classes/, su curso y su sesión
+        admin/
+          AdminDesktopLayout.tsx # cabecera de la administración con la sesión de Electron
+          adminPages.tsx         # lee los parámetros de cada ruta y pinta la página de web/src/admin
         env.d.ts          # tipo de VITE_STUDENT_SITE_URL
         styles/
           app.css       # importa docs/storybook/src/system.css
@@ -481,6 +611,7 @@ desktop/
           invitations.ts        # invitaciones de ejemplo de profesor y alumno
           teacherAccounts.ts    # cuentas de profesor en memoria
           teacherDemoAccount.ts # cuenta pública de ejemplo del profesor
+          adminDemoAccount.ts   # cuenta pública de ejemplo de la administración
           validateLogin.ts
           validateActivation.ts
           trimesterExample.ts

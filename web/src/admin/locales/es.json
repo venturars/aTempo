@@ -8,7 +8,9 @@
     "myClasses": "Mis clases",
     "logOut": "Cerrar sesión",
     "loggingOut": "Cerrando sesión…",
-    "darkTheme": "Tema oscuro"
+    "darkTheme": "Tema oscuro",
+    "noOrganization": "Tu cuenta todavía no tiene una organización en aTempo.",
+    "retry": "Reintentar"
   },
   "entry": {
     "title": "Administración",
@@ -40,7 +42,9 @@
     "room": "Aula",
     "state": "Estado",
     "date": "Fecha",
-    "unassigned": "Sin asignar"
+    "unassigned": "Sin asignar",
+    "deleting": "Eliminando…",
+    "saving": "Guardando…"
   },
   "roles": {
     "adminTeacher": "Administrador y profesor",
@@ -101,7 +105,8 @@
     "phone": "Teléfono (opcional)",
     "alsoTeacher": "También soy profesor",
     "role": "Rol",
-    "prepareInvitation": "Preparar invitación"
+    "prepareInvitation": "Preparar invitación",
+    "ownEmailHint": "Es el correo con el que entras en aTempo."
   },
   "courses": {
     "title": "Cursos",
@@ -244,6 +249,11 @@
     "sessionsElsewhere": "El curso tiene sesiones fuera de esta organización.",
     "sessionMissing": "No se encuentra la sesión en la organización.",
     "sessionKeepsCourse": "La sesión debe conservar su curso.",
-    "signInAsAdmin": "Entra con una cuenta administradora de esta organización."
+    "signInAsAdmin": "Entra con una cuenta administradora de esta organización.",
+    "studentToTeacher": "Un alumno no puede pasar a profesor. Elimínalo e invítalo como profesor.",
+    "ownEmail": "Tu correo es el de tu acceso a aTempo y no se cambia aquí.",
+    "closed": "La administración se ha cerrado antes de terminar. Vuelve a intentarlo.",
+    "connection": "No se ha podido conectar con aTempo. Prueba otra vez.",
+    "sessionExpired": "La sesión ha caducado. Vuelve a entrar."
   }
 }

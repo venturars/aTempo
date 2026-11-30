@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react'
 import { Link, Outlet, useNavigate } from '@tanstack/react-router'
-import { applyTheme, readTheme } from '../session/sessionStore'
+import { applyTheme, readTheme, useSessionStore } from '../session/sessionStore'
 import { LanguagePicker } from '../lang/LanguagePicker'
 import { useLanguageStore } from '../lang/languageStore'
+import type { TextKey } from '../lang/messages'
 import { useText } from '../lang/useText'
 import { ThemeToggle } from '../shared/ThemeToggle'
 import { AdminEntry } from './AdminEntry'
-import { adminText, AdminLocaleProvider, type AdminTextKey } from './adminText'
+import { adminText, AdminLocaleProvider, useAdminText, type AdminTextKey } from './adminText'
 import { useAdminStore } from './adminStore'
-import { useSessionStore } from '../session/sessionStore'
 
 const pageWidth = 'mx-auto w-full max-w-5xl px-4 sm:px-6'
 
@@ -16,7 +16,8 @@ export function AdminLayout(): React.JSX.Element {
   const organization = useAdminStore((state) => state.organization)
   const people = useAdminStore((state) => state.people)
   const currentPersonId = useAdminStore((state) => state.currentPersonId)
-  const exitDemo = useAdminStore((state) => state.exitDemo)
+  const loadState = useAdminStore((state) => state.loadState)
+  const clearAdmin = useAdminStore((state) => state.clear)
   const profile = useSessionStore((state) => state.profile)
   const endStudentSession = useSessionStore((state) => state.endStudentSession)
   const isLoggingOut = useSessionStore((state) => state.isLoggingOut)
@@ -31,10 +32,14 @@ export function AdminLayout(): React.JSX.Element {
   const currentPerson = people.find((person) => person.id === currentPersonId)
 
   useEffect(() => {
-    if (profile === 'admin' && currentPersonId === null) {
-      useAdminStore.getState().enterDemo()
+    if (profile === 'admin' && loadState === 'idle') {
+      void useAdminStore.getState().load()
     }
-  }, [currentPersonId, profile])
+    if (loadState === 'signed-out') {
+      useSessionStore.setState({ email: null, profile: null })
+      clearAdmin()
+    }
+  }, [clearAdmin, loadState, profile])
 
   function onTheme(): void {
     const next = theme === 'atempo-claro' ? 'atempo-oscuro' : 'atempo-claro'
@@ -44,11 +49,41 @@ export function AdminLayout(): React.JSX.Element {
 
   async function onExit(): Promise<void> {
     if (!(await endStudentSession())) return
-    exitDemo()
+    clearAdmin()
     void navigate({ to: '/admin' })
   }
 
-  if (profile === 'admin' && currentPersonId === null) {
+  if (profile === 'admin' && loadState === 'without-organization') {
+    return (
+      <AdminLocaleProvider value={locale}>
+        <AdminNotice
+          message="layout.noOrganization"
+          isLoggingOut={isLoggingOut}
+          logoutError={logoutError}
+          onExit={() => void onExit()}
+        />
+      </AdminLocaleProvider>
+    )
+  }
+
+  if (profile === 'admin' && loadState === 'unavailable') {
+    return (
+      <AdminLocaleProvider value={locale}>
+        <AdminNotice
+          message="errors.connection"
+          isLoggingOut={isLoggingOut}
+          logoutError={logoutError}
+          onExit={() => void onExit()}
+          onRetry={() => void useAdminStore.getState().load()}
+        />
+      </AdminLocaleProvider>
+    )
+  }
+
+  if (
+    profile === 'admin' &&
+    (loadState === 'idle' || loadState === 'loading' || loadState === 'signed-out')
+  ) {
     return (
       <main className="flex min-h-screen items-center justify-center" role="status">
         <span className="loading loading-spinner loading-lg" aria-label={t('layout.opening')} />
@@ -133,5 +168,45 @@ export function AdminLayout(): React.JSX.Element {
         </main>
       </div>
     </AdminLocaleProvider>
+  )
+}
+
+function AdminNotice({
+  message,
+  isLoggingOut,
+  logoutError,
+  onExit,
+  onRetry
+}: {
+  message: AdminTextKey
+  isLoggingOut: boolean
+  logoutError: TextKey | ''
+  onExit: () => void
+  onRetry?: () => void
+}): React.JSX.Element {
+  const t = useAdminText()
+  const text = useText()
+  return (
+    <main className="flex min-h-screen items-center justify-center px-4 py-12">
+      <section className="page-enter panel-card flex w-full max-w-md flex-col gap-6 rounded-box p-6 sm:p-10">
+        <p className="text-lg font-semibold">aTempo</p>
+        <p role="status">{t(message)}</p>
+        {logoutError !== '' ? (
+          <p className="alert alert-soft alert-error" role="alert">
+            {text(logoutError)}
+          </p>
+        ) : null}
+        <div className="flex flex-wrap gap-3">
+          {onRetry ? (
+            <button className="btn btn-primary" type="button" onClick={onRetry}>
+              {t('layout.retry')}
+            </button>
+          ) : null}
+          <button className="btn btn-ghost" type="button" disabled={isLoggingOut} onClick={onExit}>
+            {isLoggingOut ? t('layout.loggingOut') : t('layout.logOut')}
+          </button>
+        </div>
+      </section>
+    </main>
   )
 }

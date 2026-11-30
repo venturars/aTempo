@@ -8,7 +8,9 @@
     "myClasses": "My classes",
     "logOut": "Log out",
     "loggingOut": "Logging out…",
-    "darkTheme": "Dark theme"
+    "darkTheme": "Dark theme",
+    "noOrganization": "Your account doesn't have an organization in aTempo yet.",
+    "retry": "Try again"
   },
   "entry": {
     "title": "Administration",
@@ -40,7 +42,9 @@
     "room": "Room",
     "state": "Status",
     "date": "Date",
-    "unassigned": "Unassigned"
+    "unassigned": "Unassigned",
+    "deleting": "Deleting…",
+    "saving": "Saving…"
   },
   "roles": {
     "adminTeacher": "Administrator and teacher",
@@ -101,7 +105,8 @@
     "phone": "Phone (optional)",
     "alsoTeacher": "I also teach",
     "role": "Role",
-    "prepareInvitation": "Prepare invitation"
+    "prepareInvitation": "Prepare invitation",
+    "ownEmailHint": "This is the email you sign in to aTempo with."
   },
   "courses": {
     "title": "Courses",
@@ -244,6 +249,11 @@
     "sessionsElsewhere": "The course has sessions outside this organization.",
     "sessionMissing": "The session can't be found in the organization.",
     "sessionKeepsCourse": "The session must keep its course.",
-    "signInAsAdmin": "Sign in with an administrator account of this organization."
+    "signInAsAdmin": "Sign in with an administrator account of this organization.",
+    "studentToTeacher": "A student can't become a teacher. Delete them and invite them as a teacher.",
+    "ownEmail": "Your email is your aTempo sign-in and can't be changed here.",
+    "closed": "The administration closed before finishing. Try again.",
+    "connection": "Couldn't connect to aTempo. Try again.",
+    "sessionExpired": "Your session has expired. Sign in again."
   }
 }

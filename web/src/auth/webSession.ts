@@ -1,8 +1,11 @@
+import type { ApiPerson } from '../shared/apiPerson'
+
 export type WebProfile = 'admin' | 'student'
 
 export type WebSession = {
   email: string
   profile: WebProfile
+  person: ApiPerson | null
 }
 
 const loginErrorCode = 'WEB_LOGIN_FAILED'

@@ -18,6 +18,8 @@ export type AdminTextKey = Paths<typeof es>
 
 export type AdminTextValues = Record<string, string | number>
 
+export type AdminError = AdminTextKey | { server: string }
+
 export type AdminLocale = { lang: AdminLanguage; region: string }
 
 const AdminLocaleContext = createContext<AdminLocale>({ lang: 'es', region: 'es-ES' })
@@ -58,6 +60,11 @@ export function adminText(
 export function useAdminText(): (key: AdminTextKey, values?: AdminTextValues) => string {
   const locale = useContext(AdminLocaleContext)
   return (key, values) => adminText(locale, key, values)
+}
+
+export function useAdminErrorText(): (error: AdminError) => string {
+  const locale = useContext(AdminLocaleContext)
+  return (error) => (typeof error === 'string' ? adminText(locale, error) : error.server)
 }
 
 export function useAdminDate(): (date: string) => string {

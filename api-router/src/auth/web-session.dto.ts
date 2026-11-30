@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger'
+import { PersonResponseDto } from '../person/person-response.dto'
 
 export class WebSessionDto {
   @ApiProperty({ example: 'profesor@atempo.test' })
@@ -6,4 +7,7 @@ export class WebSessionDto {
 
   @ApiProperty({ enum: ['admin', 'student'], example: 'admin' })
   profile!: 'admin' | 'student'
+
+  @ApiProperty({ type: PersonResponseDto, nullable: true })
+  person!: PersonResponseDto | null
 }
