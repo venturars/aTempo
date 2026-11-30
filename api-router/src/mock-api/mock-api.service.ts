@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common'
 import {
+  ContractException,
   conflict,
   notFound,
   validationFailed,
@@ -12,14 +13,15 @@ import type {
   SessionDto,
 } from './dto'
 import {
+  codeForPeriod,
+  codePeriodMilliseconds,
+  codePeriodOf,
   dayOf,
   sampleDay,
   sampleSession,
   sampleStudents,
   sampleTeacherId,
 } from './sample-data'
-
-const codeLifetime = 30_000
 
 function pendingRecord(student: CourseStudentDto): AttendanceRecordDto {
   return {
@@ -135,15 +137,75 @@ export class MockApiService {
     if (session.state !== 'open') {
       throw conflict('SESSION_NOT_OPEN', 'La sesión no está abierta.')
     }
-    const openedAt = this.openedAt[sessionId] ?? Date.now()
-    const period = Math.floor(Math.max(0, Date.now() - openedAt) / codeLifetime)
-    const code = String(
-      100000 + ((Math.floor(openedAt / 1000) + period * 7919) % 900000),
+    const period = codePeriodOf(Date.now())
+    return {
+      code: codeForPeriod(period),
+      expiresAt: new Date((period + 1) * codePeriodMilliseconds).toISOString(),
+    }
+  }
+
+  // POST /check-ins: el código identifica la sesión abierta. Vale el del periodo actual y el
+  // anterior, por si el alumno escanea justo al cambiar. Uno anterior de esa apertura ya caducó.
+  checkIn(
+    email: string,
+    code: string,
+  ): { record: AttendanceRecordDto; created: boolean } {
+    this.today()
+    const now = Date.now()
+    const session = this.sessions.find((item) => item.state === 'open')
+    const current = codePeriodOf(now)
+    const openedPeriod =
+      session === undefined
+        ? current
+        : codePeriodOf(this.openedAt[session.id] ?? now)
+    if (
+      session === undefined ||
+      ![current, current - 1].some((period) => codeForPeriod(period) === code)
+    ) {
+      for (let period = current - 2; period >= openedPeriod - 1; period -= 1) {
+        if (session !== undefined && codeForPeriod(period) === code) {
+          throw new ContractException(
+            400,
+            'Bad Request',
+            'CHECK_IN_CODE_EXPIRED',
+            'El código ha caducado. Escanea el QR otra vez.',
+          )
+        }
+      }
+      throw new ContractException(
+        400,
+        'Bad Request',
+        'CHECK_IN_CODE_INVALID',
+        'El código no corresponde a ninguna clase abierta.',
+      )
+    }
+    const student = this.students.find(
+      (item) => item.email === email.trim().toLowerCase(),
     )
-    const expiresAt = new Date(
-      openedAt + (period + 1) * codeLifetime,
-    ).toISOString()
-    return { code, expiresAt }
+    if (student === undefined) {
+      throw notFound(
+        'STUDENT_NOT_ENROLLED',
+        'No estás matriculado en esta clase.',
+      )
+    }
+    const records = (this.records[session.id] ??= {})
+    const existing = records[student.studentId]
+    if (existing !== undefined && existing.status !== 'pending') {
+      return { record: { ...existing }, created: false }
+    }
+    // Presente hasta el inicio programado más lateMinutes; después, tarde.
+    const limit = Date.parse(session.startsAt) + session.lateMinutes * 60_000
+    const checkedInAt = new Date(now).toISOString()
+    const record: AttendanceRecordDto = {
+      ...pendingRecord(student),
+      status: now <= limit ? 'present' : 'late',
+      checkedInAt,
+      // updatedBy es el propio alumno: así el panel sabe que la llegada es suya.
+      updatedBy: student.studentId,
+      updatedAt: checkedInAt,
+    }
+    records[student.studentId] = record
+    return { record: { ...record }, created: true }
   }
 
   correctAttendance(
