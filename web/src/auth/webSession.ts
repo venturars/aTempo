@@ -10,6 +10,9 @@ export type WebSession = {
 }
 
 const loginErrorText = 'El correo o la contraseña no son correctos. Revísalos y prueba otra vez.'
+export const existingAccountText = 'Ya hay una cuenta con este correo.'
+const rejectedPasswordText = 'Esa contraseña no es lo bastante segura. Prueba con una más larga, con letras y cifras.'
+const connectionText = 'No se ha podido conectar con aTempo. Prueba otra vez.'
 
 // Ordena los inicios de sesión respecto al cierre para no perder una cookie recién creada.
 let pendingLogout: Promise<void> = Promise.resolve()
@@ -39,6 +42,24 @@ export async function loginWebSession(email: string, password: string): Promise<
     throw new Error(loginErrorText)
   }
   if (!response.ok) throw new Error(loginErrorText)
+  return (await response.json()) as WebSession
+}
+
+// Crear cuenta: Auth0 crea el acceso y el router deja la sesión web abierta, como en el login.
+export async function registerWebSession(email: string, password: string): Promise<WebSession> {
+  await afterPendingLogout()
+  let response: Response
+  try {
+    response = await jsonRequest('/api/auth/register', 'POST', {
+      email: email.trim().toLowerCase(),
+      password
+    })
+  } catch {
+    throw new Error(connectionText)
+  }
+  if (response.status === 409) throw new Error(existingAccountText)
+  if (response.status === 400) throw new Error(rejectedPasswordText)
+  if (!response.ok) throw new Error(connectionText)
   return (await response.json()) as WebSession
 }
 

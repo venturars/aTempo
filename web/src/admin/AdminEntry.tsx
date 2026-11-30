@@ -3,6 +3,7 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { useLoginStore } from '../login/loginStore'
 import { useSessionStore } from '../session/sessionStore'
 import { ThemeToggle } from '../shared/ThemeToggle'
+import { SignUpForm } from './SignUpForm'
 
 export function AdminEntry({
   dark,
@@ -11,7 +12,7 @@ export function AdminEntry({
   dark: boolean
   onTheme: () => void
 }): React.JSX.Element {
-  const [showSignUpNotice, setShowSignUpNotice] = useState(false)
+  const [signingUp, setSigningUp] = useState(false)
   const email = useLoginStore((state) => state.email)
   const password = useLoginStore((state) => state.password)
   const emailError = useLoginStore((state) => state.emailError)
@@ -38,65 +39,77 @@ export function AdminEntry({
           <p className="text-lg font-semibold">aTempo</p>
           <ThemeToggle dark={dark} onToggle={onTheme} />
         </div>
-        <div className="flex flex-col gap-2">
-          <h1 className="text-2xl font-semibold tracking-tight">Administración</h1>
-          <p className="text-base-content/65">
-            Entra para gestionar personas, cursos y sesiones de tu organización.
-          </p>
-        </div>
-        <form className="flex flex-col gap-5" noValidate onSubmit={(event) => void onSubmit(event)}>
-          <div className="field">
-            <label htmlFor="admin-email">Correo</label>
-            <input
-              id="admin-email"
-              className={emailError ? 'input input-error w-full' : 'input w-full'}
-              type="email"
-              autoComplete="username"
-              value={email}
-              aria-invalid={emailError !== ''}
-              disabled={isSubmitting}
-              onChange={(event) => setEmail(event.target.value)}
-            />
-            {emailError ? <p className="text-sm text-error">{emailError}</p> : null}
-          </div>
-          <div className="field">
-            <label htmlFor="admin-password">Contraseña</label>
-            <input
-              id="admin-password"
-              className={passwordError ? 'input input-error w-full' : 'input w-full'}
-              type="password"
-              autoComplete="current-password"
-              value={password}
-              aria-invalid={passwordError !== ''}
-              disabled={isSubmitting}
-              onChange={(event) => setPassword(event.target.value)}
-            />
-            {passwordError ? <p className="text-sm text-error">{passwordError}</p> : null}
-          </div>
-          <button className="btn btn-primary" type="submit" disabled={isSubmitting}>
-            {isSubmitting ? 'Entrando…' : 'Entrar'}
-          </button>
-          {loginError ? (
-            <div className="alert alert-soft alert-error" role="alert">
-              <span>{loginError}</span>
+        {signingUp ? (
+          <>
+            <div className="flex flex-col gap-2">
+              <h1 className="text-2xl font-semibold tracking-tight">Crear cuenta</h1>
+              <p className="text-base-content/65">
+                Registra tu organización en aTempo. Entrarás como su administrador.
+              </p>
             </div>
-          ) : null}
-        </form>
-        <p className="text-sm text-base-content/60">
-          ¿Tu organización aún no usa aTempo?{' '}
-          <button
-            type="button"
-            className="link link-primary font-medium"
-            onClick={() => setShowSignUpNotice(true)}
-          >
-            Crear cuenta
-          </button>
-        </p>
-        {showSignUpNotice ? (
-          <p className="alert alert-soft alert-info" role="status">
-            Crear una cuenta todavía no está disponible.
-          </p>
-        ) : null}
+            <SignUpForm
+              onDone={() => void navigate({ to: '/admin' })}
+              onCancel={() => setSigningUp(false)}
+            />
+          </>
+        ) : (
+          <>
+            <div className="flex flex-col gap-2">
+              <h1 className="text-2xl font-semibold tracking-tight">Administración</h1>
+              <p className="text-base-content/65">
+                Entra para gestionar personas, cursos y sesiones de tu organización.
+              </p>
+            </div>
+            <form className="flex flex-col gap-5" noValidate onSubmit={(event) => void onSubmit(event)}>
+              <div className="field">
+                <label htmlFor="admin-email">Correo</label>
+                <input
+                  id="admin-email"
+                  className={emailError ? 'input input-error w-full' : 'input w-full'}
+                  type="email"
+                  autoComplete="username"
+                  value={email}
+                  aria-invalid={emailError !== ''}
+                  disabled={isSubmitting}
+                  onChange={(event) => setEmail(event.target.value)}
+                />
+                {emailError ? <p className="text-sm text-error">{emailError}</p> : null}
+              </div>
+              <div className="field">
+                <label htmlFor="admin-password">Contraseña</label>
+                <input
+                  id="admin-password"
+                  className={passwordError ? 'input input-error w-full' : 'input w-full'}
+                  type="password"
+                  autoComplete="current-password"
+                  value={password}
+                  aria-invalid={passwordError !== ''}
+                  disabled={isSubmitting}
+                  onChange={(event) => setPassword(event.target.value)}
+                />
+                {passwordError ? <p className="text-sm text-error">{passwordError}</p> : null}
+              </div>
+              <button className="btn btn-primary" type="submit" disabled={isSubmitting}>
+                {isSubmitting ? 'Entrando…' : 'Entrar'}
+              </button>
+              {loginError ? (
+                <div className="alert alert-soft alert-error" role="alert">
+                  <span>{loginError}</span>
+                </div>
+              ) : null}
+            </form>
+            <p className="text-sm text-base-content/60">
+              ¿Tu organización aún no usa aTempo?{' '}
+              <button
+                type="button"
+                className="link link-primary font-medium"
+                onClick={() => setSigningUp(true)}
+              >
+                Crear cuenta
+              </button>
+            </p>
+          </>
+        )}
         <Link className="link w-fit text-sm" to="/">
           Volver al acceso del alumno
         </Link>

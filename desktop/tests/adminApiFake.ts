@@ -141,6 +141,8 @@ export class FakeAdminServer {
         json: { statusCode: failure.status, message: failure.message }
       }
     }
+    if (method === 'POST' && path === '/organizations')
+      return this.createOrganization(body as Record<string, unknown>)
     const organizationPath = path.match(/^\/organizations\/([^/]+)(\/people)?$/)
     if (organizationPath) {
       if (organizationPath[1] !== this.organization.id)
@@ -170,6 +172,42 @@ export class FakeAdminServer {
       }
     this.people[index] = { ...current, ...fields }
     return { status: 200, json: this.people[index] }
+  }
+
+  // Como createOrganization de la SDK: la organización nueva sustituye a la de demo y quien
+  // la registra es su único admin. Los 409 llevan los mismos mensajes que la SDK.
+  private createOrganization(body: Record<string, unknown>): { status: number; json: unknown } {
+    const conflict = (message: string): { status: number; json: unknown } => ({
+      status: 409,
+      json: { statusCode: 409, message }
+    })
+    if (body.tax_id === this.organization.tax_id) return conflict('El tax_id ya existe.')
+    if (this.people.some((person) => person.email === body.email))
+      return conflict('El correo ya existe.')
+    if (
+      this.people.some((person) => person.identification_document === body.identification_document)
+    )
+      return conflict('El documento ya existe.')
+    const organization: ApiOrganization = {
+      id: 'org-new',
+      name: String(body.name),
+      tax_id: String(body.tax_id)
+    }
+    const person: ApiPerson = {
+      id: 'person-new-admin',
+      organization_id: organization.id,
+      first_name: String(body.first_name),
+      last_name: String(body.last_name),
+      identification_document: String(body.identification_document),
+      email: String(body.email),
+      birth_date: null,
+      phone: null,
+      roles: ['organization_admin'],
+      invitation_status: 'active'
+    }
+    this.organization = organization
+    this.people = [person]
+    return { status: 201, json: { organization, person } }
   }
 
   private invite(body: Record<string, unknown>): { status: number; json: unknown } {

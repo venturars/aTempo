@@ -7,6 +7,7 @@ import {
   type ApiPersonFields,
   type ApiResult
 } from './adminApi'
+import { isValidDocument, isValidEmail, normalizeDocument } from '../shared/identity'
 
 type ApiFailure = Extract<ApiResult<unknown>, { ok: false }>
 
@@ -206,13 +207,6 @@ type PersonData = Pick<
   'name' | 'firstName' | 'lastName' | 'identificationDocument' | 'email' | 'birthDate' | 'phone'
 >
 
-// Como en el alta del admin: 12.345.678-z y 12345678Z son el mismo documento.
-function normalizeDocument(value: string): string {
-  return cleanText(value)
-    .replace(/[\s.-]/g, '')
-    .toUpperCase()
-}
-
 function today(): string {
   const now = new Date()
   const month = String(now.getMonth() + 1).padStart(2, '0')
@@ -233,9 +227,9 @@ function validatePerson(
   const phone = cleanText(input.phone)
   if (!firstName) return { ok: false, error: 'Escribe el nombre de la persona.' }
   if (!lastName) return { ok: false, error: 'Escribe los apellidos de la persona.' }
-  if (!/^[A-Z0-9]{5,20}$/.test(identificationDocument))
+  if (!isValidDocument(identificationDocument))
     return { ok: false, error: 'Escribe un DNI, NIE o pasaporte válido.' }
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+  if (!isValidEmail(email))
     return { ok: false, error: 'Escribe un correo válido.' }
   if (birthDate && (!isValidDate(birthDate) || birthDate > today()))
     return { ok: false, error: 'Escribe una fecha de nacimiento válida.' }

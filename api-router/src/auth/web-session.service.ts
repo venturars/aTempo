@@ -11,6 +11,13 @@ const allowedProfiles: Record<string, WebProfile> = {
   'ada.lopez@clase.test': 'student',
 }
 
+// Fuera de la demo, entra en la administración web quien administra una organización.
+function profileFromPerson(
+  person: WebSessionDto['person'],
+): WebProfile | undefined {
+  return person?.roles.includes('organization_admin') ? 'admin' : undefined
+}
+
 @Injectable()
 export class WebSessionService {
   constructor(private readonly authService: AuthService) {}
@@ -21,12 +28,6 @@ export class WebSessionService {
   ): Promise<{ tokens: LoginResponseDto; user: WebSessionDto }> {
     const email = emailInput.trim().toLowerCase()
     const tokens = await this.authService.login(email, password)
-    const profile = allowedProfiles[email]
-
-    if (profile === undefined) {
-      await this.revoke(tokens.refreshToken)
-      throw this.invalidCredentials()
-    }
 
     let user: MeResponseDto
     try {
@@ -38,9 +39,32 @@ export class WebSessionService {
       throw error
     }
 
+    const profile = allowedProfiles[email] ?? profileFromPerson(user.person)
+    if (profile === undefined) {
+      await this.revoke(tokens.refreshToken)
+      throw this.invalidCredentials()
+    }
+
     return {
       tokens,
       user: { email, profile, person: user.person },
+    }
+  }
+
+  // Crear cuenta en la web es el alta de una organización: quien se registra será su admin.
+  // La persona aún no existe; la crea POST /organizations justo después (#238).
+  async register(
+    emailInput: string,
+    password: string,
+  ): Promise<{ tokens: LoginResponseDto; user: WebSessionDto }> {
+    const email = emailInput.trim().toLowerCase()
+    const registered = await this.authService.register(email, password)
+    return {
+      tokens: {
+        accessToken: registered.token,
+        refreshToken: registered.refreshToken,
+      },
+      user: { email, profile: 'admin', person: null },
     }
   }
 

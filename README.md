@@ -107,7 +107,7 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-Abre <http://localhost:5191/> para el alumno o <http://localhost:5191/admin> para administración. Inicia sesión con `ada.lopez@clase.test` para Ada López o `profesor@atempo.test` para entrar al panel demo como Ventura Rodríguez. Las contraseñas son las de esas cuentas en Auth0. El alta de organización y la activación de invitaciones desde el login web todavía no están disponibles.
+Abre <http://localhost:5191/> para el alumno o <http://localhost:5191/admin> para administración. Inicia sesión con `ada.lopez@clase.test` para Ada López o `profesor@atempo.test` para entrar al panel demo como Ventura Rodríguez. Las contraseñas son las de esas cuentas en Auth0. **Crear cuenta**, en `/admin`, registra una organización nueva y entra en su administración. La activación de invitaciones desde el login web todavía no está disponible.
 
 ## Qué hay
 
