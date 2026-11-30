@@ -926,6 +926,7 @@ test.describe('with an English browser', () => {
     await signIn(page)
     const nav = page.getByRole('navigation', { name: 'Administration', exact: true })
     await expect(nav.getByRole('link')).toHaveText(['Home', 'People', 'Courses', 'My classes'])
+    await seedLocalAdminData(page)
 
     await nav.getByRole('link', { name: 'Courses', exact: true }).click()
     await page.getByRole('link', { name: 'AI Engineering', exact: true }).click()
