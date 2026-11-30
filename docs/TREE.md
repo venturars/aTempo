@@ -214,6 +214,8 @@ sdk/
       create-course.ts
       list-courses.ts
       get-course.ts
+      modify-course.ts
+      remove-course.ts
       enroll-person-in-course.ts
       unenroll-person-from-course.ts
       list-course-people.ts
@@ -281,6 +283,8 @@ api-postgresql/
       course.controller.ts
       course.service.ts
       course-response.dto.ts
+      create-course.dto.ts
+      patch-course.dto.ts
     person-role/
       person-role.module.ts
       person-role.controller.ts
@@ -395,6 +399,7 @@ api-router/
       organization-course-people.controller.ts
       organization-course-students.controller.ts
       course.service.ts
+      patch-course.dto.ts
     mock-api/
       mock-api.module.ts
       sessions.controller.ts # /sessions del contrato API v1
@@ -420,13 +425,13 @@ desktop/
   package.json
   pnpm-lock.yaml
   .npmrc
-  electron.vite.config.ts
+  electron.vite.config.ts # alias @web a ../web/src y una sola copia de React, Zustand y TanStack Router
   electron-builder.yml
   playwright.config.ts
   eslint.config.mjs
   tsconfig.json
   tsconfig.node.json
-  tsconfig.web.json
+  tsconfig.web.json       # compila también web/src/admin con los tipos del escritorio
   README.md
   src/
     main/
@@ -453,6 +458,16 @@ desktop/
             dashboard.tsx  # /organization/dashboard, Resumen de la organización
           teacher/
             panel.tsx      # /teacher/panel, PanelScreen
+          admin.tsx        # /admin, AdminDesktopLayout
+          admin/           # las rutas de web/src/routes/admin, con los mismos nombres
+            index.tsx      # /admin/, Inicio
+            people.tsx     # /admin/people, Personas
+            courses/       # /admin/courses/ y /admin/courses/$courseId
+            sessions/      # /admin/sessions/$sessionId
+            my-classes/    # /admin/my-classes/, su curso y su sesión
+        admin/
+          AdminDesktopLayout.tsx # cabecera de la administración con la sesión de Electron
+          adminPages.tsx         # lee los parámetros de cada ruta y pinta la página de web/src/admin
         env.d.ts          # tipo de VITE_STUDENT_SITE_URL
         styles/
           app.css       # importa docs/storybook/src/system.css
@@ -472,10 +487,20 @@ desktop/
           invitations.ts        # invitaciones de ejemplo de profesor y alumno
           teacherAccounts.ts    # cuentas de profesor en memoria
           teacherDemoAccount.ts # cuenta pública de ejemplo del profesor
+          adminDemoAccount.ts   # cuenta pública de ejemplo de la administración
           validateLogin.ts
           validateActivation.ts
           trimesterExample.ts
           weekExample.ts        # semana de ejemplo del panel de la invitación
+        lang/
+          languageStore.ts      # idioma elegido, idioma y región resueltos, <html lang>
+          messages.ts           # textos de cada idioma y tipo TextKey
+          useText.ts            # text() y useText(): huecos y plurales
+          format.ts             # fechas, horas, números y calendario con Intl
+          LanguagePicker.tsx    # Del dispositivo, Español, English
+        locales/
+          es.json               # textos en español, el original
+          en.json               # textos en inglés
         navigation/
           BackButton.tsx        # volver a la pantalla anterior
         panel/
