@@ -126,7 +126,7 @@ export class AuthController {
       try {
         const tokens = await this.authService.refreshToken(refreshToken)
         const session = this.webSessionService.sessionFromVerifiedEmail(
-          (await this.authService.getAuthenticatedUser(`Bearer ${tokens.token}`))
+          (await this.authService.verifyAccessToken(`Bearer ${tokens.token}`))
             .email,
         )
         setAuthCookies(response, request, {
@@ -139,7 +139,9 @@ export class AuthController {
         })
         return {}
       } catch (error) {
-        clearAuthCookies(response, request)
+        if (error instanceof UnauthorizedException) {
+          clearAuthCookies(response, request)
+        }
         throw error
       }
     }

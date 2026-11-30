@@ -20,28 +20,17 @@ export class WebSessionService {
   ): Promise<{ tokens: LoginResponseDto; user: WebSessionDto }> {
     const email = emailInput.trim().toLowerCase()
     const tokens = await this.authService.login(email, password)
-    const profile = allowedProfiles[email]
-
-    if (profile === undefined) {
-      await this.revoke(tokens.refreshToken)
-      throw this.invalidCredentials()
-    }
 
     try {
-      await this.authService.getAuthenticatedUser(`Bearer ${tokens.accessToken}`)
+      const verified = await this.authService.verifyAccessToken(
+        `Bearer ${tokens.accessToken}`,
+      )
+      const user = this.sessionFromVerifiedEmail(verified.email)
+      return { tokens, user }
     } catch (error) {
       await this.revoke(tokens.refreshToken)
       throw error
     }
-
-    return {
-      tokens,
-      user: { email, profile },
-    }
-  }
-
-  profileForEmail(email: string): WebProfile | undefined {
-    return allowedProfiles[email.trim().toLowerCase()]
   }
 
   sessionFromVerifiedEmail(email: string): WebSessionDto {
@@ -55,35 +44,6 @@ export class WebSessionService {
 
   serializeIdentity(email: string, profile: WebProfile): string {
     return JSON.stringify({ email, profile })
-  }
-
-  parseIdentity(value: string | undefined): {
-    email: string
-    profile: WebProfile
-  } | undefined {
-    if (value === undefined) return undefined
-    try {
-      const parsed: unknown = JSON.parse(value)
-      if (
-        typeof parsed !== 'object' ||
-        parsed === null ||
-        !('email' in parsed) ||
-        !('profile' in parsed)
-      ) {
-        return undefined
-      }
-      const email = parsed.email
-      const profile = parsed.profile
-      if (
-        typeof email !== 'string' ||
-        (profile !== 'admin' && profile !== 'student')
-      ) {
-        return undefined
-      }
-      return { email, profile }
-    } catch {
-      return undefined
-    }
   }
 
   async revoke(refreshToken: string | undefined): Promise<void> {

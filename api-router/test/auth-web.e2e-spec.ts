@@ -273,6 +273,20 @@ describe('Web authentication cookies (e2e)', () => {
       })
   })
 
+  function webIdentityCookie(
+    setCookie: string | string[] | undefined,
+  ): { email: string; profile: string } {
+    const header = Array.isArray(setCookie)
+      ? setCookie.join(';')
+      : String(setCookie ?? '')
+    const match = header.match(/atempo_identity=([^;,]+)/)
+    expect(match).toBeDefined()
+    return JSON.parse(decodeURIComponent(String(match?.[1]))) as {
+      email: string
+      profile: string
+    }
+  }
+
   it('POST /auth/refresh rewrites atempo_identity from the renewed access token', async () => {
     mockSuccessfulLogin('auth0|student-user', 'ada.lopez@clase.test')
     const renewedAccessToken = createAccessToken(
@@ -300,7 +314,7 @@ describe('Web authentication cookies (e2e)', () => {
     )
     mockJwks()
 
-    const refresh = await agent
+    const refresh = await request(app.getHttpServer())
       .post('/auth/refresh')
       .set('Origin', 'http://localhost:5191')
       .set(
@@ -309,11 +323,43 @@ describe('Web authentication cookies (e2e)', () => {
       )
       .send({})
       .expect(200)
-    const setCookie = decodeURIComponent(String(refresh.headers['set-cookie']))
-    expect(setCookie).toContain('ada.lopez@clase.test')
-    expect(setCookie).not.toContain('profesor@atempo.test')
+    expect(webIdentityCookie(refresh.headers['set-cookie'])).toEqual({
+      email: 'ada.lopez@clase.test',
+      profile: 'student',
+    })
+  })
 
-    await agent.get('/auth/me').expect(200).expect({
+  it('POST /auth/refresh web succeeds when postgres health is unavailable', async () => {
+    mockSuccessfulLogin('auth0|student-user', 'ada.lopez@clase.test')
+    const renewedAccessToken = createAccessToken(
+      tokenClaims('auth0|student-user', 'ada.lopez@clase.test'),
+    )
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/health')) {
+        return auth0Response({ status: 'down' }, 503)
+      }
+      if (url.endsWith('/oauth/token')) {
+        return auth0Response({
+          access_token: renewedAccessToken,
+          refresh_token: 'rotated-refresh-token',
+          expires_in: 300,
+        })
+      }
+      if (url.includes('/.well-known/jwks.json')) {
+        return auth0Response({ keys: [signingKey] })
+      }
+      throw new Error(`Unexpected fetch: ${url}`)
+    })
+
+    const refresh = await request(app.getHttpServer())
+      .post('/auth/refresh')
+      .set('Origin', 'http://localhost:5191')
+      .set('Cookie', 'atempo_refresh=private-refresh-token')
+      .send({})
+      .expect(200)
+    expect(String(refresh.headers['set-cookie'])).toMatch(/atempo_access=/)
+    expect(webIdentityCookie(refresh.headers['set-cookie'])).toEqual({
       email: 'ada.lopez@clase.test',
       profile: 'student',
     })
