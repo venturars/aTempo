@@ -38,18 +38,22 @@ export function PersonForm({
   )
   const [teaches, setTeaches] = useState(person?.roles.includes('teacher') ?? false)
   const [error, setError] = useState('')
+  const [isSaving, setIsSaving] = useState(false)
 
   function change(field: keyof PersonFields, value: string): void {
     setFields((current) => ({ ...current, [field]: value }))
   }
 
-  function onSubmit(event: FormEvent<HTMLFormElement>): void {
+  async function onSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
+    if (isSaving) return
+    setIsSaving(true)
     const result = isAdmin
-      ? updateAdmin({ ...fields, teaches })
+      ? await updateAdmin({ ...fields, teaches })
       : person
-        ? updatePerson(person.id, { ...fields, role })
-        : invitePerson({ ...fields, role })
+        ? await updatePerson(person.id, { ...fields, role })
+        : await invitePerson({ ...fields, role })
+    setIsSaving(false)
     if (!result.ok) {
       setError(result.error)
       return
@@ -60,7 +64,7 @@ export function PersonForm({
   return (
     <form
       noValidate
-      onSubmit={onSubmit}
+      onSubmit={(event) => void onSubmit(event)}
       className="flex max-w-2xl flex-col gap-5"
       aria-label={person ? 'Editar persona' : 'Invitar persona'}
     >
@@ -141,8 +145,8 @@ export function PersonForm({
       )}
       <FormError message={error} />
       <div className="flex flex-wrap gap-3">
-        <button className="btn btn-primary" type="submit">
-          {person ? 'Guardar cambios' : 'Preparar invitación'}
+        <button className="btn btn-primary" type="submit" disabled={isSaving}>
+          {isSaving ? 'Guardando…' : person ? 'Guardar cambios' : 'Preparar invitación'}
         </button>
         <button className="btn btn-ghost" type="button" onClick={onCancel}>
           Cancelar

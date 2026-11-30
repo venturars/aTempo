@@ -1,4 +1,14 @@
 import { create } from 'zustand'
+import {
+  httpAdminApi,
+  type AdminApi,
+  type ApiOrganization,
+  type ApiPerson,
+  type ApiPersonFields,
+  type ApiResult
+} from './adminApi'
+
+type ApiFailure = Extract<ApiResult<unknown>, { ok: false }>
 
 // Los campos siguen la tabla person de postgres/init/01_schema.sql. name es el nombre completo para las tablas.
 export type Person = {
@@ -84,123 +94,80 @@ export type AdminData = {
   currentPersonId: string | null
 }
 
+// idle: no se ha pedido nada. without-organization: la cuenta no administra ninguna organización.
+// signed-out: la API respondió 401 y AdminLayout cierra la sesión web.
+export type LoadState =
+  | 'idle'
+  | 'loading'
+  | 'ready'
+  | 'without-organization'
+  | 'unavailable'
+  | 'signed-out'
+
 export type AdminStore = AdminData & {
-  enterDemo: () => MutationResult<Person>
-  exitDemo: () => MutationResult<null>
-  resetDemo: () => MutationResult<null>
-  invitePerson: (input: InvitePersonInput) => MutationResult<Person>
+  loadState: LoadState
+  load: () => Promise<void>
+  clear: () => void
+  invitePerson: (input: InvitePersonInput) => Promise<MutationResult<Person>>
   createCourse: (input: CreateCourseInput) => MutationResult<Course>
   createSession: (input: CreateSessionInput) => MutationResult<ClassSession>
   createRecurringSessions: (input: RecurringSessionInput) => MutationResult<RecurringSessionResult>
-  updatePerson: (id: string, input: InvitePersonInput) => MutationResult<Person>
-  updateAdmin: (input: UpdateAdminInput) => MutationResult<Person>
-  deletePerson: (id: string) => MutationResult<null>
+  updatePerson: (id: string, input: InvitePersonInput) => Promise<MutationResult<Person>>
+  updateAdmin: (input: UpdateAdminInput) => Promise<MutationResult<Person>>
+  deletePerson: (id: string) => Promise<MutationResult<null>>
   updateCourse: (id: string, input: CreateCourseInput) => MutationResult<Course>
   deleteCourse: (id: string) => MutationResult<null>
   updateSession: (id: string, input: CreateSessionInput) => MutationResult<ClassSession>
   deleteSession: (id: string) => MutationResult<null>
 }
 
-const organizationId = 'org-neoland'
-const adminId = 'person-admin'
-
-// Each reset gets fresh arrays, including roles and course enrolments.
-function createSeed(): AdminData {
+// Personas y organización llegan de api-router; cursos y sesiones siguen en este store y
+// empiezan vacíos, porque sus profesores y alumnos son personas de la API.
+function emptyData(): AdminData {
   return {
-    organization: { id: organizationId, name: 'Neoland', taxId: 'B87654321' },
+    organization: { id: '', name: '', taxId: '' },
     currentPersonId: null,
-    people: [
-      {
-        id: adminId,
-        organizationId,
-        name: 'Ventura Rodríguez',
-        firstName: 'Ventura',
-        lastName: 'Rodríguez',
-        identificationDocument: '50123456K',
-        email: 'profesor@atempo.test',
-        birthDate: '1990-04-12',
-        phone: '+34 600 111 222',
-        roles: ['admin', 'teacher'],
-        state: 'active'
-      },
-      {
-        id: 'person-teacher',
-        organizationId,
-        name: 'Lucía García',
-        firstName: 'Lucía',
-        lastName: 'García',
-        identificationDocument: '23456789D',
-        email: 'lucia@neoland.example',
-        birthDate: '1988-09-30',
-        phone: '+34 600 333 444',
-        roles: ['teacher'],
-        state: 'active'
-      },
-      {
-        id: 'person-student-ana',
-        organizationId,
-        name: 'Ana López',
-        firstName: 'Ana',
-        lastName: 'López',
-        identificationDocument: '34567890V',
-        email: 'ana@neoland.example',
-        birthDate: '2001-02-15',
-        phone: '',
-        roles: ['student'],
-        state: 'active'
-      },
-      {
-        id: 'person-student-luis',
-        organizationId,
-        name: 'Luis Martín',
-        firstName: 'Luis',
-        lastName: 'Martín',
-        identificationDocument: '45678901G',
-        email: 'luis@neoland.example',
-        birthDate: '1999-11-03',
-        phone: '',
-        roles: ['student'],
-        state: 'active'
-      }
-    ],
-    courses: [
-      {
-        id: 'course-web',
-        organizationId,
-        name: 'AI Engineering',
-        teacherId: adminId,
-        studentIds: ['person-student-ana', 'person-student-luis']
-      },
-      {
-        id: 'course-design',
-        organizationId,
-        name: 'Diseño UX/UI',
-        teacherId: 'person-teacher',
-        studentIds: ['person-student-ana']
-      }
-    ],
-    sessions: [
-      {
-        id: 'session-web',
-        organizationId,
-        courseId: 'course-web',
-        date: '2026-11-19',
-        startsAt: '09:00',
-        endsAt: '11:00',
-        room: 'Aula 1',
-        state: 'scheduled'
-      },
-      {
-        id: 'session-design',
-        organizationId,
-        courseId: 'course-design',
-        date: '2026-11-20',
-        startsAt: '10:00',
-        endsAt: '12:00',
-        room: 'Aula 2',
-        state: 'scheduled'
-      }
-    ]
+    people: [],
+    courses: [],
+    sessions: []
+  }
+}
+
+// Las pruebas cambian la API por una falsa; la app usa siempre la de HTTP.
+let api: AdminApi = httpAdminApi
+
+export function setAdminApi(next: AdminApi): void {
+  api = next
+}
+
+export function toPerson(person: ApiPerson): Person {
+  return {
+    id: person.id,
+    organizationId: person.organization_id,
+    name: `${person.first_name} ${person.last_name}`,
+    firstName: person.first_name,
+    lastName: person.last_name,
+    identificationDocument: person.identification_document,
+    email: person.email,
+    birthDate: person.birth_date ?? '',
+    phone: person.phone ?? '',
+    roles: person.roles.map((role) => (role === 'organization_admin' ? 'admin' : role)),
+    state: person.invitation_status === 'pending' ? 'invited' : 'active'
+  }
+}
+
+function toOrganization(organization: ApiOrganization): AdminData['organization'] {
+  return { id: organization.id, name: organization.name, taxId: organization.tax_id }
+}
+
+function toApiFields(person: PersonData): ApiPersonFields {
+  return {
+    first_name: person.firstName,
+    last_name: person.lastName,
+    identification_document: person.identificationDocument,
+    email: person.email,
+    birth_date: person.birthDate === '' ? null : person.birthDate,
+    phone: person.phone === '' ? null : person.phone
   }
 }
 
@@ -431,65 +398,76 @@ export function previewRecurringSessions(
 }
 
 export const useAdminStore = create<AdminStore>((set, get) => {
-  const seed = createSeed()
-  let counters = {
-    person: seed.people.length,
-    course: seed.courses.length,
-    session: seed.sessions.length
-  }
+  let counters = { course: 0, session: 0 }
   function nextId(prefix: keyof typeof counters, entries: { id: string }[]): string {
     let number = counters[prefix] + 1
     while (entries.some((entry) => entry.id === `${prefix}-${number}`)) number += 1
     counters[prefix] = number
     return `${prefix}-${number}`
   }
+  // Un 401 deja la administración vacía y AdminLayout vuelve al login.
+  function failed<T>(result: ApiFailure): MutationResult<T> {
+    if (result.unauthenticated) set({ ...emptyData(), loadState: 'signed-out' })
+    return { ok: false, error: result.error }
+  }
+
+  function loadFailed(result: ApiFailure): void {
+    if (result.unauthenticated) set({ ...emptyData(), loadState: 'signed-out' })
+    else set({ ...emptyData(), loadState: 'unavailable' })
+  }
+
+  function replacePerson(person: Person): void {
+    set({ people: get().people.map((entry) => (entry.id === person.id ? person : entry)) })
+  }
+
   return {
-    ...seed,
-    enterDemo: () => {
-      const state = get()
-      const person = state.people.find((entry) => entry.id === adminId)
-      if (
-        !person ||
-        person.organizationId !== state.organization.id ||
-        person.state !== 'active' ||
-        !person.roles.includes('admin')
-      )
-        return { ok: false, error: 'No se encuentra la cuenta administradora de la demo.' }
-      set({ currentPersonId: person.id })
-      return { ok: true, value: person }
-    },
-    exitDemo: () => {
-      set({ currentPersonId: null })
-      return { ok: true, value: null }
-    },
-    resetDemo: () => {
-      const fresh = createSeed()
-      counters = {
-        person: fresh.people.length,
-        course: fresh.courses.length,
-        session: fresh.sessions.length
+    ...emptyData(),
+    loadState: 'idle',
+    load: async () => {
+      set({ loadState: 'loading' })
+      const session = await api.readSessionPerson()
+      if (!session.ok) return loadFailed(session)
+      const person = session.value
+      if (person === null || !person.roles.includes('organization_admin')) {
+        set({ ...emptyData(), loadState: 'without-organization' })
+        return
       }
-      set(fresh)
-      return { ok: true, value: null }
+      const [organization, people] = await Promise.all([
+        api.getOrganization(person.organization_id),
+        api.listPeople(person.organization_id)
+      ])
+      if (!organization.ok) return loadFailed(organization)
+      if (!people.ok) return loadFailed(people)
+      counters = { course: 0, session: 0 }
+      set({
+        ...emptyData(),
+        organization: toOrganization(organization.value),
+        people: people.value.map(toPerson),
+        currentPersonId: person.id,
+        loadState: 'ready'
+      })
     },
-    invitePerson: (input) => {
+    clear: () => {
+      counters = { course: 0, session: 0 }
+      set({ ...emptyData(), loadState: 'idle' })
+    },
+    invitePerson: async (input) => {
       const state = get()
       const error = adminError(state)
       if (error) return { ok: false, error }
       if (!isRole(input.role)) return { ok: false, error: 'Selecciona el rol profesor o alumno.' }
       const result = validatePerson(state, input)
       if (!result.ok) return result
-      const person: Person = {
-        id: nextId('person', state.people),
-        organizationId: state.organization.id,
-        ...result.value,
-        roles: [input.role],
-        state: 'invited'
-      }
-      set({ people: [...state.people, person] })
+      const saved = await api.invitePerson(state.organization.id, {
+        ...toApiFields(result.value),
+        role: input.role
+      })
+      if (!saved.ok) return failed(saved)
+      const person = toPerson(saved.value)
+      set({ people: [...get().people, person] })
       return { ok: true, value: person }
     },
-    updatePerson: (id, input) => {
+    updatePerson: async (id, input) => {
       const state = get()
       const error = adminError(state)
       if (error) return { ok: false, error }
@@ -509,7 +487,6 @@ export const useAdminStore = create<AdminStore>((set, get) => {
       if (!isRole(input.role)) return { ok: false, error: 'Selecciona el rol profesor o alumno.' }
       const result = validatePerson(state, input, id)
       if (!result.ok) return result
-      const roles: Person['roles'] = [input.role]
       if (input.role !== 'teacher' && state.courses.some((course) => course.teacherId === id))
         return {
           ok: false,
@@ -523,13 +500,16 @@ export const useAdminStore = create<AdminStore>((set, get) => {
           ok: false,
           error: 'Retira sus matrículas antes de cambiar su rol.'
         }
-      const person: Person = { ...existing, ...result.value, roles }
-      set({
-        people: state.people.map((entry) => (entry.id === id ? person : entry))
+      const saved = await api.patchPerson(id, {
+        ...toApiFields(result.value),
+        roles: [input.role]
       })
+      if (!saved.ok) return failed(saved)
+      const person = toPerson(saved.value)
+      replacePerson(person)
       return { ok: true, value: person }
     },
-    updateAdmin: (input) => {
+    updateAdmin: async (input) => {
       const state = get()
       const error = adminError(state)
       if (error) return { ok: false, error }
@@ -549,14 +529,16 @@ export const useAdminStore = create<AdminStore>((set, get) => {
           ok: false,
           error: 'Reasigna tus cursos antes de dejar de ser profesor.'
         }
-      const roles: Person['roles'] = input.teaches ? ['admin', 'teacher'] : ['admin']
-      const person: Person = { ...existing, ...result.value, roles }
-      set({
-        people: state.people.map((entry) => (entry.id === existing.id ? person : entry))
+      const saved = await api.patchPerson(existing.id, {
+        ...toApiFields(result.value),
+        roles: input.teaches ? ['organization_admin', 'teacher'] : ['organization_admin']
       })
+      if (!saved.ok) return failed(saved)
+      const person = toPerson(saved.value)
+      replacePerson(person)
       return { ok: true, value: person }
     },
-    deletePerson: (id) => {
+    deletePerson: async (id) => {
       const state = get()
       const error = adminError(state)
       if (error) return { ok: false, error }
@@ -575,10 +557,13 @@ export const useAdminStore = create<AdminStore>((set, get) => {
         )
       )
         return { ok: false, error: 'La persona tiene matrículas fuera de esta organización.' }
+      const deleted = await api.deletePerson(id)
+      if (!deleted.ok) return failed(deleted)
+      const current = get()
       set({
-        people: state.people.filter((entry) => entry.id !== id),
-        courses: state.courses.map((course) =>
-          course.organizationId === state.organization.id && course.studentIds.includes(id)
+        people: current.people.filter((entry) => entry.id !== id),
+        courses: current.courses.map((course) =>
+          course.organizationId === current.organization.id && course.studentIds.includes(id)
             ? { ...course, studentIds: course.studentIds.filter((studentId) => studentId !== id) }
             : course
         )

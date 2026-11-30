@@ -1,8 +1,12 @@
+import type { ApiPerson } from '../admin/adminApi'
+
 export type WebProfile = 'admin' | 'student'
 
 export type WebSession = {
   email: string
   profile: WebProfile
+  // La persona de api-router con ese correo; null si todavía no tiene organización.
+  person: ApiPerson | null
 }
 
 const loginErrorText = 'El correo o la contraseña no son correctos. Revísalos y prueba otra vez.'

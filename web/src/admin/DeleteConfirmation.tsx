@@ -11,7 +11,7 @@ export function DeleteConfirmation({
 }: {
   title: string
   description: string
-  onConfirm: () => MutationResult<null>
+  onConfirm: () => MutationResult<null> | Promise<MutationResult<null>>
   onCancel: () => void
   onDeleted: () => void
 }): React.JSX.Element {
@@ -19,6 +19,7 @@ export function DeleteConfirmation({
   const headingId = useId()
   const descriptionId = useId()
   const [error, setError] = useState('')
+  const [isDeleting, setIsDeleting] = useState(false)
 
   useEffect(() => {
     const element = dialog.current
@@ -26,8 +27,11 @@ export function DeleteConfirmation({
     return () => element?.close()
   }, [])
 
-  function confirm(): void {
-    const result = onConfirm()
+  async function confirm(): Promise<void> {
+    if (isDeleting) return
+    setIsDeleting(true)
+    const result = await onConfirm()
+    setIsDeleting(false)
     if (!result.ok) {
       setError(result.error)
       return
@@ -56,8 +60,13 @@ export function DeleteConfirmation({
           <button autoFocus type="button" className="btn" onClick={onCancel}>
             Cancelar
           </button>
-          <button type="button" className="btn btn-error" onClick={confirm}>
-            Eliminar
+          <button
+            type="button"
+            className="btn btn-error"
+            disabled={isDeleting}
+            onClick={() => void confirm()}
+          >
+            {isDeleting ? 'Eliminando…' : 'Eliminar'}
           </button>
         </div>
       </div>

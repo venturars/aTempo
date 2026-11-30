@@ -3,12 +3,14 @@ import { expect, test } from '@playwright/test'
 import {
   useAdminStore,
   previewRecurringSessions,
+  setAdminApi,
   type RecurringSessionInput,
   type CreateCourseInput,
   type CreateSessionInput,
   type InvitePersonInput,
   type MutationResult
 } from '../../web/src/admin/adminStore'
+import { FakeAdminServer, fakeAdminApi, localSeed } from './adminApiFake'
 
 const validCourse: CreateCourseInput = {
   name: 'Nuevo curso',
@@ -47,27 +49,45 @@ function personInput(input: {
   }
 }
 
-function valueOf<T>(result: MutationResult<T>): T {
+async function valueOf<T>(pending: MutationResult<T> | Promise<MutationResult<T>>): Promise<T> {
+  const result = await pending
   expect(result.ok).toBe(true)
   if (!result.ok) throw new Error(result.error)
   return result.value
 }
 
-function expectRejectedWithoutWrite(run: () => MutationResult<unknown>): void {
+async function expectRejectedWithoutWrite(
+  run: () => MutationResult<unknown> | Promise<MutationResult<unknown>>
+): Promise<void> {
   const before = useAdminStore.getState()
-  const result = run()
+  const requestCount = api.requests.length
+  const result = await run()
   expect(result.ok).toBe(false)
   if (!result.ok) expect(result.error.length).toBeGreaterThan(0)
   expect(useAdminStore.getState()).toBe(before)
+  expect(api.requests).toHaveLength(requestCount)
 }
 
-test.beforeEach(() => {
-  useAdminStore.getState().resetDemo()
-  useAdminStore.getState().enterDemo()
-})
+let api: FakeAdminServer
 
-test('invites people, assigns pending people and creates a coherent scheduled session', () => {
-  const teacher = valueOf(
+function adminData(): Record<string, unknown> {
+  const { organization, people, courses, sessions, currentPersonId } = useAdminStore.getState()
+  return { organization, people, courses, sessions, currentPersonId }
+}
+
+// Personas y organización salen de la API falsa; cursos y sesiones, de la semilla local.
+async function openAdmin(): Promise<void> {
+  api = new FakeAdminServer()
+  setAdminApi(fakeAdminApi(api))
+  useAdminStore.getState().clear()
+  await useAdminStore.getState().load()
+  useAdminStore.setState(localSeed())
+}
+
+test.beforeEach(openAdmin)
+
+test('invites people, assigns pending people and creates a coherent scheduled session', async () => {
+  const teacher = await valueOf(
     useAdminStore.getState().invitePerson(
       personInput({
         name: '  Elena Docente  ',
@@ -76,7 +96,7 @@ test('invites people, assigns pending people and creates a coherent scheduled se
       })
     )
   )
-  const student = valueOf(
+  const student = await valueOf(
     useAdminStore.getState().invitePerson(
       personInput({
         name: 'Bruno Alumno',
@@ -92,14 +112,14 @@ test('invites people, assigns pending people and creates a coherent scheduled se
     roles: ['teacher']
   })
   expect(student).toMatchObject({ state: 'invited', roles: ['student'] })
-  const course = valueOf(
+  const course = await valueOf(
     useAdminStore.getState().createCourse({
       name: '  Curso nuevo  ',
       teacherId: teacher.id,
       studentIds: [student.id]
     })
   )
-  const session = valueOf(
+  const session = await valueOf(
     useAdminStore.getState().createSession({ ...validSession, courseId: course.id })
   )
   expect(course).toMatchObject({
@@ -121,19 +141,19 @@ test('invites people, assigns pending people and creates a coherent scheduled se
   expect(JSON.stringify(useAdminStore.getState())).not.toContain('password')
 })
 
-test('the admin is also an eligible teacher and IDs remain independent of names', () => {
+test('the admin is also an eligible teacher and IDs remain independent of names', async () => {
   const admin = useAdminStore.getState().people.find((person) => person.id === 'person-admin')!
   expect(admin.roles).toEqual(['admin', 'teacher'])
-  const first = valueOf(
+  const first = await valueOf(
     useAdminStore.getState().createCourse({ ...validCourse, teacherId: admin.id })
   )
-  const second = valueOf(
+  const second = await valueOf(
     useAdminStore.getState().createCourse({ ...validCourse, teacherId: admin.id })
   )
   expect(first.id).not.toBe(second.id)
   expect(first.teacherId).toBe(admin.id)
   const students = ['person-student-ana']
-  const copied = valueOf(
+  const copied = await valueOf(
     useAdminStore.getState().createCourse({ ...validCourse, studentIds: students })
   )
   students.push('person-student-luis')
@@ -146,8 +166,10 @@ for (const input of [
   { name: 'Ana', email: ' ANA@NEOLAND.EXAMPLE ', role: 'student' },
   { name: 'Otro admin', email: 'otro@clase.test', role: 'admin' }
 ]) {
-  test(`rejects invalid invitation ${JSON.stringify(input)} without writes`, () => {
-    expectRejectedWithoutWrite(() => useAdminStore.getState().invitePerson(personInput(input)))
+  test(`rejects invalid invitation ${JSON.stringify(input)} without writes`, async () => {
+    await expectRejectedWithoutWrite(() =>
+      useAdminStore.getState().invitePerson(personInput(input))
+    )
   })
 }
 
@@ -159,8 +181,8 @@ for (const input of [
   { ...validCourse, studentIds: ['person-teacher'] },
   { ...validCourse, studentIds: ['person-student-ana', 'person-student-ana'] }
 ]) {
-  test(`rejects invalid course ${JSON.stringify(input)} without writes`, () => {
-    expectRejectedWithoutWrite(() => useAdminStore.getState().createCourse(input))
+  test(`rejects invalid course ${JSON.stringify(input)} without writes`, async () => {
+    await expectRejectedWithoutWrite(() => useAdminStore.getState().createCourse(input))
   })
 }
 
@@ -178,36 +200,36 @@ for (const patch of [
   { endsAt: '08:59' },
   { room: ' ' }
 ]) {
-  test(`rejects invalid session ${JSON.stringify(patch)} without writes`, () => {
-    expectRejectedWithoutWrite(() =>
+  test(`rejects invalid session ${JSON.stringify(patch)} without writes`, async () => {
+    await expectRejectedWithoutWrite(() =>
       useAdminStore.getState().createSession({ ...validSession, ...patch })
     )
   })
 }
 
-test('accepts an actual leap day', () => {
-  const session = valueOf(
+test('accepts an actual leap day', async () => {
+  const session = await valueOf(
     useAdminStore.getState().createSession({ ...validSession, date: '2028-02-29' })
   )
   expect(session.date).toBe('2028-02-29')
 })
 
 for (const currentPersonId of [null, 'missing', 'person-student-ana', 'person-teacher']) {
-  test(`guards all management actions for identity ${currentPersonId}`, () => {
+  test(`guards all management actions for identity ${currentPersonId}`, async () => {
     useAdminStore.setState({ currentPersonId })
-    expectRejectedWithoutWrite(() =>
+    await expectRejectedWithoutWrite(() =>
       useAdminStore
         .getState()
         .invitePerson(
           personInput({ name: 'Persona', email: 'persona@clase.test', role: 'student' })
         )
     )
-    expectRejectedWithoutWrite(() => useAdminStore.getState().createCourse(validCourse))
-    expectRejectedWithoutWrite(() => useAdminStore.getState().createSession(validSession))
+    await expectRejectedWithoutWrite(() => useAdminStore.getState().createCourse(validCourse))
+    await expectRejectedWithoutWrite(() => useAdminStore.getState().createSession(validSession))
   })
 }
 
-test('rejects people, courses and admin identities from another organisation', () => {
+test('rejects people, courses and admin identities from another organisation', async () => {
   const state = useAdminStore.getState()
   const foreignTeacher = {
     ...state.people.find((person) => person.id === 'person-teacher')!,
@@ -224,13 +246,13 @@ test('rejects people, courses and admin identities from another organisation', (
     people: [...state.people, foreignTeacher, foreignStudent],
     courses: [...state.courses, foreignCourse]
   })
-  expectRejectedWithoutWrite(() =>
+  await expectRejectedWithoutWrite(() =>
     useAdminStore.getState().createCourse({ ...validCourse, teacherId: foreignTeacher.id })
   )
-  expectRejectedWithoutWrite(() =>
+  await expectRejectedWithoutWrite(() =>
     useAdminStore.getState().createCourse({ ...validCourse, studentIds: [foreignStudent.id] })
   )
-  expectRejectedWithoutWrite(() =>
+  await expectRejectedWithoutWrite(() =>
     useAdminStore.getState().createSession({ ...validSession, courseId: foreignCourse.id })
   )
   useAdminStore.setState({
@@ -240,37 +262,89 @@ test('rejects people, courses and admin identities from another organisation', (
         person.id === 'person-admin' ? { ...person, organizationId: 'other' } : person
       )
   })
-  expectRejectedWithoutWrite(() => useAdminStore.getState().createCourse(validCourse))
-  expectRejectedWithoutWrite(() => useAdminStore.getState().enterDemo())
+  await expectRejectedWithoutWrite(() => useAdminStore.getState().createCourse(validCourse))
 })
 
-test('logout preserves data; reset restores fresh seed and closes the demo', () => {
-  valueOf(
+test('clear empties the store and load reads the saved people again', async () => {
+  await valueOf(
     useAdminStore
       .getState()
       .invitePerson(personInput({ name: 'Nueva', email: 'nueva@clase.test', role: 'student' }))
   )
-  const people = useAdminStore.getState().people
-  useAdminStore.getState().exitDemo()
-  expect(useAdminStore.getState().currentPersonId).toBeNull()
-  expect(useAdminStore.getState().people).toBe(people)
-  useAdminStore.getState().enterDemo()
-  expect(useAdminStore.getState().people).toBe(people)
-  useAdminStore.getState().resetDemo()
-  expect(useAdminStore.getState().currentPersonId).toBeNull()
-  expect(useAdminStore.getState().people).toHaveLength(4)
-  expect(useAdminStore.getState().courses).toHaveLength(2)
-  expect(useAdminStore.getState().sessions).toHaveLength(2)
-  expect(useAdminStore.getState().people).not.toBe(people)
+  useAdminStore.getState().clear()
+  expect(useAdminStore.getState()).toMatchObject({
+    loadState: 'idle',
+    currentPersonId: null,
+    people: [],
+    courses: [],
+    sessions: []
+  })
+  await useAdminStore.getState().load()
+  expect(useAdminStore.getState().loadState).toBe('ready')
+  expect(useAdminStore.getState().currentPersonId).toBe('person-admin')
+  expect(useAdminStore.getState().people).toHaveLength(5)
+  expect(useAdminStore.getState().courses).toEqual([])
 })
 
-test('edits people in place with every person field normalized', () => {
-  const invited = valueOf(
+test('maps API people to the web model', async () => {
+  const ana = useAdminStore.getState().people.find((person) => person.id === 'person-student-ana')
+  expect(ana).toEqual({
+    id: 'person-student-ana',
+    organizationId: 'org-neoland',
+    name: 'Ana López',
+    firstName: 'Ana',
+    lastName: 'López',
+    identificationDocument: '34567890V',
+    email: 'ana@neoland.example',
+    birthDate: '2001-02-15',
+    phone: '',
+    roles: ['student'],
+    state: 'active'
+  })
+  const admin = useAdminStore.getState().people.find((person) => person.id === 'person-admin')
+  expect(admin?.roles).toEqual(['admin', 'teacher'])
+})
+
+test('a session without an organization admin loads nothing', async () => {
+  setAdminApi(fakeAdminApi(api, 'nadie@atempo.test'))
+  await useAdminStore.getState().load()
+  expect(useAdminStore.getState()).toMatchObject({ loadState: 'without-organization', people: [] })
+  setAdminApi(fakeAdminApi(api, 'lucia@neoland.example'))
+  await useAdminStore.getState().load()
+  expect(useAdminStore.getState().loadState).toBe('without-organization')
+})
+
+test('an unavailable API leaves the store empty and a 401 signs out', async () => {
+  api.nextFailure = { status: 503, message: 'POSTGRES_API_UNAVAILABLE' }
+  await useAdminStore.getState().load()
+  expect(useAdminStore.getState()).toMatchObject({ loadState: 'unavailable', people: [] })
+  await useAdminStore.getState().load()
+  expect(useAdminStore.getState().loadState).toBe('ready')
+  api.nextFailure = { status: 401, message: 'La sesión no es válida o ha caducado.' }
+  const result = await useAdminStore
+    .getState()
+    .invitePerson(personInput({ name: 'Nueva', email: 'nueva@clase.test', role: 'student' }))
+  expect(result.ok).toBe(false)
+  expect(useAdminStore.getState()).toMatchObject({ loadState: 'signed-out', people: [] })
+})
+
+test('an API rejection keeps the store unchanged', async () => {
+  const before = useAdminStore.getState()
+  api.nextFailure = { status: 409, message: 'Ya existe una persona con ese documento.' }
+  const result = await useAdminStore
+    .getState()
+    .invitePerson(personInput({ name: 'Nueva', email: 'nueva@clase.test', role: 'student' }))
+  expect(result).toEqual({ ok: false, error: 'Ya existe una persona con ese documento.' })
+  expect(useAdminStore.getState()).toBe(before)
+})
+
+test('edits people in place with every person field normalized', async () => {
+  const invited = await valueOf(
     useAdminStore
       .getState()
       .invitePerson(personInput({ name: 'Nueva', email: 'nueva@clase.test', role: 'student' }))
   )
-  const edited = valueOf(
+  const edited = await valueOf(
     useAdminStore.getState().updatePerson(invited.id, {
       firstName: '  Nombre  ',
       lastName: ' Corregido Ruiz ',
@@ -295,8 +369,8 @@ test('edits people in place with every person field normalized', () => {
   expect(useAdminStore.getState().people).toHaveLength(5)
 })
 
-test('there is a single admin: nobody else can become admin and the admin edits only their own account', () => {
-  const teacher = valueOf(
+test('there is a single admin: nobody else can become admin and the admin edits only their own account', async () => {
+  const teacher = await valueOf(
     useAdminStore
       .getState()
       .updatePerson(
@@ -305,7 +379,7 @@ test('there is a single admin: nobody else can become admin and the admin edits 
       )
   )
   expect(teacher.roles).toEqual(['teacher'])
-  expectRejectedWithoutWrite(() =>
+  await expectRejectedWithoutWrite(() =>
     useAdminStore
       .getState()
       .updatePerson(
@@ -316,10 +390,10 @@ test('there is a single admin: nobody else can become admin and the admin edits 
   expect(
     useAdminStore.getState().people.filter((person) => person.roles.includes('admin'))
   ).toHaveLength(1)
-  expectRejectedWithoutWrite(() => useAdminStore.getState().deletePerson('person-admin'))
+  await expectRejectedWithoutWrite(() => useAdminStore.getState().deletePerson('person-admin'))
 })
 
-test('the admin decides whether they also teach, but keeps teaching while they have courses', () => {
+test('the admin decides whether they also teach, but keeps teaching while they have courses', async () => {
   const admin = useAdminStore.getState().people.find((person) => person.id === 'person-admin')!
   const ownData = {
     firstName: admin.firstName,
@@ -329,27 +403,31 @@ test('the admin decides whether they also teach, but keeps teaching while they h
     birthDate: admin.birthDate,
     phone: admin.phone
   }
-  expectRejectedWithoutWrite(() =>
+  await expectRejectedWithoutWrite(() =>
     useAdminStore.getState().updateAdmin({ ...ownData, teaches: false })
   )
   const course = useAdminStore.getState().courses.find((item) => item.id === 'course-web')!
-  valueOf(
+  await valueOf(
     useAdminStore.getState().updateCourse(course.id, {
       name: course.name,
       teacherId: 'person-teacher',
       studentIds: course.studentIds
     })
   )
-  const onlyAdmin = valueOf(useAdminStore.getState().updateAdmin({ ...ownData, teaches: false }))
+  const onlyAdmin = await valueOf(
+    useAdminStore.getState().updateAdmin({ ...ownData, teaches: false })
+  )
   expect(onlyAdmin).toMatchObject({ id: 'person-admin', roles: ['admin'], state: 'active' })
-  expectRejectedWithoutWrite(() =>
+  await expectRejectedWithoutWrite(() =>
     useAdminStore.getState().createCourse({ ...validCourse, teacherId: 'person-admin' })
   )
-  const teaching = valueOf(
+  const teaching = await valueOf(
     useAdminStore.getState().updateAdmin({ ...ownData, firstName: ' Ventura José ', teaches: true })
   )
   expect(teaching).toMatchObject({ name: 'Ventura José Rodríguez', roles: ['admin', 'teacher'] })
-  valueOf(useAdminStore.getState().createCourse({ ...validCourse, teacherId: 'person-admin' }))
+  await valueOf(
+    useAdminStore.getState().createCourse({ ...validCourse, teacherId: 'person-admin' })
+  )
   expect(useAdminStore.getState().currentPersonId).toBe('person-admin')
 })
 
@@ -364,16 +442,16 @@ for (const [field, value] of [
   ['phone', '600-111'],
   ['phone', '12345']
 ] as const) {
-  test(`rejects an invitation with ${field} ${JSON.stringify(value)} without writes`, () => {
+  test(`rejects an invitation with ${field} ${JSON.stringify(value)} without writes`, async () => {
     const input = personInput({ name: 'Persona Nueva', email: 'nueva@clase.test', role: 'student' })
-    expectRejectedWithoutWrite(() =>
+    await expectRejectedWithoutWrite(() =>
       useAdminStore.getState().invitePerson({ ...input, [field]: value })
     )
   })
 }
 
-test('accepts an invitation without birth date or phone', () => {
-  const person = valueOf(
+test('accepts an invitation without birth date or phone', async () => {
+  const person = await valueOf(
     useAdminStore
       .getState()
       .invitePerson(
@@ -383,8 +461,8 @@ test('accepts an invitation without birth date or phone', () => {
   expect(person).toMatchObject({ birthDate: '', phone: '', state: 'invited' })
 })
 
-test('rejects duplicate emails and documents and role changes that would break existing assignments', () => {
-  expectRejectedWithoutWrite(() =>
+test('rejects duplicate emails and documents and role changes that would break existing assignments', async () => {
+  await expectRejectedWithoutWrite(() =>
     useAdminStore.getState().updatePerson(
       'person-student-ana',
       personInput({
@@ -395,7 +473,7 @@ test('rejects duplicate emails and documents and role changes that would break e
       })
     )
   )
-  expectRejectedWithoutWrite(() =>
+  await expectRejectedWithoutWrite(() =>
     useAdminStore.getState().updatePerson(
       'person-student-ana',
       personInput({
@@ -405,7 +483,7 @@ test('rejects duplicate emails and documents and role changes that would break e
       })
     )
   )
-  expectRejectedWithoutWrite(() =>
+  await expectRejectedWithoutWrite(() =>
     useAdminStore.getState().updatePerson(
       'person-student-ana',
       personInput({
@@ -415,7 +493,7 @@ test('rejects duplicate emails and documents and role changes that would break e
       })
     )
   )
-  expectRejectedWithoutWrite(() =>
+  await expectRejectedWithoutWrite(() =>
     useAdminStore.getState().updatePerson(
       'person-teacher',
       personInput({
@@ -425,7 +503,7 @@ test('rejects duplicate emails and documents and role changes that would break e
       })
     )
   )
-  expectRejectedWithoutWrite(() =>
+  await expectRejectedWithoutWrite(() =>
     useAdminStore.getState().updatePerson(
       'person-student-ana',
       personInput({
@@ -435,7 +513,7 @@ test('rejects duplicate emails and documents and role changes that would break e
       })
     )
   )
-  expectRejectedWithoutWrite(() =>
+  await expectRejectedWithoutWrite(() =>
     useAdminStore.getState().updatePerson(
       'person-student-ana',
       personInput({
@@ -447,7 +525,7 @@ test('rejects duplicate emails and documents and role changes that would break e
   )
 })
 
-test('deleting a student removes all own enrolments atomically and leaves sessions intact', () => {
+test('deleting a student removes all own enrolments atomically and leaves sessions intact', async () => {
   const before = useAdminStore.getState()
   const foreignCourse = {
     ...before.courses[0],
@@ -459,7 +537,7 @@ test('deleting a student removes all own enrolments atomically and leaves sessio
   let writes = 0
   const unsubscribe = useAdminStore.subscribe(() => writes++)
   try {
-    valueOf(useAdminStore.getState().deletePerson('person-student-ana'))
+    await valueOf(useAdminStore.getState().deletePerson('person-student-ana'))
     expect(writes).toBe(1)
     const after = useAdminStore.getState()
     expect(after.people.some((person) => person.id === 'person-student-ana')).toBe(false)
@@ -475,17 +553,17 @@ test('deleting a student removes all own enrolments atomically and leaves sessio
   }
 })
 
-test('an assigned teacher can only be deleted after reassignment', () => {
-  expectRejectedWithoutWrite(() => useAdminStore.getState().deletePerson('person-teacher'))
+test('an assigned teacher can only be deleted after reassignment', async () => {
+  await expectRejectedWithoutWrite(() => useAdminStore.getState().deletePerson('person-teacher'))
   const course = useAdminStore.getState().courses.find((item) => item.id === 'course-design')!
-  valueOf(
+  await valueOf(
     useAdminStore.getState().updateCourse(course.id, {
       name: course.name,
       teacherId: 'person-admin',
       studentIds: course.studentIds
     })
   )
-  valueOf(useAdminStore.getState().deletePerson('person-teacher'))
+  await valueOf(useAdminStore.getState().deletePerson('person-teacher'))
   expect(useAdminStore.getState().people.some((person) => person.id === 'person-teacher')).toBe(
     false
   )
@@ -494,9 +572,9 @@ test('an assigned teacher can only be deleted after reassignment', () => {
   )
 })
 
-test('course edits preserve IDs and sessions while changing the teacher and roster', () => {
+test('course edits preserve IDs and sessions while changing the teacher and roster', async () => {
   const before = useAdminStore.getState()
-  const edited = valueOf(
+  const edited = await valueOf(
     useAdminStore.getState().updateCourse('course-web', {
       name: '  Curso actualizado ',
       teacherId: 'person-teacher',
@@ -516,10 +594,12 @@ test('course edits preserve IDs and sessions while changing the teacher and rost
     { ...validCourse, studentIds: ['person-teacher'] },
     { ...validCourse, studentIds: ['person-student-ana', 'person-student-ana'] }
   ])
-    expectRejectedWithoutWrite(() => useAdminStore.getState().updateCourse('course-web', input))
+    await expectRejectedWithoutWrite(() =>
+      useAdminStore.getState().updateCourse('course-web', input)
+    )
 })
 
-test('deleting a course atomically removes only its own sessions and no people', () => {
+test('deleting a course atomically removes only its own sessions and no people', async () => {
   const before = useAdminStore.getState()
   const foreignSession = {
     ...before.sessions[0],
@@ -531,7 +611,7 @@ test('deleting a course atomically removes only its own sessions and no people',
   let writes = 0
   const unsubscribe = useAdminStore.subscribe(() => writes++)
   try {
-    valueOf(useAdminStore.getState().deleteCourse('course-web'))
+    await valueOf(useAdminStore.getState().deleteCourse('course-web'))
     expect(writes).toBe(1)
     const after = useAdminStore.getState()
     expect(after.courses.map((course) => course.id)).toEqual(['course-design'])
@@ -545,9 +625,9 @@ test('deleting a course atomically removes only its own sessions and no people',
   }
 })
 
-test('session edits keep their course and deleting one leaves courses and other sessions intact', () => {
+test('session edits keep their course and deleting one leaves courses and other sessions intact', async () => {
   const before = useAdminStore.getState()
-  const edited = valueOf(
+  const edited = await valueOf(
     useAdminStore.getState().updateSession('session-web', {
       ...validSession,
       date: '2026-12-01',
@@ -570,36 +650,38 @@ test('session edits keep their course and deleting one leaves courses and other 
     { endsAt: '09:00' },
     { room: '' }
   ]) {
-    expectRejectedWithoutWrite(() =>
+    await expectRejectedWithoutWrite(() =>
       useAdminStore.getState().updateSession('session-web', {
         ...validSession,
         ...patch
       })
     )
   }
-  valueOf(useAdminStore.getState().deleteSession('session-web'))
+  await valueOf(useAdminStore.getState().deleteSession('session-web'))
   expect(useAdminStore.getState().sessions.map((session) => session.id)).toEqual(['session-design'])
   expect(useAdminStore.getState().courses).toBe(before.courses)
   expect(useAdminStore.getState().people).toBe(before.people)
 })
 
-test('new IDs never reuse deleted people, courses or sessions in the same run', () => {
+test('new IDs never reuse deleted people, courses or sessions in the same run', async () => {
   const temporal = personInput({ name: 'Temporal', email: 'temp@clase.test', role: 'student' })
-  const person = valueOf(useAdminStore.getState().invitePerson(temporal))
-  valueOf(useAdminStore.getState().deletePerson(person.id))
-  expect(valueOf(useAdminStore.getState().invitePerson(temporal)).id).not.toBe(person.id)
-  const course = valueOf(useAdminStore.getState().createCourse(validCourse))
-  valueOf(useAdminStore.getState().deleteCourse(course.id))
-  expect(valueOf(useAdminStore.getState().createCourse(validCourse)).id).not.toBe(course.id)
-  const session = valueOf(useAdminStore.getState().createSession(validSession))
-  valueOf(useAdminStore.getState().deleteSession(session.id))
-  expect(valueOf(useAdminStore.getState().createSession(validSession)).id).not.toBe(session.id)
+  const person = await valueOf(useAdminStore.getState().invitePerson(temporal))
+  await valueOf(useAdminStore.getState().deletePerson(person.id))
+  expect((await valueOf(useAdminStore.getState().invitePerson(temporal))).id).not.toBe(person.id)
+  const course = await valueOf(useAdminStore.getState().createCourse(validCourse))
+  await valueOf(useAdminStore.getState().deleteCourse(course.id))
+  expect((await valueOf(useAdminStore.getState().createCourse(validCourse))).id).not.toBe(course.id)
+  const session = await valueOf(useAdminStore.getState().createSession(validSession))
+  await valueOf(useAdminStore.getState().deleteSession(session.id))
+  expect((await valueOf(useAdminStore.getState().createSession(validSession))).id).not.toBe(
+    session.id
+  )
 })
 
 for (const currentPersonId of [null, 'missing', 'person-student-ana', 'person-teacher']) {
-  test(`guards all update and delete actions for ${currentPersonId}`, () => {
+  test(`guards all update and delete actions for ${currentPersonId}`, async () => {
     useAdminStore.setState({ currentPersonId })
-    expectRejectedWithoutWrite(() =>
+    await expectRejectedWithoutWrite(() =>
       useAdminStore.getState().updatePerson(
         'person-student-ana',
         personInput({
@@ -609,19 +691,21 @@ for (const currentPersonId of [null, 'missing', 'person-student-ana', 'person-te
         })
       )
     )
-    expectRejectedWithoutWrite(() => useAdminStore.getState().deletePerson('person-student-ana'))
-    expectRejectedWithoutWrite(() =>
+    await expectRejectedWithoutWrite(() =>
+      useAdminStore.getState().deletePerson('person-student-ana')
+    )
+    await expectRejectedWithoutWrite(() =>
       useAdminStore.getState().updateCourse('course-web', validCourse)
     )
-    expectRejectedWithoutWrite(() => useAdminStore.getState().deleteCourse('course-web'))
-    expectRejectedWithoutWrite(() =>
+    await expectRejectedWithoutWrite(() => useAdminStore.getState().deleteCourse('course-web'))
+    await expectRejectedWithoutWrite(() =>
       useAdminStore.getState().updateSession('session-web', validSession)
     )
-    expectRejectedWithoutWrite(() => useAdminStore.getState().deleteSession('session-web'))
+    await expectRejectedWithoutWrite(() => useAdminStore.getState().deleteSession('session-web'))
   })
 }
 
-test('unknown and foreign entity IDs cannot be updated or deleted', () => {
+test('unknown and foreign entity IDs cannot be updated or deleted', async () => {
   const state = useAdminStore.getState()
   useAdminStore.setState({
     people: [...state.people, { ...state.people[2], id: 'foreign', organizationId: 'elsewhere' }],
@@ -635,7 +719,7 @@ test('unknown and foreign entity IDs cannot be updated or deleted', () => {
     ]
   })
   for (const id of ['missing', 'foreign']) {
-    expectRejectedWithoutWrite(() =>
+    await expectRejectedWithoutWrite(() =>
       useAdminStore.getState().updatePerson(
         id,
         personInput({
@@ -645,15 +729,15 @@ test('unknown and foreign entity IDs cannot be updated or deleted', () => {
         })
       )
     )
-    expectRejectedWithoutWrite(() => useAdminStore.getState().deletePerson(id))
-    expectRejectedWithoutWrite(() => useAdminStore.getState().updateCourse(id, validCourse))
-    expectRejectedWithoutWrite(() => useAdminStore.getState().deleteCourse(id))
-    expectRejectedWithoutWrite(() => useAdminStore.getState().updateSession(id, validSession))
-    expectRejectedWithoutWrite(() => useAdminStore.getState().deleteSession(id))
+    await expectRejectedWithoutWrite(() => useAdminStore.getState().deletePerson(id))
+    await expectRejectedWithoutWrite(() => useAdminStore.getState().updateCourse(id, validCourse))
+    await expectRejectedWithoutWrite(() => useAdminStore.getState().deleteCourse(id))
+    await expectRejectedWithoutWrite(() => useAdminStore.getState().updateSession(id, validSession))
+    await expectRejectedWithoutWrite(() => useAdminStore.getState().deleteSession(id))
   }
 })
 
-test('rejects deletion without writes when malformed foreign records reference an owned entity', () => {
+test('rejects deletion without writes when malformed foreign records reference an owned entity', async () => {
   const state = useAdminStore.getState()
   useAdminStore.setState({
     courses: [
@@ -665,8 +749,10 @@ test('rejects deletion without writes when malformed foreign records reference a
       { ...state.sessions[0], id: 'foreign-session', organizationId: 'elsewhere' }
     ]
   })
-  expectRejectedWithoutWrite(() => useAdminStore.getState().deletePerson('person-student-ana'))
-  expectRejectedWithoutWrite(() => useAdminStore.getState().deleteCourse('course-web'))
+  await expectRejectedWithoutWrite(() =>
+    useAdminStore.getState().deletePerson('person-student-ana')
+  )
+  await expectRejectedWithoutWrite(() => useAdminStore.getState().deleteCourse('course-web'))
 })
 
 const weeklyInput: RecurringSessionInput = {
@@ -680,12 +766,12 @@ const weeklyInput: RecurringSessionInput = {
 }
 const weeklyDates = ['2026-11-02', '2026-11-04', '2026-11-09', '2026-11-11']
 
-test('weekly preview is read-only and one atomic batch creates independent occurrences', () => {
+test('weekly preview is read-only and one atomic batch creates independent occurrences', async () => {
   const before = useAdminStore.getState()
   let writes = 0
   const unsubscribe = useAdminStore.subscribe(() => writes++)
   try {
-    expect(valueOf(previewRecurringSessions(before, weeklyInput))).toEqual({
+    expect(await valueOf(previewRecurringSessions(before, weeklyInput))).toEqual({
       dates: weeklyDates,
       newDates: weeklyDates,
       candidateCount: 4,
@@ -693,7 +779,7 @@ test('weekly preview is read-only and one atomic batch creates independent occur
     })
     expect(useAdminStore.getState()).toBe(before)
     expect(writes).toBe(0)
-    const result = valueOf(useAdminStore.getState().createRecurringSessions(weeklyInput))
+    const result = await valueOf(useAdminStore.getState().createRecurringSessions(weeklyInput))
     expect(writes).toBe(1)
     expect(result.sessions.map((session) => session.date)).toEqual(weeklyDates)
     expect(result).toMatchObject({ candidateCount: 4, skippedCount: 0 })
@@ -710,20 +796,20 @@ test('weekly preview is read-only and one atomic batch creates independent occur
     expect(useAdminStore.getState().people).toBe(before.people)
     expect(useAdminStore.getState().courses).toBe(before.courses)
     const [first, second, ...remaining] = result.sessions
-    valueOf(
+    await valueOf(
       useAdminStore.getState().updateSession(first.id, {
         ...validSession,
         date: first.date,
         room: 'Cambio individual'
       })
     )
-    valueOf(useAdminStore.getState().deleteSession(second.id))
+    await valueOf(useAdminStore.getState().deleteSession(second.id))
     expect(useAdminStore.getState().sessions.find((entry) => entry.id === first.id)?.room).toBe(
       'Cambio individual'
     )
     for (const session of remaining) expect(useAdminStore.getState().sessions).toContain(session)
     expect(useAdminStore.getState().sessions).toContain(before.sessions[0])
-    const recreated = valueOf(useAdminStore.getState().createRecurringSessions(weeklyInput))
+    const recreated = await valueOf(useAdminStore.getState().createRecurringSessions(weeklyInput))
     expect(recreated.sessions.map((session) => session.date)).toEqual([second.date])
     expect(recreated.sessions[0].id).not.toBe(second.id)
     expect(useAdminStore.getState().courses).toBe(before.courses)
@@ -732,31 +818,31 @@ test('weekly preview is read-only and one atomic batch creates independent occur
   }
 })
 
-test('save revalidates current duplicates; room does not distinguish them and resubmission never writes', () => {
-  valueOf(previewRecurringSessions(useAdminStore.getState(), weeklyInput))
-  valueOf(
+test('save revalidates current duplicates; room does not distinguish them and resubmission never writes', async () => {
+  await valueOf(previewRecurringSessions(useAdminStore.getState(), weeklyInput))
+  await valueOf(
     useAdminStore
       .getState()
       .createSession({ ...validSession, date: weeklyDates[0], room: 'Otra aula' })
   )
   // Other courses and overlapping, unequal times must remain eligible.
-  valueOf(
+  await valueOf(
     useAdminStore
       .getState()
       .createSession({ ...validSession, courseId: 'course-design', date: weeklyDates[1] })
   )
-  valueOf(
+  await valueOf(
     useAdminStore
       .getState()
       .createSession({ ...validSession, date: weeklyDates[2], startsAt: '10:00', endsAt: '12:00' })
   )
-  const preview = valueOf(previewRecurringSessions(useAdminStore.getState(), weeklyInput))
+  const preview = await valueOf(previewRecurringSessions(useAdminStore.getState(), weeklyInput))
   expect(preview).toMatchObject({
     candidateCount: 4,
     skippedCount: 1,
     newDates: weeklyDates.slice(1)
   })
-  const created = valueOf(useAdminStore.getState().createRecurringSessions(weeklyInput))
+  const created = await valueOf(useAdminStore.getState().createRecurringSessions(weeklyInput))
   expect(created.sessions.map((session) => session.date)).toEqual(weeklyDates.slice(1))
   expect(created).toMatchObject({ candidateCount: 4, skippedCount: 1 })
   const before = useAdminStore.getState()
@@ -764,7 +850,7 @@ test('save revalidates current duplicates; room does not distinguish them and re
   const unsubscribe = useAdminStore.subscribe(() => writes++)
   try {
     expect(
-      valueOf(
+      await valueOf(
         useAdminStore.getState().createRecurringSessions({ ...weeklyInput, room: 'Tercera aula' })
       )
     ).toEqual({ sessions: [], candidateCount: 4, skippedCount: 4 })
@@ -800,24 +886,28 @@ for (const [index, patch] of [
   { room: ' ' },
   { courseId: 'missing' }
 ].entries()) {
-  test(`invalid weekly batch ${index}: ${JSON.stringify(patch)} rejects preview and save without partial writes`, () => {
+  test(`invalid weekly batch ${index}: ${JSON.stringify(patch)} rejects preview and save without partial writes`, async () => {
     const input = { ...weeklyInput, ...patch } as RecurringSessionInput
-    expectRejectedWithoutWrite(() => previewRecurringSessions(useAdminStore.getState(), input))
-    expectRejectedWithoutWrite(() => useAdminStore.getState().createRecurringSessions(input))
+    await expectRejectedWithoutWrite(() =>
+      previewRecurringSessions(useAdminStore.getState(), input)
+    )
+    await expectRejectedWithoutWrite(() => useAdminStore.getState().createRecurringSessions(input))
   })
 }
 
 for (const currentPersonId of [null, 'missing', 'person-student-ana', 'person-teacher']) {
-  test(`weekly save rechecks admin identity ${currentPersonId} after a valid preview`, () => {
-    valueOf(previewRecurringSessions(useAdminStore.getState(), weeklyInput))
+  test(`weekly save rechecks admin identity ${currentPersonId} after a valid preview`, async () => {
+    await valueOf(previewRecurringSessions(useAdminStore.getState(), weeklyInput))
     useAdminStore.setState({ currentPersonId })
-    expectRejectedWithoutWrite(() => useAdminStore.getState().createRecurringSessions(weeklyInput))
+    await expectRejectedWithoutWrite(() =>
+      useAdminStore.getState().createRecurringSessions(weeklyInput)
+    )
   })
 }
 
 for (const context of ['foreign course', 'foreign admin', 'inactive admin', 'deleted course']) {
-  test(`weekly preview and save reject ${context} without writing`, () => {
-    valueOf(previewRecurringSessions(useAdminStore.getState(), weeklyInput))
+  test(`weekly preview and save reject ${context} without writing`, async () => {
+    await valueOf(previewRecurringSessions(useAdminStore.getState(), weeklyInput))
     const state = useAdminStore.getState()
     if (context === 'foreign course')
       useAdminStore.setState({
@@ -825,7 +915,7 @@ for (const context of ['foreign course', 'foreign admin', 'inactive admin', 'del
           course.id === weeklyInput.courseId ? { ...course, organizationId: 'elsewhere' } : course
         )
       })
-    if (context === 'deleted course') valueOf(state.deleteCourse(weeklyInput.courseId))
+    if (context === 'deleted course') await valueOf(state.deleteCourse(weeklyInput.courseId))
     if (context === 'foreign admin' || context === 'inactive admin')
       useAdminStore.setState({
         people: state.people.map((person) =>
@@ -839,31 +929,32 @@ for (const context of ['foreign course', 'foreign admin', 'inactive admin', 'del
             : person
         )
       })
-    expectRejectedWithoutWrite(() =>
+    await expectRejectedWithoutWrite(() =>
       previewRecurringSessions(useAdminStore.getState(), weeklyInput)
     )
-    expectRejectedWithoutWrite(() => useAdminStore.getState().createRecurringSessions(weeklyInput))
+    await expectRejectedWithoutWrite(() =>
+      useAdminStore.getState().createRecurringSessions(weeklyInput)
+    )
   })
 }
 
-test('preview, invalid and duplicate-only batches do not reserve IDs', () => {
-  const expectedFirst = valueOf(useAdminStore.getState().createSession(validSession)).id
-  const expectedNext = valueOf(useAdminStore.getState().createSession(validSession)).id
-  useAdminStore.getState().resetDemo()
-  useAdminStore.getState().enterDemo()
-  valueOf(previewRecurringSessions(useAdminStore.getState(), weeklyInput))
-  expectRejectedWithoutWrite(() =>
+test('preview, invalid and duplicate-only batches do not reserve IDs', async () => {
+  const expectedFirst = (await valueOf(useAdminStore.getState().createSession(validSession))).id
+  const expectedNext = (await valueOf(useAdminStore.getState().createSession(validSession))).id
+  await openAdmin()
+  await valueOf(previewRecurringSessions(useAdminStore.getState(), weeklyInput))
+  await expectRejectedWithoutWrite(() =>
     useAdminStore.getState().createRecurringSessions({ ...weeklyInput, room: '' })
   )
-  const first = valueOf(
+  const first = await valueOf(
     useAdminStore.getState().createSession({ ...validSession, date: weeklyDates[0] })
   )
   expect(first.id).toBe(expectedFirst)
   const onlyExisting = { ...weeklyInput, endDate: weeklyDates[0] }
-  expect(valueOf(useAdminStore.getState().createRecurringSessions(onlyExisting)).sessions).toEqual(
-    []
-  )
-  const next = valueOf(
+  expect(
+    (await valueOf(useAdminStore.getState().createRecurringSessions(onlyExisting))).sessions
+  ).toEqual([])
+  const next = await valueOf(
     useAdminStore.getState().createRecurringSessions({
       ...weeklyInput,
       startDate: weeklyDates[1],
@@ -908,7 +999,7 @@ const calendarCases = [
 ]
 
 for (const zone of ['UTC', 'Europe/Madrid', 'America/New_York', 'Pacific/Kiritimati']) {
-  test(`calendar dates remain inclusive across leap days, year boundaries and DST in ${zone}`, () => {
+  test(`calendar dates remain inclusive across leap days, year boundaries and DST in ${zone}`, async () => {
     // Compile only this TS module inside an isolated Node process, so TZ is set before Date exists.
     const script = `
       const fs = require('node:fs');
@@ -921,9 +1012,15 @@ for (const zone of ['UTC', 'Europe/Madrid', 'America/New_York', 'Pacific/Kiritim
       const mod = new Module(filename);
       mod.filename = filename;
       mod.paths = Module._nodeModulePaths(require('node:path').dirname(filename));
+      // adminStore importa otros módulos TS; se compilan igual al cargarlos.
+      require.extensions['.ts'] = (child, childFilename) => {
+        child._compile(ts.transpileModule(fs.readFileSync(childFilename, 'utf8'), {
+          compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+        }).outputText, childFilename);
+      };
       mod._compile(compiled, filename);
       const { useAdminStore, previewRecurringSessions } = mod.exports;
-      useAdminStore.getState().enterDemo();
+      useAdminStore.setState(JSON.parse(process.argv[5]));
       const input = JSON.parse(process.argv[3]);
       const cases = JSON.parse(process.argv[4]);
       console.log(JSON.stringify(cases.map(({ dates, ...patch }) => {
@@ -940,7 +1037,8 @@ for (const zone of ['UTC', 'Europe/Madrid', 'America/New_York', 'Pacific/Kiritim
         require.resolve('typescript'),
         require.resolve('../../web/src/admin/adminStore'),
         JSON.stringify(weeklyInput),
-        JSON.stringify(calendarCases)
+        JSON.stringify(calendarCases),
+        JSON.stringify(adminData())
       ],
       { env: { ...process.env, TZ: zone }, timeout: 5000, encoding: 'utf8' }
     )
@@ -948,19 +1046,19 @@ for (const zone of ['UTC', 'Europe/Madrid', 'America/New_York', 'Pacific/Kiritim
   })
 }
 
-test('366 candidates are accepted; 367 and huge year ranges reject before deduplication', () => {
+test('366 candidates are accepted; 367 and huge year ranges reject before deduplication', async () => {
   const allDays = {
     ...weeklyInput,
     startDate: '2028-01-01',
     endDate: '2028-12-31',
     weekdays: [0, 1, 2, 3, 4, 5, 6]
   }
-  const preview = valueOf(previewRecurringSessions(useAdminStore.getState(), allDays))
+  const preview = await valueOf(previewRecurringSessions(useAdminStore.getState(), allDays))
   expect(preview.candidateCount).toBe(366)
   expect(preview.dates).toHaveLength(366)
   expect(preview.dates[0]).toBe('2028-01-01')
   expect(preview.dates[365]).toBe('2028-12-31')
-  const created = valueOf(useAdminStore.getState().createRecurringSessions(allDays))
+  const created = await valueOf(useAdminStore.getState().createRecurringSessions(allDays))
   expect(created.sessions).toHaveLength(366)
   expect(new Set(created.sessions.map((session) => session.id)).size).toBe(366)
   for (const range of [
@@ -969,8 +1067,10 @@ test('366 candidates are accepted; 367 and huge year ranges reject before dedupl
     { ...allDays, startDate: '0001-01-01', endDate: '9999-12-31', weekdays: [1] }
   ]) {
     const start = performance.now()
-    expectRejectedWithoutWrite(() => previewRecurringSessions(useAdminStore.getState(), range))
-    expectRejectedWithoutWrite(() => useAdminStore.getState().createRecurringSessions(range))
+    await expectRejectedWithoutWrite(() =>
+      previewRecurringSessions(useAdminStore.getState(), range)
+    )
+    await expectRejectedWithoutWrite(() => useAdminStore.getState().createRecurringSessions(range))
     expect(performance.now() - start).toBeLessThan(1000)
   }
 })
