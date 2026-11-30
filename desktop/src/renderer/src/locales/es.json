@@ -243,7 +243,12 @@
       "date": "Fecha",
       "attendance": "Asistencia",
       "students": "Alumnos",
-      "cancelled": "Cancelada"
+      "cancelled": "Cancelada",
+      "range": "{from}–{to} de {total} sesiones",
+      "pages": "Páginas de sesiones",
+      "previousPage": "Página anterior",
+      "nextPage": "Página siguiente",
+      "page": "Página {page}"
     },
     "student": {
       "attendance": "Asistencia",
