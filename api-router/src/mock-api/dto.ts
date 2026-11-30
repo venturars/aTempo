@@ -77,6 +77,16 @@ export class CheckInCodeDto {
   expiresAt!: string
 }
 
+export class CheckInRequestDto {
+  @ApiProperty({
+    example: '482913',
+    description: 'Las 6 cifras del QR de la clase',
+  })
+  @IsString()
+  @Matches(/^\d{6}$/, { message: 'El código tiene 6 cifras.' })
+  code!: string
+}
+
 export class SessionsQueryDto {
   @ApiProperty({ example: '2026-11-23' })
   @Matches(/^\d{4}-\d{2}-\d{2}$/, {

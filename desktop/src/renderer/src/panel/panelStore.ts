@@ -92,6 +92,7 @@ type PanelState = {
   closeSession: () => Promise<void>
   reopenSession: () => Promise<void>
   refreshCheckInCode: () => Promise<boolean>
+  refreshAttendances: () => Promise<void>
   simulateArrival: () => Promise<void>
   requestMark: (studentId: string, mark: Attendance) => void
   requestTime: (studentId: string, time: string) => void
@@ -406,6 +407,22 @@ export const usePanelStore = create<PanelState>((set, get) => {
       }
       showCodeError(result.error)
       return true
+    },
+    // Con la lista abierta, las llegadas de los alumnos (POST /check-ins desde la web) entran en el
+    // servidor sin que el profesor haga nada: el panel vuelve a leer la lista cada pocos segundos.
+    refreshAttendances: async () => {
+      const session = get().session
+      if (session === null || session.state !== 'open' || get().busy) return
+      try {
+        const records = await getApiClient().listAttendances(session.id)
+        // Mientras se pedía, el profesor pudo cerrar la lista o empezar una corrección.
+        if (get().busy || get().session?.id !== session.id || get().session?.state !== 'open')
+          return
+        set({ records: recordsById(records) })
+        updateDemo()
+      } catch {
+        // Una lectura fallida no avisa: la siguiente lo vuelve a intentar.
+      }
     },
     simulateArrival: async () => {
       const session = get().session

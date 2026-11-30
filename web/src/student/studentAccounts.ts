@@ -1,18 +1,14 @@
 import { create } from 'zustand'
-import type { TextKey } from '../lang/messages'
 import { useSessionStore } from '../session/sessionStore'
 import { storageKeys } from '../storageKeys'
 import {
   exampleStudent,
-  lateMinutes,
   normalizeEmail,
-  todayClass,
   type ClassEntry,
   type StudentAccount
 } from './studentExample'
-import { clockTime, statusForArrival } from './attendanceStatus'
-import { isCodeValidNow, readClassCode } from './classCode'
-import { dateKey, dateKeyFromOldLabel, minutesOfDay } from './studentDate'
+import { clockTime } from './attendanceStatus'
+import { dateKey, dateKeyFromOldLabel } from './studentDate'
 import type { StudentMessage } from './studentMessage'
 
 const accountsKey = storageKeys.accounts
@@ -121,43 +117,10 @@ export function useCurrentStudent(): StudentAccount {
 export type CheckInResult =
   { registered: true; arrival: string } | { registered: false; message: StudentMessage }
 
-// Por qué no vale un código: no es de esta clase, o sí lo es pero ya caducó.
-export type CodeProblem = 'wrong-class' | 'expired'
-
-const codeProblemMessage: Record<CodeProblem, TextKey> = {
-  'wrong-class': 'scan.errors.wrongClass',
-  expired: 'scan.errors.expired'
-}
-
-function isClassDay(now: Date): boolean {
-  return todayClass.weekdays.includes(now.getDay())
-}
-
-function minutesNow(now: Date): number {
-  return now.getHours() * 60 + now.getMinutes()
-}
-
-function classIsOver(now: Date): boolean {
-  return minutesNow(now) >= minutesOfDay(todayClass.end)
-}
-
-// Comprueba lo leído del QR o lo escrito a mano. Devuelve el problema si no vale, o null si vale.
-export function classCodeProblem(payload: string, now: Date): CodeProblem | null {
-  const code = readClassCode(payload, todayClass.id)
-  if (code === null) return 'wrong-class'
-  if (!isCodeValidNow(code, todayClass.id, now)) return 'expired'
-  return null
-}
-
-// Apunta la entrada de hoy con la hora `at`. Quien ya entró hoy no se apunta dos veces.
-export function registerArrival(at: Date): CheckInResult {
-  if (!isClassDay(at))
-    return {
-      registered: false,
-      message: { key: 'checkIn.errors.noClassToday' }
-    }
-  if (classIsOver(at)) return { registered: false, message: { key: 'checkIn.errors.classOver' } }
-
+// Apunta en el historial la llegada que ya aceptó el servidor (POST /check-ins), con su hora y
+// su estado: el servidor comprueba el código, la sesión abierta y la matrícula, y decide si es
+// presente o tarde. Quien ya entró hoy no se apunta dos veces.
+export function recordConfirmedArrival(at: Date, status: 'present' | 'late'): CheckInResult {
   // Sin sesión no se apunta nada: la entrada siempre es de quien ha entrado.
   const email = useSessionStore.getState().email
   const signInFirst: CheckInResult = {
@@ -183,16 +146,10 @@ export function registerArrival(at: Date): CheckInResult {
   }
 
   const arrival = clockTime(at)
-  const status = statusForArrival(arrival, todayClass.start, lateMinutes)
-  useStudentAccountsStore.getState().recordEntry(email, { date: today, arrival, status })
+  useStudentAccountsStore.getState().recordEntry(email, {
+    date: today,
+    arrival,
+    status: status === 'late' ? 'tarde' : 'presente'
+  })
   return { registered: true, arrival }
-}
-
-// El QR leído con la cámara o el código escrito en la pantalla de escanear.
-export function registerReading(payload: string, now = new Date()): CheckInResult {
-  const problem = classCodeProblem(payload, now)
-  if (problem !== null) {
-    return { registered: false, message: { key: codeProblemMessage[problem] } }
-  }
-  return registerArrival(now)
 }

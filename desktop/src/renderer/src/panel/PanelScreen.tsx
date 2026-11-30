@@ -298,6 +298,8 @@ function TodayView(): React.JSX.Element {
   )
 }
 
+const attendanceRefreshMilliseconds = 5000
+
 function TodayClass(): React.JSX.Element {
   const t = useText()
   const session = usePanelStore((state) => state.session)
@@ -312,6 +314,18 @@ function TodayClass(): React.JSX.Element {
   const reopenSession = usePanelStore((state) => state.reopenSession)
   const canReopen = getDemoControls() !== null
   const refreshCheckInCode = usePanelStore((state) => state.refreshCheckInCode)
+  const refreshAttendances = usePanelStore((state) => state.refreshAttendances)
+  const listOpen = session?.state === 'open'
+
+  // Con la lista abierta, las llegadas que registra el servidor aparecen sin recargar.
+  useEffect(() => {
+    if (!listOpen) return
+    const interval = window.setInterval(
+      () => void refreshAttendances(),
+      attendanceRefreshMilliseconds
+    )
+    return () => window.clearInterval(interval)
+  }, [listOpen, refreshAttendances])
   const openStudent = usePanelStore((state) => state.openStudent)
   const requestMark = usePanelStore((state) => state.requestMark)
   const requestTime = usePanelStore((state) => state.requestTime)
