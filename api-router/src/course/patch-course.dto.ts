@@ -1,43 +1,49 @@
 import { ApiPropertyOptional } from '@nestjs/swagger'
 import {
   IsISO8601,
-  IsOptional,
   IsString,
   Matches,
   MinLength,
+  ValidateIf,
 } from 'class-validator'
 
 const CONTRACT_ADDRESS_PATTERN = /^0x[0-9a-fA-F]{40}$/
 
 export class PatchCourseDto {
   @ApiPropertyOptional()
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @IsString()
   @MinLength(1)
   name?: string
 
   @ApiPropertyOptional()
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @IsString()
   @MinLength(1)
   acronym?: string
 
   @ApiPropertyOptional({ type: String, format: 'date-time' })
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @IsString()
   @MinLength(1)
-  @IsISO8601({}, { message: 'La fecha de inicio debe ser una fecha ISO 8601.' })
+  @IsISO8601(
+    { strict: true },
+    { message: 'La fecha de inicio debe ser una fecha ISO 8601.' },
+  )
   start_at?: string
 
   @ApiPropertyOptional({ type: String, format: 'date-time' })
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @IsString()
   @MinLength(1)
-  @IsISO8601({}, { message: 'La fecha de fin debe ser una fecha ISO 8601.' })
+  @IsISO8601(
+    { strict: true },
+    { message: 'La fecha de fin debe ser una fecha ISO 8601.' },
+  )
   end_at?: string
 
   @ApiPropertyOptional({ example: '0x0000000000000000000000000000000000000001' })
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @IsString()
   @MinLength(1)
   @Matches(CONTRACT_ADDRESS_PATTERN, {

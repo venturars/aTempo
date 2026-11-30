@@ -23,12 +23,18 @@ export class CreateCourseDto {
 
   @ApiProperty({ type: String, format: 'date-time' })
   @IsString()
-  @IsISO8601({}, { message: 'La fecha de inicio debe ser una fecha ISO 8601.' })
+  @IsISO8601(
+    { strict: true },
+    { message: 'La fecha de inicio debe ser una fecha ISO 8601.' },
+  )
   start_at!: string
 
   @ApiProperty({ type: String, format: 'date-time' })
   @IsString()
-  @IsISO8601({}, { message: 'La fecha de fin debe ser una fecha ISO 8601.' })
+  @IsISO8601(
+    { strict: true },
+    { message: 'La fecha de fin debe ser una fecha ISO 8601.' },
+  )
   end_at!: string
 
   @ApiProperty({ example: '0x0000000000000000000000000000000000000001' })

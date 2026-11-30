@@ -294,4 +294,22 @@ describe('Course (e2e)', () => {
       .send({ ...newCourseBody, acronym: '' })
       .expect(400)
   })
+
+  it('returns 400 when patch sends null for a field', async () => {
+    await initAppWithBuiltInMock()
+
+    await request(app.getHttpServer())
+      .patch(`/course/${MOCK_COURSE.id}`)
+      .send({ name: null })
+      .expect(400)
+  })
+
+  it('POST /course returns 400 for an invalid ISO date', async () => {
+    await initAppWithBuiltInMock()
+
+    await request(app.getHttpServer())
+      .post('/course')
+      .send({ ...newCourseBody, start_at: '2026-02-30T09:00:00.000Z' })
+      .expect(400)
+  })
 })

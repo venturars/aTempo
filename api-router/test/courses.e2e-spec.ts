@@ -502,6 +502,48 @@ describe('Courses HTTP (e2e)', () => {
     })
   })
 
+  it('returns 400 when patch sends null for a field', async () => {
+    const created = await request(app.getHttpServer())
+      .post('/organizations')
+      .set(auth)
+      .send(adminBody)
+      .expect(201)
+
+    const organizationId = created.body.organization.id as string
+    const course = await request(app.getHttpServer())
+      .post(`/organizations/${organizationId}/courses`)
+      .set(auth)
+      .send(courseBody)
+      .expect(201)
+
+    await request(app.getHttpServer())
+      .patch(`/organizations/${organizationId}/courses/${course.body.id}`)
+      .set(auth)
+      .send({ name: null })
+      .expect(400)
+  })
+
+  it('returns 400 when patch sends an invalid ISO date', async () => {
+    const created = await request(app.getHttpServer())
+      .post('/organizations')
+      .set(auth)
+      .send(adminBody)
+      .expect(201)
+
+    const organizationId = created.body.organization.id as string
+    const course = await request(app.getHttpServer())
+      .post(`/organizations/${organizationId}/courses`)
+      .set(auth)
+      .send(courseBody)
+      .expect(201)
+
+    await request(app.getHttpServer())
+      .patch(`/organizations/${organizationId}/courses/${course.body.id}`)
+      .set(auth)
+      .send({ start_at: '2026-02-30T09:00:00.000Z' })
+      .expect(400)
+  })
+
   it('deletes a course', async () => {
     const created = await request(app.getHttpServer())
       .post('/organizations')

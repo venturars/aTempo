@@ -786,6 +786,46 @@ describe('course enrolments', () => {
     expect(missing.error.message).toBe('El curso no existe.')
   })
 
+  it('allows deleting a teacher after their only course was removed (CB-09 mock)', async () => {
+    const sdk = createSdk()
+    const created = await sdk.createOrganization(admin)
+    expect(created.ok).toBe(true)
+    if (!created.ok) return
+    const organizationId = created.value.organization.id
+
+    const teacher = await sdk.invitePerson({
+      organizationId,
+      firstName: 'Lucía',
+      lastName: 'García',
+      identificationDocument: '87654321C',
+      email: 'lucia.after.delete@neoland.example',
+      role: 'teacher',
+    })
+    expect(teacher.ok).toBe(true)
+    if (!teacher.ok) return
+
+    const course = await sdk.createCourse({ organizationId, ...courseInput })
+    expect(course.ok).toBe(true)
+    if (!course.ok) return
+
+    const enrolled = await sdk.enrollPersonInCourse({
+      organizationId,
+      courseId: course.value.id,
+      personId: teacher.value.id,
+    })
+    expect(enrolled.ok).toBe(true)
+    if (!enrolled.ok) return
+
+    const removed = await sdk.removeCourse({
+      organizationId,
+      courseId: course.value.id,
+    })
+    expect(removed.ok).toBe(true)
+
+    const deleted = await sdk.deletePerson({ personId: teacher.value.id })
+    expect(deleted.ok).toBe(true)
+  })
+
   it('rejects update and delete of a course from another organization', async () => {
     const sdk = createSdk()
     const first = await sdk.createOrganization(admin)
