@@ -5,13 +5,13 @@ import {
   PersistenceError,
   ValidationError,
   labelParts,
-  type DomainError,
-  type DomainErrorKind,
-  type DomainErrorOptions,
+  type AtempoError,
+  type AtempoErrorOptions,
+  type ErrorKind,
 } from './errors'
 
 export interface ErrorReason {
-  kind: DomainErrorKind
+  kind: ErrorKind
   message: (label: string) => string
 }
 
@@ -22,16 +22,16 @@ export interface ErrorCatalog<L extends string, R extends string> {
 }
 
 export interface ErrorFactory<L extends string, R extends string> {
-  domainError: (label: L, reason: R, options?: { cause?: Error }) => DomainError
+  buildError: (label: L, reason: R, options?: { cause?: Error }) => AtempoError
   fail: (label: L, reason: R, options?: { cause?: Error }) => never
 }
 
 const ERROR_BY_KIND: Record<
-  DomainErrorKind,
+  ErrorKind,
   new (
     message: string,
-    options: Omit<DomainErrorOptions, 'kind'>,
-  ) => DomainError
+    options: Omit<AtempoErrorOptions, 'kind'>,
+  ) => AtempoError
 > = {
   VALIDATION: ValidationError,
   NOT_FOUND: NotFoundError,
@@ -43,11 +43,11 @@ const ERROR_BY_KIND: Record<
 export function createErrorFactory<L extends string, R extends string>(
   catalog: ErrorCatalog<L, R>,
 ): ErrorFactory<L, R> {
-  function domainError(
+  function buildError(
     label: L,
     reason: R,
     options: { cause?: Error } = {},
-  ): DomainError {
+  ): AtempoError {
     const id: `${L}.${R}` = `${label}.${reason}`
     const spec = catalog.reasons[reason]
     const message = catalog.messages?.[id] ?? spec.message(label)
@@ -60,8 +60,8 @@ export function createErrorFactory<L extends string, R extends string>(
   }
 
   function fail(label: L, reason: R, options: { cause?: Error } = {}): never {
-    throw domainError(label, reason, options)
+    throw buildError(label, reason, options)
   }
 
-  return { domainError, fail }
+  return { buildError, fail }
 }
