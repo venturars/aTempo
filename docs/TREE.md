@@ -42,7 +42,7 @@ web/
     routeTree.gen.ts     # generado por Vite, no se edita a mano
 ```
 
-Las pruebas focales de admin están en `desktop/tests/admin-store.spec.ts` y `desktop/tests/admin-web.spec.ts`, con `desktop/playwright.admin.config.ts`.
+Las pruebas focales de admin están en `desktop/tests/admin-store.spec.ts` y `desktop/tests/admin-web.spec.ts`, con `desktop/playwright.admin.config.ts`. Esa configuración también ejecuta `desktop/tests/list-pagination.spec.ts`, el marcado de cada lista paginada; sus capturas están en `list-pagination-visual.spec.ts`, dentro de `test:visual`.
 
 # Árbol de almacenes
 
