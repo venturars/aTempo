@@ -255,6 +255,20 @@ export function initialsOf(name: string): string {
   return initials(name)
 }
 
+export function rowsWithMarks(
+  rows: RosterRow[] | null,
+  saved: Record<string, Attendance> | undefined
+): RosterRow[] {
+  return (rows ?? []).map((row) => {
+    const mark = saved?.[row.name]
+    if (mark === undefined) {
+      return row
+    }
+    // Un ausente no tiene hora de entrada.
+    return { ...row, mark, time: mark === 'ausente' ? '—' : row.time }
+  })
+}
+
 export function sessionCounts(rows: RosterRow[]): { p: number; r: number; a: number } {
   return {
     p: rows.filter((row) => row.mark === 'presente').length,
