@@ -1,11 +1,13 @@
 import { expect, test } from '@playwright/test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { AdminLocaleProvider } from '../../web/src/admin/adminText'
+import { PeopleTable } from '../../web/src/admin/PeopleScreen'
 import { useLanguageStore as useWebLanguageStore } from '../../web/src/lang/languageStore'
 import { ClassesTable } from '../../web/src/student/history/HistoryScreen'
 import { useLanguageStore } from '../src/renderer/src/lang/languageStore'
 import { CourseOverview } from '../src/renderer/src/organization/OrganizationDashboardScreen'
-import { classes, lists, organization, useSpanish } from './pagedLists'
+import { classes, lists, organization, people, useSpanish } from './pagedLists'
 
 test.describe('pagination of every list', () => {
   test.beforeEach(useSpanish)
@@ -40,6 +42,23 @@ test.describe('pagination of every list', () => {
 
     expect(html).toContain('1–20 of 45 classes')
     expect(html).toContain('aria-label="Class pages"')
+    expect(html).toContain('aria-label="Next page"')
+    expect(html).toContain('aria-label="Page 3"')
+  })
+
+  test('writes the administration range and buttons in its language', () => {
+    const table = createElement(PeopleTable, {
+      people,
+      currentPersonId: null,
+      onEdit: () => undefined,
+      onDelete: () => undefined
+    })
+    const html = renderToStaticMarkup(
+      createElement(AdminLocaleProvider, { value: { lang: 'en', region: 'en-GB' } }, table)
+    )
+
+    expect(html).toContain('1–20 of 45 people')
+    expect(html).toContain('aria-label="People pages"')
     expect(html).toContain('aria-label="Next page"')
     expect(html).toContain('aria-label="Page 3"')
   })
