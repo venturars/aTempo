@@ -75,7 +75,6 @@ function adminData(): Record<string, unknown> {
   return { organization, people, courses, sessions, currentPersonId }
 }
 
-// Personas y organización salen de la API falsa; cursos y sesiones, de la semilla local.
 async function openAdmin(): Promise<void> {
   api = new FakeAdminServer()
   setAdminApi(fakeAdminApi(api))
@@ -1054,7 +1053,6 @@ for (const zone of ['UTC', 'Europe/Madrid', 'America/New_York', 'Pacific/Kiritim
       const mod = new Module(filename);
       mod.filename = filename;
       mod.paths = Module._nodeModulePaths(require('node:path').dirname(filename));
-      // adminStore importa otros módulos TS; se compilan igual al cargarlos.
       require.extensions['.ts'] = (child, childFilename) => {
         child._compile(ts.transpileModule(fs.readFileSync(childFilename, 'utf8'), {
           compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }

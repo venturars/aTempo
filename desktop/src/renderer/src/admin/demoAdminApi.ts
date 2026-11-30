@@ -1,8 +1,5 @@
 import type { AdminApi, ApiPerson, ApiResult } from '@web/admin/adminApi'
 
-// La administración de Electron todavía no habla con api-router (#265): la cuenta de demo
-// usa esta API en memoria con la organización de ejemplo. Los datos duran lo que la app.
-
 const organization = { id: 'org-neoland', name: 'Neoland', tax_id: 'B87654321' }
 
 function demoPerson(
@@ -86,7 +83,6 @@ function notFound<T>(): Promise<ApiResult<T>> {
 }
 
 export const demoAdminApi: AdminApi = {
-  // La cuenta de demo entra como el admin de Neoland.
   readSessionPerson: () => ok(people[0]),
   getOrganization: () => ok(organization),
   listPeople: () => ok([...people]),

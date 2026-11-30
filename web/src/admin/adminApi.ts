@@ -3,9 +3,6 @@ import type { ApiPerson, ApiRole } from '../shared/apiPerson'
 
 export type { ApiPerson, ApiRole }
 
-// Personas y organización viven en api-router (#260). La cookie HttpOnly de la sesión web
-// viaja sola con credentials: 'include'; el token nunca se lee desde JavaScript.
-
 export type ApiOrganization = {
   id: string
   name: string
@@ -21,7 +18,6 @@ export type ApiPersonFields = {
   phone: string | null
 }
 
-// unauthenticated avisa al store de que la sesión ya no vale y hay que volver al login.
 export type ApiResult<T> =
   | { ok: true; value: T }
   | { ok: false; error: string; unauthenticated: boolean }
@@ -63,7 +59,6 @@ async function request<T>(
   if (response.status === 401) return { ok: false, error: sessionError, unauthenticated: true }
   if (response.status === 204) return { ok: true, value: null as T }
   if (!response.ok) return { ok: false, error: await errorMessage(response), unauthenticated: false }
-  // Un cuerpo que no es JSON (por ejemplo, un proxy que sirve HTML) cuenta como fallo de conexión.
   try {
     return { ok: true, value: (await response.json()) as T }
   } catch {
@@ -71,7 +66,6 @@ async function request<T>(
   }
 }
 
-// 400, 404 y 409 traen el motivo en message; el resto es un fallo de conexión con la API.
 async function errorMessage(response: Response): Promise<string> {
   if (![400, 404, 409].includes(response.status)) return connectionError
   try {
@@ -100,7 +94,6 @@ export const httpAdminApi: AdminApi = {
   deletePerson: (personId) => request(`/people/${personId}`, 'DELETE')
 }
 
-// Al invitar, la fecha y el teléfono vacíos no se mandan: la API los guarda como null.
 function withoutEmptyOptionals<T extends ApiPersonFields>(fields: T): T {
   const body = { ...fields }
   if (body.birth_date === null) delete (body as Partial<T>).birth_date

@@ -94,8 +94,6 @@ export type AdminData = {
   currentPersonId: string | null
 }
 
-// idle: no se ha pedido nada. without-organization: la cuenta no administra ninguna organización.
-// signed-out: la API respondió 401 y AdminLayout cierra la sesión web.
 export type LoadState =
   | 'idle'
   | 'loading'
@@ -121,8 +119,6 @@ export type AdminStore = AdminData & {
   deleteSession: (id: string) => MutationResult<null>
 }
 
-// Personas y organización llegan de api-router; cursos y sesiones siguen en este store y
-// empiezan vacíos, porque sus profesores y alumnos son personas de la API.
 function emptyData(): AdminData {
   return {
     organization: { id: '', name: '', taxId: '' },
@@ -133,7 +129,6 @@ function emptyData(): AdminData {
   }
 }
 
-// Las pruebas cambian la API por una falsa; la app usa siempre la de HTTP.
 let api: AdminApi = httpAdminApi
 
 export function setAdminApi(next: AdminApi): void {
@@ -405,14 +400,11 @@ export const useAdminStore = create<AdminStore>((set, get) => {
     counters[prefix] = number
     return `${prefix}-${number}`
   }
-  // Un 401 deja la administración vacía y AdminLayout vuelve al login.
   function failed<T>(result: ApiFailure): MutationResult<T> {
     if (result.unauthenticated) set({ ...emptyData(), loadState: 'signed-out' })
     return { ok: false, error: result.error }
   }
 
-  // clear() y cada load() abren una generación nueva. Una respuesta que llega después
-  // pertenece a una administración ya cerrada y no toca el store.
   let generation = 0
   const closedResult = {
     ok: false,
@@ -432,7 +424,6 @@ export const useAdminStore = create<AdminStore>((set, get) => {
     ...emptyData(),
     loadState: 'idle',
     load: async () => {
-      // Solo una carga a la vez: si ya está cargando o cargada, no se repite.
       const { loadState } = get()
       if (loadState !== 'idle' && loadState !== 'unavailable') return
       generation += 1
@@ -503,7 +494,6 @@ export const useAdminStore = create<AdminStore>((set, get) => {
           error: 'El admin cambia sus datos desde su propia cuenta.'
         }
       if (!isRole(input.role)) return { ok: false, error: 'Selecciona el rol profesor o alumno.' }
-      // La SDK solo deja añadir el rol de profesor al admin: un alumno no pasa a profesor.
       if (input.role === 'teacher' && !existing.roles.includes('teacher'))
         return {
           ok: false,
@@ -550,7 +540,6 @@ export const useAdminStore = create<AdminStore>((set, get) => {
         return { ok: false, error: 'Indica si también das clase.' }
       const result = validatePerson(state, input, existing.id)
       if (!result.ok) return result
-      // api-router encuentra al admin por el correo de Auth0: si cambiara, perdería su organización.
       if (result.value.email !== existing.email)
         return { ok: false, error: 'Tu correo es el de tu acceso a aTempo y no se cambia aquí.' }
       if (!input.teaches && state.courses.some((course) => course.teacherId === existing.id))

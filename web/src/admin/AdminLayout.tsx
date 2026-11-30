@@ -35,7 +35,6 @@ export function AdminLayout(): React.JSX.Element {
     if (profile === 'admin' && loadState === 'idle') {
       void useAdminStore.getState().load()
     }
-    // La cookie ya no vale: se olvida la sesión web y se vuelve al login de la administración.
     if (loadState === 'signed-out') {
       useSessionStore.setState({ email: null, profile: null })
       clearAdmin()

@@ -5,7 +5,6 @@ export type WebProfile = 'admin' | 'student'
 export type WebSession = {
   email: string
   profile: WebProfile
-  // La persona de api-router con ese correo; null si todavía no tiene organización.
   person: ApiPerson | null
 }
 
