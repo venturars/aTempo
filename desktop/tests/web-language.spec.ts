@@ -87,7 +87,8 @@ test.describe('with an English browser', () => {
     await expect(page.locator('html')).toHaveAttribute('lang', 'en')
     await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
     const picker = page.getByRole('group', { name: 'Language' })
-    await expect(picker.getByRole('button', { name: 'Device' })).toHaveAttribute(
+    await expect(picker.getByRole('button')).toHaveText(['Español', 'English'])
+    await expect(picker.getByRole('button', { name: 'English' })).toHaveAttribute(
       'aria-pressed',
       'true'
     )
@@ -121,6 +122,9 @@ test.describe('with a French browser', () => {
     await page.goto('/')
     await expect(page.locator('html')).toHaveAttribute('lang', 'es')
     await expect(page.getByRole('button', { name: 'Entrar', exact: true })).toBeVisible()
+    await expect(
+      page.getByRole('group', { name: 'Idioma' }).getByRole('button', { name: 'Español' })
+    ).toHaveAttribute('aria-pressed', 'true')
   })
 })
 
@@ -160,7 +164,7 @@ test('changes the language in the account menu, keeps it and goes back to the br
   await page.getByLabel('Account').click()
   await page
     .getByRole('group', { name: 'Language' })
-    .getByRole('button', { name: 'Device' })
+    .getByRole('button', { name: 'Español' })
     .click()
   await expect(page.locator('html')).toHaveAttribute('lang', 'es')
   await expect(page.getByRole('link', { name: 'Resumen' })).toBeVisible()

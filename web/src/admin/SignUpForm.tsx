@@ -1,34 +1,30 @@
 import { useEffect, type FormEvent } from 'react'
+import { useAdminErrorText, useAdminText, type AdminTextKey } from './adminText'
 import { useSignUpStore, type SignUpField } from './signUpStore'
 
 const fields: {
   field: SignUpField
-  label: string
+  label: AdminTextKey
   type: 'text' | 'email' | 'password'
   autoComplete: string
-  hint?: string
+  hint?: AdminTextKey
 }[] = [
   {
     field: 'organizationName',
-    label: 'Nombre de la organización',
+    label: 'signUp.organizationName',
     type: 'text',
     autoComplete: 'organization'
   },
-  {
-    field: 'document',
-    label: 'Documento de identidad (CIF, NIF, NIE o pasaporte)',
-    type: 'text',
-    autoComplete: 'off'
-  },
-  { field: 'firstName', label: 'Nombre', type: 'text', autoComplete: 'given-name' },
-  { field: 'lastName', label: 'Apellidos', type: 'text', autoComplete: 'family-name' },
-  { field: 'email', label: 'Correo', type: 'email', autoComplete: 'email' },
+  { field: 'document', label: 'signUp.document', type: 'text', autoComplete: 'off' },
+  { field: 'firstName', label: 'signUp.firstName', type: 'text', autoComplete: 'given-name' },
+  { field: 'lastName', label: 'signUp.lastName', type: 'text', autoComplete: 'family-name' },
+  { field: 'email', label: 'signUp.email', type: 'email', autoComplete: 'email' },
   {
     field: 'password',
-    label: 'Contraseña',
+    label: 'signUp.password',
     type: 'password',
     autoComplete: 'new-password',
-    hint: 'Al menos 8 caracteres.'
+    hint: 'signUp.passwordHint'
   }
 ]
 
@@ -39,6 +35,8 @@ export function SignUpForm({
   onDone: () => void
   onCancel: () => void
 }): React.JSX.Element {
+  const t = useAdminText()
+  const errorText = useAdminErrorText()
   const values = useSignUpStore((state) => state.values)
   const errors = useSignUpStore((state) => state.errors)
   const formError = useSignUpStore((state) => state.formError)
@@ -58,50 +56,50 @@ export function SignUpForm({
     <form className="flex flex-col gap-5" noValidate onSubmit={(event) => void onSubmit(event)}>
       {fields.map(({ field, label, type, autoComplete, hint }) => {
         const id = `sign-up-${field}`
-        const error = errors[field] ?? ''
-        const note = error !== '' ? error : (hint ?? '')
+        const error = errors[field]
+        const note = error ?? hint
         return (
           <div className="field" key={field}>
-            <label htmlFor={id}>{label}</label>
+            <label htmlFor={id}>{t(label)}</label>
             <input
               id={id}
-              className={error !== '' ? 'input input-error w-full' : 'input w-full'}
+              className={error ? 'input input-error w-full' : 'input w-full'}
               type={type}
               autoComplete={autoComplete}
               value={values[field]}
-              aria-invalid={error !== ''}
-              aria-describedby={note !== '' ? `${id}-note` : undefined}
+              aria-invalid={error !== undefined}
+              aria-describedby={note ? `${id}-note` : undefined}
               disabled={isSubmitting}
               onChange={(event) => setValue(field, event.target.value)}
             />
-            {note !== '' ? (
+            {note ? (
               <p
                 id={`${id}-note`}
-                className={error !== '' ? 'text-sm text-error' : 'text-sm text-base-content/60'}
+                className={error ? 'text-sm text-error' : 'text-sm text-base-content/60'}
               >
-                {note}
+                {t(note)}
               </p>
             ) : null}
           </div>
         )
       })}
       <button className="btn btn-primary" type="submit" disabled={isSubmitting}>
-        {isSubmitting ? 'Creando la cuenta…' : 'Crear cuenta'}
+        {isSubmitting ? t('signUp.submitting') : t('signUp.submit')}
       </button>
       {formError ? (
         <div className="alert alert-soft alert-error" role="alert">
-          <span>{formError}</span>
+          <span>{errorText(formError)}</span>
         </div>
       ) : null}
       <p className="text-sm text-base-content/60">
-        ¿Ya tienes cuenta?{' '}
+        {t('signUp.haveAccount')}{' '}
         <button
           type="button"
           className="link link-primary font-medium"
           disabled={isSubmitting}
           onClick={onCancel}
         >
-          Entrar
+          {t('signUp.signIn')}
         </button>
       </p>
     </form>

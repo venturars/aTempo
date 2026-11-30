@@ -3,6 +3,7 @@ import { registerErrorCodes, registerWebSession } from '../auth/webSession'
 import { useSessionStore } from '../session/sessionStore'
 import { isValidDocument, isValidEmail, normalizeDocument } from '../shared/identity'
 import { createOrganization } from './adminApi'
+import type { AdminError, AdminTextKey } from './adminText'
 
 export type SignUpField =
   | 'organizationName'
@@ -13,12 +14,12 @@ export type SignUpField =
   | 'password'
 
 type SignUpValues = Record<SignUpField, string>
-type SignUpErrors = Partial<Record<SignUpField, string>>
+type SignUpErrors = Partial<Record<SignUpField, AdminTextKey>>
 
 type SignUpState = {
   values: SignUpValues
   errors: SignUpErrors
-  formError: string
+  formError: AdminError | null
   isSubmitting: boolean
   // Correo con acceso ya creado: si falla la organización, el reintento no vuelve a registrarlo.
   registeredEmail: string | null
@@ -36,53 +37,47 @@ const emptyValues: SignUpValues = {
   password: ''
 }
 
-const existingDocumentText = 'Ya hay una cuenta con este documento.'
-const existingAccountText = 'Ya hay una cuenta con este correo.'
-const registerErrorText: Record<string, string> = {
-  [registerErrorCodes.weakPassword]:
-    'Esa contraseña no es lo bastante segura. Prueba con una más larga, con letras y cifras.',
-  [registerErrorCodes.failed]: 'No se ha podido conectar con aTempo. Prueba otra vez.'
+const registerErrorText: Record<string, AdminTextKey> = {
+  [registerErrorCodes.weakPassword]: 'signUp.errors.weakPassword',
+  [registerErrorCodes.failed]: 'signUp.errors.connection'
 }
 
 function validate(values: SignUpValues): SignUpErrors {
   const errors: SignUpErrors = {}
-  if (values.organizationName.trim() === '')
-    errors.organizationName = 'Escribe el nombre de la organización.'
-  if (!isValidDocument(normalizeDocument(values.document)))
-    errors.document = 'Escribe un CIF, NIF, NIE o pasaporte válido.'
-  if (values.firstName.trim() === '') errors.firstName = 'Escribe tu nombre.'
-  if (values.lastName.trim() === '') errors.lastName = 'Escribe tus apellidos.'
-  if (!isValidEmail(values.email)) errors.email = 'Escribe un correo válido.'
-  if (values.password.length < 8)
-    errors.password = 'La contraseña tiene que tener al menos 8 caracteres.'
+  if (values.organizationName.trim() === '') errors.organizationName = 'signUp.errors.organizationName'
+  if (!isValidDocument(normalizeDocument(values.document))) errors.document = 'signUp.errors.document'
+  if (values.firstName.trim() === '') errors.firstName = 'signUp.errors.firstName'
+  if (values.lastName.trim() === '') errors.lastName = 'signUp.errors.lastName'
+  if (!isValidEmail(values.email)) errors.email = 'signUp.errors.email'
+  if (values.password.length < 8) errors.password = 'signUp.errors.password'
   return errors
 }
 
 export const useSignUpStore = create<SignUpState>((set, get) => ({
   values: emptyValues,
   errors: {},
-  formError: '',
+  formError: null,
   isSubmitting: false,
   registeredEmail: null,
   setValue: (field, value) =>
     set((state) => ({
       values: { ...state.values, [field]: value },
       errors: { ...state.errors, [field]: undefined },
-      formError: ''
+      formError: null
     })),
   reset: () =>
-    set({ values: emptyValues, errors: {}, formError: '', isSubmitting: false, registeredEmail: null }),
+    set({ values: emptyValues, errors: {}, formError: null, isSubmitting: false, registeredEmail: null }),
   submit: async () => {
     const { values } = get()
     const errors = validate(values)
     if (Object.keys(errors).length > 0) {
-      set({ errors, formError: '' })
+      set({ errors, formError: null })
       return false
     }
 
     const email = values.email.trim().toLowerCase()
     const document = normalizeDocument(values.document)
-    set({ errors: {}, formError: '', isSubmitting: true })
+    set({ errors: {}, formError: null, isSubmitting: true })
 
     if (get().registeredEmail !== email) {
       try {
@@ -90,10 +85,10 @@ export const useSignUpStore = create<SignUpState>((set, get) => ({
       } catch (error) {
         const code = error instanceof Error ? error.message : ''
         if (code === registerErrorCodes.existingAccount)
-          set({ errors: { email: existingAccountText }, isSubmitting: false })
+          set({ errors: { email: 'signUp.errors.existingAccount' }, isSubmitting: false })
         else
           set({
-            formError: registerErrorText[code] ?? registerErrorText[registerErrorCodes.failed],
+            formError: registerErrorText[code] ?? 'signUp.errors.connection',
             isSubmitting: false
           })
         return false
@@ -112,11 +107,12 @@ export const useSignUpStore = create<SignUpState>((set, get) => ({
     })
     if (!result.ok) {
       // Los 409 de la SDK: «El tax_id ya existe.», «El documento ya existe.» o «El correo ya existe.».
-      const duplicate = /ya existe/.test(result.error)
-      if (duplicate && /tax_id|documento/.test(result.error))
-        set({ errors: { document: existingDocumentText }, isSubmitting: false })
-      else if (duplicate && /correo/.test(result.error))
-        set({ errors: { email: existingAccountText }, isSubmitting: false })
+      const serverText = typeof result.error === 'string' ? '' : result.error.server
+      const duplicate = /ya existe/.test(serverText)
+      if (duplicate && /tax_id|documento/.test(serverText))
+        set({ errors: { document: 'signUp.errors.existingDocument' }, isSubmitting: false })
+      else if (duplicate && /correo/.test(serverText))
+        set({ errors: { email: 'signUp.errors.existingAccount' }, isSubmitting: false })
       else set({ formError: result.error, isSubmitting: false })
       return false
     }

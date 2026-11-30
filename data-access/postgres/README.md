@@ -60,4 +60,12 @@ El email se recorta y pasa a minúsculas, igual que el login del escritorio. `co
 
 ## Conexión
 
-La conexión real usa `DATABASE_URL` (timeout 3 s). `check()` ejecuta `SELECT 1` y devuelve `{ ok: true }`. Si una conexión se rompe (PostgreSQL se reinicia o se corta la red), el error se escribe con `console.error` y el proceso sigue. Si estaba esperando en el pool, pg la descarta y la siguiente query abre otra. Si estaba dentro de una transacción, la transacción falla y la conexión se destruye. Si en una transacción falla también el `ROLLBACK`, la conexión se destruye con `release(error)` en lugar de volver al pool.
+La conexión real usa `DATABASE_URL` (timeout 3 s). `check()` ejecuta `SELECT 1` y devuelve `{ ok: true }`. Si una conexión se rompe (PostgreSQL se reinicia o se corta la red), `console.error` escribe `postgres: se ha roto una conexión` y el texto del formato común entre paréntesis, y el proceso sigue. No se escribe el objeto del error, su mensaje libre ni datos de conexión.
+
+| Situación | Texto |
+| --- | --- |
+| El error trae código | `código 57P01`, `código ECONNRESET`… |
+| No trae código y su mensaje es `Connection terminated unexpectedly` | `cierre inesperado` |
+| Cualquier otro caso | `sin código` |
+
+Si estaba esperando en el pool, pg la descarta y la siguiente query abre otra. Si estaba dentro de una transacción, la transacción falla y la conexión se destruye. Si en una transacción falla también el `ROLLBACK`, la conexión se destruye con `release(error)` en lugar de volver al pool.

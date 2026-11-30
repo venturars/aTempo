@@ -1,5 +1,7 @@
-import { Pagination, usePagination } from 'atempo-ui'
+import { usePagination } from 'atempo-ui'
 import { useText } from '../lang/useText'
+import { PagedListFooter } from '../navigation/PagedListFooter'
+import { pageSize } from '../navigation/pageSize'
 import { usePanelStore } from './panelStore'
 import {
   percentLabel,
@@ -10,12 +12,10 @@ import {
   type ClassSession
 } from './roster'
 
-const sessionsPerPage = 20
-
 export function SessionsTable({ sessions }: { sessions: ClassSession[] }): React.JSX.Element {
   const openClass = usePanelStore((state) => state.openClass)
   const sessionMarks = usePanelStore((state) => state.sessionMarks)
-  const sessionsPage = usePagination(sessions, sessionsPerPage)
+  const sessionsPage = usePagination(sessions, pageSize)
   const t = useText()
 
   return (
@@ -89,29 +89,12 @@ export function SessionsTable({ sessions }: { sessions: ClassSession[] }): React
           })}
         </tbody>
       </table>
-      {sessionsPage.pageCount > 1 ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-base-content/4 px-5 py-3">
-          <p className="text-sm tabular-nums text-base-content/60">
-            {t('panel.sessions.range', {
-              from: sessionsPage.from,
-              to: sessionsPage.to,
-              total: sessionsPage.total
-            })}
-          </p>
-          <Pagination
-            page={sessionsPage.page}
-            pageCount={sessionsPage.pageCount}
-            onPageChange={sessionsPage.setPage}
-            size="sm"
-            labels={{
-              navigation: t('panel.sessions.pages'),
-              previous: t('panel.sessions.previousPage'),
-              next: t('panel.sessions.nextPage'),
-              page: (page) => t('panel.sessions.page', { page })
-            }}
-          />
-        </div>
-      ) : null}
+      <PagedListFooter
+        pages={sessionsPage}
+        range="panel.sessions.range"
+        navigation="panel.sessions.pages"
+        className="border-t border-base-content/4 px-5 py-3"
+      />
     </section>
   )
 }

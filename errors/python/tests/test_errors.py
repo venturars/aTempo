@@ -34,11 +34,13 @@ TEST_REASONS: dict[str, ErrorReason] = {
     },
 }
 
-plain_factory = create_error_factory(TEST_REASONS)
+plain_factory = create_error_factory({"reasons": TEST_REASONS})
 
 factory_with_messages = create_error_factory(
-    TEST_REASONS,
-    {"thing.code.taken": "el código ya está en uso"},
+    {
+        "reasons": TEST_REASONS,
+        "messages": {"thing.code.taken": "el código ya está en uso"},
+    }
 )
 
 

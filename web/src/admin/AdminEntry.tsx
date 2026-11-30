@@ -1,9 +1,11 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { spanishText } from '../lang/useText'
+import { LanguagePicker } from '../lang/LanguagePicker'
+import { useText } from '../lang/useText'
 import { useLoginStore } from '../login/loginStore'
 import { useSessionStore } from '../session/sessionStore'
 import { ThemeToggle } from '../shared/ThemeToggle'
+import { useAdminText } from './adminText'
 import { SignUpForm } from './SignUpForm'
 
 export function AdminEntry({
@@ -13,7 +15,8 @@ export function AdminEntry({
   dark: boolean
   onTheme: () => void
 }): React.JSX.Element {
-  const t = spanishText
+  const text = useText()
+  const t = useAdminText()
   const [signingUp, setSigningUp] = useState(false)
   const email = useLoginStore((state) => state.email)
   const password = useLoginStore((state) => state.password)
@@ -37,17 +40,18 @@ export function AdminEntry({
   return (
     <main className="flex min-h-screen items-center justify-center px-4 py-12">
       <section className="page-enter panel-card flex w-full max-w-md flex-col gap-7 rounded-box p-6 sm:p-10">
-        <div className="flex items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-3">
           <p className="text-lg font-semibold">aTempo</p>
-          <ThemeToggle dark={dark} label={t('app.darkTheme')} onToggle={onTheme} />
+          <div className="order-last w-full sm:order-none sm:ml-auto sm:w-auto">
+            <LanguagePicker size="xs" />
+          </div>
+          <ThemeToggle dark={dark} label={t('layout.darkTheme')} onToggle={onTheme} />
         </div>
         {signingUp ? (
           <>
             <div className="flex flex-col gap-2">
-              <h1 className="text-2xl font-semibold tracking-tight">Crear cuenta</h1>
-              <p className="text-base-content/65">
-                Registra tu organización en aTempo. Entrarás como su administrador.
-              </p>
+              <h1 className="text-2xl font-semibold tracking-tight">{t('signUp.title')}</h1>
+              <p className="text-base-content/65">{t('signUp.intro')}</p>
             </div>
             <SignUpForm
               onDone={() => void navigate({ to: '/admin' })}
@@ -57,14 +61,12 @@ export function AdminEntry({
         ) : (
           <>
             <div className="flex flex-col gap-2">
-              <h1 className="text-2xl font-semibold tracking-tight">Administración</h1>
-              <p className="text-base-content/65">
-                Entra para gestionar personas, cursos y sesiones de tu organización.
-              </p>
+              <h1 className="text-2xl font-semibold tracking-tight">{t('entry.title')}</h1>
+              <p className="text-base-content/65">{t('entry.intro')}</p>
             </div>
             <form className="flex flex-col gap-5" noValidate onSubmit={(event) => void onSubmit(event)}>
               <div className="field">
-                <label htmlFor="admin-email">Correo</label>
+                <label htmlFor="admin-email">{t('entry.email')}</label>
                 <input
                   id="admin-email"
                   className={emailError ? 'input input-error w-full' : 'input w-full'}
@@ -75,10 +77,10 @@ export function AdminEntry({
                   disabled={isSubmitting}
                   onChange={(event) => setEmail(event.target.value)}
                 />
-                {emailError ? <p className="text-sm text-error">{t(emailError)}</p> : null}
+                {emailError ? <p className="text-sm text-error">{text(emailError)}</p> : null}
               </div>
               <div className="field">
-                <label htmlFor="admin-password">Contraseña</label>
+                <label htmlFor="admin-password">{t('entry.password')}</label>
                 <input
                   id="admin-password"
                   className={passwordError ? 'input input-error w-full' : 'input w-full'}
@@ -89,31 +91,31 @@ export function AdminEntry({
                   disabled={isSubmitting}
                   onChange={(event) => setPassword(event.target.value)}
                 />
-                {passwordError ? <p className="text-sm text-error">{t(passwordError)}</p> : null}
+                {passwordError ? <p className="text-sm text-error">{text(passwordError)}</p> : null}
               </div>
               <button className="btn btn-primary" type="submit" disabled={isSubmitting}>
-                {isSubmitting ? 'Entrando…' : 'Entrar'}
+                {isSubmitting ? t('entry.signingIn') : t('entry.signIn')}
               </button>
               {loginError ? (
                 <div className="alert alert-soft alert-error" role="alert">
-                  <span>{t(loginError)}</span>
+                  <span>{text(loginError)}</span>
                 </div>
               ) : null}
             </form>
             <p className="text-sm text-base-content/60">
-              ¿Tu organización aún no usa aTempo?{' '}
+              {t('entry.noAccount')}{' '}
               <button
                 type="button"
                 className="link link-primary font-medium"
                 onClick={() => setSigningUp(true)}
               >
-                Crear cuenta
+                {t('entry.signUp')}
               </button>
             </p>
           </>
         )}
         <Link className="link w-fit text-sm" to="/">
-          Volver al acceso del alumno
+          {t('entry.backToStudent')}
         </Link>
       </section>
     </main>

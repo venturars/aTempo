@@ -57,6 +57,32 @@ test('marks on-time and late arrivals', async () => {
   expect(store().records[diegoMolero]?.checkedInAt).toBe(today('09:05'))
 })
 
+test('refreshAttendances shows an arrival registered on the server without reloading', async () => {
+  await freshToday()
+  await store().openSession()
+  const demo = getDemoControls()!
+  await demo.arrive(sessionId(), diegoMolero, '09:05')
+  expect(store().records[diegoMolero]?.status).toBe('pending')
+  await store().refreshAttendances()
+  expect(store().records[diegoMolero]).toMatchObject({
+    status: 'present',
+    checkedInAt: today('09:05')
+  })
+})
+
+test('refreshAttendances does nothing while the list is closed or a change is being saved', async () => {
+  await freshToday()
+  const before = store().records
+  await store().refreshAttendances()
+  expect(store().records).toBe(before)
+
+  await store().openSession()
+  await getDemoControls()!.arrive(sessionId(), diegoMolero, '09:05')
+  usePanelStore.setState({ busy: true })
+  await store().refreshAttendances()
+  expect(store().records[diegoMolero]?.status).toBe('pending')
+})
+
 test('keeps a repeated arrival unchanged', async () => {
   await freshToday()
   await store().openSession()

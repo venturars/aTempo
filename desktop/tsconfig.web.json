@@ -31,6 +31,9 @@
       "@tanstack/react-router": [
         "node_modules/@tanstack/react-router"
       ],
+      "atempo-ui": [
+        "node_modules/atempo-ui"
+      ],
       "@web/*": [
         "../web/src/*"
       ]

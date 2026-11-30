@@ -1,15 +1,19 @@
 {
   "language": {
     "name": "Español",
-    "title": "Idioma",
-    "device": "Del dispositivo"
+    "title": "Idioma"
   },
   "common": {
     "back": "Volver",
     "close": "Cerrar",
     "logOut": "Cerrar sesión",
     "cancel": "Cancelar",
-    "save": "Guardar"
+    "save": "Guardar",
+    "pagination": {
+      "previous": "Página anterior",
+      "next": "Página siguiente",
+      "page": "Página {page}"
+    }
   },
   "app": {
     "backTo": "Volver a {screen}",
@@ -154,7 +158,9 @@
         "other": "{count} justificadas"
       },
       "absencesNote": "Ausencias sobre registros alumno-sesión esperados. Las justificadas se incluyen en la tabla.",
-      "delaysNote": "Retrasos sobre asistencias con entrada: desde el minuto 11, con 10 minutos de tolerancia. Se usa el inicio efectivo si el profesor avisó."
+      "delaysNote": "Retrasos sobre asistencias con entrada: desde el minuto 11, con 10 minutos de tolerancia. Se usa el inicio efectivo si el profesor avisó.",
+      "range": "{from}–{to} de {total} cursos",
+      "pages": "Páginas de cursos"
     },
     "students": {
       "heading": "Estudiantes a acompañar",
@@ -166,7 +172,9 @@
       "delayPattern": {
         "one": "{count} retraso en {sessions} sesiones",
         "other": "{count} retrasos en {sessions} sesiones"
-      }
+      },
+      "range": "{from}–{to} de {total} alumnos",
+      "pages": "Páginas de alumnos"
     },
     "pending": {
       "heading": "Pendientes de la organización",
@@ -245,10 +253,7 @@
       "students": "Alumnos",
       "cancelled": "Cancelada",
       "range": "{from}–{to} de {total} sesiones",
-      "pages": "Páginas de sesiones",
-      "previousPage": "Página anterior",
-      "nextPage": "Página siguiente",
-      "page": "Página {page}"
+      "pages": "Páginas de sesiones"
     },
     "student": {
       "attendance": "Asistencia",
@@ -377,7 +382,9 @@
       "buttonWithPending": "Justificantes · {pending}",
       "pending": "Pendiente",
       "approved": "Aprobado",
-      "empty": "No hay justificantes."
+      "empty": "No hay justificantes.",
+      "range": "{from}–{to} de {total} justificantes",
+      "pages": "Páginas de justificantes"
     },
     "mobile": {
       "attendanceByStudent": "Asistencia por alumno",
@@ -392,7 +399,9 @@
       },
       "sessionsOf": "Sesiones de {name}",
       "viewProfile": "Ver ficha"
-    }
+    },
+    "range": "{from}–{to} de {total} sesiones",
+    "pages": "Páginas del historial"
   },
   "settings": {
     "attendance": {
