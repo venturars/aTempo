@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
+import { spanishText } from '../lang/useText'
 import { useLoginStore } from '../login/loginStore'
 import { useSessionStore } from '../session/sessionStore'
 import { ThemeToggle } from '../shared/ThemeToggle'
@@ -12,6 +13,7 @@ export function AdminEntry({
   dark: boolean
   onTheme: () => void
 }): React.JSX.Element {
+  const t = spanishText
   const [signingUp, setSigningUp] = useState(false)
   const email = useLoginStore((state) => state.email)
   const password = useLoginStore((state) => state.password)
@@ -37,7 +39,7 @@ export function AdminEntry({
       <section className="page-enter panel-card flex w-full max-w-md flex-col gap-7 rounded-box p-6 sm:p-10">
         <div className="flex items-center justify-between gap-4">
           <p className="text-lg font-semibold">aTempo</p>
-          <ThemeToggle dark={dark} onToggle={onTheme} />
+          <ThemeToggle dark={dark} label={t('app.darkTheme')} onToggle={onTheme} />
         </div>
         {signingUp ? (
           <>
@@ -73,7 +75,7 @@ export function AdminEntry({
                   disabled={isSubmitting}
                   onChange={(event) => setEmail(event.target.value)}
                 />
-                {emailError ? <p className="text-sm text-error">{emailError}</p> : null}
+                {emailError ? <p className="text-sm text-error">{t(emailError)}</p> : null}
               </div>
               <div className="field">
                 <label htmlFor="admin-password">Contraseña</label>
@@ -87,14 +89,14 @@ export function AdminEntry({
                   disabled={isSubmitting}
                   onChange={(event) => setPassword(event.target.value)}
                 />
-                {passwordError ? <p className="text-sm text-error">{passwordError}</p> : null}
+                {passwordError ? <p className="text-sm text-error">{t(passwordError)}</p> : null}
               </div>
               <button className="btn btn-primary" type="submit" disabled={isSubmitting}>
                 {isSubmitting ? 'Entrando…' : 'Entrar'}
               </button>
               {loginError ? (
                 <div className="alert alert-soft alert-error" role="alert">
-                  <span>{loginError}</span>
+                  <span>{t(loginError)}</span>
                 </div>
               ) : null}
             </form>

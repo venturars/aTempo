@@ -306,7 +306,7 @@ describe('Authentication (e2e)', () => {
         .expect({ email: 'profesor@atempo.test', person: null })
 
       expect(afterAuth).toHaveBeenCalledWith({
-        email: '  Profesor@ATEMPO.TEST ',
+        email: 'profesor@atempo.test',
       })
     } finally {
       afterAuth.mockRestore()

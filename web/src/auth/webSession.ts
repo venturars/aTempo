@@ -5,14 +5,15 @@ export type WebProfile = 'admin' | 'student'
 export type WebSession = {
   email: string
   profile: WebProfile
-  // La persona de api-router con ese correo; null si todavía no tiene organización.
   person: ApiPerson | null
 }
 
-const loginErrorText = 'El correo o la contraseña no son correctos. Revísalos y prueba otra vez.'
-export const existingAccountText = 'Ya hay una cuenta con este correo.'
-const rejectedPasswordText = 'Esa contraseña no es lo bastante segura. Prueba con una más larga, con letras y cifras.'
-const connectionText = 'No se ha podido conectar con aTempo. Prueba otra vez.'
+const loginErrorCode = 'WEB_LOGIN_FAILED'
+export const registerErrorCodes = {
+  existingAccount: 'WEB_REGISTER_EXISTING_ACCOUNT',
+  weakPassword: 'WEB_REGISTER_WEAK_PASSWORD',
+  failed: 'WEB_REGISTER_FAILED'
+} as const
 
 // Ordena los inicios de sesión respecto al cierre para no perder una cookie recién creada.
 let pendingLogout: Promise<void> = Promise.resolve()
@@ -39,9 +40,9 @@ export async function loginWebSession(email: string, password: string): Promise<
       password
     })
   } catch {
-    throw new Error(loginErrorText)
+    throw new Error(loginErrorCode)
   }
-  if (!response.ok) throw new Error(loginErrorText)
+  if (!response.ok) throw new Error(loginErrorCode)
   return (await response.json()) as WebSession
 }
 
@@ -55,11 +56,11 @@ export async function registerWebSession(email: string, password: string): Promi
       password
     })
   } catch {
-    throw new Error(connectionText)
+    throw new Error(registerErrorCodes.failed)
   }
-  if (response.status === 409) throw new Error(existingAccountText)
-  if (response.status === 400) throw new Error(rejectedPasswordText)
-  if (!response.ok) throw new Error(connectionText)
+  if (response.status === 409) throw new Error(registerErrorCodes.existingAccount)
+  if (response.status === 400) throw new Error(registerErrorCodes.weakPassword)
+  if (!response.ok) throw new Error(registerErrorCodes.failed)
   return (await response.json()) as WebSession
 }
 
@@ -75,14 +76,13 @@ export async function readWebSession(): Promise<WebSession | null> {
     response = await requestSession()
   }
   if (response === null || response.status === 401) return null
-  if (!response.ok) throw new Error('No se ha podido comprobar la sesión.')
+  if (!response.ok) throw new Error('WEB_SESSION_CHECK_FAILED')
   return (await response.json()) as WebSession
 }
 
 export function logoutWebSession(): Promise<void> {
-  pendingLogout = jsonRequest('/api/auth/logout', 'POST', {})
-    .then((response) => {
-      if (!response.ok && response.status !== 204) throw new Error('WEB_LOGOUT_FAILED')
-    })
+  pendingLogout = jsonRequest('/api/auth/logout', 'POST', {}).then((response) => {
+    if (!response.ok && response.status !== 204) throw new Error('WEB_LOGOUT_FAILED')
+  })
   return pendingLogout
 }

@@ -40,7 +40,6 @@ import {
   clearAuthCookies,
   configuredWebOrigin,
   refreshCookieName,
-  identityCookieName,
   readCookie,
   setAuthCookies,
 } from '../shared/cookies'
@@ -148,26 +147,28 @@ export class AuthController {
     if (this.isWebOrigin(origin)) {
       response.setHeader('Cache-Control', 'no-store')
       const refreshToken = readCookie(cookieHeader, refreshCookieName)
-      const identity = this.webSessionService.parseIdentity(
-        readCookie(cookieHeader, identityCookieName),
-      )
-      if (refreshToken === undefined || identity === undefined) {
+      if (refreshToken === undefined) {
         clearAuthCookies(response, request)
         throw new UnauthorizedException({ code: 'INVALID_CREDENTIALS' })
       }
       try {
         const tokens = await this.authService.refreshToken(refreshToken)
+        const session = await this.webSessionService.sessionFromAccessToken(
+          tokens.token,
+        )
         setAuthCookies(response, request, {
           accessToken: tokens.token,
           refreshToken: tokens.refreshToken,
           identity: this.webSessionService.serializeIdentity(
-            identity.email,
-            identity.profile,
+            session.email,
+            session.profile,
           ),
         })
         return {}
       } catch (error) {
-        clearAuthCookies(response, request)
+        if (error instanceof UnauthorizedException) {
+          clearAuthCookies(response, request)
+        }
         throw error
       }
     }
@@ -233,13 +234,10 @@ export class AuthController {
     @Res({ passthrough: true }) response: Response,
   ): Promise<MeResponseDto | WebSessionDto> {
     const accessToken = readCookie(cookieHeader, accessCookieName)
-    const identity = this.webSessionService.parseIdentity(
-      readCookie(cookieHeader, identityCookieName),
-    )
     if (authorization !== undefined && authorization.length > 0) {
       return this.authService.getAuthenticatedUser(authorization)
     }
-    if (accessToken === undefined || identity === undefined) {
+    if (accessToken === undefined) {
       return this.authService.getAuthenticatedUser(authorization)
     }
     response.setHeader('Cache-Control', 'no-store')
@@ -247,8 +245,10 @@ export class AuthController {
       `Bearer ${accessToken}`,
     )
     return {
-      email: identity.email,
-      profile: identity.profile,
+      ...this.webSessionService.sessionFromVerifiedEmail(
+        user.email,
+        user.person,
+      ),
       person: user.person,
     }
   }

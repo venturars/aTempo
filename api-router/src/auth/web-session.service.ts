@@ -1,10 +1,10 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common'
 import { AuthService } from './auth.service'
 import { LoginResponseDto } from './login-response.dto'
-import { MeResponseDto } from './me-response.dto'
 import { WebSessionDto } from './web-session.dto'
 
 type WebProfile = WebSessionDto['profile']
+type WebIdentity = Pick<WebSessionDto, 'email' | 'profile'>
 
 const allowedProfiles: Record<string, WebProfile> = {
   'profesor@atempo.test': 'admin',
@@ -29,26 +29,42 @@ export class WebSessionService {
     const email = emailInput.trim().toLowerCase()
     const tokens = await this.authService.login(email, password)
 
-    let user: MeResponseDto
     try {
-      user = await this.authService.getAuthenticatedUser(
+      const verified = await this.authService.getAuthenticatedUser(
         `Bearer ${tokens.accessToken}`,
       )
+      const user = {
+        ...this.sessionFromVerifiedEmail(verified.email, verified.person),
+        person: verified.person,
+      }
+      return { tokens, user }
     } catch (error) {
       await this.revoke(tokens.refreshToken)
       throw error
     }
+  }
 
-    const profile = allowedProfiles[email] ?? profileFromPerson(user.person)
+  sessionFromVerifiedEmail(
+    email: string,
+    person: WebSessionDto['person'],
+  ): WebIdentity {
+    const normalized = email.trim().toLowerCase()
+    const profile = allowedProfiles[normalized] ?? profileFromPerson(person)
     if (profile === undefined) {
-      await this.revoke(tokens.refreshToken)
       throw this.invalidCredentials()
     }
+    return { email: normalized, profile }
+  }
 
-    return {
-      tokens,
-      user: { email, profile, person: user.person },
+  // Al renovar, la demo no consulta postgres; un admin real necesita su persona para el perfil.
+  async sessionFromAccessToken(accessToken: string): Promise<WebIdentity> {
+    const authorization = `Bearer ${accessToken}`
+    const { email } = await this.authService.verifyAccessToken(authorization)
+    if (allowedProfiles[email.trim().toLowerCase()] !== undefined) {
+      return this.sessionFromVerifiedEmail(email, null)
     }
+    const verified = await this.authService.getAuthenticatedUser(authorization)
+    return this.sessionFromVerifiedEmail(verified.email, verified.person)
   }
 
   // Crear cuenta en la web es el alta de una organización: quien se registra será su admin.
@@ -70,35 +86,6 @@ export class WebSessionService {
 
   serializeIdentity(email: string, profile: WebProfile): string {
     return JSON.stringify({ email, profile })
-  }
-
-  parseIdentity(value: string | undefined): {
-    email: string
-    profile: WebProfile
-  } | undefined {
-    if (value === undefined) return undefined
-    try {
-      const parsed: unknown = JSON.parse(value)
-      if (
-        typeof parsed !== 'object' ||
-        parsed === null ||
-        !('email' in parsed) ||
-        !('profile' in parsed)
-      ) {
-        return undefined
-      }
-      const email = parsed.email
-      const profile = parsed.profile
-      if (
-        typeof email !== 'string' ||
-        (profile !== 'admin' && profile !== 'student')
-      ) {
-        return undefined
-      }
-      return { email, profile }
-    } catch {
-      return undefined
-    }
   }
 
   async revoke(refreshToken: string | undefined): Promise<void> {

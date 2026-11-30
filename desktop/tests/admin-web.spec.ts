@@ -1057,6 +1057,26 @@ test.describe('organization sign-up', () => {
   })
 })
 
+test.describe('with an English browser', () => {
+  test.use({ locale: 'en-GB' })
+
+  test('keeps the administration in Spanish', async ({ page }) => {
+    await page.goto('/admin')
+    await expect(page.locator('html')).toHaveAttribute('lang', 'es')
+    await expect(page.getByRole('switch', { name: 'Tema oscuro', exact: true })).toBeVisible()
+    await logInAdmin(page, 'profesor@atempo.test', 'otra-clave')
+    await expect(page.getByRole('alert')).toHaveText(
+      'El correo o la contraseña no son correctos. Revísalos y prueba otra vez.'
+    )
+    await logInAdmin(page)
+    await expect(
+      page.getByRole('navigation', { name: 'Administración', exact: true })
+    ).toBeVisible()
+    await expect(page.locator('html')).toHaveAttribute('lang', 'es')
+    await expect(page.getByRole('switch', { name: 'Tema oscuro', exact: true })).toBeVisible()
+  })
+})
+
 // Las capturas se hacen en macOS, como las de Electron: en Linux cambian las fuentes.
 test('matches the admin entry and the sign-up screens at 1280 px', async ({ page }) => {
   test.skip(process.platform !== 'darwin', 'Las capturas de referencia son de macOS.')

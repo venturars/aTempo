@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Link, Outlet, useNavigate } from '@tanstack/react-router'
-import { applyTheme, readTheme } from '../session/sessionStore'
+import { applyTheme, readTheme, useSessionStore } from '../session/sessionStore'
+import { useLanguageStore } from '../lang/languageStore'
+import { spanishText } from '../lang/useText'
 import { ThemeToggle } from '../shared/ThemeToggle'
 import { AdminEntry } from './AdminEntry'
 import { useAdminStore } from './adminStore'
-import { useSessionStore } from '../session/sessionStore'
 
 const pageWidth = 'mx-auto w-full max-w-5xl px-4 sm:px-6'
 
@@ -17,16 +18,23 @@ export function AdminLayout(): React.JSX.Element {
   const profile = useSessionStore((state) => state.profile)
   const endStudentSession = useSessionStore((state) => state.endStudentSession)
   const isLoggingOut = useSessionStore((state) => state.isLoggingOut)
+  const t = spanishText
   const logoutError = useSessionStore((state) => state.logoutError)
   const navigate = useNavigate()
   const [theme, setTheme] = useState(readTheme)
   const currentPerson = people.find((person) => person.id === currentPersonId)
 
   useEffect(() => {
+    document.documentElement.lang = 'es'
+    return () => {
+      document.documentElement.lang = useLanguageStore.getState().lang
+    }
+  }, [])
+
+  useEffect(() => {
     if (profile === 'admin' && loadState === 'idle') {
       void useAdminStore.getState().load()
     }
-    // La cookie ya no vale: se olvida la sesión web y se vuelve al login de la administración.
     if (loadState === 'signed-out') {
       useSessionStore.setState({ email: null, profile: null })
       clearAdmin()
@@ -97,7 +105,11 @@ export function AdminLayout(): React.JSX.Element {
           </Link>
           <span className="hidden text-sm text-base-content/60 sm:block">{organization.name}</span>
           <div className="ml-auto flex items-center gap-4">
-            <ThemeToggle dark={theme === 'atempo-oscuro'} onToggle={onTheme} />
+            <ThemeToggle
+              dark={theme === 'atempo-oscuro'}
+              label={t('app.darkTheme')}
+              onToggle={onTheme}
+            />
             <button
               className="btn btn-ghost btn-sm"
               type="button"
@@ -110,7 +122,7 @@ export function AdminLayout(): React.JSX.Element {
         </div>
         {logoutError !== '' ? (
           <p className={`${pageWidth} alert alert-soft alert-error`} role="alert">
-            {logoutError}
+            {t(logoutError)}
           </p>
         ) : null}
         <nav

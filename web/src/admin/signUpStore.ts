@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { existingAccountText, registerWebSession } from '../auth/webSession'
+import { registerErrorCodes, registerWebSession } from '../auth/webSession'
 import { useSessionStore } from '../session/sessionStore'
 import { isValidDocument, isValidEmail, normalizeDocument } from '../shared/identity'
 import { createOrganization } from './adminApi'
@@ -37,6 +37,12 @@ const emptyValues: SignUpValues = {
 }
 
 const existingDocumentText = 'Ya hay una cuenta con este documento.'
+const existingAccountText = 'Ya hay una cuenta con este correo.'
+const registerErrorText: Record<string, string> = {
+  [registerErrorCodes.weakPassword]:
+    'Esa contraseña no es lo bastante segura. Prueba con una más larga, con letras y cifras.',
+  [registerErrorCodes.failed]: 'No se ha podido conectar con aTempo. Prueba otra vez.'
+}
 
 function validate(values: SignUpValues): SignUpErrors {
   const errors: SignUpErrors = {}
@@ -82,9 +88,14 @@ export const useSignUpStore = create<SignUpState>((set, get) => ({
       try {
         await registerWebSession(email, values.password)
       } catch (error) {
-        const message = error instanceof Error ? error.message : ''
-        if (message === existingAccountText) set({ errors: { email: message }, isSubmitting: false })
-        else set({ formError: message, isSubmitting: false })
+        const code = error instanceof Error ? error.message : ''
+        if (code === registerErrorCodes.existingAccount)
+          set({ errors: { email: existingAccountText }, isSubmitting: false })
+        else
+          set({
+            formError: registerErrorText[code] ?? registerErrorText[registerErrorCodes.failed],
+            isSubmitting: false
+          })
         return false
       }
       set({ registeredEmail: email })

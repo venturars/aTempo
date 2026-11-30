@@ -2,9 +2,6 @@ import type { BrowserContext, Page } from '@playwright/test'
 import type { AdminApi, ApiOrganization, ApiPerson, ApiResult } from '../../web/src/admin/adminApi'
 import type { ClassSession, Course } from '../../web/src/admin/adminStore'
 
-// Una api-router en memoria para las pruebas de la administración web. Arranca con la
-// organización de demo y conserva lo que se guarda mientras dura cada prueba.
-
 const organizationId = 'org-neoland'
 
 function seedPeople(): ApiPerson[] {
@@ -73,7 +70,6 @@ function seedPeople(): ApiPerson[] {
   ]
 }
 
-// Cursos y sesiones siguen en el store local; las pruebas los siembran con estos datos.
 export function localSeed(): { courses: Course[]; sessions: ClassSession[] } {
   return {
     courses: [
@@ -123,7 +119,6 @@ export class FakeAdminServer {
   organization: ApiOrganization = { id: organizationId, name: 'Neoland', tax_id: 'B87654321' }
   people: ApiPerson[] = seedPeople()
   requests: FakeRequest[] = []
-  // Si no es null, la próxima petición de personas u organización responde con este error.
   nextFailure: { status: number; message: string } | null = null
   private lastId = this.people.length
 
@@ -159,7 +154,6 @@ export class FakeAdminServer {
       return { status: 204 }
     }
     const fields = body as Partial<ApiPerson>
-    // Misma regla que patchPerson de la SDK: solo el admin puede añadir el rol de profesor.
     const current = this.people[index]
     if (
       fields.roles?.includes('teacher') &&
@@ -239,7 +233,6 @@ function notFound(message: string): { status: number; json: unknown } {
   return { status: 404, json: { statusCode: 404, message } }
 }
 
-// Para las pruebas del store en Node: las mismas respuestas, sin HTTP.
 export function fakeAdminApi(
   server: FakeAdminServer,
   sessionEmail = 'profesor@atempo.test'
@@ -265,7 +258,6 @@ export function fakeAdminApi(
   }
 }
 
-// Para las pruebas en el navegador: responde a /api/organizations y /api/people.
 export async function routeAdminApi(
   context: BrowserContext,
   server: FakeAdminServer
@@ -278,7 +270,6 @@ export async function routeAdminApi(
   })
 }
 
-// El store es el mismo módulo que carga la app en Vite, así que se siembra desde la página.
 export async function seedLocalAdminData(page: Page): Promise<void> {
   const seed = localSeed()
   await page.evaluate(async (data) => {
