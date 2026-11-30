@@ -20,7 +20,7 @@ aTempo de escritorio es la aplicación del profesor. Sirve para registrar la asi
 
 ## 3. Stack de `data-access/`
 
-`data-access/` es la SDK de acceso a datos: carpeta en la raíz, hermana de `desktop/`, `sdk/`, `api-postgresql/` y `api-sqlite/`. Dentro hay un paquete TypeScript para PostgreSQL y un paquete Python para SQLite. No es un servicio HTTP: sin servidor, sin Swagger y sin Docker Compose.
+`data-access/` es la SDK de acceso a datos: carpeta en la raíz, hermana de `desktop/`, `sdk/`, `api-postgresql/` y `api-sqlite/`. Dentro hay un paquete TypeScript para PostgreSQL y un paquete Python para SQLite. No es un servicio HTTP: sin servidor, sin Swagger y sin servicio propio en Docker Compose. El servicio `api-postgresql` de Compose monta `data-access/postgres/` y `errors/node/`.
 
 ### `data-access/postgres/`
 
