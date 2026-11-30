@@ -1,22 +1,10 @@
 import { readWebSession } from '../auth/webSession'
+import type { ApiPerson, ApiRole } from '../shared/apiPerson'
+
+export type { ApiPerson, ApiRole }
 
 // Personas y organización viven en api-router (#260). La cookie HttpOnly de la sesión web
 // viaja sola con credentials: 'include'; el token nunca se lee desde JavaScript.
-
-export type ApiRole = 'organization_admin' | 'teacher' | 'student'
-
-export type ApiPerson = {
-  id: string
-  organization_id: string
-  first_name: string
-  last_name: string
-  identification_document: string
-  email: string
-  birth_date: string | null
-  phone: string | null
-  roles: ApiRole[]
-  invitation_status: 'pending' | 'active'
-}
 
 export type ApiOrganization = {
   id: string
@@ -74,8 +62,13 @@ async function request<T>(
   }
   if (response.status === 401) return { ok: false, error: sessionError, unauthenticated: true }
   if (response.status === 204) return { ok: true, value: null as T }
-  if (response.ok) return { ok: true, value: (await response.json()) as T }
-  return { ok: false, error: await errorMessage(response), unauthenticated: false }
+  if (!response.ok) return { ok: false, error: await errorMessage(response), unauthenticated: false }
+  // Un cuerpo que no es JSON (por ejemplo, un proxy que sirve HTML) cuenta como fallo de conexión.
+  try {
+    return { ok: true, value: (await response.json()) as T }
+  } catch {
+    return { ok: false, error: connectionError, unauthenticated: false }
+  }
 }
 
 // 400, 404 y 409 traen el motivo en message; el resto es un fallo de conexión con la API.

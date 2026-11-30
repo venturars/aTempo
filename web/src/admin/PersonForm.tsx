@@ -48,12 +48,16 @@ export function PersonForm({
     event.preventDefault()
     if (isSaving) return
     setIsSaving(true)
-    const result = isAdmin
-      ? await updateAdmin({ ...fields, teaches })
-      : person
-        ? await updatePerson(person.id, { ...fields, role })
-        : await invitePerson({ ...fields, role })
-    setIsSaving(false)
+    let result: Awaited<ReturnType<typeof invitePerson>>
+    try {
+      result = isAdmin
+        ? await updateAdmin({ ...fields, teaches })
+        : person
+          ? await updatePerson(person.id, { ...fields, role })
+          : await invitePerson({ ...fields, role })
+    } finally {
+      setIsSaving(false)
+    }
     if (!result.ok) {
       setError(result.error)
       return
@@ -98,6 +102,8 @@ export function PersonForm({
           label="Correo"
           type="email"
           autoComplete="email"
+          hint={isAdmin ? 'Es el correo con el que entras en aTempo.' : ''}
+          disabled={isAdmin}
           value={fields.email}
           onChange={(value) => change('email', value)}
         />
@@ -163,6 +169,7 @@ function TextField({
   type = 'text',
   autoComplete,
   autoFocus = false,
+  disabled = false,
   value,
   onChange
 }: {
@@ -172,6 +179,7 @@ function TextField({
   type?: 'text' | 'email' | 'date' | 'tel'
   autoComplete: string
   autoFocus?: boolean
+  disabled?: boolean
   value: string
   onChange: (value: string) => void
 }): React.JSX.Element {
@@ -184,6 +192,7 @@ function TextField({
         className="input w-full"
         type={type}
         autoComplete={autoComplete}
+        disabled={disabled}
         value={value}
         aria-describedby={hint ? `${id}-hint` : undefined}
         onChange={(event) => onChange(event.target.value)}

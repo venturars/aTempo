@@ -1,4 +1,4 @@
-import type { ApiPerson } from '../admin/adminApi'
+import type { ApiPerson } from '../shared/apiPerson'
 
 export type WebProfile = 'admin' | 'student'
 

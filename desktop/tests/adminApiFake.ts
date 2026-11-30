@@ -157,7 +157,18 @@ export class FakeAdminServer {
       return { status: 204 }
     }
     const fields = body as Partial<ApiPerson>
-    this.people[index] = { ...this.people[index], ...fields }
+    // Misma regla que patchPerson de la SDK: solo el admin puede añadir el rol de profesor.
+    const current = this.people[index]
+    if (
+      fields.roles?.includes('teacher') &&
+      !current.roles.includes('teacher') &&
+      !current.roles.includes('organization_admin')
+    )
+      return {
+        status: 400,
+        json: { statusCode: 400, message: 'Solo el administrador puede ser también profesor.' }
+      }
+    this.people[index] = { ...current, ...fields }
     return { status: 200, json: this.people[index] }
   }
 

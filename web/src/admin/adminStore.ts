@@ -411,6 +411,14 @@ export const useAdminStore = create<AdminStore>((set, get) => {
     return { ok: false, error: result.error }
   }
 
+  // clear() y cada load() abren una generación nueva. Una respuesta que llega después
+  // pertenece a una administración ya cerrada y no toca el store.
+  let generation = 0
+  const closedResult = {
+    ok: false,
+    error: 'La administración se ha cerrado antes de terminar. Vuelve a intentarlo.'
+  } as const
+
   function loadFailed(result: ApiFailure): void {
     if (result.unauthenticated) set({ ...emptyData(), loadState: 'signed-out' })
     else set({ ...emptyData(), loadState: 'unavailable' })
@@ -424,8 +432,14 @@ export const useAdminStore = create<AdminStore>((set, get) => {
     ...emptyData(),
     loadState: 'idle',
     load: async () => {
+      // Solo una carga a la vez: si ya está cargando o cargada, no se repite.
+      const { loadState } = get()
+      if (loadState !== 'idle' && loadState !== 'unavailable') return
+      generation += 1
+      const started = generation
       set({ loadState: 'loading' })
       const session = await api.readSessionPerson()
+      if (started !== generation) return
       if (!session.ok) return loadFailed(session)
       const person = session.value
       if (person === null || !person.roles.includes('organization_admin')) {
@@ -436,6 +450,7 @@ export const useAdminStore = create<AdminStore>((set, get) => {
         api.getOrganization(person.organization_id),
         api.listPeople(person.organization_id)
       ])
+      if (started !== generation) return
       if (!organization.ok) return loadFailed(organization)
       if (!people.ok) return loadFailed(people)
       counters = { course: 0, session: 0 }
@@ -448,6 +463,7 @@ export const useAdminStore = create<AdminStore>((set, get) => {
       })
     },
     clear: () => {
+      generation += 1
       counters = { course: 0, session: 0 }
       set({ ...emptyData(), loadState: 'idle' })
     },
@@ -458,10 +474,12 @@ export const useAdminStore = create<AdminStore>((set, get) => {
       if (!isRole(input.role)) return { ok: false, error: 'Selecciona el rol profesor o alumno.' }
       const result = validatePerson(state, input)
       if (!result.ok) return result
+      const started = generation
       const saved = await api.invitePerson(state.organization.id, {
         ...toApiFields(result.value),
         role: input.role
       })
+      if (started !== generation) return closedResult
       if (!saved.ok) return failed(saved)
       const person = toPerson(saved.value)
       set({ people: [...get().people, person] })
@@ -485,6 +503,12 @@ export const useAdminStore = create<AdminStore>((set, get) => {
           error: 'El admin cambia sus datos desde su propia cuenta.'
         }
       if (!isRole(input.role)) return { ok: false, error: 'Selecciona el rol profesor o alumno.' }
+      // La SDK solo deja añadir el rol de profesor al admin: un alumno no pasa a profesor.
+      if (input.role === 'teacher' && !existing.roles.includes('teacher'))
+        return {
+          ok: false,
+          error: 'Un alumno no puede pasar a profesor. Elimínalo e invítalo como profesor.'
+        }
       const result = validatePerson(state, input, id)
       if (!result.ok) return result
       if (input.role !== 'teacher' && state.courses.some((course) => course.teacherId === id))
@@ -500,10 +524,12 @@ export const useAdminStore = create<AdminStore>((set, get) => {
           ok: false,
           error: 'Retira sus matrículas antes de cambiar su rol.'
         }
+      const started = generation
       const saved = await api.patchPerson(id, {
         ...toApiFields(result.value),
         roles: [input.role]
       })
+      if (started !== generation) return closedResult
       if (!saved.ok) return failed(saved)
       const person = toPerson(saved.value)
       replacePerson(person)
@@ -524,15 +550,20 @@ export const useAdminStore = create<AdminStore>((set, get) => {
         return { ok: false, error: 'Indica si también das clase.' }
       const result = validatePerson(state, input, existing.id)
       if (!result.ok) return result
+      // api-router encuentra al admin por el correo de Auth0: si cambiara, perdería su organización.
+      if (result.value.email !== existing.email)
+        return { ok: false, error: 'Tu correo es el de tu acceso a aTempo y no se cambia aquí.' }
       if (!input.teaches && state.courses.some((course) => course.teacherId === existing.id))
         return {
           ok: false,
           error: 'Reasigna tus cursos antes de dejar de ser profesor.'
         }
+      const started = generation
       const saved = await api.patchPerson(existing.id, {
         ...toApiFields(result.value),
         roles: input.teaches ? ['organization_admin', 'teacher'] : ['organization_admin']
       })
+      if (started !== generation) return closedResult
       if (!saved.ok) return failed(saved)
       const person = toPerson(saved.value)
       replacePerson(person)
@@ -557,7 +588,9 @@ export const useAdminStore = create<AdminStore>((set, get) => {
         )
       )
         return { ok: false, error: 'La persona tiene matrículas fuera de esta organización.' }
+      const started = generation
       const deleted = await api.deletePerson(id)
+      if (started !== generation) return closedResult
       if (!deleted.ok) return failed(deleted)
       const current = get()
       set({

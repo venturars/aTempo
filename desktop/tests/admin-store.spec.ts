@@ -307,15 +307,18 @@ test('maps API people to the web model', async () => {
 
 test('a session without an organization admin loads nothing', async () => {
   setAdminApi(fakeAdminApi(api, 'nadie@atempo.test'))
+  useAdminStore.getState().clear()
   await useAdminStore.getState().load()
   expect(useAdminStore.getState()).toMatchObject({ loadState: 'without-organization', people: [] })
   setAdminApi(fakeAdminApi(api, 'lucia@neoland.example'))
+  useAdminStore.getState().clear()
   await useAdminStore.getState().load()
   expect(useAdminStore.getState().loadState).toBe('without-organization')
 })
 
 test('an unavailable API leaves the store empty and a 401 signs out', async () => {
   api.nextFailure = { status: 503, message: 'POSTGRES_API_UNAVAILABLE' }
+  useAdminStore.getState().clear()
   await useAdminStore.getState().load()
   expect(useAdminStore.getState()).toMatchObject({ loadState: 'unavailable', people: [] })
   await useAdminStore.getState().load()
@@ -326,6 +329,45 @@ test('an unavailable API leaves the store empty and a 401 signs out', async () =
     .invitePerson(personInput({ name: 'Nueva', email: 'nueva@clase.test', role: 'student' }))
   expect(result.ok).toBe(false)
   expect(useAdminStore.getState()).toMatchObject({ loadState: 'signed-out', people: [] })
+})
+
+test('load runs once at a time and a load finished after clear changes nothing', async () => {
+  useAdminStore.getState().clear()
+  const first = useAdminStore.getState().load()
+  const second = useAdminStore.getState().load()
+  useAdminStore.getState().clear()
+  await Promise.all([first, second])
+  expect(api.requests.filter((request) => request.method === 'GET')).toHaveLength(2)
+  expect(useAdminStore.getState()).toMatchObject({ loadState: 'idle', people: [] })
+})
+
+test('a save finished after clear does not write into the closed administration', async () => {
+  const pending = useAdminStore
+    .getState()
+    .invitePerson(personInput({ name: 'Tarde', email: 'tarde@clase.test', role: 'student' }))
+  useAdminStore.getState().clear()
+  const result = await pending
+  expect(result.ok).toBe(false)
+  expect(useAdminStore.getState().people).toEqual([])
+})
+
+test('a student cannot become a teacher, as in the SDK', async () => {
+  const ana = useAdminStore.getState().people.find((person) => person.id === 'person-student-ana')!
+  useAdminStore.setState({
+    courses: useAdminStore.getState().courses.map((course) => ({ ...course, studentIds: [] }))
+  })
+  await expectRejectedWithoutWrite(() =>
+    useAdminStore.getState().updatePerson(ana.id, { ...ana, role: 'teacher' })
+  )
+})
+
+test('the admin cannot change the email they log in with', async () => {
+  const admin = useAdminStore.getState().people.find((person) => person.id === 'person-admin')!
+  await expectRejectedWithoutWrite(() =>
+    useAdminStore
+      .getState()
+      .updateAdmin({ ...admin, email: 'ventura@neoland.example', teaches: true })
+  )
 })
 
 test('an API rejection keeps the store unchanged', async () => {
@@ -342,7 +384,7 @@ test('edits people in place with every person field normalized', async () => {
   const invited = await valueOf(
     useAdminStore
       .getState()
-      .invitePerson(personInput({ name: 'Nueva', email: 'nueva@clase.test', role: 'student' }))
+      .invitePerson(personInput({ name: 'Nueva', email: 'nueva@clase.test', role: 'teacher' }))
   )
   const edited = await valueOf(
     useAdminStore.getState().updatePerson(invited.id, {
