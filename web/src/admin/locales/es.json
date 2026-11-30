@@ -44,7 +44,12 @@
     "date": "Fecha",
     "unassigned": "Sin asignar",
     "deleting": "Eliminando…",
-    "saving": "Guardando…"
+    "saving": "Guardando…",
+    "pagination": {
+      "previous": "Página anterior",
+      "next": "Página siguiente",
+      "page": "Página {page}"
+    }
   },
   "roles": {
     "adminTeacher": "Administrador y profesor",
@@ -90,7 +95,9 @@
     "actions": "Acciones",
     "cannotDeleteSelf": "No puedes eliminar tu propia cuenta.",
     "editPerson": "Editar {name}",
-    "deletePerson": "Eliminar {name}"
+    "deletePerson": "Eliminar {name}",
+    "range": "{from}–{to} de {total} personas",
+    "pages": "Páginas de personas"
   },
   "personForm": {
     "edit": "Editar persona",
@@ -119,7 +126,10 @@
     "myEmpty": "Todavía no tienes cursos asignados.",
     "caption": "Cursos de la organización",
     "myCaption": "Mis cursos",
-    "course": "Curso"
+    "course": "Curso",
+    "range": "{from}–{to} de {total} cursos",
+    "pages": "Páginas de cursos",
+    "myPages": "Páginas de mis cursos"
   },
   "courseForm": {
     "edit": "Editar curso",
@@ -145,7 +155,11 @@
     "enrolled": "Alumnos matriculados · {count}",
     "noStudents": "Este curso todavía no tiene alumnos.",
     "unavailable": "Curso no disponible",
-    "unavailableText": "No se ha encontrado este curso en tu vista actual."
+    "unavailableText": "No se ha encontrado este curso en tu vista actual.",
+    "sessionsRange": "{from}–{to} de {total} sesiones",
+    "sessionsPages": "Páginas de sesiones",
+    "studentsRange": "{from}–{to} de {total} alumnos",
+    "studentsPages": "Páginas de alumnos matriculados"
   },
   "session": {
     "unavailable": "Sesión no disponible",

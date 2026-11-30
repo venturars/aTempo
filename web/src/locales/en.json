@@ -11,7 +11,12 @@
   "common": {
     "close": "Close",
     "signOut": "Sign out",
-    "signingOut": "Signing out…"
+    "signingOut": "Signing out…",
+    "pagination": {
+      "previous": "Previous page",
+      "next": "Next page",
+      "page": "Page {page}"
+    }
   },
   "login": {
     "title": "Welcome back",
@@ -164,6 +169,10 @@
       "late": "Late",
       "absent": "Absence"
     },
-    "arrivalDetail": "Arrival {time}"
+    "arrivalDetail": "Arrival {time}",
+    "classesRange": "{from}–{to} of {total} classes",
+    "classesPages": "Class pages",
+    "noticesRange": "{from}–{to} of {total} notices",
+    "noticesPages": "Notice pages"
   }
 }

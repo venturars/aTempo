@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { useAdminStore } from './adminStore'
+import { usePagination } from 'atempo-ui'
+import { pageSize } from '../shared/pageSize'
+import { useAdminStore, type ClassSession, type Person } from './adminStore'
 import { CourseForm } from './CourseForm'
 import { SessionForm } from './SessionForm'
 import { DeleteConfirmation } from './DeleteConfirmation'
 import { useAdminDate, useAdminMessages, useAdminText, type AdminMessage } from './adminText'
-import { PageHeading, PersonState } from './adminUi'
+import { AdminListPages, PageHeading, PersonState } from './adminUi'
 
 export function CourseDetails({
   courseId,
@@ -22,7 +24,6 @@ export function CourseDetails({
   const navigate = useNavigate()
   const t = useAdminText()
   const messages = useAdminMessages()
-  const formatDate = useAdminDate()
   const deleteCourse = useAdminStore((state) => state.deleteCourse)
   const course = courses.find(
     (item) => item.id === courseId && item.organizationId === organization.id
@@ -122,52 +123,7 @@ export function CourseDetails({
         {courseSessions.length === 0 ? (
           <p className="text-base-content/60">{t('course.noSessions')}</p>
         ) : (
-          <div className="panel-card min-w-0 overflow-x-auto rounded-box">
-            <table className="table panel-table">
-              <caption className="sr-only">{t('course.sessionsCaption')}</caption>
-              <thead>
-                <tr>
-                  <th>{t('common.date')}</th>
-                  <th>{t('course.schedule')}</th>
-                  <th>{t('common.room')}</th>
-                  <th>{t('common.state')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {courseSessions.map((session) => (
-                  <tr key={session.id}>
-                    <td className="font-medium">
-                      {readOnly ? (
-                        <Link
-                          className="link link-hover"
-                          to="/admin/my-classes/$courseId/$sessionId"
-                          params={{
-                            courseId: course.id,
-                            sessionId: session.id
-                          }}
-                        >
-                          {formatDate(session.date)}
-                        </Link>
-                      ) : (
-                        <Link
-                          className="link link-hover"
-                          to="/admin/sessions/$sessionId"
-                          params={{ sessionId: session.id }}
-                        >
-                          {formatDate(session.date)}
-                        </Link>
-                      )}
-                    </td>
-                    <td>
-                      {session.startsAt}–{session.endsAt}
-                    </td>
-                    <td>{session.room}</td>
-                    <td>{t('common.scheduled')}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <CourseSessionsTable courseId={course.id} sessions={courseSessions} readOnly={readOnly} />
         )}
       </section>
       <section className="flex min-w-0 flex-col gap-4">
@@ -177,16 +133,101 @@ export function CourseDetails({
         {students.length === 0 ? (
           <p className="text-base-content/60">{t('course.noStudents')}</p>
         ) : (
-          <ul className="flex flex-col gap-4">
-            {students.map((person) => (
-              <li className="flex flex-wrap items-center justify-between gap-2" key={person.id}>
-                <span>{person.name}</span>
-                <PersonState person={person} />
-              </li>
-            ))}
-          </ul>
+          <EnrolledStudents students={students} />
         )}
       </section>
+    </>
+  )
+}
+
+export function CourseSessionsTable({
+  courseId,
+  sessions,
+  readOnly
+}: {
+  courseId: string
+  sessions: ClassSession[]
+  readOnly: boolean
+}): React.JSX.Element {
+  const t = useAdminText()
+  const formatDate = useAdminDate()
+  const pages = usePagination(sessions, pageSize)
+  return (
+    <div className="panel-card min-w-0 overflow-hidden rounded-box">
+      <div className="overflow-x-auto">
+        <table className="table panel-table">
+          <caption className="sr-only">{t('course.sessionsCaption')}</caption>
+          <thead>
+            <tr>
+              <th>{t('common.date')}</th>
+              <th>{t('course.schedule')}</th>
+              <th>{t('common.room')}</th>
+              <th>{t('common.state')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {pages.items.map((session) => (
+              <tr key={session.id}>
+                <td className="font-medium">
+                  {readOnly ? (
+                    <Link
+                      className="link link-hover"
+                      to="/admin/my-classes/$courseId/$sessionId"
+                      params={{
+                        courseId,
+                        sessionId: session.id
+                      }}
+                    >
+                      {formatDate(session.date)}
+                    </Link>
+                  ) : (
+                    <Link
+                      className="link link-hover"
+                      to="/admin/sessions/$sessionId"
+                      params={{ sessionId: session.id }}
+                    >
+                      {formatDate(session.date)}
+                    </Link>
+                  )}
+                </td>
+                <td>
+                  {session.startsAt}–{session.endsAt}
+                </td>
+                <td>{session.room}</td>
+                <td>{t('common.scheduled')}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <AdminListPages
+        pages={pages}
+        range="course.sessionsRange"
+        navigation="course.sessionsPages"
+        className="border-t border-base-content/4 px-5 py-3"
+      />
+    </div>
+  )
+}
+
+export function EnrolledStudents({ students }: { students: Person[] }): React.JSX.Element {
+  const pages = usePagination(students, pageSize)
+  return (
+    <>
+      <ul className="flex flex-col gap-4">
+        {pages.items.map((person) => (
+          <li className="flex flex-wrap items-center justify-between gap-2" key={person.id}>
+            <span>{person.name}</span>
+            <PersonState person={person} />
+          </li>
+        ))}
+      </ul>
+      <AdminListPages
+        pages={pages}
+        range="course.studentsRange"
+        navigation="course.studentsPages"
+        className="border-t border-base-content/4 pt-3"
+      />
     </>
   )
 }

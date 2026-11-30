@@ -1,7 +1,10 @@
 import { Link } from '@tanstack/react-router'
+import { usePagination } from 'atempo-ui'
 import { formatNumber, formatTime } from '../../lang/format'
 import type { TextKey } from '../../lang/messages'
 import { text, useText } from '../../lang/useText'
+import { PagedListFooter } from '../../shared/PagedListFooter'
+import { pageSize } from '../../shared/pageSize'
 import { statusBadgeClass, statusLabelKey } from '../attendanceStatus'
 import { StudentLayout } from '../StudentLayout'
 import { useCurrentStudent } from '../studentAccounts'
@@ -71,42 +74,74 @@ function HistoryContent({ empty }: { empty: boolean }): React.JSX.Element {
         {history.length === 0 ? (
           <p className="px-5 pb-5 text-sm text-base-content/60">{t('history.empty')}</p>
         ) : (
-          <table className="table panel-table table-fixed">
-            <TableColumns />
-            <thead>
-              <tr>
-                <th scope="col">{t('history.column.date')}</th>
-                <th scope="col">{t('history.column.arrival')}</th>
-                <th scope="col">{t('history.column.status')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {history.map((entry) => (
-                <HistoryRow key={entry.date} entry={entry} />
-              ))}
-            </tbody>
-          </table>
+          <ClassesTable history={history} />
         )}
       </TableCard>
       {notices.length > 0 ? (
         <TableCard title={t('history.notices')}>
-          <table className="table panel-table table-fixed">
-            <TableColumns />
-            <thead>
-              <tr>
-                <th scope="col">{t('history.column.date')}</th>
-                <th scope="col">{t('history.column.kind')}</th>
-                <th scope="col">{t('history.column.detail')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {notices.map((notice, index) => (
-                <NoticeRow key={`${notice.date}-${index}`} notice={notice} />
-              ))}
-            </tbody>
-          </table>
+          <NoticesTable notices={notices} />
         </TableCard>
       ) : null}
+    </>
+  )
+}
+
+export function ClassesTable({ history }: { history: ClassEntry[] }): React.JSX.Element {
+  const t = useText()
+  const pages = usePagination(history, pageSize)
+  return (
+    <>
+      <table className="table panel-table table-fixed">
+        <TableColumns />
+        <thead>
+          <tr>
+            <th scope="col">{t('history.column.date')}</th>
+            <th scope="col">{t('history.column.arrival')}</th>
+            <th scope="col">{t('history.column.status')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {pages.items.map((entry) => (
+            <HistoryRow key={entry.date} entry={entry} />
+          ))}
+        </tbody>
+      </table>
+      <PagedListFooter
+        pages={pages}
+        range="history.classesRange"
+        navigation="history.classesPages"
+        className="border-hairline border-t px-5 py-3"
+      />
+    </>
+  )
+}
+
+export function NoticesTable({ notices }: { notices: StudentNotice[] }): React.JSX.Element {
+  const t = useText()
+  const pages = usePagination(notices, pageSize)
+  return (
+    <>
+      <table className="table panel-table table-fixed">
+        <TableColumns />
+        <thead>
+          <tr>
+            <th scope="col">{t('history.column.date')}</th>
+            <th scope="col">{t('history.column.kind')}</th>
+            <th scope="col">{t('history.column.detail')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {pages.items.map((notice, index) => (
+            <NoticeRow key={`${notice.date}-${index}`} notice={notice} />
+          ))}
+        </tbody>
+      </table>
+      <PagedListFooter
+        pages={pages}
+        range="history.noticesRange"
+        navigation="history.noticesPages"
+        className="border-hairline border-t px-5 py-3"
+      />
     </>
   )
 }

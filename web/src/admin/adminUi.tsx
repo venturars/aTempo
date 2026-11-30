@@ -1,5 +1,12 @@
+import { ListPages, type PaginationState } from 'atempo-ui'
 import type { Person } from './adminStore'
-import { useAdminErrorText, useAdminText, type AdminError, type AdminTextKey } from './adminText'
+import {
+  useAdminErrorText,
+  useAdminNumber,
+  useAdminText,
+  type AdminError,
+  type AdminTextKey
+} from './adminText'
 
 export function personRoleKey(person: Person): AdminTextKey {
   if (person.roles.includes('admin') && person.roles.includes('teacher')) {
@@ -44,5 +51,37 @@ export function PageHeading({
       </div>
       {children}
     </div>
+  )
+}
+
+export function AdminListPages({
+  pages,
+  range,
+  navigation,
+  className
+}: {
+  pages: PaginationState<unknown>
+  range: AdminTextKey
+  navigation: AdminTextKey
+  className?: string
+}): React.JSX.Element {
+  const t = useAdminText()
+  const formatNumber = useAdminNumber()
+  return (
+    <ListPages
+      pages={pages}
+      range={t(range, {
+        from: formatNumber(pages.from),
+        to: formatNumber(pages.to),
+        total: formatNumber(pages.total)
+      })}
+      labels={{
+        navigation: t(navigation),
+        previous: t('common.pagination.previous'),
+        next: t('common.pagination.next'),
+        page: (page) => t('common.pagination.page', { page })
+      }}
+      className={className}
+    />
   )
 }

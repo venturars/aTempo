@@ -1,9 +1,11 @@
 import { useState } from 'react'
+import { usePagination } from 'atempo-ui'
+import { pageSize } from '../shared/pageSize'
 import { useAdminStore, type Person } from './adminStore'
 import { PersonForm } from './PersonForm'
 import { DeleteConfirmation } from './DeleteConfirmation'
 import { useAdminMessages, useAdminText, type AdminMessage } from './adminText'
-import { PageHeading, PersonState, personRoleKey } from './adminUi'
+import { AdminListPages, PageHeading, PersonState, personRoleKey } from './adminUi'
 
 export function PeopleScreen(): React.JSX.Element {
   const people = useAdminStore((state) => state.people)
@@ -15,6 +17,7 @@ export function PeopleScreen(): React.JSX.Element {
   const { courses, currentPersonId, deletePerson } = useAdminStore()
   const t = useAdminText()
   const messages = useAdminMessages()
+  const members = people.filter((person) => person.organizationId === organization.id)
 
   return (
     <>
@@ -81,8 +84,40 @@ export function PeopleScreen(): React.JSX.Element {
           {messages(notice)}
         </p>
       ) : null}
-      {creating || editing ? null : (
-        <div className="panel-card min-w-0 overflow-x-auto rounded-box">
+      {/* Oculta y no desmontada: así conserva la página en la que estabas al editar o invitar. */}
+      <PeopleTable
+        hidden={creating || editing !== null}
+        people={members}
+        currentPersonId={currentPersonId}
+        onEdit={(person) => {
+          setCreating(false)
+          setEditing(person)
+          setNotice([])
+        }}
+        onDelete={setDeleting}
+      />
+    </>
+  )
+}
+
+export function PeopleTable({
+  hidden = false,
+  people,
+  currentPersonId,
+  onEdit,
+  onDelete
+}: {
+  hidden?: boolean
+  people: Person[]
+  currentPersonId: string | null
+  onEdit: (person: Person) => void
+  onDelete: (person: Person) => void
+}): React.JSX.Element {
+  const t = useAdminText()
+  const pages = usePagination(people, pageSize)
+  return (
+    <div className="panel-card min-w-0 overflow-hidden rounded-box" hidden={hidden}>
+      <div className="overflow-x-auto">
         <table className="table panel-table">
           <caption className="sr-only">{t('people.caption')}</caption>
           <thead>
@@ -98,56 +133,55 @@ export function PeopleScreen(): React.JSX.Element {
             </tr>
           </thead>
           <tbody>
-            {people
-              .filter((person) => person.organizationId === organization.id)
-              .map((person) => (
-                <tr key={person.id}>
-                  <td>
-                    <span className="font-medium">{person.name}</span>
-                    {person.id === currentPersonId ? (
-                      <span className="mt-1 block max-w-40 whitespace-normal text-xs text-base-content/60">
-                        {t('people.cannotDeleteSelf')}
-                      </span>
-                    ) : null}
-                  </td>
-                  <td>{person.identificationDocument}</td>
-                  <td>{person.email}</td>
-                  <td>{t(personRoleKey(person))}</td>
-                  <td>
-                    <PersonState person={person} />
-                  </td>
-                  <td>
-                    <div className="flex gap-2">
+            {pages.items.map((person) => (
+              <tr key={person.id}>
+                <td>
+                  <span className="font-medium">{person.name}</span>
+                  {person.id === currentPersonId ? (
+                    <span className="mt-1 block max-w-40 whitespace-normal text-xs text-base-content/60">
+                      {t('people.cannotDeleteSelf')}
+                    </span>
+                  ) : null}
+                </td>
+                <td>{person.identificationDocument}</td>
+                <td>{person.email}</td>
+                <td>{t(personRoleKey(person))}</td>
+                <td>
+                  <PersonState person={person} />
+                </td>
+                <td>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      aria-label={t('people.editPerson', { name: person.name })}
+                      onClick={() => onEdit(person)}
+                    >
+                      {t('common.edit')}
+                    </button>
+                    {person.id !== currentPersonId ? (
                       <button
                         type="button"
-                        className="btn btn-ghost btn-sm"
-                        aria-label={t('people.editPerson', { name: person.name })}
-                        onClick={() => {
-                          setCreating(false)
-                          setEditing(person)
-                          setNotice([])
-                        }}
+                        className="btn btn-ghost btn-sm text-error"
+                        aria-label={t('people.deletePerson', { name: person.name })}
+                        onClick={() => onDelete(person)}
                       >
-                        {t('common.edit')}
+                        {t('common.delete')}
                       </button>
-                      {person.id !== currentPersonId ? (
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-sm text-error"
-                          aria-label={t('people.deletePerson', { name: person.name })}
-                          onClick={() => setDeleting(person)}
-                        >
-                          {t('common.delete')}
-                        </button>
-                      ) : null}
-                    </div>
-                  </td>
-                </tr>
-              ))}
+                    ) : null}
+                  </div>
+                </td>
+              </tr>
+            ))}
           </tbody>
         </table>
-        </div>
-      )}
-    </>
+      </div>
+      <AdminListPages
+        pages={pages}
+        range="people.range"
+        navigation="people.pages"
+        className="border-t border-base-content/4 px-5 py-3"
+      />
+    </div>
   )
 }

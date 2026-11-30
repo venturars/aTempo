@@ -44,7 +44,12 @@
     "date": "Date",
     "unassigned": "Unassigned",
     "deleting": "Deleting…",
-    "saving": "Saving…"
+    "saving": "Saving…",
+    "pagination": {
+      "previous": "Previous page",
+      "next": "Next page",
+      "page": "Page {page}"
+    }
   },
   "roles": {
     "adminTeacher": "Administrator and teacher",
@@ -90,7 +95,9 @@
     "actions": "Actions",
     "cannotDeleteSelf": "You can't delete your own account.",
     "editPerson": "Edit {name}",
-    "deletePerson": "Delete {name}"
+    "deletePerson": "Delete {name}",
+    "range": "{from}–{to} of {total} people",
+    "pages": "People pages"
   },
   "personForm": {
     "edit": "Edit person",
@@ -119,7 +126,10 @@
     "myEmpty": "You don't have any courses assigned yet.",
     "caption": "Courses in the organization",
     "myCaption": "My courses",
-    "course": "Course"
+    "course": "Course",
+    "range": "{from}–{to} of {total} courses",
+    "pages": "Course pages",
+    "myPages": "My course pages"
   },
   "courseForm": {
     "edit": "Edit course",
@@ -145,7 +155,11 @@
     "enrolled": "Enrolled students · {count}",
     "noStudents": "This course has no students yet.",
     "unavailable": "Course not available",
-    "unavailableText": "This course wasn't found in your current view."
+    "unavailableText": "This course wasn't found in your current view.",
+    "sessionsRange": "{from}–{to} of {total} sessions",
+    "sessionsPages": "Session pages",
+    "studentsRange": "{from}–{to} of {total} students",
+    "studentsPages": "Enrolled student pages"
   },
   "session": {
     "unavailable": "Session not available",

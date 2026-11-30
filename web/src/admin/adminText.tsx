@@ -84,6 +84,12 @@ export function useAdminDate(): (date: string) => string {
   return (date) => format.format(new Date(`${date}T12:00:00Z`))
 }
 
+export function useAdminNumber(): (value: number) => string {
+  const { region } = useContext(AdminLocaleContext)
+  const format = useMemo(() => new Intl.NumberFormat(region), [region])
+  return (value) => format.format(value)
+}
+
 export function useWeekdayNames(): (day: number) => string {
   const { region } = useContext(AdminLocaleContext)
   const format = useMemo(
