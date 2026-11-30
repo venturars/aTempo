@@ -19,6 +19,10 @@ web/
       SessionForm.tsx    # creación y edición de sesiones
       DeleteConfirmation.tsx # confirmación compartida de borrado
       adminUi.tsx
+      adminText.tsx      # textos de la administración: proveedor de idioma, useAdminText y useAdminDate
+      locales/
+        es.json          # textos originales y reserva
+        en.json
     shared/
       ThemeToggle.tsx    # control existente compartido con StudentLayout
     routes/
