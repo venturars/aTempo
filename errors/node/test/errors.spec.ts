@@ -1,7 +1,7 @@
 import {
+  AtempoError,
   ConfigurationError,
   ConflictError,
-  DomainError,
   NotFoundError,
   PersistenceError,
   ValidationError,
@@ -45,9 +45,14 @@ const factoryWithMessages = createErrorFactory({
 })
 
 describe('createErrorFactory', () => {
+  it('returns buildError and fail', () => {
+    expect(Object.keys(plainFactory).sort()).toEqual(['buildError', 'fail'])
+  })
+
   it('builds id, kind, entity and field from the catalog', () => {
-    const error = plainFactory.domainError('thing.code', 'taken')
+    const error = plainFactory.buildError('thing.code', 'taken')
     expect(error).toBeInstanceOf(ConflictError)
+    expect(error).toBeInstanceOf(AtempoError)
     expect(error).toMatchObject({
       id: 'thing.code.taken',
       kind: 'CONFLICT',
@@ -58,10 +63,10 @@ describe('createErrorFactory', () => {
   })
 
   it('uses the catalog message override', () => {
-    expect(factoryWithMessages.domainError('thing.code', 'taken').message).toBe(
+    expect(factoryWithMessages.buildError('thing.code', 'taken').message).toBe(
       'el código ya está en uso',
     )
-    expect(factoryWithMessages.domainError('thing', 'taken').message).toBe(
+    expect(factoryWithMessages.buildError('thing', 'taken').message).toBe(
       'thing ya existe',
     )
   })
@@ -94,12 +99,12 @@ describe('createErrorFactory', () => {
     } as const
 
     for (const [reason, ErrorClass] of Object.entries(classByReason)) {
-      const error = plainFactory.domainError(
+      const error = plainFactory.buildError(
         'thing',
         reason as keyof typeof classByReason,
       )
       expect(error).toBeInstanceOf(ErrorClass)
-      expect(error).toBeInstanceOf(DomainError)
+      expect(error).toBeInstanceOf(AtempoError)
       expect(error.name).toBe(ErrorClass.name)
     }
   })
@@ -108,6 +113,6 @@ describe('createErrorFactory', () => {
     // @ts-expect-error 'other' no es una label del catálogo
     expect(() => plainFactory.fail('other', 'taken')).toThrow(ConflictError)
     // @ts-expect-error 'gone' no es una reason del catálogo
-    expect(() => plainFactory.domainError('thing', 'gone')).toThrow(TypeError)
+    expect(() => plainFactory.buildError('thing', 'gone')).toThrow(TypeError)
   })
 })

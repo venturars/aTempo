@@ -70,7 +70,8 @@ test('follows an English system language', async () => {
     await expect(window.locator('html')).toHaveAttribute('lang', 'en')
     await expect(window.getByRole('button', { name: 'Log in', exact: true })).toBeVisible()
     const picker = window.getByRole('group', { name: 'Language' })
-    await expect(picker.getByRole('button', { name: 'Device' })).toHaveAttribute(
+    await expect(picker.getByRole('button')).toHaveText(['Español', 'English'])
+    await expect(picker.getByRole('button', { name: 'English' })).toHaveAttribute(
       'aria-pressed',
       'true'
     )
@@ -81,6 +82,9 @@ test('falls back to Spanish when the system language is not supported', async ()
   await withApp('fr-FR', async (window) => {
     await expect(window.locator('html')).toHaveAttribute('lang', 'es')
     await expect(window.getByRole('button', { name: 'Entrar', exact: true })).toBeVisible()
+    await expect(
+      window.getByRole('group', { name: 'Idioma' }).getByRole('button', { name: 'Español' })
+    ).toHaveAttribute('aria-pressed', 'true')
   })
 })
 
@@ -106,7 +110,7 @@ test('changes the language in Ajustes, keeps it and goes back to the system', as
 
     await window
       .getByRole('region', { name: 'Language' })
-      .getByRole('button', { name: 'Device' })
+      .getByRole('button', { name: 'Español' })
       .click()
     await expect(window.locator('html')).toHaveAttribute('lang', 'es')
     await expect(window.getByRole('heading', { level: 1, name: 'Ajustes' })).toBeVisible()

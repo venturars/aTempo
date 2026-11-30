@@ -1,5 +1,6 @@
 import { readWebSession } from '../auth/webSession'
 import type { ApiPerson, ApiRole } from '../shared/apiPerson'
+import type { AdminError } from './adminText'
 
 export type { ApiPerson, ApiRole }
 
@@ -20,7 +21,7 @@ export type ApiPersonFields = {
 
 export type ApiResult<T> =
   | { ok: true; value: T }
-  | { ok: false; error: string; unauthenticated: boolean }
+  | { ok: false; error: AdminError; unauthenticated: boolean }
 
 export type AdminApi = {
   readSessionPerson: () => Promise<ApiResult<ApiPerson | null>>
@@ -37,8 +38,8 @@ export type AdminApi = {
   deletePerson: (personId: string) => Promise<ApiResult<null>>
 }
 
-export const connectionError = 'No se ha podido conectar con aTempo. Prueba otra vez.'
-const sessionError = 'La sesión ha caducado. Vuelve a entrar.'
+const connectionError: AdminError = 'errors.connection'
+const sessionError: AdminError = 'errors.sessionExpired'
 
 async function request<T>(
   path: string,
@@ -66,11 +67,13 @@ async function request<T>(
   }
 }
 
-async function errorMessage(response: Response): Promise<string> {
+async function errorMessage(response: Response): Promise<AdminError> {
   if (![400, 404, 409].includes(response.status)) return connectionError
   try {
     const body = (await response.json()) as { message?: unknown }
-    return typeof body.message === 'string' && body.message !== '' ? body.message : connectionError
+    return typeof body.message === 'string' && body.message !== ''
+      ? { server: body.message }
+      : connectionError
   } catch {
     return connectionError
   }
