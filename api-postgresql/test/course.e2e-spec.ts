@@ -30,11 +30,11 @@ describe('Course (e2e)', () => {
       Pick<
         PostgresService,
         | 'check'
-        | 'listCourses'
-        | 'findCourseById'
-        | 'insertCourse'
-        | 'updateCourse'
-        | 'deleteCourse'
+        | 'retrieveAllCourses'
+        | 'retrieveCourseById'
+        | 'addCourse'
+        | 'modifyCourse'
+        | 'removeCourse'
       >
     > = {},
   ): Promise<void> {
@@ -44,12 +44,12 @@ describe('Course (e2e)', () => {
       .overrideProvider(PostgresService)
       .useValue({
         check: postgres.check ?? (async () => undefined),
-        listCourses:
-          postgres.listCourses ?? (async () => POSTGRES_MOCK_COURSES),
-        findCourseById: postgres.findCourseById,
-        insertCourse: postgres.insertCourse,
-        updateCourse: postgres.updateCourse,
-        deleteCourse: postgres.deleteCourse,
+        retrieveAllCourses:
+          postgres.retrieveAllCourses ?? (async () => POSTGRES_MOCK_COURSES),
+        retrieveCourseById: postgres.retrieveCourseById,
+        addCourse: postgres.addCourse,
+        modifyCourse: postgres.modifyCourse,
+        removeCourse: postgres.removeCourse,
         listPersonRoles: async () => [],
         usesMock: () => true,
       })
@@ -112,20 +112,20 @@ describe('Course (e2e)', () => {
       },
     ]
 
-    await initApp({ listCourses: async () => rows })
+    await initApp({ retrieveAllCourses: async () => rows })
 
     await request(app.getHttpServer()).get('/course').expect(200).expect(rows)
   })
 
   it('GET /course returns an empty array when there are no rows', async () => {
-    await initApp({ listCourses: async () => [] })
+    await initApp({ retrieveAllCourses: async () => [] })
 
     await request(app.getHttpServer()).get('/course').expect(200).expect([])
   })
 
   it('GET /course returns 503 when PostgreSQL fails', async () => {
     await initApp({
-      listCourses: async () => {
+      retrieveAllCourses: async () => {
         throw new Error('connection refused')
       },
     })
@@ -205,16 +205,16 @@ describe('Course (e2e)', () => {
 
   it('returns 503 when postgres throws', async () => {
     await initApp({
-      findCourseById: async () => {
+      retrieveCourseById: async () => {
         throw new Error('connection refused')
       },
-      insertCourse: async () => {
+      addCourse: async () => {
         throw new Error('connection refused')
       },
-      updateCourse: async () => {
+      modifyCourse: async () => {
         throw new Error('connection refused')
       },
-      deleteCourse: async () => {
+      removeCourse: async () => {
         throw new Error('connection refused')
       },
     })
@@ -240,10 +240,10 @@ describe('Course (e2e)', () => {
 
   it('returns 409 on unique violation', async () => {
     await initApp({
-      insertCourse: async () => {
+      addCourse: async () => {
         throw Object.assign(new Error('unique violation'), { code: '23505' })
       },
-      updateCourse: async () => {
+      modifyCourse: async () => {
         throw Object.assign(new Error('unique violation'), { code: '23505' })
       },
     })
@@ -265,7 +265,7 @@ describe('Course (e2e)', () => {
       delete process.env.POSTGRES_MOCK
     }
     await initApp({
-      insertCourse: async () => {
+      addCourse: async () => {
         throw Object.assign(new Error('foreign key'), { code: '23503' })
       },
     })

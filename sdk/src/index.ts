@@ -17,16 +17,16 @@ export type {
 } from './application/create-course'
 export { createGetCourse } from './application/get-course'
 export type { GetCourseDeps, GetCourseInput } from './application/get-course'
-export { createUpdateCourse } from './application/update-course'
+export { createModifyCourse } from './application/modify-course'
 export type {
-  UpdateCourseDeps,
-  UpdateCourseInput,
-} from './application/update-course'
-export { createDeleteCourse } from './application/delete-course'
+  ModifyCourseDeps,
+  ModifyCourseInput,
+} from './application/modify-course'
+export { createRemoveCourse } from './application/remove-course'
 export type {
-  DeleteCourseDeps,
-  DeleteCourseInput,
-} from './application/delete-course'
+  RemoveCourseDeps,
+  RemoveCourseInput,
+} from './application/remove-course'
 export { createListCourses } from './application/list-courses'
 export type {
   ListCoursesDeps,

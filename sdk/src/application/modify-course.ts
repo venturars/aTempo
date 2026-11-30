@@ -7,7 +7,7 @@ import { parseNonEmptyText } from '../domain/text'
 import { AppError } from '../shared/app-error'
 import { err, ok, Result } from '../shared/result'
 
-export type UpdateCourseInput = {
+export type ModifyCourseInput = {
   organizationId: string
   courseId: string
   name?: string
@@ -17,13 +17,13 @@ export type UpdateCourseInput = {
   contractAddress?: string
 }
 
-export type UpdateCourseDeps = {
+export type ModifyCourseDeps = {
   courses: CourseRepository
 }
 
-export function createUpdateCourse(deps: UpdateCourseDeps) {
-  return async function updateCourse(
-    input: UpdateCourseInput,
+export function createModifyCourse(deps: ModifyCourseDeps) {
+  return async function modifyCourse(
+    input: ModifyCourseInput,
   ): Promise<Result<Course>> {
     const organizationId = parseUuid(input.organizationId)
     if (!organizationId.ok) return organizationId

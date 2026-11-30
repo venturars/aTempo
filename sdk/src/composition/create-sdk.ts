@@ -14,8 +14,8 @@ import { createListPeople } from '../application/list-people'
 import { createPatchOrganization } from '../application/patch-organization'
 import { createPatchPerson } from '../application/patch-person'
 import { createUnenrollPersonFromCourse } from '../application/unenroll-person-from-course'
-import { createDeleteCourse } from '../application/delete-course'
-import { createUpdateCourse } from '../application/update-course'
+import { createModifyCourse } from '../application/modify-course'
+import { createRemoveCourse } from '../application/remove-course'
 import {
   createEnrollmentAssignedCourseCount,
   type AssignedCourseCount,
@@ -79,8 +79,8 @@ export function createSdk(input: CreateSdkInput = {}) {
     createCourse: createCreateCourse({ organizations, courses }),
     listCourses: createListCourses({ organizations, courses }),
     getCourse: createGetCourse({ courses }),
-    updateCourse: createUpdateCourse({ courses }),
-    deleteCourse: createDeleteCourse({ courses }),
+    modifyCourse: createModifyCourse({ courses }),
+    removeCourse: createRemoveCourse({ courses }),
     enrollPersonInCourse: createEnrollPersonInCourse({
       persons,
       courses,

@@ -3,18 +3,18 @@ import { parseUuid } from '../domain/scalars'
 import { AppError } from '../shared/app-error'
 import { err, ok, Result } from '../shared/result'
 
-export type DeleteCourseInput = {
+export type RemoveCourseInput = {
   organizationId: string
   courseId: string
 }
 
-export type DeleteCourseDeps = {
+export type RemoveCourseDeps = {
   courses: CourseRepository
 }
 
-export function createDeleteCourse(deps: DeleteCourseDeps) {
-  return async function deleteCourse(
-    input: DeleteCourseInput,
+export function createRemoveCourse(deps: RemoveCourseDeps) {
+  return async function removeCourse(
+    input: RemoveCourseInput,
   ): Promise<Result<void>> {
     const organizationId = parseUuid(input.organizationId)
     if (!organizationId.ok) return organizationId
@@ -26,7 +26,7 @@ export function createDeleteCourse(deps: DeleteCourseDeps) {
       return err(new AppError('NOT_FOUND', 'El curso no existe.'))
     }
 
-    await deps.courses.delete(courseId.value)
+    await deps.courses.remove(courseId.value)
     return ok(undefined)
   }
 }

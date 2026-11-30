@@ -35,9 +35,9 @@ export class CourseController {
   @Get()
   @ApiOkResponse({ type: CourseResponseDto, isArray: true })
   @ApiServiceUnavailableResponse({ description: 'PostgreSQL no responde' })
-  async listCourses(): Promise<CourseResponseDto[]> {
+  async retrieveAllCourses(): Promise<CourseResponseDto[]> {
     try {
-      return await this.courseService.listAll()
+      return await this.courseService.retrieveAllCourses()
     } catch {
       throw new ServiceUnavailableException()
     }
@@ -53,9 +53,9 @@ export class CourseController {
     description: 'Siglas o dirección de contrato duplicadas',
   })
   @ApiServiceUnavailableResponse({ description: 'PostgreSQL no responde' })
-  async create(@Body() body: CreateCourseDto): Promise<CourseResponseDto> {
+  async addCourse(@Body() body: CreateCourseDto): Promise<CourseResponseDto> {
     try {
-      return await this.courseService.create(body)
+      return await this.courseService.addCourse(body)
     } catch (error) {
       const code = postgresErrorCode(error)
       if (code === FOREIGN_KEY_VIOLATION) {
@@ -73,13 +73,13 @@ export class CourseController {
   @ApiBadRequestResponse({ description: 'El id no es un UUID' })
   @ApiNotFoundResponse({ description: 'No existe un curso con ese id' })
   @ApiServiceUnavailableResponse({ description: 'PostgreSQL no responde' })
-  async getCourse(
+  async retrieveCourseById(
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<CourseResponseDto> {
     let course: CourseResponseDto | null
 
     try {
-      course = await this.courseService.findById(id)
+      course = await this.courseService.retrieveCourseById(id)
     } catch {
       throw new ServiceUnavailableException()
     }
@@ -101,14 +101,14 @@ export class CourseController {
     description: 'Siglas o dirección de contrato duplicadas',
   })
   @ApiServiceUnavailableResponse({ description: 'PostgreSQL no responde' })
-  async patchCourse(
+  async modifyCourse(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: PatchCourseDto,
   ): Promise<CourseResponseDto> {
     let course: CourseResponseDto | null
 
     try {
-      course = await this.courseService.update(id, body)
+      course = await this.courseService.modifyCourse(id, body)
     } catch (error) {
       const code = postgresErrorCode(error)
       if (code === UNIQUE_VIOLATION) {
@@ -130,9 +130,9 @@ export class CourseController {
   @ApiBadRequestResponse({ description: 'El id no es un UUID' })
   @ApiNotFoundResponse({ description: 'No existe un curso con ese id' })
   @ApiServiceUnavailableResponse({ description: 'PostgreSQL no responde' })
-  async deleteCourse(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
+  async removeCourse(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
     try {
-      const deleted = await this.courseService.remove(id)
+      const deleted = await this.courseService.removeCourse(id)
       if (!deleted) {
         throw new NotFoundException()
       }

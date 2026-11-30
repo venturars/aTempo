@@ -399,7 +399,7 @@ describe('course enrolments', () => {
       organizationId: created.value.organization.id,
       courseId: 'no-uuid',
     })
-    const invalidUpdate = await sdk.updateCourse({
+    const invalidUpdate = await sdk.modifyCourse({
       organizationId: created.value.organization.id,
       courseId: 'no-uuid',
       name: 'Francés A2',
@@ -448,7 +448,7 @@ describe('course enrolments', () => {
     expect(course.ok).toBe(true)
     if (!course.ok) return
 
-    const updated = await sdk.updateCourse({
+    const updated = await sdk.modifyCourse({
       organizationId: created.value.organization.id,
       courseId: course.value.id,
       name: 'Francés A2',
@@ -502,7 +502,7 @@ describe('course enrolments', () => {
     expect(second.ok).toBe(true)
     if (!second.ok) return
 
-    const duplicateUpdate = await sdk.updateCourse({
+    const duplicateUpdate = await sdk.modifyCourse({
       organizationId,
       courseId: second.value.id,
       acronym: 'B1',
@@ -554,7 +554,7 @@ describe('course enrolments', () => {
     expect(second.ok).toBe(true)
     if (!second.ok) return
 
-    const duplicateUpdate = await sdk.updateCourse({
+    const duplicateUpdate = await sdk.modifyCourse({
       organizationId,
       courseId: second.value.id,
       contractAddress: '0x5FBDB2315678AFECB367F032D93F642F64180AA3',
@@ -579,7 +579,7 @@ describe('course enrolments', () => {
     expect(course.ok).toBe(true)
     if (!course.ok) return
 
-    const updated = await sdk.updateCourse({
+    const updated = await sdk.modifyCourse({
       organizationId: created.value.organization.id,
       courseId: course.value.id,
       contractAddress: '0x123',
@@ -613,7 +613,7 @@ describe('course enrolments', () => {
     expect(course.ok).toBe(true)
     if (!course.ok) return
 
-    const updated = await sdk.updateCourse({
+    const updated = await sdk.modifyCourse({
       organizationId: first.value.organization.id,
       courseId: course.value.id,
       name: 'Francés A2',
@@ -636,12 +636,12 @@ describe('course enrolments', () => {
     expect(course.ok).toBe(true)
     if (!course.ok) return
 
-    const emptyName = await sdk.updateCourse({
+    const emptyName = await sdk.modifyCourse({
       organizationId: created.value.organization.id,
       courseId: course.value.id,
       name: '   ',
     })
-    const emptyAcronym = await sdk.updateCourse({
+    const emptyAcronym = await sdk.modifyCourse({
       organizationId: created.value.organization.id,
       courseId: course.value.id,
       acronym: '',
@@ -667,12 +667,12 @@ describe('course enrolments', () => {
     expect(course.ok).toBe(true)
     if (!course.ok) return
 
-    const inverted = await sdk.updateCourse({
+    const inverted = await sdk.modifyCourse({
       organizationId: created.value.organization.id,
       courseId: course.value.id,
       endAt: '2025-12-31T18:00:00.000Z',
     })
-    const invalid = await sdk.updateCourse({
+    const invalid = await sdk.modifyCourse({
       organizationId: created.value.organization.id,
       courseId: course.value.id,
       startAt: 'not-a-date',
@@ -702,11 +702,11 @@ describe('course enrolments', () => {
     expect(course.ok).toBe(true)
     if (!course.ok) return
 
-    const empty = await sdk.updateCourse({
+    const empty = await sdk.modifyCourse({
       organizationId: created.value.organization.id,
       courseId: course.value.id,
     })
-    const sameKeys = await sdk.updateCourse({
+    const sameKeys = await sdk.modifyCourse({
       organizationId: created.value.organization.id,
       courseId: course.value.id,
       name: 'Inglés B1 avanzado',
@@ -752,7 +752,7 @@ describe('course enrolments', () => {
     expect(second.ok).toBe(true)
     if (!second.ok) return
 
-    const updated = await sdk.updateCourse({
+    const updated = await sdk.modifyCourse({
       organizationId,
       courseId: first.value.id,
       acronym: 'B1',
@@ -770,7 +770,7 @@ describe('course enrolments', () => {
     expect(course.ok).toBe(true)
     if (!course.ok) return
 
-    const deleted = await sdk.deleteCourse({
+    const deleted = await sdk.removeCourse({
       organizationId,
       courseId: course.value.id,
     })
@@ -810,7 +810,7 @@ describe('course enrolments', () => {
     if (!foreign.ok) return
 
     const organizationId = first.value.organization.id
-    const deleted = await sdk.deleteCourse({
+    const deleted = await sdk.removeCourse({
       organizationId,
       courseId: foreign.value.id,
     })

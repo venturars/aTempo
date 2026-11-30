@@ -36,7 +36,7 @@ type CourseRow = {
   contract_address: string
 }
 
-type InsertCourseInput = {
+type AddCourseInput = {
   organization_id: string
   name: string
   acronym: string
@@ -45,7 +45,7 @@ type InsertCourseInput = {
   contract_address: string
 }
 
-type UpdateCourseInput = {
+type ModifyCourseInput = {
   name?: string
   acronym?: string
   start_at?: string
@@ -106,7 +106,7 @@ export class PostgresService implements OnModuleDestroy {
     return result.rows[0] ?? null
   }
 
-  async listCourses(): Promise<CourseResponseDto[]> {
+  async retrieveAllCourses(): Promise<CourseResponseDto[]> {
     if (this.usesMock()) return POSTGRES_MOCK_COURSES
     const result = await this.poolFor(process.env.DATABASE_URL!).query<CourseRow>(
       `SELECT ${COURSE_COLUMNS} FROM course`,
@@ -114,7 +114,7 @@ export class PostgresService implements OnModuleDestroy {
     return result.rows.map(toCourseDto)
   }
 
-  async findCourseById(id: string): Promise<CourseResponseDto | null> {
+  async retrieveCourseById(id: string): Promise<CourseResponseDto | null> {
     if (this.usesMock()) {
       return POSTGRES_MOCK_COURSES.find((course) => course.id === id) ?? null
     }
@@ -126,7 +126,7 @@ export class PostgresService implements OnModuleDestroy {
     return row ? toCourseDto(row) : null
   }
 
-  async insertCourse(input: InsertCourseInput): Promise<CourseResponseDto> {
+  async addCourse(input: AddCourseInput): Promise<CourseResponseDto> {
     if (this.usesMock()) {
       const organizationExists = POSTGRES_MOCK_ORGANIZATIONS.some(
         (organization) => organization.id === input.organization_id,
@@ -171,9 +171,9 @@ RETURNING ${COURSE_COLUMNS}`,
     return toCourseDto(result.rows[0]!)
   }
 
-  async updateCourse(
+  async modifyCourse(
     id: string,
-    patch: UpdateCourseInput,
+    patch: ModifyCourseInput,
   ): Promise<CourseResponseDto | null> {
     if (this.usesMock()) {
       const existing = POSTGRES_MOCK_COURSES.find((course) => course.id === id)
@@ -216,7 +216,7 @@ RETURNING ${COURSE_COLUMNS}`,
     add('contract_address', patch.contract_address)
 
     if (assignments.length === 0) {
-      return this.findCourseById(id)
+      return this.retrieveCourseById(id)
     }
 
     values.push(id)
@@ -229,7 +229,7 @@ RETURNING ${COURSE_COLUMNS}`,
     return row ? toCourseDto(row) : null
   }
 
-  async deleteCourse(id: string): Promise<boolean> {
+  async removeCourse(id: string): Promise<boolean> {
     if (this.usesMock()) {
       return POSTGRES_MOCK_COURSES.some((course) => course.id === id)
     }

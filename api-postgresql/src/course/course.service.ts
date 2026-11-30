@@ -8,16 +8,16 @@ import { PatchCourseDto } from './patch-course.dto'
 export class CourseService {
   constructor(private readonly postgres: PostgresService) {}
 
-  async listAll(): Promise<CourseResponseDto[]> {
-    return this.postgres.listCourses()
+  async retrieveAllCourses(): Promise<CourseResponseDto[]> {
+    return this.postgres.retrieveAllCourses()
   }
 
-  async findById(id: string): Promise<CourseResponseDto | null> {
-    return this.postgres.findCourseById(id)
+  async retrieveCourseById(id: string): Promise<CourseResponseDto | null> {
+    return this.postgres.retrieveCourseById(id)
   }
 
-  async create(body: CreateCourseDto): Promise<CourseResponseDto> {
-    return this.postgres.insertCourse({
+  async addCourse(body: CreateCourseDto): Promise<CourseResponseDto> {
+    return this.postgres.addCourse({
       organization_id: body.organization_id,
       name: body.name,
       acronym: body.acronym,
@@ -27,11 +27,11 @@ export class CourseService {
     })
   }
 
-  async update(
+  async modifyCourse(
     id: string,
     body: PatchCourseDto,
   ): Promise<CourseResponseDto | null> {
-    return this.postgres.updateCourse(id, {
+    return this.postgres.modifyCourse(id, {
       ...(body.name !== undefined ? { name: body.name } : {}),
       ...(body.acronym !== undefined ? { acronym: body.acronym } : {}),
       ...(body.start_at !== undefined ? { start_at: body.start_at } : {}),
@@ -42,7 +42,7 @@ export class CourseService {
     })
   }
 
-  async remove(id: string): Promise<boolean> {
-    return this.postgres.deleteCourse(id)
+  async removeCourse(id: string): Promise<boolean> {
+    return this.postgres.removeCourse(id)
   }
 }

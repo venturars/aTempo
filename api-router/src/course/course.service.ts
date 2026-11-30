@@ -29,7 +29,7 @@ export class CourseService {
 
   async remove(organizationId: string, courseId: string): Promise<void> {
     unwrapSdk(
-      await this.sdk.deleteCourse({
+      await this.sdk.removeCourse({
         organizationId,
         courseId,
       }),
@@ -43,7 +43,7 @@ export class CourseService {
   ): Promise<CourseResponseDto> {
     return toCourseJson(
       unwrapSdk(
-        await this.sdk.updateCourse({
+        await this.sdk.modifyCourse({
           organizationId,
           courseId,
           name: body.name,

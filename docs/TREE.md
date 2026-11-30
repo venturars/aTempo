@@ -214,8 +214,8 @@ sdk/
       create-course.ts
       list-courses.ts
       get-course.ts
-      update-course.ts
-      delete-course.ts
+      modify-course.ts
+      remove-course.ts
       enroll-person-in-course.ts
       unenroll-person-from-course.ts
       list-course-people.ts

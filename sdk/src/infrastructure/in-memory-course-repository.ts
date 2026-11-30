@@ -62,7 +62,7 @@ export class InMemoryCourseRepository
     this.byContractAddress.set(course.contractAddress.toLowerCase(), course.id)
   }
 
-  async delete(courseId: Uuid): Promise<void> {
+  async remove(courseId: Uuid): Promise<void> {
     const previous = this.courses.get(courseId)
     if (!previous) return
     this.courses.delete(courseId)
