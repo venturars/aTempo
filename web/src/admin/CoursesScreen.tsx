@@ -1,12 +1,14 @@
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useAdminStore, type Course } from './adminStore'
+import { useAdminText } from './adminText'
 import { PageHeading } from './adminUi'
 import { CourseForm } from './CourseForm'
 
 export function CoursesScreen({ mine = false }: { mine?: boolean }): React.JSX.Element {
   const { courses, people, currentPersonId, organization } = useAdminStore()
   const [creating, setCreating] = useState(false)
+  const t = useAdminText()
   const shown = courses.filter(
     (course) =>
       course.organizationId === organization.id && (!mine || course.teacherId === currentPersonId)
@@ -15,40 +17,36 @@ export function CoursesScreen({ mine = false }: { mine?: boolean }): React.JSX.E
   return (
     <>
       <PageHeading
-        title={mine ? 'Mis clases' : 'Cursos'}
-        description={
-          mine ? 'Tus cursos y sesiones como profesor.' : 'Asigna el grupo y prepara sus sesiones.'
-        }
+        title={mine ? t('courses.myClasses') : t('courses.title')}
+        description={mine ? t('courses.myDescription') : t('courses.description')}
       >
         {!mine && !creating ? (
           <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>
-            Crear curso
+            {t('courses.create')}
           </button>
         ) : null}
       </PageHeading>
       {mine ? (
         <Link className="link w-fit text-sm" to="/admin">
-          Volver a administración
+          {t('courses.backToAdmin')}
         </Link>
       ) : null}
       {creating && !mine ? <CourseForm onCancel={() => setCreating(false)} /> : null}
       {shown.length === 0 ? (
         <p className="text-base-content/60">
-          {mine
-            ? 'Todavía no tienes cursos asignados.'
-            : 'Todavía no hay cursos. Crea el primero para preparar una clase.'}
+          {mine ? t('courses.myEmpty') : t('courses.empty')}
         </p>
       ) : (
         <div className="panel-card min-w-0 overflow-x-auto rounded-box">
           <table className="table panel-table">
             <caption className="sr-only">
-              {mine ? 'Mis cursos' : 'Cursos de la organización'}
+              {mine ? t('courses.myCaption') : t('courses.caption')}
             </caption>
             <thead>
               <tr>
-                <th>Curso</th>
-                <th>Profesor</th>
-                <th>Alumnos</th>
+                <th>{t('courses.course')}</th>
+                <th>{t('common.teacher')}</th>
+                <th>{t('common.students')}</th>
               </tr>
             </thead>
             <tbody>

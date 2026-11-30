@@ -1,8 +1,7 @@
 {
   "language": {
     "name": "English",
-    "title": "Language",
-    "device": "Device"
+    "title": "Language"
   },
   "app": {
     "checkingSession": "Checking your session",

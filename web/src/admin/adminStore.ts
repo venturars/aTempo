@@ -7,6 +7,7 @@ import {
   type ApiPersonFields,
   type ApiResult
 } from './adminApi'
+import type { AdminError } from './adminText'
 
 type ApiFailure = Extract<ApiResult<unknown>, { ok: false }>
 
@@ -44,7 +45,7 @@ export type ClassSession = {
   state: 'scheduled'
 }
 
-export type MutationResult<T> = { ok: true; value: T } | { ok: false; error: string }
+export type MutationResult<T> = { ok: true; value: T } | { ok: false; error: AdminError }
 export type InvitePersonInput = {
   firstName: string
   lastName: string
@@ -166,7 +167,7 @@ function toApiFields(person: PersonData): ApiPersonFields {
   }
 }
 
-function adminError(state: AdminData): string | null {
+function adminError(state: AdminData): AdminError | null {
   const person = state.people.find((entry) => entry.id === state.currentPersonId)
   if (
     !person ||
@@ -174,7 +175,7 @@ function adminError(state: AdminData): string | null {
     person.state !== 'active' ||
     !person.roles.includes('admin')
   ) {
-    return 'Entra con una cuenta administradora de esta organización.'
+    return 'errors.signInAsAdmin'
   }
   return null
 }
@@ -226,18 +227,18 @@ function validatePerson(
   const email = cleanText(input.email).toLowerCase()
   const birthDate = cleanText(input.birthDate)
   const phone = cleanText(input.phone)
-  if (!firstName) return { ok: false, error: 'Escribe el nombre de la persona.' }
-  if (!lastName) return { ok: false, error: 'Escribe los apellidos de la persona.' }
+  if (!firstName) return { ok: false, error: 'errors.firstName' }
+  if (!lastName) return { ok: false, error: 'errors.lastName' }
   if (!/^[A-Z0-9]{5,20}$/.test(identificationDocument))
-    return { ok: false, error: 'Escribe un DNI, NIE o pasaporte válido.' }
+    return { ok: false, error: 'errors.document' }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
-    return { ok: false, error: 'Escribe un correo válido.' }
+    return { ok: false, error: 'errors.email' }
   if (birthDate && (!isValidDate(birthDate) || birthDate > today()))
-    return { ok: false, error: 'Escribe una fecha de nacimiento válida.' }
+    return { ok: false, error: 'errors.birthDate' }
   if (phone && !/^\+?[0-9 ]{6,20}$/.test(phone))
     return {
       ok: false,
-      error: 'Escribe un teléfono con cifras, espacios y un + inicial.'
+      error: 'errors.phone'
     }
   const others = state.people.filter(
     (person) => person.id !== excludedId && person.organizationId === state.organization.id
@@ -245,12 +246,12 @@ function validatePerson(
   if (others.some((person) => person.identificationDocument === identificationDocument))
     return {
       ok: false,
-      error: 'Ya existe una persona con ese documento en la organización.'
+      error: 'errors.documentTaken'
     }
   if (others.some((person) => person.email.trim().toLowerCase() === email))
     return {
       ok: false,
-      error: 'Ya existe una persona con ese correo en la organización.'
+      error: 'errors.emailTaken'
     }
   return {
     ok: true,
@@ -275,16 +276,16 @@ function validateCourse(
   input: CreateCourseInput
 ): MutationResult<Pick<Course, 'name' | 'teacherId' | 'studentIds'>> {
   const name = cleanText(input.name)
-  if (!name) return { ok: false, error: 'Escribe el nombre del curso.' }
+  if (!name) return { ok: false, error: 'errors.courseName' }
   const teacher = state.people.find(
     (person) => person.id === input.teacherId && person.organizationId === state.organization.id
   )
   if (!teacher || !teacher.roles.includes('teacher') || teacher.roles.includes('student'))
-    return { ok: false, error: 'Selecciona un profesor de la organización.' }
+    return { ok: false, error: 'errors.courseTeacher' }
   if (!Array.isArray(input.studentIds))
-    return { ok: false, error: 'Selecciona el alumnado del curso.' }
+    return { ok: false, error: 'errors.courseStudents' }
   if (new Set(input.studentIds).size !== input.studentIds.length)
-    return { ok: false, error: 'El alumnado del curso no puede contener personas repetidas.' }
+    return { ok: false, error: 'errors.repeatedStudents' }
   for (const studentId of input.studentIds) {
     const student = state.people.find(
       (person) => person.id === studentId && person.organizationId === state.organization.id
@@ -295,7 +296,7 @@ function validateCourse(
       student.roles.includes('teacher') ||
       student.roles.includes('admin')
     )
-      return { ok: false, error: 'Selecciona alumnos de la organización.' }
+      return { ok: false, error: 'errors.organizationStudents' }
   }
   return { ok: true, value: { name, teacherId: teacher.id, studentIds: [...input.studentIds] } }
 }
@@ -307,17 +308,17 @@ function validateSession(
   const course = state.courses.find(
     (entry) => entry.id === input.courseId && entry.organizationId === state.organization.id
   )
-  if (!course) return { ok: false, error: 'Selecciona un curso de la organización.' }
+  if (!course) return { ok: false, error: 'errors.sessionCourse' }
   if (!isValidDate(input.date))
-    return { ok: false, error: 'Escribe una fecha válida en formato AAAA-MM-DD.' }
+    return { ok: false, error: 'errors.sessionDate' }
   if (!isValidTime(input.startsAt))
-    return { ok: false, error: 'Escribe una hora inicial válida en formato HH:mm.' }
+    return { ok: false, error: 'errors.sessionStart' }
   if (!isValidTime(input.endsAt))
-    return { ok: false, error: 'Escribe una hora final válida en formato HH:mm.' }
+    return { ok: false, error: 'errors.sessionEnd' }
   if (input.endsAt <= input.startsAt)
-    return { ok: false, error: 'La hora final debe ser posterior a la inicial en el mismo día.' }
+    return { ok: false, error: 'errors.sessionOrder' }
   const room = cleanText(input.room)
-  if (!room) return { ok: false, error: 'Escribe el aula de la sesión.' }
+  if (!room) return { ok: false, error: 'errors.sessionRoom' }
   return {
     ok: true,
     value: {
@@ -338,15 +339,15 @@ export function previewRecurringSessions(
   const error = adminError(state)
   if (error) return { ok: false, error }
   if (!isValidDate(input.startDate) || !isValidDate(input.endDate))
-    return { ok: false, error: 'Escribe fechas válidas en formato AAAA-MM-DD.' }
+    return { ok: false, error: 'errors.recurringDates' }
   if (input.endDate < input.startDate)
-    return { ok: false, error: 'La fecha final debe ser igual o posterior a la inicial.' }
+    return { ok: false, error: 'errors.recurringOrder' }
   if (
     !Array.isArray(input.weekdays) ||
     input.weekdays.length === 0 ||
     [...input.weekdays].some((day) => !Number.isInteger(day) || day < 0 || day > 6)
   )
-    return { ok: false, error: 'Selecciona al menos un día de la semana válido.' }
+    return { ok: false, error: 'errors.recurringWeekdays' }
   const validSession = validateSession(state, { ...input, date: input.startDate })
   if (!validSession.ok) return validSession
 
@@ -362,10 +363,10 @@ export function previewRecurringSessions(
   if (candidateCount > 366)
     return {
       ok: false,
-      error: 'El lote supera el máximo de 366 sesiones. Reduce el rango o los días.'
+      error: 'errors.recurringTooMany'
     }
   if (candidateCount === 0)
-    return { ok: false, error: 'No hay fechas que coincidan con los días seleccionados.' }
+    return { ok: false, error: 'errors.recurringNoDates' }
 
   const dates: string[] = []
   for (const offset of offsets) {
@@ -408,7 +409,7 @@ export const useAdminStore = create<AdminStore>((set, get) => {
   let generation = 0
   const closedResult = {
     ok: false,
-    error: 'La administración se ha cerrado antes de terminar. Vuelve a intentarlo.'
+    error: 'errors.closed'
   } as const
 
   function loadFailed(result: ApiFailure): void {
@@ -462,7 +463,7 @@ export const useAdminStore = create<AdminStore>((set, get) => {
       const state = get()
       const error = adminError(state)
       if (error) return { ok: false, error }
-      if (!isRole(input.role)) return { ok: false, error: 'Selecciona el rol profesor o alumno.' }
+      if (!isRole(input.role)) return { ok: false, error: 'errors.role' }
       const result = validatePerson(state, input)
       if (!result.ok) return result
       const started = generation
@@ -486,25 +487,25 @@ export const useAdminStore = create<AdminStore>((set, get) => {
       if (!existing)
         return {
           ok: false,
-          error: 'No se encuentra la persona en la organización.'
+          error: 'errors.personMissing'
         }
       if (existing.roles.includes('admin'))
         return {
           ok: false,
-          error: 'El admin cambia sus datos desde su propia cuenta.'
+          error: 'errors.adminOwnData'
         }
-      if (!isRole(input.role)) return { ok: false, error: 'Selecciona el rol profesor o alumno.' }
+      if (!isRole(input.role)) return { ok: false, error: 'errors.role' }
       if (input.role === 'teacher' && !existing.roles.includes('teacher'))
         return {
           ok: false,
-          error: 'Un alumno no puede pasar a profesor. Elimínalo e invítalo como profesor.'
+          error: 'errors.studentToTeacher'
         }
       const result = validatePerson(state, input, id)
       if (!result.ok) return result
       if (input.role !== 'teacher' && state.courses.some((course) => course.teacherId === id))
         return {
           ok: false,
-          error: 'Reasigna los cursos de esta persona antes de cambiar su rol.'
+          error: 'errors.reassignBeforeRole'
         }
       if (
         input.role !== 'student' &&
@@ -512,7 +513,7 @@ export const useAdminStore = create<AdminStore>((set, get) => {
       )
         return {
           ok: false,
-          error: 'Retira sus matrículas antes de cambiar su rol.'
+          error: 'errors.unenrollBeforeRole'
         }
       const started = generation
       const saved = await api.patchPerson(id, {
@@ -534,18 +535,18 @@ export const useAdminStore = create<AdminStore>((set, get) => {
       if (!existing)
         return {
           ok: false,
-          error: 'No se encuentra la persona en la organización.'
+          error: 'errors.personMissing'
         }
       if (typeof input.teaches !== 'boolean')
-        return { ok: false, error: 'Indica si también das clase.' }
+        return { ok: false, error: 'errors.teaches' }
       const result = validatePerson(state, input, existing.id)
       if (!result.ok) return result
       if (result.value.email !== existing.email)
-        return { ok: false, error: 'Tu correo es el de tu acceso a aTempo y no se cambia aquí.' }
+        return { ok: false, error: 'errors.ownEmail' }
       if (!input.teaches && state.courses.some((course) => course.teacherId === existing.id))
         return {
           ok: false,
-          error: 'Reasigna tus cursos antes de dejar de ser profesor.'
+          error: 'errors.reassignOwnCourses'
         }
       const started = generation
       const saved = await api.patchPerson(existing.id, {
@@ -565,18 +566,18 @@ export const useAdminStore = create<AdminStore>((set, get) => {
       const person = state.people.find(
         (entry) => entry.id === id && entry.organizationId === state.organization.id
       )
-      if (!person) return { ok: false, error: 'No se encuentra la persona en la organización.' }
+      if (!person) return { ok: false, error: 'errors.personMissing' }
       if (id === state.currentPersonId)
-        return { ok: false, error: 'No puedes eliminar tu propia cuenta administradora.' }
+        return { ok: false, error: 'errors.deleteOwnAdmin' }
       if (state.courses.some((course) => course.teacherId === id))
-        return { ok: false, error: 'Reasigna sus cursos antes de eliminar al profesor.' }
+        return { ok: false, error: 'errors.reassignBeforeDelete' }
       if (
         state.courses.some(
           (course) =>
             course.organizationId !== state.organization.id && course.studentIds.includes(id)
         )
       )
-        return { ok: false, error: 'La persona tiene matrículas fuera de esta organización.' }
+        return { ok: false, error: 'errors.enrollmentsElsewhere' }
       const started = generation
       const deleted = await api.deletePerson(id)
       if (started !== generation) return closedResult
@@ -613,7 +614,7 @@ export const useAdminStore = create<AdminStore>((set, get) => {
       const existing = state.courses.find(
         (course) => course.id === id && course.organizationId === state.organization.id
       )
-      if (!existing) return { ok: false, error: 'No se encuentra el curso en la organización.' }
+      if (!existing) return { ok: false, error: 'errors.courseMissing' }
       const result = validateCourse(state, input)
       if (!result.ok) return result
       const course: Course = { ...existing, ...result.value }
@@ -627,13 +628,13 @@ export const useAdminStore = create<AdminStore>((set, get) => {
       const course = state.courses.find(
         (entry) => entry.id === id && entry.organizationId === state.organization.id
       )
-      if (!course) return { ok: false, error: 'No se encuentra el curso en la organización.' }
+      if (!course) return { ok: false, error: 'errors.courseMissing' }
       if (
         state.sessions.some(
           (session) => session.courseId === id && session.organizationId !== state.organization.id
         )
       )
-        return { ok: false, error: 'El curso tiene sesiones fuera de esta organización.' }
+        return { ok: false, error: 'errors.sessionsElsewhere' }
       set({
         courses: state.courses.filter((entry) => entry.id !== id),
         sessions: state.sessions.filter(
@@ -685,9 +686,9 @@ export const useAdminStore = create<AdminStore>((set, get) => {
       const existing = state.sessions.find(
         (session) => session.id === id && session.organizationId === state.organization.id
       )
-      if (!existing) return { ok: false, error: 'No se encuentra la sesión en la organización.' }
+      if (!existing) return { ok: false, error: 'errors.sessionMissing' }
       if (input.courseId !== existing.courseId)
-        return { ok: false, error: 'La sesión debe conservar su curso.' }
+        return { ok: false, error: 'errors.sessionKeepsCourse' }
       const result = validateSession(state, input)
       if (!result.ok) return result
       const session: ClassSession = { ...existing, ...result.value }
@@ -701,14 +702,14 @@ export const useAdminStore = create<AdminStore>((set, get) => {
       const session = state.sessions.find(
         (entry) => entry.id === id && entry.organizationId === state.organization.id
       )
-      if (!session) return { ok: false, error: 'No se encuentra la sesión en la organización.' }
+      if (!session) return { ok: false, error: 'errors.sessionMissing' }
       if (
         !state.courses.some(
           (course) =>
             course.id === session.courseId && course.organizationId === state.organization.id
         )
       )
-        return { ok: false, error: 'Selecciona un curso de la organización.' }
+        return { ok: false, error: 'errors.sessionCourse' }
       set({ sessions: state.sessions.filter((entry) => entry.id !== id) })
       return { ok: true, value: null }
     }

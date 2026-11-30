@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { useAdminStore, type Course } from './adminStore'
+import { useAdminText, type AdminError } from './adminText'
 import { FormError } from './adminUi'
 
 export function CourseForm({
@@ -17,7 +18,8 @@ export function CourseForm({
   const [name, setName] = useState(course?.name ?? '')
   const [teacherId, setTeacherId] = useState(course?.teacherId ?? '')
   const [studentIds, setStudentIds] = useState<string[]>(course?.studentIds ?? [])
-  const [error, setError] = useState('')
+  const [error, setError] = useState<AdminError | ''>('')
+  const t = useAdminText()
   const teachers = people.filter(
     (person) => person.organizationId === organization.id && person.roles.includes('teacher')
   )
@@ -48,11 +50,13 @@ export function CourseForm({
       noValidate
       className="flex max-w-lg flex-col gap-5"
       onSubmit={onSubmit}
-      aria-label={course ? 'Editar curso' : 'Crear curso'}
+      aria-label={course ? t('courseForm.edit') : t('courseForm.create')}
     >
-      <h2 className="text-lg font-semibold">{course ? 'Editar curso' : 'Nuevo curso'}</h2>
+      <h2 className="text-lg font-semibold">
+        {course ? t('courseForm.edit') : t('courseForm.new')}
+      </h2>
       <div className="field">
-        <label htmlFor="course-name">Nombre del curso</label>
+        <label htmlFor="course-name">{t('courseForm.name')}</label>
         <input
           autoFocus
           id="course-name"
@@ -62,7 +66,7 @@ export function CourseForm({
         />
       </div>
       <div className="field">
-        <label htmlFor="course-teacher">Profesor</label>
+        <label htmlFor="course-teacher">{t('common.teacher')}</label>
         <select
           id="course-teacher"
           className="select w-full"
@@ -70,18 +74,19 @@ export function CourseForm({
           onChange={(event) => setTeacherId(event.target.value)}
         >
           <option value="" disabled>
-            Selecciona un profesor
+            {t('courseForm.chooseTeacher')}
           </option>
           {teachers.map((person) => (
             <option key={person.id} value={person.id}>
-              {person.name}
-              {person.state === 'invited' ? ' · Invitación pendiente' : ''}
+              {person.state === 'invited'
+                ? t('common.withPendingInvitation', { name: person.name })
+                : person.name}
             </option>
           ))}
         </select>
       </div>
       <fieldset className="field">
-        <legend>Alumnos</legend>
+        <legend>{t('common.students')}</legend>
         <div className="flex max-h-64 flex-col gap-3 overflow-y-auto py-2">
           {students.map((person) => (
             <label className="flex items-start gap-3 text-sm" key={person.id}>
@@ -100,7 +105,9 @@ export function CourseForm({
               <span>
                 {person.name}
                 {person.state === 'invited' ? (
-                  <span className="block text-xs text-base-content/60">Invitación pendiente</span>
+                  <span className="block text-xs text-base-content/60">
+                    {t('common.pendingInvitation')}
+                  </span>
                 ) : null}
               </span>
             </label>
@@ -110,10 +117,10 @@ export function CourseForm({
       <FormError message={error} />
       <div className="flex flex-wrap gap-3">
         <button className="btn btn-primary" type="submit">
-          {course ? 'Guardar cambios' : 'Guardar curso'}
+          {course ? t('common.saveChanges') : t('courseForm.save')}
         </button>
         <button className="btn btn-ghost" type="button" onClick={onCancel}>
-          Cancelar
+          {t('common.cancel')}
         </button>
       </div>
     </form>

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { MutationResult } from './adminStore'
+import { useAdminText, type AdminError } from './adminText'
 import { FormError } from './adminUi'
 
 export function DeleteConfirmation({
@@ -18,8 +19,9 @@ export function DeleteConfirmation({
   const dialog = useRef<HTMLDialogElement>(null)
   const headingId = useId()
   const descriptionId = useId()
-  const [error, setError] = useState('')
+  const [error, setError] = useState<AdminError | ''>('')
   const [isDeleting, setIsDeleting] = useState(false)
+  const t = useAdminText()
 
   useEffect(() => {
     const element = dialog.current
@@ -62,7 +64,7 @@ export function DeleteConfirmation({
         <FormError message={error} />
         <div className="flex justify-end gap-3">
           <button autoFocus type="button" className="btn" onClick={onCancel}>
-            Cancelar
+            {t('common.cancel')}
           </button>
           <button
             type="button"
@@ -70,7 +72,7 @@ export function DeleteConfirmation({
             disabled={isDeleting}
             onClick={() => void confirm()}
           >
-            {isDeleting ? 'Eliminando…' : 'Eliminar'}
+            {isDeleting ? t('common.deleting') : t('common.delete')}
           </button>
         </div>
       </div>

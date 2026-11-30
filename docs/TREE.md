@@ -19,6 +19,10 @@ web/
       SessionForm.tsx    # creación y edición de sesiones
       DeleteConfirmation.tsx # confirmación compartida de borrado
       adminUi.tsx
+      adminText.tsx      # textos de la administración: proveedor de idioma, useAdminText y useAdminDate
+      locales/
+        es.json          # textos originales y reserva
+        en.json
     shared/
       ThemeToggle.tsx    # control existente compartido con StudentLayout
     routes/
@@ -617,7 +621,7 @@ desktop/
           messages.ts           # textos de cada idioma y tipo TextKey
           useText.ts            # text() y useText(): huecos y plurales
           format.ts             # fechas, horas, números y calendario con Intl
-          LanguagePicker.tsx    # Del dispositivo, Español, English
+          LanguagePicker.tsx    # Español, English; marca el idioma en uso
         locales/
           es.json               # textos en español, el original
           en.json               # textos en inglés
