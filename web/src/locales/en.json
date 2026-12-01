@@ -12,6 +12,8 @@
     "close": "Close",
     "signOut": "Sign out",
     "signingOut": "Signing out…",
+    "showPassword": "Show password",
+    "hidePassword": "Hide password",
     "pagination": {
       "previous": "Previous page",
       "next": "Next page",

@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { PasswordInput } from 'atempo-ui'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { LanguagePicker } from '../lang/LanguagePicker'
 import { useText } from '../lang/useText'
@@ -81,10 +82,10 @@ export function AdminEntry({
               </div>
               <div className="field">
                 <label htmlFor="admin-password">{t('entry.password')}</label>
-                <input
+                <PasswordInput
                   id="admin-password"
+                  labels={{ show: text('common.showPassword'), hide: text('common.hidePassword') }}
                   className={passwordError ? 'input input-error w-full' : 'input w-full'}
-                  type="password"
                   autoComplete="current-password"
                   value={password}
                   aria-invalid={passwordError !== ''}

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { PasswordInput } from 'atempo-ui'
 import type { TextKey } from '../lang/messages'
 import { useText } from '../lang/useText'
 import { useTeacherAccountsStore } from '../login/teacherAccounts'
@@ -11,6 +12,7 @@ export function ChangePasswordDialog({
   onSaved: () => void
 }): React.JSX.Element {
   const t = useText()
+  const passwordLabels = { show: t('common.showPassword'), hide: t('common.hidePassword') }
   const dialog = useRef<HTMLDialogElement>(null)
   const [error, setError] = useState<TextKey | ''>('')
 
@@ -42,22 +44,23 @@ export function ChangePasswordDialog({
         <h2 id="password-title" className="text-lg font-medium">
           {t('panel.password.title')}
         </h2>
-        <label className="flex flex-col gap-2">
-          {t('panel.password.current')}
-          <input
-            className="input w-full"
-            type="password"
+        {/* Etiquetas con htmlFor: dentro de un label, el botón de ojo se sumaría al nombre del campo. */}
+        <div className="flex flex-col gap-2">
+          <label htmlFor="current-password">{t('panel.password.current')}</label>
+          <PasswordInput
+            labels={passwordLabels}
+            id="current-password"
             name="current"
             autoComplete="current-password"
             autoFocus
             required
           />
-        </label>
-        <label className="flex flex-col gap-2">
-          {t('panel.password.next')}
-          <input
-            className="input w-full"
-            type="password"
+        </div>
+        <div className="flex flex-col gap-2">
+          <label htmlFor="next-password">{t('panel.password.next')}</label>
+          <PasswordInput
+            labels={passwordLabels}
+            id="next-password"
             name="next"
             autoComplete="new-password"
             aria-describedby="new-password-hint"
@@ -66,17 +69,17 @@ export function ChangePasswordDialog({
           <span id="new-password-hint" className="text-sm text-base-content/60">
             {t('panel.password.hint')}
           </span>
-        </label>
-        <label className="flex flex-col gap-2">
-          {t('panel.password.confirmation')}
-          <input
-            className="input w-full"
-            type="password"
+        </div>
+        <div className="flex flex-col gap-2">
+          <label htmlFor="confirmation-password">{t('panel.password.confirmation')}</label>
+          <PasswordInput
+            labels={passwordLabels}
+            id="confirmation-password"
             name="confirmation"
             autoComplete="new-password"
             required
           />
-        </label>
+        </div>
         {error ? (
           <p className="text-sm text-error" role="alert">
             {t(error)}
