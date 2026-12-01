@@ -246,6 +246,46 @@ data-access/
       test_writes.py
       test_rules.py
       test_structure.py     # shared/types solo con modelos y alias; API pública
+  rustfs/                         # @atempo/data-access-rustfs; @aws-sdk/client-s3 3.943.0
+    package.json
+    pnpm-lock.yaml
+    .npmrc
+    .prettierrc
+    eslint.config.mjs
+    tsconfig.json
+    tsconfig.build.json
+    README.md
+    src/
+      index.ts
+      shared/
+        errors.ts           # catálogo (reasons, labels, mensajes), buildError() y fail()
+        types/
+          justification.ts  # interface Justification y JustificationCreate; solo tipos
+        validation/
+          assert.ts         # assert* genéricos y normalizeUuid
+          justification.ts  # assertJustificationCreate y assertJustification
+      rustfs/
+        client.ts
+        map-error.ts
+        check.ts
+        commands/
+          justification.ts
+        store/
+          justification.ts
+      justification/
+        submit-justification.ts
+        retrieve-justification.ts
+        check-document-id-taken.ts
+    test/
+      jest.json
+      helpers.ts
+      check.spec.ts
+      client.spec.ts
+      errors.spec.ts
+      types.spec.ts
+      writes.spec.ts
+      reads.spec.ts
+      structure.spec.ts   # shared/types sin valores; API pública
 ```
 
 # Árbol de `errors/`
