@@ -8,9 +8,9 @@ dependencies:
 - repo_url: venturars/delivery-workflow
   name: delivery-workflow
   host: github.com
-  resolved_commit: 562e8e3948ed04ab7d4abe2228a75b8c9cc359bd
-  resolved_ref: v2.3.1
-  version: 2.3.0
+  resolved_commit: cf67c7a41fac700857599e20fc608b8f3ff6aaf8
+  resolved_ref: v2.4.0
+  version: 2.3.1
   package_type: apm_package
   deployed_files:
   - .agents/skills/assign-author
@@ -289,6 +289,7 @@ dependencies:
   - .claude/skills/configure-models/SKILL.md
   - .claude/skills/configure-models/assets/agent-profiles.json
   - .claude/skills/configure-models/scripts/configure-models.mjs
+  - .claude/skills/configure-models/scripts/post-apm-apply.mjs
   - .claude/skills/data-protection-guideline
   - .claude/skills/data-protection-guideline/LICENSE
   - .claude/skills/data-protection-guideline/SKILL.md
@@ -443,6 +444,10 @@ dependencies:
   - .claude/skills/say-it-straight
   - .claude/skills/say-it-straight/LICENSE
   - .claude/skills/say-it-straight/SKILL.md
+  - .claude/skills/setup-auto-configure-models
+  - .claude/skills/setup-auto-configure-models/LICENSE
+  - .claude/skills/setup-auto-configure-models/SKILL.md
+  - .claude/skills/setup-auto-configure-models/scripts/setup-auto-configure-models.mjs
   - .claude/skills/setup-compliance
   - .claude/skills/setup-compliance/LICENSE
   - .claude/skills/setup-compliance/SKILL.md
@@ -755,9 +760,10 @@ dependencies:
     .claude/skills/commit-changes/scripts/check-commit.sh: sha256:0c6b756fc0f4bfb77dd45a47e39b76de6553be06714ad808e0d46ca764aebbec
     .claude/skills/commit-changes/scripts/commit-changes.sh: sha256:c02ab961eb8820b698d209a588574bc13350756e80be9518f5cb3a7fc239bd16
     .claude/skills/configure-models/LICENSE: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
-    .claude/skills/configure-models/SKILL.md: sha256:516505f6c1769ca45e87e7a41411529670506051295e35e6091a207da89cd7bc
+    .claude/skills/configure-models/SKILL.md: sha256:ea72a96813567ad9c74b67bb47eb3b4c42c1b349f93135670130ee8fe60185a2
     .claude/skills/configure-models/assets/agent-profiles.json: sha256:c3e8b6854c54c184f1063c4aadd8e6cb79744396d91808962272e63f393f95af
     .claude/skills/configure-models/scripts/configure-models.mjs: sha256:8ecdd46886f9da9f95ba106ca257452c5994e94dd325004b681e8cc0b1fcde91
+    .claude/skills/configure-models/scripts/post-apm-apply.mjs: sha256:3434b2005e6c234dd59eba9020a4d1248f139092d5703d2492dd665d5b5cf7d2
     .claude/skills/data-protection-guideline/LICENSE: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
     .claude/skills/data-protection-guideline/SKILL.md: sha256:d3d4cd59a52081dbf3dbf9f09d9a7337d12590b2f59ca97662347c2169000a28
     .claude/skills/data-protection-guideline/assets/checklist.md: sha256:492ff0e6a5c3ba9150957944e35c99394a0f23049e2676f5b6cc7b707e21e822
@@ -892,6 +898,9 @@ dependencies:
     .claude/skills/ready-pull-request/scripts/gitlab.mjs: sha256:a574eb78d8a03a547037f5e1be78c1b24d99023c3ec8f6a00d88505b6025621f
     .claude/skills/say-it-straight/LICENSE: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
     .claude/skills/say-it-straight/SKILL.md: sha256:21cc72cdd7065ab18c40b079e925d2cf6a2fdaab1db7dab67545ae7eea2a5765
+    .claude/skills/setup-auto-configure-models/LICENSE: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+    .claude/skills/setup-auto-configure-models/SKILL.md: sha256:bffc0241108e85511d505137996c134f1a01843ced63420f0387d6802fae5c09
+    .claude/skills/setup-auto-configure-models/scripts/setup-auto-configure-models.mjs: sha256:9e4d60573c68fb74fd496a1ddb66e25cc4d91a49e85e3d25ebc607311334f038
     .claude/skills/setup-compliance/LICENSE: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
     .claude/skills/setup-compliance/SKILL.md: sha256:18e40cd3c7effd9a5028665356de018f2f92c172a1fe030af10481f3a7c177f9
     .claude/skills/setup-compliance/assets/ai-act-classification.md: sha256:ccaa579ed6f9076a3a81f592f3f9f329bb8712329f8b0c0d759ce6e17e213d54
@@ -961,7 +970,7 @@ dependencies:
     .cursor/agents/manage-commit.md: sha256:eefdddfadc47b1a34d939ff62645ec2f6497c62635efca87fa4712c19241d2b2
     .cursor/agents/manage-issue.md: sha256:40b9b1b7c3fca75319b7583b3fcd77d45679412fa824fa7567b9c636b9a1e682
     .cursor/agents/manage-pr.md: sha256:732e5c4f6fbc010dc5460b0839f0250e514cc837ce9c3f422c12420f3890b75b
-  content_hash: sha256:cf66e888deae8d4028c52baf461a7316620583ee16fe2bed9f9b63d0935cde75
+  content_hash: sha256:0189eb19381a72b09bd3fb8c9fae91098bdabe5e8950f48571c0dbdc1f1ceeb5
   package_targets:
   - claude
   - codex
@@ -1044,6 +1053,9 @@ dependencies:
     source: LICENSE
     hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
   - path: .apm/skills/say-it-straight/LICENSE
+    source: LICENSE
+    hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+  - path: .apm/skills/setup-auto-configure-models/LICENSE
     source: LICENSE
     hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
   - path: .apm/skills/setup-compliance/LICENSE
@@ -1403,7 +1415,7 @@ deployments:
   owners:
   - venturars/delivery-workflow
   active_owner: venturars/delivery-workflow
-  content_hash: sha256:516505f6c1769ca45e87e7a41411529670506051295e35e6091a207da89cd7bc
+  content_hash: sha256:ea72a96813567ad9c74b67bb47eb3b4c42c1b349f93135670130ee8fe60185a2
 - kind: project-relative
   target: claude
   value: .claude/skills/configure-models/assets/agent-profiles.json
@@ -1422,6 +1434,15 @@ deployments:
   - venturars/delivery-workflow
   active_owner: venturars/delivery-workflow
   content_hash: sha256:8ecdd46886f9da9f95ba106ca257452c5994e94dd325004b681e8cc0b1fcde91
+- kind: project-relative
+  target: claude
+  value: .claude/skills/configure-models/scripts/post-apm-apply.mjs
+  runtime: null
+  scope: project
+  owners:
+  - venturars/delivery-workflow
+  active_owner: venturars/delivery-workflow
+  content_hash: sha256:3434b2005e6c234dd59eba9020a4d1248f139092d5703d2492dd665d5b5cf7d2
 - kind: project-relative
   target: claude
   value: .claude/skills/data-protection-guideline
@@ -2808,6 +2829,42 @@ deployments:
   - venturars/delivery-workflow
   active_owner: venturars/delivery-workflow
   content_hash: sha256:21cc72cdd7065ab18c40b079e925d2cf6a2fdaab1db7dab67545ae7eea2a5765
+- kind: project-relative
+  target: claude
+  value: .claude/skills/setup-auto-configure-models
+  runtime: null
+  scope: project
+  owners:
+  - venturars/delivery-workflow
+  active_owner: venturars/delivery-workflow
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/setup-auto-configure-models/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - venturars/delivery-workflow
+  active_owner: venturars/delivery-workflow
+  content_hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+- kind: project-relative
+  target: claude
+  value: .claude/skills/setup-auto-configure-models/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - venturars/delivery-workflow
+  active_owner: venturars/delivery-workflow
+  content_hash: sha256:bffc0241108e85511d505137996c134f1a01843ced63420f0387d6802fae5c09
+- kind: project-relative
+  target: claude
+  value: .claude/skills/setup-auto-configure-models/scripts/setup-auto-configure-models.mjs
+  runtime: null
+  scope: project
+  owners:
+  - venturars/delivery-workflow
+  active_owner: venturars/delivery-workflow
+  content_hash: sha256:9e4d60573c68fb74fd496a1ddb66e25cc4d91a49e85e3d25ebc607311334f038
 - kind: project-relative
   target: claude
   value: .claude/skills/setup-compliance
