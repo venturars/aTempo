@@ -17,6 +17,8 @@ docker compose run --rm storybook pnpm guide
 
 `docker compose run --rm storybook pnpm guide:check` tiene que salir bien antes de dar el cambio por terminado. No edites `docs/guia/` a mano.
 
+La historia de un componente de `atempo-ui` declara `component` en su `meta` y exporta una historia por ejemplo, con `name` en español y `args`. La guía la escribe como uso en JSX, con la tabla de props debajo. Las demás historias salen como HTML. [docs/storybook/README.md](docs/storybook/README.md#historias-de-componente) tiene un ejemplo.
+
 ## 1. Principios Generales del Sistema
 
 - **Fidelidad al SDD:** Ningún agente puede proponer cambios arquitectónicos, de stack o de base de datos que contradigan el SDD activo sin aprobación previa.

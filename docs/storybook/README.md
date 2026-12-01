@@ -23,3 +23,26 @@ pnpm guide
 ```
 
 `pnpm guide:check` comprueba que `docs/guia/` sigue igual que Storybook. No se edita esa carpeta a mano.
+
+## Historias de componente
+
+Un componente de `atempo-ui` tiene su propia historia. El `meta` declara `component`, y cada historia exportada lleva `name` (el título del ejemplo, en español) y `args` (sus props):
+
+```tsx
+const meta = {
+  title: 'Navegación/Pagination',
+  component: Pagination,
+  args: { onPageChange: () => undefined, labels }
+} satisfies Meta<typeof Pagination>
+
+export const ManyPages: Story = {
+  name: 'Muchas páginas, con huecos',
+  args: { page: 10, pageCount: 20 }
+}
+```
+
+`pnpm guide` escribe un bloque `tsx` por historia, con los `args` de la historia y después los del `meta`. Los textos salen tal cual; las funciones y los objetos, como `{…}`. Debajo va la tabla de props, que sale del tipo `<Componente>Props` de `ui/src`, y la forma de los tipos de objeto que usa (por ejemplo, `PaginationLabels`).
+
+`pnpm guide` falla si una historia de componente no tiene `name` o `args`, o si `ui/src` no define `<Componente>Props`.
+
+Las historias sin `component` siguen saliendo como HTML, una sección por cada `Section` de su `Frame`.
