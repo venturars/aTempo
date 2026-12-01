@@ -4,7 +4,7 @@ import { PasswordInput, type PasswordInputLabels } from '../src'
 
 afterEach(cleanup)
 
-const labels: PasswordInputLabels = { show: 'Mostrar contraseña', hide: 'Ocultar contraseña' }
+const labels: PasswordInputLabels = { show: 'Show password', hide: 'Hide password' }
 
 describe('PasswordInput', () => {
   it('hides the password until the eye button shows it', () => {
@@ -12,10 +12,10 @@ describe('PasswordInput', () => {
     const field = screen.getByLabelText('Contraseña') as HTMLInputElement
     expect(field.type).toBe('password')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Mostrar contraseña' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Show password' }))
     expect(field.type).toBe('text')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Ocultar contraseña' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Hide password' }))
     expect(field.type).toBe('password')
   })
 
@@ -26,7 +26,7 @@ describe('PasswordInput', () => {
         <button type="submit">Entrar</button>
       </form>
     )
-    fireEvent.click(screen.getByRole('button', { name: 'Mostrar contraseña' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Show password' }))
     fireEvent.click(screen.getByRole('button', { name: 'Entrar' }))
     expect((screen.getByLabelText('Contraseña') as HTMLInputElement).type).toBe('password')
   })

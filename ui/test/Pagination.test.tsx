@@ -4,39 +4,39 @@ import { Pagination, type PaginationLabels } from '../src'
 
 afterEach(cleanup)
 
-// Los textos llegan siempre de la app; estos son los del escritorio en español.
+// Los textos llegan siempre de la app. Estos están en inglés para que se vea que se usan los recibidos.
 const labels: PaginationLabels = {
-  navigation: 'Paginación',
-  previous: 'Página anterior',
-  next: 'Página siguiente',
-  page: (page) => `Página ${page}`
+  navigation: 'Pages',
+  previous: 'Previous page',
+  next: 'Next page',
+  page: (page) => `Page ${page}`
 }
 
 describe('Pagination', () => {
   it('shows the pages around the current one and marks it', () => {
     render(<Pagination page={5} pageCount={10} onPageChange={() => undefined} labels={labels} />)
-    const nav = screen.getByRole('navigation', { name: 'Paginación' })
+    const nav = screen.getByRole('navigation', { name: 'Pages' })
     expect(nav.textContent).toBe('«1…456…10»')
-    const current = screen.getByRole('button', { name: 'Página 5' })
+    const current = screen.getByRole('button', { name: 'Page 5' })
     expect(current.getAttribute('aria-current')).toBe('page')
     expect(current.className).toContain('btn-primary')
-    expect(screen.getByRole('button', { name: 'Página 4' }).getAttribute('aria-current')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Page 4' }).getAttribute('aria-current')).toBeNull()
   })
 
   it('asks for the next, the previous or a chosen page', () => {
     const onPageChange = vi.fn()
     render(<Pagination page={1} pageCount={3} onPageChange={onPageChange} labels={labels} />)
-    const previous = screen.getByRole('button', { name: 'Página anterior' }) as HTMLButtonElement
+    const previous = screen.getByRole('button', { name: 'Previous page' }) as HTMLButtonElement
     expect(previous.disabled).toBe(true)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Página siguiente' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Página 3' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Next page' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Page 3' }))
     expect(onPageChange.mock.calls).toEqual([[2], [3]])
   })
 
   it('disables the next button on the last page', () => {
     render(<Pagination page={3} pageCount={3} onPageChange={() => undefined} labels={labels} />)
-    const next = screen.getByRole('button', { name: 'Página siguiente' }) as HTMLButtonElement
+    const next = screen.getByRole('button', { name: 'Next page' }) as HTMLButtonElement
     expect(next.disabled).toBe(true)
   })
 
@@ -71,8 +71,6 @@ describe('Pagination', () => {
 
   it('treats a page out of range as the closest one', () => {
     render(<Pagination page={9} pageCount={3} onPageChange={() => undefined} labels={labels} />)
-    expect(screen.getByRole('button', { name: 'Página 3' }).getAttribute('aria-current')).toBe(
-      'page'
-    )
+    expect(screen.getByRole('button', { name: 'Page 3' }).getAttribute('aria-current')).toBe('page')
   })
 })
