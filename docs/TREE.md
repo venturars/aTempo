@@ -485,33 +485,26 @@ api-postgresql/
     postgres/
       postgres.module.ts
       postgres-connection.ts   # cierra las conexiones del paquete
-      postgres-mock.ts         # filas de prueba
-      uses-mock.ts             # cuándo se usan datos de prueba
       read-stored-data.ts      # una fila guardada que no vale responde 503
       health/
         data-access-database-check.ts
-        mock-database-check.ts
       person/
         data-access-person.repository.ts
-        mock-person.repository.ts
       course/
         data-access-course.repository.ts
-        mock-course.repository.ts
       person-role/
         data-access-person-role.repository.ts
-        mock-person-role.repository.ts
       person-course/
         data-access-person-course.repository.ts
-        mock-person-course.repository.ts
       organization/
         data-access-organization.repository.ts
-        mock-organization.repository.ts
   test/
     health.e2e-spec.ts
     course.e2e-spec.ts
     data-access.e2e-spec.ts
     stored-data.e2e-spec.ts
     domain-error.e2e-spec.ts
+    missing-database-url.e2e-spec.ts
     person.e2e-spec.ts
     person-role.e2e-spec.ts
     person-course.e2e-spec.ts

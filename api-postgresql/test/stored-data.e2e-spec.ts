@@ -24,7 +24,6 @@ describe('Datos guardados que no valen (e2e)', () => {
 
   beforeAll(async () => {
     process.env.DATABASE_URL = 'postgres://no-se-usa'
-    delete process.env.POSTGRES_MOCK
     const moduleFixture = await Test.createTestingModule({
       imports: [AppModule],
     }).compile()

@@ -4,7 +4,6 @@ import request from 'supertest'
 import { App } from 'supertest/types'
 import { AppModule } from '../src/app.module'
 import { configureApp } from '../src/configure-app'
-import { POSTGRES_MOCK_PERSON_ROLES } from '../src/postgres/postgres-mock'
 import {
   PersonRoleRecord,
   PersonRoleRepository,
@@ -30,26 +29,6 @@ describe('PersonRole (e2e)', () => {
 
   afterEach(async () => {
     await app?.close()
-  })
-
-  it('GET /person-role returns postgres mock data by default', async () => {
-    delete process.env.DATABASE_URL
-    if (process.env.POSTGRES_MOCK) {
-      delete process.env.POSTGRES_MOCK
-    }
-
-    const moduleFixture = await Test.createTestingModule({
-      imports: [AppModule],
-    }).compile()
-
-    app = moduleFixture.createNestApplication()
-    configureApp(app)
-    await app.init()
-
-    await request(app.getHttpServer())
-      .get('/person-role')
-      .expect(200)
-      .expect(POSTGRES_MOCK_PERSON_ROLES)
   })
 
   it('GET /person-role returns rows from the query layer', async () => {

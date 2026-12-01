@@ -35,26 +35,6 @@ describe('Health (e2e)', () => {
       .expect({ status: 'ok', postgres: 'ok' })
   })
 
-  it('GET /health returns ok when postgres mock is active', async () => {
-    delete process.env.DATABASE_URL
-    if (process.env.POSTGRES_MOCK) {
-      delete process.env.POSTGRES_MOCK
-    }
-
-    const moduleFixture = await Test.createTestingModule({
-      imports: [AppModule],
-    }).compile()
-
-    app = moduleFixture.createNestApplication()
-    configureApp(app)
-    await app.init()
-
-    await request(app.getHttpServer())
-      .get('/health')
-      .expect(200)
-      .expect({ status: 'ok', postgres: 'ok' })
-  })
-
   it('GET /health returns 503 when Postgres does not respond', async () => {
     const logged = jest.spyOn(Logger.prototype, 'error').mockImplementation()
     await initApp(async () => {

@@ -15,7 +15,6 @@ describe('Sin PostgreSQL disponible (e2e)', () => {
 
   beforeAll(async () => {
     process.env.DATABASE_URL = UNREACHABLE_DATABASE_URL
-    delete process.env.POSTGRES_MOCK
     const moduleFixture = await Test.createTestingModule({
       imports: [AppModule],
     }).compile()

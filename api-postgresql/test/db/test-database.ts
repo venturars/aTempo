@@ -8,7 +8,6 @@ const TEST_DATABASE_URL =
 
 export function useTestDatabase(): Pool {
   process.env.DATABASE_URL = TEST_DATABASE_URL
-  delete process.env.POSTGRES_MOCK
   return new Pool({ connectionString: TEST_DATABASE_URL })
 }
 
