@@ -2,7 +2,7 @@
 
 SDK de acceso a datos de aTempo. Carpeta en la raíz, hermana de `desktop/`, `sdk/`, `api-postgresql/`, `api-sqlite/` y `api-rustfs/`. `sdk/` une el API-router con las `api-xxx`; `data-access/` une las `api-xxx` con la base de datos o el almacén. No es un servicio HTTP.
 
-- [`postgres/`](postgres/README.md) — TypeScript, `@atempo/data-access-postgres`. Abre PostgreSQL. `api-postgresql/` lo usa para los cursos.
+- [`postgres/`](postgres/README.md) — TypeScript, `@atempo/data-access-postgres`. Abre PostgreSQL. `api-postgresql/` lo usa.
 - [`sqlite/`](sqlite/README.md) — Python, `atempo-data-access-sqlite`. Abre SQLite (`session`, `attendance`). Lo usará `api-sqlite/`.
 - [`rustfs/`](rustfs/README.md) — TypeScript, `@atempo/data-access-rustfs`. Abre RustFS (justificantes) con `@aws-sdk/client-s3` 3.943.0. Lo usará `api-rustfs/`; hoy ese servicio sigue con `minio`.
 

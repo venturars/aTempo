@@ -1,11 +1,11 @@
 import * as dataAccess from '@atempo/data-access-postgres'
-import { PersistenceError, ValidationError } from '@atempo/errors'
 import {
   CourseChanges,
   CourseRecord,
   CourseRepository,
   NewCourse,
 } from '../../course/course.repository'
+import { readStoredData } from '../read-stored-data'
 
 /** Cursos en PostgreSQL, a través de data-access/postgres. */
 export class DataAccessCourseRepository extends CourseRepository {
@@ -38,23 +38,5 @@ export class DataAccessCourseRepository extends CourseRepository {
 
   async removeCourse(id: string): Promise<void> {
     await dataAccess.removeCourse({ id })
-  }
-}
-
-// En una lectura la petición ya era correcta: si el paquete rechaza una fila
-// guardada, el fallo es de los datos (503) y no de quien pregunta (400).
-async function readStoredData<T>(read: () => Promise<T>): Promise<T> {
-  try {
-    return await read()
-  } catch (error) {
-    if (error instanceof ValidationError) {
-      throw new PersistenceError(error.message, {
-        id: error.id,
-        entity: error.entity,
-        field: error.field,
-        cause: error,
-      })
-    }
-    throw error
   }
 }

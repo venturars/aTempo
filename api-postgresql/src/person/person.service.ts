@@ -1,16 +1,15 @@
 import { Injectable } from '@nestjs/common'
-import { PostgresService } from '../postgres/postgres.service'
-import { PersonResponseDto } from './person-response.dto'
+import { PersonRecord, PersonRepository } from './person.repository'
 
 @Injectable()
 export class PersonService {
-  constructor(private readonly postgres: PostgresService) {}
+  constructor(private readonly persons: PersonRepository) {}
 
-  async listAll(): Promise<PersonResponseDto[]> {
-    return this.postgres.listPersons()
+  retrieveAllPersons(): Promise<PersonRecord[]> {
+    return this.persons.retrieveAllPersons()
   }
 
-  async findById(id: string): Promise<PersonResponseDto | null> {
-    return this.postgres.findPersonById(id)
+  retrievePersonById(id: string): Promise<PersonRecord | null> {
+    return this.persons.retrievePersonById(id)
   }
 }

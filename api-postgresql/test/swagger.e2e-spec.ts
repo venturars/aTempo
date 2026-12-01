@@ -4,7 +4,6 @@ import request from 'supertest'
 import { App } from 'supertest/types'
 import { AppModule } from '../src/app.module'
 import { configureApp } from '../src/configure-app'
-import { PostgresService } from '../src/postgres/postgres.service'
 
 describe('Swagger (e2e)', () => {
   let app: INestApplication<App>
@@ -13,17 +12,6 @@ describe('Swagger (e2e)', () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
     })
-      .overrideProvider(PostgresService)
-      .useValue({
-        check: async () => undefined,
-        listPersons: async () => [],
-        listOrganizations: async () => [],
-        listPersonRoles: async () => [],
-        listPersonCourses: async () => [],
-        deletePersonCourse: async () => null,
-        findPersonById: async () => null,
-        usesMock: () => true,
-      })
       .compile()
 
     app = moduleFixture.createNestApplication()

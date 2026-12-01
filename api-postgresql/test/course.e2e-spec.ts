@@ -6,15 +6,19 @@ import { App } from 'supertest/types'
 import { AppModule } from '../src/app.module'
 import { configureApp } from '../src/configure-app'
 import { CourseRecord, CourseRepository } from '../src/course/course.repository'
-import {
-  POSTGRES_MOCK_COURSES,
-  POSTGRES_MOCK_ORGANIZATIONS,
-} from '../src/postgres/postgres-mock'
 
-const MOCK_COURSE = POSTGRES_MOCK_COURSES[0]!
+const SAMPLE_COURSE: CourseRecord = {
+  id: '7c9e6679-7425-40de-944b-e07fc1f90ae7',
+  organization_id: '3fa85f64-5717-4562-b3fc-2c963f66afa6',
+  name: 'Inglés B1',
+  acronym: 'B1',
+  start_at: '2026-09-01T08:00:00.000Z',
+  end_at: '2027-06-30T17:00:00.000Z',
+  contract_address: '0x5fbdb2315678afecb367f032d93f642f64180aa3',
+}
 const UNKNOWN_COURSE_ID = '22222222-2222-2222-2222-222222222222'
 const newCourseBody = {
-  organization_id: POSTGRES_MOCK_ORGANIZATIONS[0]!.id,
+  organization_id: SAMPLE_COURSE.organization_id,
   name: 'Francés A2',
   acronym: 'A2',
   start_at: '2026-01-01T09:00:00.000Z',
@@ -40,43 +44,8 @@ describe('Course (e2e)', () => {
     await app.init()
   }
 
-  async function initAppWithBuiltInMock(): Promise<void> {
-    delete process.env.DATABASE_URL
-    if (process.env.POSTGRES_MOCK) {
-      delete process.env.POSTGRES_MOCK
-    }
-
-    const moduleFixture = await Test.createTestingModule({
-      imports: [AppModule],
-    }).compile()
-
-    app = moduleFixture.createNestApplication()
-    configureApp(app)
-    await app.init()
-  }
-
   afterEach(async () => {
     await app?.close()
-  })
-
-  it('GET /course returns postgres mock data by default', async () => {
-    delete process.env.DATABASE_URL
-    if (process.env.POSTGRES_MOCK) {
-      delete process.env.POSTGRES_MOCK
-    }
-
-    const moduleFixture = await Test.createTestingModule({
-      imports: [AppModule],
-    }).compile()
-
-    app = moduleFixture.createNestApplication()
-    configureApp(app)
-    await app.init()
-
-    await request(app.getHttpServer())
-      .get('/course')
-      .expect(200)
-      .expect(POSTGRES_MOCK_COURSES)
   })
 
   it('GET /course returns rows from the query layer', async () => {
@@ -114,46 +83,42 @@ describe('Course (e2e)', () => {
   })
 
   it('creates, reads, patches and deletes a course', async () => {
-    await initAppWithBuiltInMock()
-
-    const listed = await request(app.getHttpServer()).get('/course').expect(200)
-    expect(listed.body).toEqual(POSTGRES_MOCK_COURSES)
-
-    const created = await request(app.getHttpServer())
-      .post('/course')
-      .send(newCourseBody)
-      .expect(201)
-
-    expect(created.body).toMatchObject(newCourseBody)
-    expect(created.body.id).toEqual(expect.any(String))
-
-    await request(app.getHttpServer())
-      .get(`/course/${MOCK_COURSE.id}`)
-      .expect(200)
-      .expect(MOCK_COURSE)
-
-    const patched = await request(app.getHttpServer())
-      .patch(`/course/${MOCK_COURSE.id}`)
-      .send({ name: 'Curso de prueba' })
-      .expect(200)
-
-    expect(patched.body).toMatchObject({
-      id: MOCK_COURSE.id,
-      organization_id: MOCK_COURSE.organization_id,
-      name: 'Curso de prueba',
+    const created = { ...newCourseBody, id: SAMPLE_COURSE.id }
+    const renamed = { ...SAMPLE_COURSE, name: 'Curso de prueba' }
+    const removeCourse = jest.fn(async () => undefined)
+    await initApp({
+      addCourse: async () => created,
+      retrieveCourseById: async () => SAMPLE_COURSE,
+      modifyCourse: async () => renamed,
+      removeCourse,
     })
 
     await request(app.getHttpServer())
-      .delete(`/course/${MOCK_COURSE.id}`)
-      .expect(204)
-
+      .post('/course')
+      .send(newCourseBody)
+      .expect(201, created)
     await request(app.getHttpServer())
-      .get(`/course/${UNKNOWN_COURSE_ID}`)
-      .expect(404)
+      .get(`/course/${SAMPLE_COURSE.id}`)
+      .expect(200, SAMPLE_COURSE)
+    await request(app.getHttpServer())
+      .patch(`/course/${SAMPLE_COURSE.id}`)
+      .send({ name: 'Curso de prueba' })
+      .expect(200, renamed)
+    await request(app.getHttpServer())
+      .delete(`/course/${SAMPLE_COURSE.id}`)
+      .expect(204)
+    expect(removeCourse).toHaveBeenCalledWith(SAMPLE_COURSE.id)
   })
 
   it('returns 404 for an unknown course id', async () => {
-    await initAppWithBuiltInMock()
+    const missing = async (): Promise<never> => {
+      throw new NotFoundError('no existe', { id: 'course.missing' })
+    }
+    await initApp({
+      retrieveCourseById: async () => null,
+      modifyCourse: missing,
+      removeCourse: missing,
+    })
 
     await request(app.getHttpServer())
       .get(`/course/${UNKNOWN_COURSE_ID}`)
@@ -170,7 +135,7 @@ describe('Course (e2e)', () => {
   })
 
   it('returns 400 when the id is not a uuid', async () => {
-    await initAppWithBuiltInMock()
+    await initApp()
 
     await request(app.getHttpServer()).get('/course/abc').expect(400)
     await request(app.getHttpServer())
@@ -234,10 +199,6 @@ describe('Course (e2e)', () => {
   })
 
   it('returns 404 when the organization is missing', async () => {
-    delete process.env.DATABASE_URL
-    if (process.env.POSTGRES_MOCK) {
-      delete process.env.POSTGRES_MOCK
-    }
     await initApp({
       addCourse: async () => {
         throw new NotFoundError('no existe', { id: 'organization.missing' })
@@ -256,7 +217,7 @@ describe('Course (e2e)', () => {
   })
 
   it('POST /course returns 400 when name or acronym is empty', async () => {
-    await initAppWithBuiltInMock()
+    await initApp()
 
     await request(app.getHttpServer())
       .post('/course')
@@ -270,16 +231,16 @@ describe('Course (e2e)', () => {
   })
 
   it('returns 400 when patch sends null for a field', async () => {
-    await initAppWithBuiltInMock()
+    await initApp()
 
     await request(app.getHttpServer())
-      .patch(`/course/${MOCK_COURSE.id}`)
+      .patch(`/course/${SAMPLE_COURSE.id}`)
       .send({ name: null })
       .expect(400)
   })
 
   it('POST /course returns 400 for an invalid ISO date', async () => {
-    await initAppWithBuiltInMock()
+    await initApp()
 
     await request(app.getHttpServer())
       .post('/course')

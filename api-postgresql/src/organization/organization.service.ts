@@ -1,12 +1,14 @@
 import { Injectable } from '@nestjs/common'
-import { PostgresService } from '../postgres/postgres.service'
-import { OrganizationResponseDto } from './organization-response.dto'
+import {
+  OrganizationRecord,
+  OrganizationRepository,
+} from './organization.repository'
 
 @Injectable()
 export class OrganizationService {
-  constructor(private readonly postgres: PostgresService) {}
+  constructor(private readonly organizations: OrganizationRepository) {}
 
-  async listAll(): Promise<OrganizationResponseDto[]> {
-    return this.postgres.listOrganizations()
+  retrieveAllOrganizations(): Promise<OrganizationRecord[]> {
+    return this.organizations.retrieveAllOrganizations()
   }
 }

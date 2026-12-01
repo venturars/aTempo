@@ -1,8 +1,7 @@
 import { Module } from '@nestjs/common'
-import { PostgresService } from './postgres.service'
+import { PostgresConnection } from './postgres-connection'
 
 @Module({
-  providers: [PostgresService],
-  exports: [PostgresService],
+  providers: [PostgresConnection],
 })
 export class PostgresModule {}

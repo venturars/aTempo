@@ -430,38 +430,36 @@ api-postgresql/
   package.json
   pnpm-lock.yaml
   .npmrc
+  .dependency-cruiser.cjs    # fronteras entre capas
   nest-cli.json
   tsconfig.json
   tsconfig.build.json
   eslint.config.mjs
   README.md
   src/
-    main.ts              # puerto 3001, o PORT
-    configure-app.ts     # CORS, ValidationPipe, Swagger /docs
+    main.ts                  # puerto 3001, o PORT
+    configure-app.ts         # CORS, ValidationPipe, filtro de errores, Swagger /docs
     app.module.ts
     domain-error.filter.ts   # errores de data-access/postgres a HTTP
-    postgres/
-      postgres.module.ts
-      postgres.service.ts  # pg con DATABASE_URL; mock si no hay URL
-      postgres-mock.ts     # filas de prueba
-      uses-mock.ts         # cuándo se usan datos de prueba
-      course/
-        data-access-course.repository.ts  # cursos con data-access/postgres
-        mock-course.repository.ts         # cursos de prueba
+    shared/
+      describe-error.ts      # qué se escribe de un fallo en el log
     health/
       health.module.ts
       health.controller.ts
+      health.service.ts
+      database-check.ts      # contrato: ¿responde la base?
       health-response.dto.ts
     person/
       person.module.ts
       person.controller.ts     # GET /person y GET /person/:id
       person.service.ts
+      person.repository.ts     # contrato
       person-response.dto.ts
     course/
       course.module.ts
       course.controller.ts
       course.service.ts
-      course.repository.ts   # contrato de acceso a los cursos
+      course.repository.ts     # contrato
       course-response.dto.ts
       create-course.dto.ts
       patch-course.dto.ts
@@ -469,24 +467,44 @@ api-postgresql/
       person-role.module.ts
       person-role.controller.ts
       person-role.service.ts
+      person-role.repository.ts   # contrato
       person-role-response.dto.ts
     person-course/
       person-course.module.ts
       person-course.controller.ts  # GET, POST /person-course y DELETE /person-course/:personId/:courseId
       person-course.service.ts
+      person-course.repository.ts  # contrato
       person-course-response.dto.ts
       create-person-course.dto.ts
     organization/
       organization.module.ts
       organization.controller.ts
       organization.service.ts
+      organization.repository.ts   # contrato
       organization-response.dto.ts
+    postgres/
+      postgres.module.ts
+      postgres-connection.ts   # cierra las conexiones del paquete
+      read-stored-data.ts      # una fila guardada que no vale responde 503
+      health/
+        data-access-database-check.ts
+      person/
+        data-access-person.repository.ts
+      course/
+        data-access-course.repository.ts
+      person-role/
+        data-access-person-role.repository.ts
+      person-course/
+        data-access-person-course.repository.ts
+      organization/
+        data-access-organization.repository.ts
   test/
     health.e2e-spec.ts
     course.e2e-spec.ts
-    course-data-access.e2e-spec.ts
-    course-stored-data.e2e-spec.ts
+    data-access.e2e-spec.ts
+    stored-data.e2e-spec.ts
     domain-error.e2e-spec.ts
+    missing-database-url.e2e-spec.ts
     person.e2e-spec.ts
     person-role.e2e-spec.ts
     person-course.e2e-spec.ts
@@ -495,6 +513,12 @@ api-postgresql/
     jest-e2e.json
     db/                      # tests contra PostgreSQL (pnpm test:db)
       course.db-spec.ts
+      health.db-spec.ts
+      person.db-spec.ts
+      person-role.db-spec.ts
+      person-course.db-spec.ts
+      organization.db-spec.ts
+      test-app.ts
       test-database.ts
       jest.json
 ```
