@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { pageSize } from '../../web/src/shared/pageSize'
 import { FakeAdminServer, routeAdminApi, seedLocalAdminData } from './adminApiFake'
 
 async function enterStudent(page: Page): Promise<void> {
@@ -1232,9 +1233,11 @@ test.describe('people through api-router', () => {
       .getByRole('navigation', { name: 'Páginas de personas', exact: true })
       .getByRole('button', { name: 'Página 2', exact: true })
       .click()
-    await expect(page.getByText('21–40 de 45 personas', { exact: true })).toBeVisible()
+    await expect(
+      page.getByText(`${pageSize + 1}–${pageSize * 2} de 45 personas`, { exact: true })
+    ).toBeVisible()
     await page.getByLabel('Nombre', { exact: true }).fill('extra')
-    await expect(page.getByText('1–20 de 41 personas', { exact: true })).toBeVisible()
+    await expect(page.getByText(`1–${pageSize} de 41 personas`, { exact: true })).toBeVisible()
   })
 
   test('an unavailable API shows the notice and retries', async ({ page }) => {
