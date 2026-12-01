@@ -1,5 +1,4 @@
 import fs from 'node:fs'
-import path from 'node:path'
 import ts from 'typescript'
 
 // Una historia de componente declara `component` en su meta y pinta un componente de atempo-ui.
@@ -31,11 +30,15 @@ export function readComponentStory(file, source) {
   return { title: title.text, component: component.text, examples }
 }
 
+// Parsea una sola vez los ficheros de ui/src (una lista de rutas) para todas las historias.
+export function readUiSource(uiFiles) {
+  const files = uiFiles.map((file) => parseFile(file, fs.readFileSync(file, 'utf8')))
+  return { files, aliases: typeAliases(files) }
+}
+
 // Lee de ui/src el tipo <Componente>Props, los valores por defecto del componente
 // y los tipos de objeto que usan sus props (por ejemplo, PaginationLabels).
-export function readComponentProps(uiSource, componentName) {
-  const files = sourceFiles(uiSource).map((file) => parseFile(file, fs.readFileSync(file, 'utf8')))
-  const aliases = typeAliases(files)
+export function readComponentProps({ files, aliases }, componentName) {
   const propsName = `${componentName}Props`
   const propsType = aliases.get(propsName)
   if (!propsType) fail(`ui/src no define el tipo ${propsName}`)
@@ -43,7 +46,7 @@ export function readComponentProps(uiSource, componentName) {
   const ownMembers = []
   const otherParts = []
   for (const part of typeParts(propsType.type)) {
-    if (ts.isTypeLiteralNode(part)) ownMembers.push(...part.members.filter(ts.isPropertySignature))
+    if (ts.isTypeLiteralNode(part)) ownMembers.push(...propertiesOf(part, propsName))
     else otherParts.push(part.getText())
   }
 
@@ -118,6 +121,7 @@ function unwrap(node) {
 function fieldsOf(object) {
   const fields = new Map()
   for (const property of object.properties) {
+    if (ts.isSpreadAssignment(property)) fail('Las historias no pueden usar ... (spread): escribe cada prop')
     if (ts.isPropertyAssignment(property)) fields.set(propertyName(property.name), property.initializer)
     if (ts.isShorthandPropertyAssignment(property)) fields.set(property.name.text, property.name)
   }
@@ -169,14 +173,14 @@ function propertyName(name) {
   return name.getText()
 }
 
-function sourceFiles(dir) {
-  const files = []
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const full = path.join(dir, entry.name)
-    if (entry.isDirectory()) files.push(...sourceFiles(full))
-    else if (/\.tsx?$/.test(entry.name)) files.push(full)
-  }
-  return files.sort()
+// Los campos de un tipo de objeto. Un método o una firma de índice no cabe en la tabla: se avisa.
+function propertiesOf(typeLiteral, typeName) {
+  return typeLiteral.members.map((member) => {
+    if (!ts.isPropertySignature(member)) {
+      fail(`${typeName} tiene un miembro que no es una propiedad (${member.getText()}): la guía solo lee propiedades`)
+    }
+    return member
+  })
 }
 
 function typeAliases(files) {
@@ -207,24 +211,41 @@ function typeText(type, aliases) {
 }
 
 // Si la prop usa un tipo de objeto de ui/ (PaginationLabels, PaginationState<T>), devuelve sus campos.
+// En un tipo genérico, cada parámetro (T) se sustituye por su argumento (PaginationState<unknown>).
 function objectShape(type, aliases) {
   if (!ts.isTypeReferenceNode(type)) return null
   const alias = aliases.get(type.typeName.getText())
   if (!alias || !ts.isTypeLiteralNode(alias.type)) return null
-  const fields = alias.type.members.filter(ts.isPropertySignature).map((member) => ({
+  const argumentsByParameter = new Map()
+  alias.typeParameters?.forEach((parameter, index) => {
+    const argument = type.typeArguments?.[index]
+    if (argument) argumentsByParameter.set(parameter.name.text, argument.getText())
+  })
+  const fields = propertiesOf(alias.type, alias.name.text).map((member) => ({
     name: propertyName(member.name),
-    type: typeText(member.type, aliases),
+    type: replaceWords(typeText(member.type, aliases), argumentsByParameter),
     required: !member.questionToken
   }))
   return { name: alias.name.text, fields }
 }
 
+// Cambia cada palabra entera (T) por su texto, sin tocar las que la contienen (Tabla).
+function replaceWords(text, replacements) {
+  let result = text
+  for (const [word, replacement] of replacements) {
+    result = result.replace(new RegExp(`\\b${word}\\b`, 'g'), replacement)
+  }
+  return result
+}
+
 // Valores por defecto de la desestructuración: `function Pagination({ size = 'md' })`.
 function readDefaults(files, componentName) {
   const defaults = new Map()
+  let found = false
   for (const file of files) {
     for (const statement of file.statements) {
       if (!ts.isFunctionDeclaration(statement) || statement.name?.text !== componentName) continue
+      found = true
       const pattern = statement.parameters[0]?.name
       if (!pattern || !ts.isObjectBindingPattern(pattern)) return defaults
       for (const element of pattern.elements) {
@@ -232,6 +253,9 @@ function readDefaults(files, componentName) {
         defaults.set(propertyName(element.propertyName ?? element.name), literalText(element.initializer))
       }
     }
+  }
+  if (!found) {
+    fail(`ui/src no tiene function ${componentName}(...): la guía lee de ahí los valores por defecto`)
   }
   return defaults
 }

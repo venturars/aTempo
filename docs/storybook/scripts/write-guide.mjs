@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { readComponentProps, readComponentStory } from './component-page.mjs'
+import { readComponentProps, readComponentStory, readUiSource } from './component-page.mjs'
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url))
 const storybookRoot = path.resolve(scriptDir, '..')
@@ -13,7 +13,8 @@ const themeFile = path.join(sourceRoot, 'theme.css')
 const stylesRoot = path.join(repoRoot, 'ui', 'src', 'styles')
 const tokensFile = path.join(stylesRoot, 'tokens.css')
 const componentsFile = path.join(stylesRoot, 'components.css')
-const uiSource = path.join(repoRoot, 'ui', 'src')
+const uiSourceRoot = path.join(repoRoot, 'ui', 'src')
+let uiSource = null
 const previewFile = path.join(storybookRoot, '.storybook', 'preview.tsx')
 
 const checkOnly = process.argv.includes('--check')
@@ -52,6 +53,12 @@ function groupRank(group) {
   const pinned = ['Reglas', 'Fundamentos']
   const index = pinned.indexOf(group)
   return index === -1 ? pinned.length : index
+}
+
+// ui/src se parsea una vez, la primera vez que una historia de componente lo pide.
+function readUiSourceOnce() {
+  uiSource ??= readUiSource(walkFiles(uiSourceRoot).filter((file) => /\.tsx?$/.test(file)))
+  return uiSource
 }
 
 function walkFiles(dir) {
@@ -122,7 +129,7 @@ function pageFromStory(file) {
 
 // Una historia de componente se escribe como uso en JSX, con la tabla de props debajo.
 function pageFromComponentStory(file, story) {
-  const { props, otherParts, otherDefaults, shapes } = readComponentProps(uiSource, story.component)
+  const { props, otherParts, otherDefaults, shapes } = readComponentProps(readUiSourceOnce(), story.component)
   const parts = [
     `# ${story.title}`,
     '',
