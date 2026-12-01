@@ -13,6 +13,24 @@ function classCodeNow(): string {
   return `${todayClass.id}-${codeForPeriod(todayClass.id, period)}`
 }
 
+// Un navegador sin ventana no tiene cámara, y cuándo falla depende de la máquina.
+// La prueba decide qué pasa: la cámara no llega a responder o el permiso está denegado.
+async function useCamera(page: Page, answer: 'waiting' | 'denied'): Promise<void> {
+  // La página ya está abierta y no se recarga: el cambio se hace en ella.
+  await page.evaluate((cameraAnswer) => {
+    Object.defineProperty(window, 'BarcodeDetector', { value: class {}, configurable: true })
+    Object.defineProperty(navigator, 'mediaDevices', {
+      value: {
+        getUserMedia: () =>
+          cameraAnswer === 'denied'
+            ? Promise.reject(new DOMException('Sin permiso', 'NotAllowedError'))
+            : new Promise(() => {})
+      },
+      configurable: true
+    })
+  }, answer)
+}
+
 async function capture(page: Page, name: string): Promise<void> {
   await page.evaluate(() => document.fonts.ready)
   await expect(page).toHaveScreenshot(name, { animations: 'disabled', fullPage: true })
@@ -80,15 +98,24 @@ for (const theme of themes) {
       await capture(page, `web-student-inicio-aviso-${theme}-390.png`)
     })
 
-    test('scan, with the camera and with the code', async ({ page }) => {
+    test('scan, waiting for the camera and with the code', async ({ page }) => {
+      await useCamera(page, 'waiting')
       await signIn(page, 'Entrar')
       await page.getByRole('link', { name: 'Registrar asistencia' }).click()
-      await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+      await expect(page.getByRole('heading', { level: 1, name: 'Escanea el QR' })).toBeVisible()
       await capture(page, `web-student-escanear-${theme}-390.png`)
 
-      await page.goto('/student/scan?escribir=true')
+      await page.getByRole('button', { name: 'Escribir el código' }).click()
       await expect(page.getByRole('heading', { level: 1, name: 'Escribe el código' })).toBeVisible()
       await capture(page, `web-student-escanear-codigo-${theme}-390.png`)
+    })
+
+    test('scan without permission to use the camera', async ({ page }) => {
+      await useCamera(page, 'denied')
+      await signIn(page, 'Entrar')
+      await page.getByRole('link', { name: 'Registrar asistencia' }).click()
+      await expect(page.getByText('No hay permiso para usar la cámara')).toBeVisible()
+      await capture(page, `web-student-escanear-sin-permiso-${theme}-390.png`)
     })
 
     test('check-in with a code from another class', async ({ page }) => {
