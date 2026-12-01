@@ -11,9 +11,12 @@ const config: StorybookConfig = {
   "framework": "@storybook/react-vite",
   // Las hojas y las fuentes están en ui/src/styles, fuera de esta carpeta:
   // el servidor de desarrollo tiene que poder servirlas.
+  // atempo-ui se instala con file: y cambia con el repositorio: sin empaquetarlo en la caché
+  // de Vite, un cambio llega tras pnpm install sin borrar esa caché.
   viteFinal: (viteConfig) =>
     mergeConfig(viteConfig, {
-      server: { fs: { allow: [resolve(import.meta.dirname, '../../..')] } }
+      server: { fs: { allow: [resolve(import.meta.dirname, '../../..')] } },
+      optimizeDeps: { exclude: ['atempo-ui'] }
     })
 };
 export default config;

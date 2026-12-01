@@ -28,6 +28,11 @@ export default defineConfig({
         allow: [resolve('..')]
       }
     },
+    // atempo-ui se instala con file: y cambia con el repositorio. Si Vite lo empaquetara en
+    // node_modules/.vite, seguiría sirviendo la versión vieja hasta borrar esa caché.
+    optimizeDeps: {
+      exclude: ['atempo-ui']
+    },
     plugins: [
       tanstackRouter({
         target: 'react',
