@@ -1,13 +1,24 @@
 # atempo-ui
 
-Componentes de interfaz compartidos de aTempo. Los usan `desktop/` y Storybook; `web/` puede instalarlo igual.
+Componentes de interfaz y estilos compartidos de aTempo. Los usan `desktop/`, `web/` y Storybook.
 
 El paquete publica su código TypeScript (`src/index.ts`) sin compilar. `react` es `peerDependency`: la app pone su React y lo compila con su Vite y su `tsc`.
 
 ## Usarlo en una app
 
 1. Añade la dependencia: `"atempo-ui": "file:../ui"` (desde `docs/storybook/`, `file:../../ui`) y ejecuta `pnpm install`.
-2. Añade `@source` de `ui/src` al CSS de entrada de la app, para que Tailwind genere las clases del paquete.
+2. En el CSS de entrada de la app, después de Tailwind y daisyUI, importa las dos hojas en este orden y añade `@source` de `ui/src`, para que Tailwind genere las clases del paquete:
+
+   ```css
+   @import 'tailwindcss';
+   @plugin "daisyui" {
+     themes: false;
+   }
+   @import 'atempo-ui/tokens.css';
+   @import 'atempo-ui/components.css';
+   @source '../../../ui/src';
+   ```
+
 3. Impórtalo:
 
 ```tsx

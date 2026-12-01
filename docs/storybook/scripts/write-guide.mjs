@@ -8,7 +8,10 @@ const repoRoot = path.resolve(storybookRoot, '../..')
 const sourceRoot = path.join(storybookRoot, 'src')
 const guideRoot = path.join(repoRoot, 'docs', 'guia')
 const themeFile = path.join(sourceRoot, 'theme.css')
-const systemFile = path.join(sourceRoot, 'system.css')
+// Los tokens y las reglas de los controles son del paquete atempo-ui.
+const stylesRoot = path.join(repoRoot, 'ui', 'src', 'styles')
+const tokensFile = path.join(stylesRoot, 'tokens.css')
+const componentsFile = path.join(stylesRoot, 'components.css')
 const previewFile = path.join(storybookRoot, '.storybook', 'preview.tsx')
 
 const checkOnly = process.argv.includes('--check')
@@ -114,7 +117,7 @@ function pageFromStory(file) {
 }
 
 function themeCss() {
-  return `${fs.readFileSync(themeFile, 'utf8')}\n${fs.readFileSync(systemFile, 'utf8')}`
+  return [themeFile, tokensFile, componentsFile].map((file) => fs.readFileSync(file, 'utf8')).join('\n')
 }
 
 function themeMarkdown() {
@@ -140,7 +143,7 @@ function themeMarkdown() {
     '',
     generatedNote(themeFile).replace(
       `Sale de \`${repoPath(themeFile)}\`.`,
-      `Sale de \`${repoPath(themeFile)}\`, \`${repoPath(systemFile)}\` y \`${repoPath(previewFile)}\`.`
+      `Sale de \`${repoPath(themeFile)}\`, \`${repoPath(tokensFile)}\`, \`${repoPath(componentsFile)}\` y \`${repoPath(previewFile)}\`.`
     ),
     '',
     `La barra de Storybook cambia \`${previewThemes.attribute}\`. El tema por defecto es \`${previewThemes.defaultTheme}\`.`,
