@@ -123,7 +123,13 @@
     "editPerson": "Editar {name}",
     "deletePerson": "Eliminar {name}",
     "range": "{from}–{to} de {total} personas",
-    "pages": "Páginas de personas"
+    "pages": "Páginas de personas",
+    "filters": {
+      "course": "Curso",
+      "all": "Todos",
+      "noMatch": "Nadie coincide con los filtros.",
+      "clear": "Quitar filtros"
+    }
   },
   "personForm": {
     "edit": "Editar persona",
