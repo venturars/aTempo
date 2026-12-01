@@ -1,11 +1,10 @@
-import { expect, test, type BrowserContext, type Page, type Route } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 import es from '../../web/src/locales/es.json'
 import en from '../../web/src/locales/en.json'
 import { dateKeyFromOldLabel } from '../../web/src/student/studentDate'
+import { classMorning, mockStudentSession, signIn } from './studentSession'
 
 type Tree = { [key: string]: string | Tree }
-
-const classMorning = new Date('2026-11-11T08:40:00+01:00')
 
 function leaves(tree: Tree, path = ''): Map<string, string | Tree> {
   const found = new Map<string, string | Tree>()
@@ -25,35 +24,6 @@ function holes(entry: string | Tree): string {
   const texts = typeof entry === 'string' ? [entry] : Object.values(entry).map(String)
   const names = texts.flatMap((text) => [...text.matchAll(/\{(\w+)\}/g)].map((match) => match[1]))
   return [...new Set(names)].sort().join(',')
-}
-
-async function mockStudentSession(context: BrowserContext): Promise<void> {
-  let signedIn = false
-  await context.route(/\/api\/auth\/(login|me|refresh|logout)$/, async (route: Route) => {
-    const { pathname } = new URL(route.request().url())
-    const session = { email: 'ada.lopez@clase.test', profile: 'student' }
-    if (pathname.endsWith('/login')) {
-      signedIn = true
-      await route.fulfill({
-        status: 200,
-        json: session,
-        headers: { 'set-cookie': 'atempo_access=test-access; Path=/; HttpOnly; SameSite=Lax' }
-      })
-      return
-    }
-    if (pathname.endsWith('/logout')) {
-      signedIn = false
-      await route.fulfill({ status: 200, json: { success: true } })
-      return
-    }
-    await route.fulfill({ status: signedIn ? 200 : 401, json: signedIn ? session : {} })
-  })
-}
-
-async function signIn(page: Page, submit: string): Promise<void> {
-  await page.locator('#email').fill('ada.lopez@clase.test')
-  await page.locator('#password').fill('auth0-password')
-  await page.getByRole('button', { name: submit, exact: true }).click()
 }
 
 test.beforeEach(async ({ context, page }) => {
