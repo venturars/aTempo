@@ -4,6 +4,7 @@
 web/
   package.json           # Vite, React y TanStack Router; pnpm 10.33.0
   pnpm-lock.yaml
+  eslint.config.mjs      # las mismas reglas que ui/
   README.md              # inicio de sesión Auth0, admin y portal del alumno
   src/
     admin/
@@ -42,11 +43,11 @@ web/
       student/           # pantallas del portal del alumno
     student/             # vistas, datos y layout del alumno
     session/             # sesión recuperada del router y rutas protegidas
-    styles/app.css       # importa el sistema visual de Storybook
+    styles/app.css       # importa las hojas de atempo-ui
     routeTree.gen.ts     # generado por Vite, no se edita a mano
 ```
 
-Las pruebas focales de admin están en `desktop/tests/admin-store.spec.ts` y `desktop/tests/admin-web.spec.ts`, con `desktop/playwright.admin.config.ts`. Esa configuración también ejecuta `desktop/tests/list-pagination.spec.ts`, el marcado de cada lista paginada; sus capturas están en `list-pagination-visual.spec.ts`, dentro de `test:visual`.
+Las pruebas focales de admin están en `desktop/tests/admin-store.spec.ts` y `desktop/tests/admin-web.spec.ts`, con `desktop/playwright.admin.config.ts`. Esa configuración también ejecuta `desktop/tests/web-student.spec.ts`, las capturas de las pantallas del alumno en los dos temas, y `desktop/tests/list-pagination.spec.ts`, el marcado de cada lista paginada; sus capturas están en `list-pagination-visual.spec.ts`, dentro de `test:visual`.
 
 # Árbol de almacenes
 
@@ -394,6 +395,10 @@ ui/
       ListPages.tsx      # rango y Pagination debajo de una lista; nada con una página
       pageItems.ts       # botones de página con huecos; clampPage
       usePagination.ts   # corta una lista en el cliente
+    styles/
+      tokens.css         # tamaños, los dos temas, tipografía y fuentes
+      components.css     # ajustes de daisyUI y clases propias
+      fonts/             # Geist e Inter, woff2 con licencia OFL
   test/
     ListPages.test.tsx
     Pagination.test.tsx
@@ -652,8 +657,7 @@ desktop/
           adminPages.tsx         # lee los parámetros de cada ruta y pinta la página de web/src/admin
         env.d.ts          # tipo de VITE_STUDENT_SITE_URL
         styles/
-          app.css       # importa docs/storybook/src/system.css
-          fonts/        # Geist e Inter, woff2 con licencia OFL
+          app.css       # importa las hojas de atempo-ui y añade las clases del escritorio
         api/
           attendanceRules.ts # regla de puntual o tarde y llegada del propio alumno
           client.ts        # ApiClient: una función por endpoint y elección del transporte
