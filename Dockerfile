@@ -6,10 +6,10 @@ FROM node:24.22.3-trixie AS base
 
 # Electron 44 trae Node 24. pnpm sale de packageManager en desktop/, docs/storybook/, api-router/, blockend/ y postgres/.
 ARG PNPM_VERSION=10.33.0
-ARG APM_VERSION=0.39.1
+ARG APM_VERSION=0.39.2
 # Checksums de apm-linux-*.tar.gz en la release de APM. Cambian con APM_VERSION.
-ARG APM_SHA256_ARM64=06e142d76368aa4d8b1e933979b8260b16eaa41abbccbb6173d34be51754f429
-ARG APM_SHA256_X86_64=e6ee846e6625d2ed6e29a73273550e65b8482e6598d2ab3c24a9a68dc6678c17
+ARG APM_SHA256_ARM64=98ad08992e958653480fec2eccb813b56b6282b218b424a63ec9a4b355f9c3f2
+ARG APM_SHA256_X86_64=52987cfb93bfccaedb41079572899eb56937c3526e61b8cc4e6c475e5c1114a0
 # Snapshot Debian de Python (base) y de las librerías de desktop-gui. Cambia la fecha y todas las versiones fijadas juntas.
 ARG DEBIAN_SNAPSHOT=20261116T000000Z
 # Lo pone Docker al construir: arm64 en Apple Silicon, amd64 en la mayoría de PCs.
