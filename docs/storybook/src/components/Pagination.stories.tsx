@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { Pagination, type PaginationLabels } from 'atempo-ui'
 import { useArgs } from 'storybook/preview-api'
+import { fn } from 'storybook/test'
 import { Frame } from '../gallery'
 
 // Los textos llegan siempre de la app. Estos son los del escritorio en español.
@@ -14,7 +15,7 @@ const labels: PaginationLabels = {
 const meta = {
   title: 'Navegación/Pagination',
   component: Pagination,
-  args: { onPageChange: () => undefined, labels },
+  args: { onPageChange: fn(), labels },
   // La página cambia al pulsar, como en una lista de verdad: se actualiza el arg `page`
   // (así Controls lo refleja) y se llama a `onPageChange` (así Actions lo registra).
   render: function Render(args) {
