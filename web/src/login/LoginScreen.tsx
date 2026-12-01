@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
+import { PasswordInput } from 'atempo-ui'
 import { hasPendingCheckIn, takePendingCheckIn } from '../student/checkIn/pendingCheckIn'
 import { LanguagePicker } from '../lang/LanguagePicker'
 import { useText } from '../lang/useText'
@@ -86,10 +87,10 @@ export function LoginScreen(): React.JSX.Element {
           </div>
           <div className="field">
             <label htmlFor="password">{t('login.password')}</label>
-            <input
+            <PasswordInput
               id="password"
+              labels={{ show: t('common.showPassword'), hide: t('common.hidePassword') }}
               className={passwordError !== '' ? 'input input-error w-full' : 'input w-full'}
-              type="password"
               autoComplete="current-password"
               value={password}
               aria-invalid={passwordError !== ''}

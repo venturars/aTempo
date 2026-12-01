@@ -6,6 +6,7 @@ import { PersonForm } from './PersonForm'
 import { DeleteConfirmation } from './DeleteConfirmation'
 import { useAdminMessages, useAdminText, type AdminMessage } from './adminText'
 import { AdminListPages, PageHeading, PersonState, personRoleKey } from './adminUi'
+import { filterPeople, noPeopleFilters, type PeopleFilters } from './peopleFilters'
 
 export function PeopleScreen(): React.JSX.Element {
   const people = useAdminStore((state) => state.people)
@@ -14,10 +15,20 @@ export function PeopleScreen(): React.JSX.Element {
   const [notice, setNotice] = useState<AdminMessage[]>([])
   const [editing, setEditing] = useState<Person | null>(null)
   const [deleting, setDeleting] = useState<Person | null>(null)
+  const [filters, setFilters] = useState<PeopleFilters>(noPeopleFilters)
   const { courses, currentPersonId, deletePerson } = useAdminStore()
   const t = useAdminText()
   const messages = useAdminMessages()
-  const members = people.filter((person) => person.organizationId === organization.id)
+  const organizationCourses = courses.filter((course) => course.organizationId === organization.id)
+  const members = filterPeople(
+    people.filter((person) => person.organizationId === organization.id),
+    organizationCourses,
+    filters
+  )
+
+  function changeFilters(change: Partial<PeopleFilters>): void {
+    setFilters({ ...filters, ...change })
+  }
 
   return (
     <>
@@ -84,18 +95,81 @@ export function PeopleScreen(): React.JSX.Element {
           {messages(notice)}
         </p>
       ) : null}
-      {/* Oculta y no desmontada: así conserva la página en la que estabas al editar o invitar. */}
-      <PeopleTable
-        hidden={creating || editing !== null}
-        people={members}
-        currentPersonId={currentPersonId}
-        onEdit={(person) => {
-          setCreating(false)
-          setEditing(person)
-          setNotice([])
-        }}
-        onDelete={setDeleting}
-      />
+      <div className="flex min-w-0 flex-col gap-4">
+        {creating || editing ? null : (
+          <>
+            <div className="flex flex-col gap-4 sm:flex-row">
+              <div className="field sm:flex-1">
+                <label htmlFor="people-filter-name">{t('people.name')}</label>
+                <input
+                  id="people-filter-name"
+                  className="input w-full"
+                  type="search"
+                  value={filters.name}
+                  onChange={(event) => changeFilters({ name: event.target.value })}
+                />
+              </div>
+              <div className="field sm:w-48">
+                <label htmlFor="people-filter-role">{t('people.role')}</label>
+                <select
+                  id="people-filter-role"
+                  className="select w-full"
+                  value={filters.role}
+                  onChange={(event) =>
+                    changeFilters({ role: event.target.value as PeopleFilters['role'] })
+                  }
+                >
+                  <option value="">{t('people.filters.all')}</option>
+                  <option value="teacher">{t('roles.teacher')}</option>
+                  <option value="student">{t('roles.student')}</option>
+                </select>
+              </div>
+              <div className="field sm:w-56">
+                <label htmlFor="people-filter-course">{t('people.filters.course')}</label>
+                <select
+                  id="people-filter-course"
+                  className="select w-full"
+                  value={filters.courseId}
+                  onChange={(event) => changeFilters({ courseId: event.target.value })}
+                >
+                  <option value="">{t('people.filters.all')}</option>
+                  {organizationCourses.map((course) => (
+                    <option key={course.id} value={course.id}>
+                      {course.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            {members.length === 0 ? (
+              <div className="flex flex-col items-start gap-3">
+                <p className="text-base-content/60">{t('people.filters.noMatch')}</p>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => changeFilters(noPeopleFilters)}
+                >
+                  {t('people.filters.clear')}
+                </button>
+              </div>
+            ) : null}
+          </>
+        )}
+        {/* Oculta y no desmontada: así conserva la página en la que estabas al editar o invitar.
+            La key cambia con los filtros: al filtrar, vuelve a la página 1. */}
+        <PeopleTable
+          key={JSON.stringify(filters)}
+          hidden={creating || editing !== null || members.length === 0}
+          people={members}
+          currentPersonId={currentPersonId}
+          onEdit={(person) => {
+            setCreating(false)
+            setEditing(person)
+            setNotice([])
+          }}
+          onDelete={setDeleting}
+        />
+      </div>
     </>
   )
 }
@@ -147,7 +221,10 @@ export function PeopleTable({
                 <td>{person.email}</td>
                 <td>{t(personRoleKey(person))}</td>
                 <td>
-                  <PersonState person={person} />
+                  {/* «Invitación pendiente» parte línea si no cabe, para que Eliminar no se salga a 1280 px. */}
+                  <span className="whitespace-normal">
+                    <PersonState person={person} />
+                  </span>
                 </td>
                 <td>
                   <div className="flex gap-2">

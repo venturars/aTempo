@@ -30,9 +30,9 @@ import {
 } from '../src/renderer/src/panel/roster'
 import { FakeAdminServer, localSeed } from './adminApiFake'
 
-// Las listas paginadas con 45 elementos, para las pruebas de marcado y las capturas.
+// Las listas paginadas con 25 elementos, para las pruebas de marcado y las capturas.
 
-const total = 45
+const total = 25
 
 function dayIds(): string[] {
   return Array.from({ length: total }, (_, index) => {
@@ -151,7 +151,7 @@ export const lists: PagedList[] = [
     name: 'sessions',
     app: 'desktop',
     render: () => createElement(SessionsTable, { sessions }),
-    range: '1–20 de 45 sesiones',
+    range: '1–10 de 25 sesiones',
     navigation: 'Páginas de sesiones',
     item: (index) => sessionDateLabel(ids[index])
   },
@@ -159,7 +159,7 @@ export const lists: PagedList[] = [
     name: 'student-history',
     app: 'desktop',
     render: () => createElement(StudentHistory, { entries: history }),
-    range: '1–20 de 45 sesiones',
+    range: '1–10 de 25 sesiones',
     navigation: 'Páginas del historial',
     item: (index) => sessionDateLabel(ids[index])
   },
@@ -167,7 +167,7 @@ export const lists: PagedList[] = [
     name: 'justifications',
     app: 'desktop',
     render: () => createElement(JustificationList, { documents, onOpen: () => undefined }),
-    range: '1–20 de 45 justificantes',
+    range: '1–10 de 25 justificantes',
     navigation: 'Páginas de justificantes',
     item: (index) => sessionDateLabel(ids[index])
   },
@@ -175,7 +175,7 @@ export const lists: PagedList[] = [
     name: 'organization-courses',
     app: 'desktop',
     render: () => createElement(CourseOverview, { model: organization }),
-    range: '1–20 de 45 cursos',
+    range: '1–10 de 25 cursos',
     navigation: 'Páginas de cursos',
     item: (index) => `>Curso ${index + 1}<`
   },
@@ -183,7 +183,7 @@ export const lists: PagedList[] = [
     name: 'organization-students',
     app: 'desktop',
     render: () => createElement(ReviewStudents, { model: organization }),
-    range: '1–20 de 45 alumnos',
+    range: '1–10 de 25 alumnos',
     navigation: 'Páginas de alumnos',
     item: (index) => `>Alumno ${index + 1}<`
   },
@@ -197,7 +197,7 @@ export const lists: PagedList[] = [
         onEdit: () => undefined,
         onDelete: () => undefined
       }),
-    range: '1–20 de 45 personas',
+    range: '1–10 de 25 personas',
     navigation: 'Páginas de personas',
     item: (index) => `>Persona ${index + 1}<`
   },
@@ -205,7 +205,7 @@ export const lists: PagedList[] = [
     name: 'admin-courses',
     app: 'web',
     render: () => withRouter(createElement(CoursesTable, { courses, people, mine: false })),
-    range: '1–20 de 45 cursos',
+    range: '1–10 de 25 cursos',
     navigation: 'Páginas de cursos',
     item: (index) => `>Curso ${index + 1}<`
   },
@@ -220,7 +220,7 @@ export const lists: PagedList[] = [
           readOnly: false
         })
       ),
-    range: '1–20 de 45 sesiones',
+    range: '1–10 de 25 sesiones',
     navigation: 'Páginas de sesiones',
     item: (index) => `>${adminDate(ids[index])}<`
   },
@@ -228,7 +228,7 @@ export const lists: PagedList[] = [
     name: 'admin-enrolled-students',
     app: 'web',
     render: () => createElement(EnrolledStudents, { students: enrolled }),
-    range: '1–20 de 45 alumnos',
+    range: '1–10 de 25 alumnos',
     navigation: 'Páginas de alumnos matriculados',
     item: (index) => `>Alumno ${index + 1}<`
   },
@@ -236,7 +236,7 @@ export const lists: PagedList[] = [
     name: 'student-classes',
     app: 'web',
     render: () => createElement(ClassesTable, { history: classes }),
-    range: '1–20 de 45 clases',
+    range: '1–10 de 25 clases',
     navigation: 'Páginas de tus clases',
     item: (index) => formatShortDate(dateFromKey(ids[index]))
   },
@@ -244,7 +244,7 @@ export const lists: PagedList[] = [
     name: 'student-notices',
     app: 'web',
     render: () => createElement(NoticesTable, { notices }),
-    range: '1–20 de 45 avisos',
+    range: '1–10 de 25 avisos',
     navigation: 'Páginas de tus avisos',
     item: (index) => formatShortDate(dateFromKey(ids[index]))
   }

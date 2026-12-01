@@ -12,6 +12,8 @@
     "close": "Cerrar",
     "signOut": "Cerrar sesión",
     "signingOut": "Cerrando sesión…",
+    "showPassword": "Mostrar contraseña",
+    "hidePassword": "Ocultar contraseña",
     "pagination": {
       "previous": "Página anterior",
       "next": "Página siguiente",

@@ -30,14 +30,14 @@ test.describe('Sesiones pagination', () => {
     useLanguageStore.setState({ choice: 'es', lang: 'es', region: 'es-ES' })
   })
 
-  test('shows the first 20 of 45 sessions with the page buttons', () => {
-    const sessions = longTrimester(45)
+  test('shows the first 10 of 25 sessions with the page buttons', () => {
+    const sessions = longTrimester(25)
     const html = renderTable(sessions)
 
-    expect(html.match(/<tbody>.*<\/tbody>/s)?.[0].match(/<tr/g)).toHaveLength(20)
-    expect(html).toContain(sessionDateLabel(sessions[19].id))
-    expect(html).not.toContain(sessionDateLabel(sessions[20].id))
-    expect(html).toContain('1–20 de 45 sesiones')
+    expect(html.match(/<tbody>.*<\/tbody>/s)?.[0].match(/<tr/g)).toHaveLength(10)
+    expect(html).toContain(sessionDateLabel(sessions[9].id))
+    expect(html).not.toContain(sessionDateLabel(sessions[10].id))
+    expect(html).toContain('1–10 de 25 sesiones')
     expect(html).toContain('aria-label="Páginas de sesiones"')
     expect(html).toMatch(/aria-current="page"[^>]*>1</)
     expect(html).toContain('aria-label="Página 3"')
@@ -53,9 +53,9 @@ test.describe('Sesiones pagination', () => {
 
   test('writes the page range and buttons in English', () => {
     useLanguageStore.setState({ choice: 'en', lang: 'en', region: 'en-GB' })
-    const html = renderTable(longTrimester(45))
+    const html = renderTable(longTrimester(25))
 
-    expect(html).toContain('1–20 of 45 sessions')
+    expect(html).toContain('1–10 of 25 sessions')
     expect(html).toContain('aria-label="Session pages"')
     expect(html).toContain('aria-label="Next page"')
     expect(html).toContain('aria-label="Page 3"')

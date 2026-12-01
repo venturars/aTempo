@@ -103,3 +103,19 @@ function withoutEmptyOptionals<T extends ApiPersonFields>(fields: T): T {
   if (body.phone === null) delete (body as Partial<T>).phone
   return body
 }
+
+export type NewOrganizationFields = {
+  name: string
+  tax_id: string
+  first_name: string
+  last_name: string
+  identification_document: string
+  email: string
+}
+
+// Alta de la organización (#238): crea la organización y a quien la registra como su admin.
+export function createOrganization(
+  fields: NewOrganizationFields
+): Promise<ApiResult<{ organization: ApiOrganization; person: ApiPerson }>> {
+  return request('/organizations', 'POST', fields)
+}
