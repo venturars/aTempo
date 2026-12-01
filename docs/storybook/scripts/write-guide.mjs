@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { readComponentProps, readComponentStory } from './component-page.mjs'
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url))
 const storybookRoot = path.resolve(scriptDir, '..')
@@ -12,6 +13,7 @@ const themeFile = path.join(sourceRoot, 'theme.css')
 const stylesRoot = path.join(repoRoot, 'ui', 'src', 'styles')
 const tokensFile = path.join(stylesRoot, 'tokens.css')
 const componentsFile = path.join(stylesRoot, 'components.css')
+const uiSource = path.join(repoRoot, 'ui', 'src')
 const previewFile = path.join(storybookRoot, '.storybook', 'preview.tsx')
 
 const checkOnly = process.argv.includes('--check')
@@ -84,6 +86,8 @@ function pageFromRule(file) {
 function pageFromStory(file) {
   try {
     const source = fs.readFileSync(file, 'utf8')
+    const componentStory = readComponentStory(file, source)
+    if (componentStory) return pageFromComponentStory(file, componentStory)
     const title = readStoryTitle(source)
     const expanded = expandListMaps(source, file)
     const frameIndex = expanded.indexOf('<Frame>')
@@ -114,6 +118,63 @@ function pageFromStory(file) {
     if (error.file) throw error
     fail(file, error.message)
   }
+}
+
+// Una historia de componente se escribe como uso en JSX, con la tabla de props debajo.
+function pageFromComponentStory(file, story) {
+  const { props, otherParts, otherDefaults, shapes } = readComponentProps(uiSource, story.component)
+  const parts = [
+    `# ${story.title}`,
+    '',
+    generatedNote(file),
+    '',
+    `Componente \`${story.component}\` de \`atempo-ui\`. Las funciones y los objetos salen como \`{…}\`; su forma está en las tablas.`,
+    '',
+    '```tsx',
+    `import { ${story.component} } from 'atempo-ui'`,
+    '```',
+    ''
+  ]
+  for (const example of story.examples) {
+    if (example.jsx.includes('```')) fail(file, 'El ejemplo rompe el bloque de código')
+    parts.push(`## ${example.name}`, '', '```tsx', example.jsx, '```', '')
+  }
+
+  parts.push('## Props', '')
+  parts.push(
+    table(
+      ['Prop', 'Tipo', 'Obligatoria', 'Por defecto'],
+      props.map((prop) => [
+        code(prop.name),
+        code(prop.type),
+        prop.required ? 'sí' : 'no',
+        prop.fallback === null ? '' : prop.fallback === '—' ? '—' : code(prop.fallback)
+      ])
+    ),
+    ''
+  )
+  for (const other of otherParts) parts.push(`Además acepta las props de ${code(other)}.`, '')
+  for (const other of otherDefaults) {
+    parts.push(`Si no se pasa, ${code(other.name)} vale ${code(other.fallback)}.`, '')
+  }
+  for (const shape of shapes) {
+    parts.push(`### ${shape.name}`, '')
+    parts.push(
+      table(
+        ['Campo', 'Tipo', 'Obligatorio'],
+        shape.fields.map((field) => [code(field.name), code(field.type), field.required ? 'sí' : 'no'])
+      ),
+      ''
+    )
+  }
+
+  const [group, name] = splitTitle(story.title, file)
+  return { title: story.title, group, name, output: outputPath(story.title), markdown: finish(parts.join('\n')) }
+}
+
+// Código dentro de una tabla: la barra de una unión rompería la columna.
+function code(text) {
+  return `\`${text.replace(/\s+/g, ' ').replaceAll('|', '\\|')}\``
 }
 
 function themeCss() {
