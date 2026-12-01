@@ -31,7 +31,12 @@ describe('Sin PostgreSQL disponible (e2e)', () => {
   afterAll(async () => {
     await app?.close()
     jest.restoreAllMocks()
-    process.env.DATABASE_URL = previousDatabaseUrl
+    // Asignar undefined dejaría la variable con el texto «undefined».
+    if (previousDatabaseUrl === undefined) {
+      delete process.env.DATABASE_URL
+    } else {
+      process.env.DATABASE_URL = previousDatabaseUrl
+    }
   })
 
   it.each([

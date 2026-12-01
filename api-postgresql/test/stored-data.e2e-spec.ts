@@ -37,7 +37,12 @@ describe('Datos guardados que no valen (e2e)', () => {
   afterAll(async () => {
     await app?.close()
     jest.restoreAllMocks()
-    process.env.DATABASE_URL = previousDatabaseUrl
+    // Asignar undefined dejaría la variable con el texto «undefined».
+    if (previousDatabaseUrl === undefined) {
+      delete process.env.DATABASE_URL
+    } else {
+      process.env.DATABASE_URL = previousDatabaseUrl
+    }
   })
 
   const invalidRow = new ValidationError('course.name debe ser un string', {
