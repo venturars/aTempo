@@ -40,6 +40,8 @@ export function CheckInScreen({ code }: { code: string }): React.JSX.Element | n
     const now = new Date()
     const codeProblem = classCodeProblem(code, now)
     if (codeProblem !== null) {
+      // El código se comprueba una sola vez, al llegar: no se puede calcular al pintar.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setProblem(codeProblem)
       return
     }

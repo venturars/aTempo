@@ -9,6 +9,7 @@
     "dev": "vite --port 5191 --strictPort",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --port 5191 --strictPort",
+    "lint": "eslint .",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -24,12 +25,18 @@
     "zustand": "5.0.16"
   },
   "devDependencies": {
+    "@eslint/js": "9.39.5",
     "@tanstack/router-plugin": "1.169.0",
     "@types/canvas-confetti": "1.9.0",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.2.1",
+    "eslint": "9.39.5",
+    "eslint-config-prettier": "10.1.8",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "globals": "16.4.0",
     "typescript": "5.9.3",
+    "typescript-eslint": "8.46.4",
     "vite": "8.3.6"
   }
 }
