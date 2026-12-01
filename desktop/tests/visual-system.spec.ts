@@ -178,7 +178,7 @@ async function expectFocus(control: Locator): Promise<void> {
   await expect(control).toHaveCSS('outline-width', '2px')
   await expect(control).not.toHaveCSS('outline-color', 'rgba(0, 0, 0, 0)')
 }
-// Los campos marcan el foco con el anillo compartido de system.css, no con outline.
+// Los campos marcan el foco con el anillo compartido de components.css de atempo-ui, no con outline.
 async function expectFieldFocus(control: Locator): Promise<void> {
   await control.focus()
   await expect(control).toBeFocused()

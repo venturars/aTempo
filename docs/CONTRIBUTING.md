@@ -99,7 +99,7 @@ docker compose run --rm blockend pnpm test
 ```
 
 - `pnpm run test:visual` es la excepción: se lanza en el ordenador, no en Docker.
-- Si cambias algo de `docs/storybook` (historias, reglas, tema o vista previa), regenera la guía y comprueba que está al día. Las dos órdenes tienen que salir bien:
+- Si cambias algo de `docs/storybook` (historias, reglas o vista previa) o de `ui/src/styles` (tokens, temas y reglas de los controles), regenera la guía y comprueba que está al día. Las dos órdenes tienen que salir bien:
 
 ```sh
 docker compose run --rm storybook pnpm guide

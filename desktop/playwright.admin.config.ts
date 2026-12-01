@@ -2,7 +2,8 @@ import { defineConfig } from '@playwright/test'
 
 export default defineConfig({
   testDir: './tests',
-  testMatch: /(admin-(store|web)|web-(invite|auth0|language|password)|list-pagination)\.spec\.ts/,
+  testMatch:
+    /(admin-(store|web)|web-(invite|auth0|language|password|student)|list-pagination)\.spec\.ts/,
   tsconfig: './tsconfig.playwright.json',
   snapshotPathTemplate: '{testDir}/snapshots/{arg}{ext}',
   workers: 1,
