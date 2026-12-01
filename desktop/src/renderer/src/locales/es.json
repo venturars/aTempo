@@ -9,6 +9,8 @@
     "logOut": "Cerrar sesión",
     "cancel": "Cancelar",
     "save": "Guardar",
+    "showPassword": "Mostrar contraseña",
+    "hidePassword": "Ocultar contraseña",
     "pagination": {
       "previous": "Página anterior",
       "next": "Página siguiente",

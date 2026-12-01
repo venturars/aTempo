@@ -1,4 +1,6 @@
-import { useEffect, type FormEvent } from 'react'
+import { useEffect, type ChangeEvent, type FormEvent } from 'react'
+import { PasswordInput } from 'atempo-ui'
+import { useText } from '../lang/useText'
 import { useAdminErrorText, useAdminText, type AdminTextKey } from './adminText'
 import { useSignUpStore, type SignUpField } from './signUpStore'
 
@@ -36,6 +38,7 @@ export function SignUpForm({
   onCancel: () => void
 }): React.JSX.Element {
   const t = useAdminText()
+  const text = useText()
   const errorText = useAdminErrorText()
   const values = useSignUpStore((state) => state.values)
   const errors = useSignUpStore((state) => state.errors)
@@ -58,20 +61,27 @@ export function SignUpForm({
         const id = `sign-up-${field}`
         const error = errors[field]
         const note = error ?? hint
+        const inputProps = {
+          id,
+          className: error ? 'input input-error w-full' : 'input w-full',
+          autoComplete,
+          value: values[field],
+          'aria-invalid': error !== undefined,
+          'aria-describedby': note ? `${id}-note` : undefined,
+          disabled: isSubmitting,
+          onChange: (event: ChangeEvent<HTMLInputElement>) => setValue(field, event.target.value)
+        }
         return (
           <div className="field" key={field}>
             <label htmlFor={id}>{t(label)}</label>
-            <input
-              id={id}
-              className={error ? 'input input-error w-full' : 'input w-full'}
-              type={type}
-              autoComplete={autoComplete}
-              value={values[field]}
-              aria-invalid={error !== undefined}
-              aria-describedby={note ? `${id}-note` : undefined}
-              disabled={isSubmitting}
-              onChange={(event) => setValue(field, event.target.value)}
-            />
+            {type === 'password' ? (
+              <PasswordInput
+                {...inputProps}
+                labels={{ show: text('common.showPassword'), hide: text('common.hidePassword') }}
+              />
+            ) : (
+              <input {...inputProps} type={type} />
+            )}
             {note ? (
               <p
                 id={`${id}-note`}

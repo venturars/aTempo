@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useState } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
+import { PasswordInput } from 'atempo-ui'
 import { dashboardPathForProfile, useSessionStore } from '../session/sessionStore'
 import { isInvitationUsed, useActivateStore } from './activateStore'
 import { findInvitation, type Invitation } from './invitations'
@@ -323,22 +324,37 @@ function Field({
   onChange: (value: string) => void
 }): React.JSX.Element {
   const t = useText()
+  const describedBy = error !== '' ? `${id}-error` : hint !== '' ? `${id}-hint` : undefined
   return (
     <div className="flex flex-col gap-2">
       <label className="text-base-content" htmlFor={id}>
         {label}
       </label>
-      <input
-        id={id}
-        className={error !== '' ? 'input input-error w-full' : 'input w-full'}
-        type={type}
-        name={id}
-        autoComplete={autoComplete}
-        value={value}
-        aria-invalid={error !== ''}
-        aria-describedby={error !== '' ? `${id}-error` : hint !== '' ? `${id}-hint` : undefined}
-        onChange={(event) => onChange(event.target.value)}
-      />
+      {type === 'password' ? (
+        <PasswordInput
+          id={id}
+          labels={{ show: t('common.showPassword'), hide: t('common.hidePassword') }}
+          className={error !== '' ? 'input input-error w-full' : 'input w-full'}
+          name={id}
+          autoComplete={autoComplete}
+          value={value}
+          aria-invalid={error !== ''}
+          aria-describedby={describedBy}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      ) : (
+        <input
+          id={id}
+          className={error !== '' ? 'input input-error w-full' : 'input w-full'}
+          type={type}
+          name={id}
+          autoComplete={autoComplete}
+          value={value}
+          aria-invalid={error !== ''}
+          aria-describedby={describedBy}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      )}
       {error !== '' ? (
         <p id={`${id}-error`} className="text-sm text-base-content">
           {t(error)}
