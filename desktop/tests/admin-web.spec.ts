@@ -1098,7 +1098,7 @@ test.describe('people through api-router', () => {
   })
 
   test('pages through people and keeps the page after editing someone', async ({ page }) => {
-    for (let index = 1; index <= 41; index++) {
+    for (let index = 1; index <= 21; index++) {
       const dni = 10000000 + index
       api.people.push({
         ...api.people[2],
@@ -1111,17 +1111,17 @@ test.describe('people through api-router', () => {
     }
     await enterAdmin(page)
     await adminNav(page, 'Personas')
-    await expect(page.getByText('1–20 de 45 personas', { exact: true })).toBeVisible()
+    await expect(page.getByText('1–10 de 25 personas', { exact: true })).toBeVisible()
     await page
       .getByRole('navigation', { name: 'Páginas de personas', exact: true })
       .getByRole('button', { name: 'Página 2', exact: true })
       .click()
-    await expect(page.getByText('21–40 de 45 personas', { exact: true })).toBeVisible()
-    await page.getByRole('button', { name: 'Editar Extra 20', exact: true }).click()
+    await expect(page.getByText('11–20 de 25 personas', { exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'Editar Extra 10', exact: true }).click()
     await page.getByRole('button', { name: 'Guardar cambios', exact: true }).click()
-    await expect(page.getByRole('status')).toContainText('Datos de Extra 20 actualizados.')
-    await expect(page.getByText('21–40 de 45 personas', { exact: true })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Editar Extra 20', exact: true })).toBeVisible()
+    await expect(page.getByRole('status')).toContainText('Datos de Extra 10 actualizados.')
+    await expect(page.getByText('11–20 de 25 personas', { exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Editar Extra 10', exact: true })).toBeVisible()
   })
 
   test('an unavailable API shows the notice and retries', async ({ page }) => {

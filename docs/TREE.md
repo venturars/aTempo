@@ -26,7 +26,7 @@ web/
     shared/
       ThemeToggle.tsx    # control existente compartido con StudentLayout
       PagedListFooter.tsx # rango y páginas de una lista, con los textos traducidos
-      pageSize.ts        # 20 elementos por página
+      pageSize.ts        # 10 elementos por página
     routes/
       admin.tsx
       admin/
@@ -686,7 +686,7 @@ desktop/
         navigation/
           BackButton.tsx        # volver a la pantalla anterior
           PagedListFooter.tsx   # rango y páginas de una lista, con los textos traducidos
-          pageSize.ts           # 20 elementos por página
+          pageSize.ts           # 10 elementos por página
         panel/
           AccountMenu.tsx    # menú de la cuenta con Ajustes, «Cambiar contraseña» y «Cerrar sesión», abajo en la barra lateral
           AttendanceStatus.tsx
