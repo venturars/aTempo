@@ -1,6 +1,6 @@
 # Web de aTempo
 
-El portal del alumno y el panel de administración comparten este paquete. Importan `docs/storybook/src/system.css` y usan daisyUI y el control de tema compartido de `src/shared/ThemeToggle.tsx`. La web requiere Auth0 y el router; autentica en `/api/auth/login`, `/api/auth/me`, `/api/auth/refresh` y `/api/auth/logout`. Los tokens viven en cookies `HttpOnly`.
+El portal del alumno y el panel de administración comparten este paquete. Importan las hojas de `atempo-ui` (`atempo-ui/tokens.css` y `atempo-ui/components.css`) y usan daisyUI y el control de tema compartido de `src/shared/ThemeToggle.tsx`. La web requiere Auth0 y el router; autentica en `/api/auth/login`, `/api/auth/me`, `/api/auth/refresh` y `/api/auth/logout`. Los tokens viven en cookies `HttpOnly`.
 
 ## Iniciar la web
 
@@ -81,7 +81,7 @@ Los fixtures solo funcionan en desarrollo y no cambian las clases ni los avisos 
 
 ## Comprobar los cambios
 
-Desde `web/`, `pnpm build` comprueba los tipos y genera `dist/`. Las pruebas focales de administración viven en `desktop/tests/` y reutilizan Playwright. Desde la raíz, con las dependencias nativas de `desktop/` instaladas:
+Desde `web/`, `pnpm lint` pasa ESLint y `pnpm build` comprueba los tipos y genera `dist/`. Las pruebas de la web viven en `desktop/tests/` y reutilizan Playwright: las focales de administración y `web-student.spec.ts`, que captura las pantallas del alumno a 390 px en los dos temas. Desde la raíz, con las dependencias nativas de `desktop/` instaladas:
 
 ```sh
 cd desktop

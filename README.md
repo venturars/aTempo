@@ -118,7 +118,7 @@ Abre <http://localhost:5191/> para el alumno o <http://localhost:5191/admin> par
 | `web/` | Web del alumno y demo de administración con Vite y React, en el puerto 5191. |
 | `api-router/` | API REST con NestJS entre los frontends y `atempo-sdk`. Auth0 permanece en `AuthService`; tras login, register y `me` llama a `afterAuth`. |
 | `sdk/` | Paquete `atempo-sdk`: capas shared, dominio, aplicación, infraestructura mock y composición. Expone `afterAuth({ email })`. No es un servicio HTTP. El CRUD HTTP y el GET del Resumen aún no están. |
-| `ui/` | Paquete `atempo-ui`: componentes de interfaz compartidos por `desktop/`, `web/` y Storybook. Hoy tiene `Pagination`, `usePagination` y `pageItems`. |
+| `ui/` | Paquete `atempo-ui`: componentes de interfaz compartidos por `desktop/`, `web/` y Storybook. Tiene los estilos compartidos (tokens, temas y fuentes) y la paginación. |
 | `data-access/` | Acceso a datos. `postgres/` (TypeScript, `@atempo/data-access-postgres`) es la SDK de PostgreSQL y `sqlite/` (Python, `atempo-data-access-sqlite`) la de SQLite de fichaje. No es un servicio HTTP. Ningún servicio lo importa todavía. |
 | `errors/` | `node/` es el paquete local `@atempo/errors` (clases de error y fábrica `createErrorFactory`); lo enlaza `data-access/postgres/` con `link:../../errors/node` y no se publica en npm. `python/` es el paquete local `atempo-errors` (clases de error y fábrica `create_error_factory`); lo enlaza `data-access/sqlite/` con uv (`[tool.uv.sources]`) y no se publica en PyPI. |
 | `api-postgresql/` | API REST con NestJS entre la SDK y PostgreSQL. El flujo previsto con `data-access/postgres` es Frontend → `api-postgresql` → `data-access/postgres` → PostgreSQL. |
@@ -431,7 +431,7 @@ Si `setup` aún no ha instalado `sdk/`, basta con `docker compose run --rm sdk p
 
 ## UI
 
-Paquete `atempo-ui` en `ui/`: componentes React compartidos por las apps y por Storybook. Se publica como código TypeScript, sin compilar, y `react` es `peerDependency`: cada app lo instala con `file:../ui` (Storybook, con `file:../../ui`) y lo compila con su propio React. Cada app añade `@source` de `ui/src` a su CSS para que Tailwind genere sus clases.
+Paquete `atempo-ui` en `ui/`: componentes React compartidos por las apps y por Storybook. Se publica como código TypeScript, sin compilar, y `react` es `peerDependency`: cada app lo instala con `file:../ui` (Storybook, con `file:../../ui`) y lo compila con su propio React. Cada app añade `@source` de `ui/src` a su CSS para que Tailwind genere sus clases, e importa `atempo-ui/tokens.css` y `atempo-ui/components.css`, que traen los tokens, los dos temas, las fuentes y las reglas de los controles.
 
 pnpm copia el paquete al instalar. Tras cambiar `ui/`, vuelve a instalar la app que lo usa (`pnpm install` en `desktop/`, o `docker compose run --rm storybook pnpm install`) para que vea el cambio. Las comprobaciones van en el volumen Linux del paquete:
 
