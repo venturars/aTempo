@@ -2,8 +2,8 @@
 @plugin "daisyui" {
   themes: false;
 }
-@import 'atempo-ui/tokens.css';
-@import 'atempo-ui/components.css';
+@import '../../../../../ui/src/styles/tokens.css';
+@import '../../../../../ui/src/styles/components.css';
 @source '../../../../../ui/src';
 /* Pantallas de administración compartidas con la web (#265). */
 @source '../../../../../web/src/admin';

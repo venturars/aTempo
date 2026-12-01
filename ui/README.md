@@ -14,10 +14,12 @@ El paquete publica su código TypeScript (`src/index.ts`) sin compilar. `react` 
    @plugin "daisyui" {
      themes: false;
    }
-   @import 'atempo-ui/tokens.css';
-   @import 'atempo-ui/components.css';
+   @import '../../../ui/src/styles/tokens.css';
+   @import '../../../ui/src/styles/components.css';
    @source '../../../ui/src';
    ```
+
+   Las hojas se importan por ruta relativa, no por el nombre del paquete: así un cambio en `ui/src/styles` llega a la app sin reinstalar.
 
 3. Impórtalo:
 

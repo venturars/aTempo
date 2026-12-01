@@ -341,7 +341,7 @@ sdk/
 ```text
 ui/
   README.md
-  package.json           # atempo-ui; código TypeScript sin compilar; exporta las dos hojas; react como peerDependency
+  package.json           # atempo-ui; código TypeScript sin compilar; react como peerDependency
   pnpm-lock.yaml
   tsconfig.json
   vitest.config.ts       # Vitest con jsdom

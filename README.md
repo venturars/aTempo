@@ -431,7 +431,7 @@ Si `setup` aún no ha instalado `sdk/`, basta con `docker compose run --rm sdk p
 
 ## UI
 
-Paquete `atempo-ui` en `ui/`: componentes React compartidos por las apps y por Storybook. Se publica como código TypeScript, sin compilar, y `react` es `peerDependency`: cada app lo instala con `file:../ui` (Storybook, con `file:../../ui`) y lo compila con su propio React. Cada app añade `@source` de `ui/src` a su CSS para que Tailwind genere sus clases, e importa `atempo-ui/tokens.css` y `atempo-ui/components.css`, que traen los tokens, los dos temas, las fuentes y las reglas de los controles.
+Paquete `atempo-ui` en `ui/`: componentes React compartidos por las apps y por Storybook. Se publica como código TypeScript, sin compilar, y `react` es `peerDependency`: cada app lo instala con `file:../ui` (Storybook, con `file:../../ui`) y lo compila con su propio React. Cada app añade `@source` de `ui/src` a su CSS para que Tailwind genere sus clases, e importa por ruta relativa `ui/src/styles/tokens.css` y `ui/src/styles/components.css`, que traen los tokens, los dos temas, las fuentes y las reglas de los controles.
 
 pnpm copia el paquete al instalar. Tras cambiar `ui/`, vuelve a instalar la app que lo usa (`pnpm install` en `desktop/`, o `docker compose run --rm storybook pnpm install`) para que vea el cambio. Las comprobaciones van en el volumen Linux del paquete:
 

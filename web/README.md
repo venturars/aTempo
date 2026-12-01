@@ -1,6 +1,6 @@
 # Web de aTempo
 
-El portal del alumno y el panel de administración comparten este paquete. Importan las hojas de `atempo-ui` (`atempo-ui/tokens.css` y `atempo-ui/components.css`) y usan daisyUI y el control de tema compartido de `src/shared/ThemeToggle.tsx`. La web requiere Auth0 y el router; autentica en `/api/auth/login`, `/api/auth/me`, `/api/auth/refresh` y `/api/auth/logout`. Los tokens viven en cookies `HttpOnly`.
+El portal del alumno y el panel de administración comparten este paquete. Importan las hojas de `atempo-ui` (`ui/src/styles/tokens.css` y `components.css`) y usan daisyUI y el control de tema compartido de `src/shared/ThemeToggle.tsx`. La web requiere Auth0 y el router; autentica en `/api/auth/login`, `/api/auth/me`, `/api/auth/refresh` y `/api/auth/logout`. Los tokens viven en cookies `HttpOnly`.
 
 ## Iniciar la web
 
