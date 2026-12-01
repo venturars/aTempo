@@ -9,7 +9,7 @@ Las dependencias de `desktop/`, `docs/storybook/`, `sdk/`, `ui/`, `api-router/`,
 
 Storybook, en `docs/storybook`, es la fuente de verdad. El markdown de [docs/guia](docs/guia/README.md) sale de esa fuente y no se versiona. Los agentes leen el markdown.
 
-Si cambias cualquier cosa de `docs/storybook` (historias, reglas, tema o vista previa), es obligatorio volver a lanzar el generador:
+Si cambias cualquier cosa de `docs/storybook` (historias, reglas o vista previa) o de `ui/src/styles` (tokens, temas y reglas de los controles), es obligatorio volver a lanzar el generador:
 
 ```sh
 docker compose run --rm storybook pnpm guide

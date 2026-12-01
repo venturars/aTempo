@@ -131,7 +131,7 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
   useEffect(() => {
     if (mode !== 'scan') return
     let cancelled = false
-    // startCamera solo cambia el estado después de esperar a la cámara, no al montar.
+    // La cámara se arranca aquí, al entrar en «scan». Si falla, startCamera pasa a «code».
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void startCamera(() => cancelled)
     return () => {

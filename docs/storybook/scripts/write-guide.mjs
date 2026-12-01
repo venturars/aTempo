@@ -131,7 +131,7 @@ function themeMarkdown() {
     cssNames.length === previewThemes.names.length &&
     cssNames.every((name) => previewThemes.names.includes(name))
   if (!sameNames) {
-    throw new Error('Los temas de theme.css y de preview.tsx no coinciden')
+    throw new Error('Los temas de tokens.css y de preview.tsx no coinciden')
   }
   const defaults = themes.filter((theme) => theme.isDefault).map((theme) => theme.name)
   if (defaults.length !== 1 || defaults[0] !== previewThemes.defaultTheme) {
@@ -141,10 +141,7 @@ function themeMarkdown() {
   const lines = [
     '# Temas',
     '',
-    generatedNote(themeFile).replace(
-      `Sale de \`${repoPath(themeFile)}\`.`,
-      `Sale de \`${repoPath(themeFile)}\`, \`${repoPath(tokensFile)}\`, \`${repoPath(componentsFile)}\` y \`${repoPath(previewFile)}\`.`
-    ),
+    `Sale de \`${repoPath(themeFile)}\`, \`${repoPath(tokensFile)}\`, \`${repoPath(componentsFile)}\` y \`${repoPath(previewFile)}\`.`,
     '',
     `La barra de Storybook cambia \`${previewThemes.attribute}\`. El tema por defecto es \`${previewThemes.defaultTheme}\`.`,
     ''
@@ -521,7 +518,7 @@ function readThemes(css) {
       rest: vars.filter((item) => !item[0].startsWith('--color-'))
     })
   }
-  if (themes.length === 0) throw new Error('theme.css no tiene temas')
+  if (themes.length === 0) throw new Error('tokens.css no tiene temas')
   return themes
 }
 

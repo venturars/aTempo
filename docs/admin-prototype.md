@@ -58,7 +58,7 @@ La verificación fresca cubre selección semanal inclusiva, preview y cantidades
 
 ### Diseño y reutilización
 
-La referencia visual es [PR #123 de Meghan](https://github.com/venturars/aTempo/pull/123), commit [`4884154b397dd6b14595c57ec0cb8be46f8f8fbf`](https://github.com/venturars/aTempo/tree/4884154b397dd6b14595c57ec0cb8be46f8f8fbf). Se reutilizan `docs/storybook/src/system.css`, fuentes, clases daisyUI, `field`, `nav-link`, tablas, espaciado de la cabecera y el control de tema de su `StudentLayout`. El control se extrae a `web/src/shared/ThemeToggle.tsx` y se conserva su comportamiento en alumno. No se copian estilos en un tema admin ni se añade Tempito a administración. No se añaden ajustes de letter-spacing en los componentes nuevos.
+La referencia visual es [PR #123 de Meghan](https://github.com/venturars/aTempo/pull/123), commit [`4884154b397dd6b14595c57ec0cb8be46f8f8fbf`](https://github.com/venturars/aTempo/tree/4884154b397dd6b14595c57ec0cb8be46f8f8fbf). Se reutilizan los estilos compartidos (hoy en `ui/src/styles/`), fuentes, clases daisyUI, `field`, `nav-link`, tablas, espaciado de la cabecera y el control de tema de su `StudentLayout`. El control se extrae a `web/src/shared/ThemeToggle.tsx` y se conserva su comportamiento en alumno. No se copian estilos en un tema admin ni se añade Tempito a administración. No se añaden ajustes de letter-spacing en los componentes nuevos.
 
 ### Validación y límites
 
