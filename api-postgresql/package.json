@@ -12,9 +12,13 @@
     "start": "nest start",
     "start:prod": "node dist/main",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "jest --config ./test/jest-e2e.json"
+    "prepare": "pnpm --dir ../data-access/postgres install --frozen-lockfile && pnpm --dir ../data-access/postgres build",
+    "test": "jest --config ./test/jest-e2e.json",
+    "test:db": "jest --config ./test/db/jest.json --runInBand"
   },
   "dependencies": {
+    "@atempo/data-access-postgres": "link:../data-access/postgres",
+    "@atempo/errors": "link:../errors/node",
     "@nestjs/common": "11.2.10",
     "@nestjs/core": "11.2.10",
     "@nestjs/platform-express": "11.2.10",

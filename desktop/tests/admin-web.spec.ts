@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { pageSize } from '../../web/src/shared/pageSize'
 import { FakeAdminServer, routeAdminApi, seedLocalAdminData } from './adminApiFake'
 
 async function enterStudent(page: Page): Promise<void> {
@@ -97,7 +98,8 @@ async function invite(
   page: Page,
   name: string,
   email: string,
-  role: 'teacher' | 'student'
+  role: 'teacher' | 'student',
+  document?: string
 ): Promise<void> {
   const [firstName, ...lastNames] = name.split(' ')
   documentNumber += 1
@@ -107,7 +109,7 @@ async function invite(
   await page.getByLabel('Apellidos', { exact: true }).fill(lastNames.join(' '))
   await page
     .getByLabel('Documento de identidad', { exact: true })
-    .fill(`Y${String(documentNumber).padStart(7, '0')}`)
+    .fill(document ?? `Y${String(documentNumber).padStart(7, '0')}`)
   await page.getByLabel('Correo', { exact: true }).fill(email)
   await page.getByLabel('Rol', { exact: true }).selectOption(role)
   await page.getByRole('button', { name: 'Preparar invitación', exact: true }).click()
@@ -376,6 +378,86 @@ test('invites a person with every field and shows their document in the table', 
   await expect(page.getByLabel('Teléfono (opcional)', { exact: true })).toHaveValue(
     '+34 611 222 333'
   )
+})
+
+async function expectPeople(page: Page, names: string[]): Promise<void> {
+  const nameCells = page.getByRole('table').locator('tbody tr td:first-child')
+  await expect(nameCells).toHaveCount(names.length)
+  await expect(nameCells).toContainText(names)
+}
+
+async function inviteStudents(page: Page, count: number): Promise<string[]> {
+  const names = Array.from({ length: count }, (_, index) => `Alumno Prueba${index + 1}`)
+  for (const [index, name] of names.entries()) {
+    // Documento fijo: la captura no depende de cuántas pruebas invitaron antes.
+    await invite(page, name, `prueba${index + 1}@clase.test`, 'student', `Y900000${index + 1}`)
+  }
+  return names
+}
+
+test('filters people by name ignoring case and accents', async ({ page }) => {
+  await enterAdmin(page)
+  await adminNav(page, 'Personas')
+  await page.getByLabel('Nombre', { exact: true }).fill('  LUCIA ')
+  await expectPeople(page, ['Lucía García'])
+})
+
+test('filters people by role', async ({ page }) => {
+  await enterAdmin(page)
+  await adminNav(page, 'Personas')
+  await page.getByLabel('Rol', { exact: true }).selectOption({ label: 'Alumno' })
+  await expectPeople(page, ['Ana López', 'Luis Martín'])
+  await page.getByLabel('Rol', { exact: true }).selectOption({ label: 'Profesor' })
+  await expectPeople(page, ['Ventura Rodríguez', 'Lucía García'])
+})
+
+test('filters people by course and combines filters', async ({ page }) => {
+  await enterAdmin(page)
+  await adminNav(page, 'Personas')
+  await page.getByLabel('Curso', { exact: true }).selectOption({ label: 'Diseño UX/UI' })
+  await expectPeople(page, ['Lucía García', 'Ana López'])
+  await page.getByLabel('Rol', { exact: true }).selectOption({ label: 'Alumno' })
+  await expectPeople(page, ['Ana López'])
+})
+
+test('fits the people table at 1280 px with pending invitations', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await enterAdmin(page)
+  await inviteStudents(page, 2)
+  const table = page.getByRole('table')
+  await expect(table.locator('tbody tr')).toHaveCount(6)
+  expect(
+    await table.evaluate((element) => {
+      const card = element.parentElement!
+      return card.scrollWidth <= card.clientWidth
+    })
+  ).toBe(true)
+})
+
+test('keeps filters after closing a form', async ({ page }) => {
+  await enterAdmin(page)
+  await adminNav(page, 'Personas')
+  await page.getByLabel('Curso', { exact: true }).selectOption({ label: 'Diseño UX/UI' })
+  await page.getByLabel('Rol', { exact: true }).selectOption({ label: 'Alumno' })
+  await expectPeople(page, ['Ana López'])
+
+  await page.getByRole('button', { name: 'Editar Ana López', exact: true }).click()
+  await expect(page.getByRole('table')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Cancelar', exact: true }).click()
+  await expect(page.getByLabel('Rol', { exact: true })).toHaveValue('student')
+  await expect(page.getByLabel('Curso', { exact: true })).toHaveValue('course-design')
+  await expectPeople(page, ['Ana López'])
+})
+
+test('shows a clear empty state when nobody matches', async ({ page }) => {
+  await enterAdmin(page)
+  await adminNav(page, 'Personas')
+  await page.getByLabel('Nombre', { exact: true }).fill('nadie se llama así')
+  await expect(page.getByRole('table')).toHaveCount(0)
+  await expect(page.getByText('Nadie coincide con los filtros.', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Quitar filtros', exact: true }).click()
+  await expect(page.getByLabel('Nombre', { exact: true })).toHaveValue('')
+  await expect(page.getByRole('table').locator('tbody tr')).toHaveCount(4)
 })
 
 test('admin logout ends the server session and protects student routes', async ({ page }) => {
@@ -895,6 +977,168 @@ test('rejects a wrong password with the same message for any email', async ({ pa
   await expect(page.getByRole('navigation', { name: 'Administración', exact: true })).toHaveCount(0)
 })
 
+test.describe('organization sign-up', () => {
+  let registrations: string[]
+  let signedUp: string | null
+
+  // Va después del router de auth de arriba, así que estas rutas tienen prioridad.
+  test.beforeEach(async ({ context }) => {
+    registrations = []
+    signedUp = null
+    await context.route(/\/api\/auth\/(register|me)$/, async (route) => {
+      const pathname = new URL(route.request().url()).pathname
+      if (pathname.endsWith('/register')) {
+        const { email } = route.request().postDataJSON() as { email: string }
+        registrations.push(email)
+        if (api.sessionPerson(email) !== null) {
+          await route.fulfill({ status: 409, json: { code: 'USER_EXISTS' } })
+          return
+        }
+        signedUp = email
+        await route.fulfill({
+          status: 201,
+          json: { email, profile: 'admin', person: null },
+          headers: { 'set-cookie': 'atempo_access=test-access; Path=/; HttpOnly; SameSite=Lax' }
+        })
+        return
+      }
+      await route.fulfill(
+        signedUp === null
+          ? { status: 401, json: {} }
+          : {
+              status: 200,
+              json: { email: signedUp, profile: 'admin', person: api.sessionPerson(signedUp) }
+            }
+      )
+    })
+  })
+
+  async function openSignUp(page: Page): Promise<void> {
+    await page.goto('/admin')
+    await page.getByRole('button', { name: 'Crear cuenta', exact: true }).click()
+    await expect(page.getByRole('heading', { level: 1, name: 'Crear cuenta' })).toBeVisible()
+  }
+
+  const documentField = (page: Page): Locator =>
+    page.getByLabel('Documento de identidad (CIF, NIF, NIE o pasaporte)', { exact: true })
+
+  async function fillSignUp(
+    page: Page,
+    fields: Partial<Record<'organization' | 'document' | 'email', string>> = {}
+  ): Promise<void> {
+    await page
+      .getByLabel('Nombre de la organización', { exact: true })
+      .fill(fields.organization ?? 'Escuela Nueva')
+    await documentField(page).fill(fields.document ?? 'b-12.345.678')
+    await page.getByLabel('Nombre', { exact: true }).fill('Nora')
+    await page.getByLabel('Apellidos', { exact: true }).fill('Vidal')
+    await page.getByLabel('Correo', { exact: true }).fill(fields.email ?? 'nora@escuela.example')
+    await page.getByLabel('Contraseña', { exact: true }).fill('texto-visible')
+  }
+
+  const submit = (page: Page): Promise<void> =>
+    page.getByRole('button', { name: 'Crear cuenta', exact: true }).click()
+
+  test('rejects a malformed email without calling the router', async ({ page }) => {
+    await openSignUp(page)
+    await fillSignUp(page)
+    for (const email of ['ana@gmail', 'ana@gmail.c', 'ana@@gmail.com', 'ana@gmail..com']) {
+      await page.getByLabel('Correo', { exact: true }).fill(email)
+      await submit(page)
+      await expect(page.getByText('Escribe un correo válido.', { exact: true })).toBeVisible()
+    }
+    expect(registrations).toEqual([])
+    expect(api.requests).toEqual([])
+  })
+
+  test('accepts a CIF, a NIF, a NIE or a passport as the document', async ({ page }) => {
+    await openSignUp(page)
+    await fillSignUp(page, { email: 'mal@escrito' })
+    for (const document of ['B12345678', '12345678Z', 'X1234567L', 'PAB123456', 'b-12.345.678']) {
+      await documentField(page).fill(document)
+      await submit(page)
+      await expect(page.getByText('Escribe un correo válido.', { exact: true })).toBeVisible()
+      await expect(page.getByText('Escribe un CIF, NIF, NIE o pasaporte válido.')).toHaveCount(0)
+    }
+    await documentField(page).fill('B-1')
+    await submit(page)
+    await expect(
+      page.getByText('Escribe un CIF, NIF, NIE o pasaporte válido.', { exact: true })
+    ).toBeVisible()
+  })
+
+  test('a valid sign-up enters the administration of the new organization', async ({ page }) => {
+    await openSignUp(page)
+    await fillSignUp(page)
+    await submit(page)
+    await expect(
+      page.getByRole('navigation', { name: 'Administración', exact: true })
+    ).toBeVisible()
+    await expect(page.getByText('Escuela Nueva', { exact: true })).toBeVisible()
+    expect(registrations).toEqual(['nora@escuela.example'])
+    expect(api.requests[0]).toEqual({
+      method: 'POST',
+      path: '/organizations',
+      body: {
+        name: 'Escuela Nueva',
+        tax_id: 'B12345678',
+        first_name: 'Nora',
+        last_name: 'Vidal',
+        identification_document: 'B12345678',
+        email: 'nora@escuela.example'
+      }
+    })
+    await adminNav(page, 'Personas')
+    await expect(page.getByRole('row')).toHaveCount(2)
+    await expect(page.getByText('nora@escuela.example', { exact: true })).toBeVisible()
+  })
+
+  test('an email that already has an account shows its own message', async ({ page }) => {
+    await openSignUp(page)
+    await fillSignUp(page, { email: 'profesor@atempo.test' })
+    await submit(page)
+    await expect(
+      page.getByText('Ya hay una cuenta con este correo.', { exact: true })
+    ).toBeVisible()
+    expect(api.requests).toEqual([])
+  })
+
+  test('a document that already has an organization shows its own message', async ({ page }) => {
+    await openSignUp(page)
+    await fillSignUp(page, { document: 'B87654321' })
+    await submit(page)
+    await expect(
+      page.getByText('Ya hay una cuenta con este documento.', { exact: true })
+    ).toBeVisible()
+    await expect(page.getByRole('navigation', { name: 'Administración', exact: true })).toHaveCount(
+      0
+    )
+  })
+
+  test('if saving the organization fails, the retry does not register the email again', async ({
+    page
+  }) => {
+    await openSignUp(page)
+    await fillSignUp(page)
+    api.nextFailure = { status: 503, message: 'API no disponible' }
+    await submit(page)
+    await expect(page.getByRole('alert')).toHaveText(
+      'No se ha podido conectar con aTempo. Prueba otra vez.'
+    )
+    await submit(page)
+    await expect(
+      page.getByRole('navigation', { name: 'Administración', exact: true })
+    ).toBeVisible()
+    expect(registrations).toEqual(['nora@escuela.example'])
+  })
+
+  test('Entrar goes back to the login', async ({ page }) => {
+    await openSignUp(page)
+    await page.getByRole('button', { name: 'Entrar', exact: true }).click()
+    await expect(adminEntry(page)).toBeVisible()
+  })
+})
+
 test.describe('with an English browser', () => {
   test.use({ locale: 'en-US' })
 
@@ -919,6 +1163,18 @@ test.describe('with an English browser', () => {
       .click()
     await expect(page.getByRole('heading', { level: 1, name: 'Administración' })).toBeVisible()
     await expect(page.locator('html')).toHaveAttribute('lang', 'es')
+  })
+
+  test('shows the organization sign-up in English', async ({ page }) => {
+    await page.goto('/admin')
+    await page.getByRole('button', { name: 'Create account', exact: true }).click()
+    await expect(page.getByRole('heading', { level: 1, name: 'Create account' })).toBeVisible()
+    await expect(page.getByLabel('Organization name', { exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'Create account', exact: true }).click()
+    await expect(page.getByText('Enter the organization name.', { exact: true })).toBeVisible()
+    await expect(
+      page.getByText('The password needs at least 8 characters.', { exact: true })
+    ).toBeVisible()
   })
 
   test('switches the header, dates and errors to English and back', async ({ page }) => {
@@ -962,16 +1218,8 @@ test.describe('with an English browser', () => {
   })
 })
 
-test('admin signup is unavailable while accounts are managed by Auth0', async ({ page }) => {
-  await page.goto('/admin')
-  await page.getByRole('button', { name: 'Crear cuenta', exact: true }).click()
-  await expect(page.getByRole('status')).toContainText('todavía no está disponible')
-  await expect(page.getByLabel('CIF', { exact: true })).toHaveCount(0)
-  await expect(page.getByRole('navigation', { name: 'Administración', exact: true })).toHaveCount(0)
-})
-
 // Las capturas se hacen en macOS, como las de Electron: en Linux cambian las fuentes.
-test('matches the admin entry and unavailable signup screens at 1280 px', async ({ page }) => {
+test('matches the admin entry and the sign-up screens at 1280 px', async ({ page }) => {
   test.skip(process.platform !== 'darwin', 'Las capturas de referencia son de macOS.')
   await page.clock.setFixedTime(new Date('2026-11-11T10:00:00'))
   await page.setViewportSize({ width: 1280, height: 900 })
@@ -984,8 +1232,12 @@ test('matches the admin entry and unavailable signup screens at 1280 px', async 
   await screen('admin-login-1280.png')
 
   await page.getByRole('button', { name: 'Crear cuenta', exact: true }).click()
-  await expect(page.getByRole('status')).toContainText('todavía no está disponible')
-  await screen('admin-sign-up-unavailable-1280.png')
+  await expect(page.getByRole('heading', { level: 1, name: 'Crear cuenta' })).toBeVisible()
+  await screen('admin-sign-up-1280.png')
+
+  await page.getByRole('button', { name: 'Crear cuenta', exact: true }).click()
+  await expect(page.getByText('Escribe un correo válido.', { exact: true })).toBeVisible()
+  await screen('admin-sign-up-errors-1280.png')
 })
 
 test('matches the people table, the invitation form and the admin account form at 1280 px', async ({
@@ -1002,6 +1254,10 @@ test('matches the people table, the invitation form and the admin account form a
   await adminNav(page, 'Personas')
   await expect(page.getByRole('row')).toHaveCount(5)
   await screen('admin-people-1280.png')
+  await page.getByLabel('Curso', { exact: true }).selectOption({ label: 'Diseño UX/UI' })
+  await expectPeople(page, ['Lucía García', 'Ana López'])
+  await screen('admin-people-filters-1280.png')
+  await page.getByLabel('Curso', { exact: true }).selectOption({ label: 'Todos' })
 
   await page.getByRole('button', { name: 'Invitar persona', exact: true }).click()
   await expect(page.getByRole('table')).toHaveCount(0)
@@ -1011,6 +1267,11 @@ test('matches the people table, the invitation form and the admin account form a
   await page.getByRole('button', { name: 'Editar Ventura Rodríguez', exact: true }).click()
   await expect(page.getByRole('switch', { name: 'También soy profesor' })).toBeChecked()
   await screen('admin-person-own-account-1280.png')
+
+  await page.getByRole('button', { name: 'Cancelar', exact: true }).click()
+  await inviteStudents(page, 2)
+  await expect(page.getByRole('table').locator('tbody tr')).toHaveCount(6)
+  await screen('admin-people-invited-1280.png')
 })
 
 test.describe('people through api-router', () => {
@@ -1098,6 +1359,33 @@ test.describe('people through api-router', () => {
   })
 
   test('pages through people and keeps the page after editing someone', async ({ page }) => {
+    for (let index = 1; index <= 21; index++) {
+      const dni = 10000000 + index
+      api.people.push({
+        ...api.people[2],
+        id: `person-extra-${index}`,
+        first_name: 'Extra',
+        last_name: `${index}`,
+        identification_document: `${dni}${'TRWAGMYFPDXBNJZSQVHLCKE'[dni % 23]}`,
+        email: `extra${index}@neoland.example`
+      })
+    }
+    await enterAdmin(page)
+    await adminNav(page, 'Personas')
+    await expect(page.getByText('1–10 de 25 personas', { exact: true })).toBeVisible()
+    await page
+      .getByRole('navigation', { name: 'Páginas de personas', exact: true })
+      .getByRole('button', { name: 'Página 2', exact: true })
+      .click()
+    await expect(page.getByText('11–20 de 25 personas', { exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'Editar Extra 10', exact: true }).click()
+    await page.getByRole('button', { name: 'Guardar cambios', exact: true }).click()
+    await expect(page.getByRole('status')).toContainText('Datos de Extra 10 actualizados.')
+    await expect(page.getByText('11–20 de 25 personas', { exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Editar Extra 10', exact: true })).toBeVisible()
+  })
+
+  test('goes back to the first page of people when a filter changes', async ({ page }) => {
     for (let index = 1; index <= 41; index++) {
       const dni = 10000000 + index
       api.people.push({
@@ -1111,17 +1399,15 @@ test.describe('people through api-router', () => {
     }
     await enterAdmin(page)
     await adminNav(page, 'Personas')
-    await expect(page.getByText('1–20 de 45 personas', { exact: true })).toBeVisible()
     await page
       .getByRole('navigation', { name: 'Páginas de personas', exact: true })
       .getByRole('button', { name: 'Página 2', exact: true })
       .click()
-    await expect(page.getByText('21–40 de 45 personas', { exact: true })).toBeVisible()
-    await page.getByRole('button', { name: 'Editar Extra 20', exact: true }).click()
-    await page.getByRole('button', { name: 'Guardar cambios', exact: true }).click()
-    await expect(page.getByRole('status')).toContainText('Datos de Extra 20 actualizados.')
-    await expect(page.getByText('21–40 de 45 personas', { exact: true })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Editar Extra 20', exact: true })).toBeVisible()
+    await expect(
+      page.getByText(`${pageSize + 1}–${pageSize * 2} de 45 personas`, { exact: true })
+    ).toBeVisible()
+    await page.getByLabel('Nombre', { exact: true }).fill('extra')
+    await expect(page.getByText(`1–${pageSize} de 41 personas`, { exact: true })).toBeVisible()
   })
 
   test('an unavailable API shows the notice and retries', async ({ page }) => {

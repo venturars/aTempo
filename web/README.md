@@ -26,7 +26,7 @@ curl -X POST http://localhost:3000/organizations \
   -d '{"name":"Neoland","tax_id":"B87654321","first_name":"Ventura","last_name":"Rodríguez","identification_document":"50123456K","email":"profesor@atempo.test"}'
 ```
 
-Abre <http://localhost:5191/admin> e inicia sesión como `profesor@atempo.test`. Sin organización, la administración avisa de que tu cuenta todavía no tiene una. El panel incluye **Personas**, **Cursos** y **Mis clases**. En **Personas**, **Invitar persona** guarda una invitación pendiente en la API. La activación de invitaciones y **Crear cuenta** están deshabilitados; no se envía correo ni se crea una cuenta web.
+Abre <http://localhost:5191/admin> e inicia sesión como `profesor@atempo.test`. Sin organización, la administración avisa de que tu cuenta todavía no tiene una. El panel incluye **Personas**, **Cursos** y **Mis clases**. En **Personas**, **Invitar persona** guarda una invitación pendiente en la API. **Crear cuenta** pide nombre de la organización, un documento (CIF, NIF, NIE o pasaporte), nombre, apellidos, correo y contraseña. Crea el acceso en Auth0 y la organización en la API, y entra en su administración. La activación de invitaciones está deshabilitada; no se envía correo.
 
 1. En **Personas**, pulsa **Invitar persona**. Mientras rellenas el formulario la tabla se oculta. Pide los campos de `person`: nombre, apellidos, documento de identidad, correo y, si quieres, fecha de nacimiento y teléfono. Elige **Alumno** o **Profesor** y pulsa **Preparar invitación**. La fila muestra el documento e **Invitación pendiente**. El documento y el correo no se pueden repetir en la organización.
 2. Solo hay un admin por organización. Con **Editar** en tu propia cuenta decides con **También soy profesor** si también das clase; no puedes dejarlo mientras tengas cursos.
@@ -65,7 +65,7 @@ La web del alumno sale en el idioma del navegador, o en español si el navegador
 
 Para registrar asistencia, abre **Hoy → Abrir lista** en Electron. Escanea su QR o escribe en la web las seis cifras que aparecen debajo. Ambos cambian cada 30 segundos. Consulta los pasos para probar con un móvil en [el PR #123](https://github.com/venturars/aTempo/pull/123).
 
-La entrada del alumno queda en el almacenamiento local de su navegador. No aparece en la lista del profesor de Electron, que conserva sus datos simulados por separado.
+La web manda el código al router (`POST /check-ins`), que comprueba que vale, que la lista está abierta y que el alumno está en la clase, y decide si es presente o tarde. Con `pnpm run atempo`, la pestaña Hoy de Electron usa ese mismo router y la llegada aparece en la lista del profesor en unos segundos. En la demo, el alumno de la clase con cuenta en Auth0 es `ada.lopez@clase.test`. El historial del alumno sigue en el almacenamiento local de su navegador.
 
 ## Probar el historial y las rutas del alumno
 

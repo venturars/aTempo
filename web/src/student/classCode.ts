@@ -6,10 +6,7 @@
 //   QR      = <sitio del alumno>/student/check-in?code=ATEMPO-CLASE-1109-<código>
 //
 // Debajo del QR se ven las 6 cifras, para quien prefiera escribirlas.
-// Sin servidor, el sitio acepta el código del periodo anterior, el del actual y el del siguiente.
-// El siguiente cubre un móvil que lleva el reloj unos segundos por detrás del ordenador del profesor.
-
-const periodMilliseconds = 30_000
+// Quien decide si un código vale es el servidor (POST /check-ins), con esta misma regla.
 
 // FNV-1a de 32 bits. Los textos son ASCII, así que cada carácter es un byte.
 function fnv1a(text: string): number {
@@ -19,10 +16,6 @@ function fnv1a(text: string): number {
     hash = Math.imul(hash, 0x01000193)
   }
   return hash >>> 0
-}
-
-function periodOf(now: Date): number {
-  return Math.floor(now.getTime() / periodMilliseconds)
 }
 
 export function codeForPeriod(classId: string, period: number): string {
@@ -43,11 +36,4 @@ export function readClassCode(payload: string, classId: string): string | null {
   const prefix = `${classId}-`
   if (value.toUpperCase().startsWith(prefix)) value = value.slice(prefix.length)
   return /^\d{6}$/.test(value) ? value : null
-}
-
-export function isCodeValidNow(code: string, classId: string, now: Date): boolean {
-  const period = periodOf(now)
-  return [period - 1, period, period + 1].some(
-    (candidate) => codeForPeriod(classId, candidate) === code
-  )
 }

@@ -1,9 +1,10 @@
 import { defineConfig } from '@playwright/test'
+import adminConfig from './playwright.admin.config'
 
 export default defineConfig({
   testDir: './tests',
-  // Estas pruebas necesitan la web servida: van con playwright.admin.config.ts.
-  testIgnore: /(admin-web|web-(invite|auth0|language|student))\.spec\.ts/,
+  // Las pruebas de la web necesitan el servidor que arranca playwright.admin.config.ts.
+  testIgnore: adminConfig.testMatch,
   tsconfig: './tsconfig.playwright.json',
   snapshotPathTemplate: '{testDir}/snapshots/{arg}{ext}',
   workers: 1,

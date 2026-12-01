@@ -27,7 +27,7 @@ web/
     shared/
       ThemeToggle.tsx    # control existente compartido con StudentLayout
       PagedListFooter.tsx # rango y páginas de una lista, con los textos traducidos
-      pageSize.ts        # 20 elementos por página
+      pageSize.ts        # 10 elementos por página
     routes/
       admin.tsx
       admin/
@@ -247,6 +247,46 @@ data-access/
       test_writes.py
       test_rules.py
       test_structure.py     # shared/types solo con modelos y alias; API pública
+  rustfs/                         # @atempo/data-access-rustfs; @aws-sdk/client-s3 3.943.0
+    package.json
+    pnpm-lock.yaml
+    .npmrc
+    .prettierrc
+    eslint.config.mjs
+    tsconfig.json
+    tsconfig.build.json
+    README.md
+    src/
+      index.ts
+      shared/
+        errors.ts           # catálogo (reasons, labels, mensajes), buildError() y fail()
+        types/
+          justification.ts  # interface Justification y JustificationCreate; solo tipos
+        validation/
+          assert.ts         # assert* genéricos y normalizeUuid
+          justification.ts  # assertJustificationCreate y assertJustification
+      rustfs/
+        client.ts
+        map-error.ts
+        check.ts
+        commands/
+          justification.ts
+        store/
+          justification.ts
+      justification/
+        submit-justification.ts
+        retrieve-justification.ts
+        check-document-id-taken.ts
+    test/
+      jest.json
+      helpers.ts
+      check.spec.ts
+      client.spec.ts
+      errors.spec.ts
+      types.spec.ts
+      writes.spec.ts
+      reads.spec.ts
+      structure.spec.ts   # shared/types sin valores; API pública
 ```
 
 # Árbol de `errors/`
@@ -399,10 +439,15 @@ api-postgresql/
     main.ts              # puerto 3001, o PORT
     configure-app.ts     # CORS, ValidationPipe, Swagger /docs
     app.module.ts
+    domain-error.filter.ts   # errores de data-access/postgres a HTTP
     postgres/
       postgres.module.ts
       postgres.service.ts  # pg con DATABASE_URL; mock si no hay URL
-      postgres-mock.ts     # filas de prueba para los listados
+      postgres-mock.ts     # filas de prueba
+      uses-mock.ts         # cuándo se usan datos de prueba
+      course/
+        data-access-course.repository.ts  # cursos con data-access/postgres
+        mock-course.repository.ts         # cursos de prueba
     health/
       health.module.ts
       health.controller.ts
@@ -416,6 +461,7 @@ api-postgresql/
       course.module.ts
       course.controller.ts
       course.service.ts
+      course.repository.ts   # contrato de acceso a los cursos
       course-response.dto.ts
       create-course.dto.ts
       patch-course.dto.ts
@@ -438,12 +484,19 @@ api-postgresql/
   test/
     health.e2e-spec.ts
     course.e2e-spec.ts
+    course-data-access.e2e-spec.ts
+    course-stored-data.e2e-spec.ts
+    domain-error.e2e-spec.ts
     person.e2e-spec.ts
     person-role.e2e-spec.ts
     person-course.e2e-spec.ts
     organization.e2e-spec.ts
     swagger.e2e-spec.ts
     jest-e2e.json
+    db/                      # tests contra PostgreSQL (pnpm test:db)
+      course.db-spec.ts
+      test-database.ts
+      jest.json
 ```
 
 # Árbol de `api-rustfs/`
@@ -637,7 +690,7 @@ desktop/
         navigation/
           BackButton.tsx        # volver a la pantalla anterior
           PagedListFooter.tsx   # rango y páginas de una lista, con los textos traducidos
-          pageSize.ts           # 20 elementos por página
+          pageSize.ts           # 10 elementos por página
         panel/
           AccountMenu.tsx    # menú de la cuenta con Ajustes, «Cambiar contraseña» y «Cerrar sesión», abajo en la barra lateral
           AttendanceStatus.tsx

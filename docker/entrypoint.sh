@@ -13,6 +13,8 @@ if [ "$(id -u)" -eq 0 ]; then
     /work/ui/node_modules \
     /work/api-router/node_modules \
     /work/api-postgresql/node_modules \
+    /work/data-access/postgres/node_modules \
+    /work/errors/node/node_modules \
     /work/api-rustfs/node_modules \
     /work/api-sqlite/.venv \
     /work/blockend/node_modules \

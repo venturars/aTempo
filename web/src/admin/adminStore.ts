@@ -8,6 +8,7 @@ import {
   type ApiResult
 } from './adminApi'
 import type { AdminError } from './adminText'
+import { isValidDocument, isValidEmail, normalizeDocument } from '../shared/identity'
 
 type ApiFailure = Extract<ApiResult<unknown>, { ok: false }>
 
@@ -202,13 +203,6 @@ type PersonData = Pick<
   'name' | 'firstName' | 'lastName' | 'identificationDocument' | 'email' | 'birthDate' | 'phone'
 >
 
-// Como en el alta del admin: 12.345.678-z y 12345678Z son el mismo documento.
-function normalizeDocument(value: string): string {
-  return cleanText(value)
-    .replace(/[\s.-]/g, '')
-    .toUpperCase()
-}
-
 function today(): string {
   const now = new Date()
   const month = String(now.getMonth() + 1).padStart(2, '0')
@@ -229,9 +223,9 @@ function validatePerson(
   const phone = cleanText(input.phone)
   if (!firstName) return { ok: false, error: 'errors.firstName' }
   if (!lastName) return { ok: false, error: 'errors.lastName' }
-  if (!/^[A-Z0-9]{5,20}$/.test(identificationDocument))
+  if (!isValidDocument(identificationDocument))
     return { ok: false, error: 'errors.document' }
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+  if (!isValidEmail(email))
     return { ok: false, error: 'errors.email' }
   if (birthDate && (!isValidDate(birthDate) || birthDate > today()))
     return { ok: false, error: 'errors.birthDate' }

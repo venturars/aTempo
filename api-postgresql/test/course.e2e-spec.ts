@@ -1,15 +1,15 @@
+import { ConflictError, NotFoundError } from '@atempo/errors'
 import { INestApplication } from '@nestjs/common'
 import { Test, TestingModule } from '@nestjs/testing'
 import request from 'supertest'
 import { App } from 'supertest/types'
 import { AppModule } from '../src/app.module'
 import { configureApp } from '../src/configure-app'
-import { CourseResponseDto } from '../src/course/course-response.dto'
+import { CourseRecord, CourseRepository } from '../src/course/course.repository'
 import {
   POSTGRES_MOCK_COURSES,
   POSTGRES_MOCK_ORGANIZATIONS,
 } from '../src/postgres/postgres-mock'
-import { PostgresService } from '../src/postgres/postgres.service'
 
 const MOCK_COURSE = POSTGRES_MOCK_COURSES[0]!
 const UNKNOWN_COURSE_ID = '22222222-2222-2222-2222-222222222222'
@@ -26,33 +26,13 @@ describe('Course (e2e)', () => {
   let app: INestApplication<App>
 
   async function initApp(
-    postgres: Partial<
-      Pick<
-        PostgresService,
-        | 'check'
-        | 'retrieveAllCourses'
-        | 'retrieveCourseById'
-        | 'addCourse'
-        | 'modifyCourse'
-        | 'removeCourse'
-      >
-    > = {},
+    courses: Partial<CourseRepository> = {},
   ): Promise<void> {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
     })
-      .overrideProvider(PostgresService)
-      .useValue({
-        check: postgres.check ?? (async () => undefined),
-        retrieveAllCourses:
-          postgres.retrieveAllCourses ?? (async () => POSTGRES_MOCK_COURSES),
-        retrieveCourseById: postgres.retrieveCourseById,
-        addCourse: postgres.addCourse,
-        modifyCourse: postgres.modifyCourse,
-        removeCourse: postgres.removeCourse,
-        listPersonRoles: async () => [],
-        usesMock: () => true,
-      })
+      .overrideProvider(CourseRepository)
+      .useValue(courses)
       .compile()
 
     app = moduleFixture.createNestApplication()
@@ -100,7 +80,7 @@ describe('Course (e2e)', () => {
   })
 
   it('GET /course returns rows from the query layer', async () => {
-    const rows: CourseResponseDto[] = [
+    const rows: CourseRecord[] = [
       {
         id: '22222222-2222-2222-2222-222222222222',
         organization_id: '11111111-1111-1111-1111-111111111111',
@@ -136,9 +116,7 @@ describe('Course (e2e)', () => {
   it('creates, reads, patches and deletes a course', async () => {
     await initAppWithBuiltInMock()
 
-    const listed = await request(app.getHttpServer())
-      .get('/course')
-      .expect(200)
+    const listed = await request(app.getHttpServer()).get('/course').expect(200)
     expect(listed.body).toEqual(POSTGRES_MOCK_COURSES)
 
     const created = await request(app.getHttpServer())
@@ -238,15 +216,11 @@ describe('Course (e2e)', () => {
       .expect(503)
   })
 
-  it('returns 409 on unique violation', async () => {
-    await initApp({
-      addCourse: async () => {
-        throw Object.assign(new Error('unique violation'), { code: '23505' })
-      },
-      modifyCourse: async () => {
-        throw Object.assign(new Error('unique violation'), { code: '23505' })
-      },
-    })
+  it('returns 409 when the course is already taken', async () => {
+    const taken = async (): Promise<never> => {
+      throw new ConflictError('ya existe', { id: 'course.acronym.taken' })
+    }
+    await initApp({ addCourse: taken, modifyCourse: taken })
 
     await request(app.getHttpServer())
       .post('/course')
@@ -266,7 +240,7 @@ describe('Course (e2e)', () => {
     }
     await initApp({
       addCourse: async () => {
-        throw Object.assign(new Error('foreign key'), { code: '23503' })
+        throw new NotFoundError('no existe', { id: 'organization.missing' })
       },
     })
 

@@ -4,7 +4,9 @@ import type { TextKey } from '../../lang/messages'
 import { useText } from '../../lang/useText'
 import { RequireStudent } from '../../session/RequireStudent'
 import { flowTopBelowHeader } from '../flowLayout'
-import { registerReading, type CheckInResult } from '../studentAccounts'
+import { checkInWithCode, type CheckInProblem } from '../checkIn/checkInApi'
+import { rememberCheckIn } from '../checkIn/pendingCheckIn'
+import type { CheckInResult } from '../studentAccounts'
 import { messageText, type StudentMessage } from '../studentMessage'
 
 // La pantalla tiene dos modos:
@@ -13,6 +15,14 @@ import { messageText, type StudentMessage } from '../studentMessage'
 // Se pasa a «code» con «Escribir el código», si la cámara no está disponible o si la lectura falla.
 // Desde «code» se vuelve a «scan» con «Escanear el QR».
 type Mode = 'scan' | 'code'
+
+const scanProblemMessage: Record<Exclude<CheckInProblem, 'signed-out'>, TextKey> = {
+  'wrong-class': 'scan.errors.wrongClass',
+  expired: 'scan.errors.expired',
+  'not-enrolled': 'scan.errors.notEnrolled',
+  'already-marked': 'scan.errors.alreadyMarked',
+  unavailable: 'scan.errors.unavailable'
+}
 
 // Safari no sabe leer QR desde una página web, y sin https no hay cámara.
 function browserCanScan(): boolean {
@@ -56,6 +66,9 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
     canScan ? null : browserCannotScan
   )
   const [codeError, setCodeError] = useState<StudentMessage | null>(null)
+  // Una lectura cada vez: mientras el servidor responde no se manda otra.
+  const [sending, setSending] = useState(false)
+  const sendingRef = useRef(false)
   // El campo se enfoca solo cuando el alumno lo pide, para no abrir el teclado sin querer.
   const [focusCode, setFocusCode] = useState(startWithCode)
 
@@ -76,6 +89,27 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
     void navigate({ to: '/student/registered' })
   }
 
+  // El servidor registra la llegada (POST /check-ins); aquí solo se enseña lo que ha pasado.
+  async function send(payload: string): Promise<void> {
+    if (sendingRef.current) return
+    sendingRef.current = true
+    setSending(true)
+    const outcome = await checkInWithCode(payload)
+    sendingRef.current = false
+    setSending(false)
+    if (!('problem' in outcome)) {
+      finish(outcome.result)
+      return
+    }
+    if (outcome.problem === 'signed-out') {
+      // La sesión caducó: se entra otra vez y el código se manda al volver.
+      rememberCheckIn(payload, new Date())
+      void navigate({ to: '/', replace: true })
+      return
+    }
+    finish({ registered: false, message: { key: scanProblemMessage[outcome.problem] } })
+  }
+
   async function watch(detector: BarcodeDetector): Promise<void> {
     if (!readingRef.current || videoRef.current === null) return
     if (videoRef.current.readyState >= 2) {
@@ -90,7 +124,7 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
       if (!readingRef.current) return
       if (value) {
         stopCamera()
-        finish(registerReading(value))
+        void send(value)
         return
       }
     }
@@ -143,7 +177,7 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
   function onSubmitCode(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault()
     if (typedCode.trim() === '') return
-    finish(registerReading(typedCode))
+    void send(typedCode)
   }
 
   return (
@@ -217,7 +251,7 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
                     setCodeError(null)
                   }}
                 />
-                <button className="btn btn-primary" type="submit">
+                <button className="btn btn-primary" type="submit" disabled={sending}>
                   {t('scan.register')}
                 </button>
               </div>

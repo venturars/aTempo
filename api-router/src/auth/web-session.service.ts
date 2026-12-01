@@ -11,6 +11,13 @@ const allowedProfiles: Record<string, WebProfile> = {
   'ada.lopez@clase.test': 'student',
 }
 
+// Fuera de la demo, entra en la administración web quien administra una organización.
+function profileFromPerson(
+  person: WebSessionDto['person'],
+): WebProfile | undefined {
+  return person?.roles.includes('organization_admin') ? 'admin' : undefined
+}
+
 @Injectable()
 export class WebSessionService {
   constructor(private readonly authService: AuthService) {}
@@ -27,7 +34,7 @@ export class WebSessionService {
         `Bearer ${tokens.accessToken}`,
       )
       const user = {
-        ...this.sessionFromVerifiedEmail(verified.email),
+        ...this.sessionFromVerifiedEmail(verified.email, verified.person),
         person: verified.person,
       }
       return { tokens, user }
@@ -37,13 +44,44 @@ export class WebSessionService {
     }
   }
 
-  sessionFromVerifiedEmail(email: string): WebIdentity {
+  sessionFromVerifiedEmail(
+    email: string,
+    person: WebSessionDto['person'],
+  ): WebIdentity {
     const normalized = email.trim().toLowerCase()
-    const profile = allowedProfiles[normalized]
+    const profile = allowedProfiles[normalized] ?? profileFromPerson(person)
     if (profile === undefined) {
       throw this.invalidCredentials()
     }
     return { email: normalized, profile }
+  }
+
+  // Al renovar, la demo no consulta postgres; un admin real necesita su persona para el perfil.
+  async sessionFromAccessToken(accessToken: string): Promise<WebIdentity> {
+    const authorization = `Bearer ${accessToken}`
+    const { email } = await this.authService.verifyAccessToken(authorization)
+    if (allowedProfiles[email.trim().toLowerCase()] !== undefined) {
+      return this.sessionFromVerifiedEmail(email, null)
+    }
+    const verified = await this.authService.getAuthenticatedUser(authorization)
+    return this.sessionFromVerifiedEmail(verified.email, verified.person)
+  }
+
+  // Crear cuenta en la web es el alta de una organización: quien se registra será su admin.
+  // La persona aún no existe; la crea POST /organizations justo después (#238).
+  async register(
+    emailInput: string,
+    password: string,
+  ): Promise<{ tokens: LoginResponseDto; user: WebSessionDto }> {
+    const email = emailInput.trim().toLowerCase()
+    const registered = await this.authService.register(email, password)
+    return {
+      tokens: {
+        accessToken: registered.token,
+        refreshToken: registered.refreshToken,
+      },
+      user: { email, profile: 'admin', person: null },
+    }
   }
 
   serializeIdentity(email: string, profile: WebProfile): string {

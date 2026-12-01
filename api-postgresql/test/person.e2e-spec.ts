@@ -23,7 +23,6 @@ describe('Person (e2e)', () => {
       .overrideProvider(PostgresService)
       .useValue({
         check: async () => undefined,
-        retrieveAllCourses: async () => [],
         listPersonRoles: async () => [],
         listPersonCourses: async () => [],
         listPersons: postgres.listPersons ?? (async () => POSTGRES_MOCK_PERSONS),

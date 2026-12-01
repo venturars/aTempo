@@ -5,24 +5,22 @@ import { useText } from '../../lang/useText'
 import { useSessionStore } from '../../session/sessionStore'
 import { useFlashStore } from '../flashStore'
 import { flowTopWithoutHeader } from '../flowLayout'
-import { classCodeProblem, registerArrival, type CodeProblem } from '../studentAccounts'
+import { checkInWithCode, type CheckInProblem } from './checkInApi'
 import { rememberCheckIn } from './pendingCheckIn'
 
 // Aquí llega el alumno al escanear el QR de clase con la cámara del móvil:
 // /student/check-in?code=ATEMPO-CLASE-1109-123456
-// El código se comprueba en el momento del escaneo.
-// Con la sesión abierta, apunta la entrada. Sin sesión, guarda el escaneo y lleva a entrar.
-// Qué se enseña si el QR no vale.
-const problemText: Record<CodeProblem, { title: TextKey; body: TextKey }> = {
-  expired: {
-    title: 'checkIn.expired.title',
-    body: 'checkIn.expired.body'
-  },
-  'wrong-class': {
-    title: 'checkIn.wrongClass.title',
-    body: 'checkIn.wrongClass.body'
+// Con la sesión abierta, manda el código al servidor, que registra la llegada.
+// Sin sesión, guarda el código y lleva a entrar; al terminar vuelve aquí con él.
+// Qué se enseña si no se ha podido registrar.
+const problemText: Record<Exclude<CheckInProblem, 'signed-out'>, { title: TextKey; body: TextKey }> =
+  {
+    expired: { title: 'checkIn.expired.title', body: 'checkIn.expired.body' },
+    'wrong-class': { title: 'checkIn.wrongClass.title', body: 'checkIn.wrongClass.body' },
+    'not-enrolled': { title: 'checkIn.notEnrolled.title', body: 'checkIn.notEnrolled.body' },
+    'already-marked': { title: 'checkIn.alreadyMarked.title', body: 'checkIn.alreadyMarked.body' },
+    unavailable: { title: 'checkIn.unavailable.title', body: 'checkIn.unavailable.body' }
   }
-}
 
 export function CheckInScreen({ code }: { code: string }): React.JSX.Element | null {
   const t = useText()
@@ -30,33 +28,37 @@ export function CheckInScreen({ code }: { code: string }): React.JSX.Element | n
   // En desarrollo, React ejecuta los efectos dos veces: cada código se atiende una sola vez.
   // Si llega otro enlace a la misma pantalla, el código cambia y se atiende de nuevo.
   const handledCode = useRef<string | null>(null)
-  const [problem, setProblem] = useState<CodeProblem | null>(null)
+  const [problem, setProblem] = useState<Exclude<CheckInProblem, 'signed-out'> | null>(null)
 
   useEffect(() => {
     if (handledCode.current === code) return
     handledCode.current = code
     setProblem(null)
 
-    const now = new Date()
-    const codeProblem = classCodeProblem(code, now)
-    if (codeProblem !== null) {
-      // El código se comprueba una sola vez, al llegar: no se puede calcular al pintar.
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setProblem(codeProblem)
-      return
-    }
-    if (useSessionStore.getState().email === null) {
-      rememberCheckIn(now)
+    function signInFirst(): void {
+      rememberCheckIn(code, new Date())
       void navigate({ to: '/', replace: true })
+    }
+
+    if (useSessionStore.getState().email === null) {
+      signInFirst()
       return
     }
-    const result = registerArrival(now)
-    if (result.registered) {
-      void navigate({ to: '/student/registered', replace: true })
-      return
-    }
-    useFlashStore.getState().showFlash(result.message)
-    void navigate({ to: '/student/dashboard', replace: true })
+    void checkInWithCode(code).then((outcome) => {
+      // Si mientras tanto llegó otro enlace, esta respuesta ya no cuenta.
+      if (handledCode.current !== code) return
+      if ('problem' in outcome) {
+        if (outcome.problem === 'signed-out') signInFirst()
+        else setProblem(outcome.problem)
+        return
+      }
+      if (outcome.result.registered) {
+        void navigate({ to: '/student/registered', replace: true })
+        return
+      }
+      useFlashStore.getState().showFlash(outcome.result.message)
+      void navigate({ to: '/student/dashboard', replace: true })
+    })
   }, [code, navigate])
 
   if (problem === null) return null

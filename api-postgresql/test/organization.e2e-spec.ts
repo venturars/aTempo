@@ -22,7 +22,6 @@ describe('Organization (e2e)', () => {
       .overrideProvider(PostgresService)
       .useValue({
         check: async () => undefined,
-        retrieveAllCourses: async () => [],
         listOrganizations:
           postgres.listOrganizations ??
           (async () => POSTGRES_MOCK_ORGANIZATIONS),

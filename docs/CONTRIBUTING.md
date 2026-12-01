@@ -125,6 +125,12 @@ tipo: qué hace el cambio
 | `refactor` | Cambia el código sin cambiar lo que hace. |
 | `ci` | Los workflows de GitHub Actions. |
 | `chore` | Mantenimiento: dependencias, configuración y tareas sin cambio visible. |
+| `build` | El empaquetado y las imágenes de Docker. |
+| `perf` | Una mejora de rendimiento. |
+| `style` | Formato del código, sin cambiar lo que hace. |
+| `revert` | Deshace un commit anterior. |
+
+La comprobación de la pull request no revisa los commits de merge.
 
 Los commits deciden la versión, así que elige bien el tipo:
 

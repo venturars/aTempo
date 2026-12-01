@@ -20,7 +20,7 @@ aTempo de escritorio es la aplicación del profesor. Sirve para registrar la asi
 
 ## 3. Stack de `data-access/`
 
-`data-access/` es la SDK de acceso a datos: carpeta en la raíz, hermana de `desktop/`, `sdk/`, `api-postgresql/` y `api-sqlite/`. Dentro hay un paquete TypeScript para PostgreSQL y un paquete Python para SQLite. No es un servicio HTTP: sin servidor, sin Swagger y sin Docker Compose.
+`data-access/` es la SDK de acceso a datos: carpeta en la raíz, hermana de `desktop/`, `sdk/`, `api-postgresql/` y `api-sqlite/`. Dentro hay un paquete TypeScript para PostgreSQL y un paquete Python para SQLite. No es un servicio HTTP: sin servidor, sin Swagger y sin servicio propio en Docker Compose. El servicio `api-postgresql` de Compose monta `data-access/postgres/` y `errors/node/`.
 
 ### `data-access/postgres/`
 
@@ -54,7 +54,8 @@ La SDK de lógica de negocio es el paquete `atempo-sdk` en `sdk/`, al mismo nive
 ## 5. Stack de `api-postgresql/`
 
 - **NestJS 11** expone REST hacia PostgreSQL.
-- **pg** abre hoy la conexión en `PostgresService`, hasta que el servicio importe `data-access/postgres`.
+- **@atempo/data-access-postgres** (`data-access/postgres/`) lee y escribe los cursos. Se enlaza con `link:../data-access/postgres`, y `@atempo/errors` con `link:../errors/node`.
+- **pg** abre hoy la conexión del resto de rutas en `PostgresService`, hasta que pasen a `data-access/postgres`.
 - **@nestjs/swagger** documenta la API y sirve Swagger UI en `/docs` para pruebas manuales.
 - **TypeScript** escribe el servicio.
 - **pnpm** es el gestor de paquetes de `api-postgresql/`. Las versiones van fijas, sin `^`.
@@ -63,15 +64,25 @@ El flujo de producto previsto es Frontend → `api-postgresql` → `data-access/
 
 ## 6. Stack de `api-rustfs/`
 
-- **Express 5** expone REST hacia `data-access/postgres/` para persistencia de objetos en RustFS.
+- **Express 5** expone REST de persistencia de objetos en RustFS.
 - **Cliente npm `minio` (API S3)** habla con RustFS.
 - **swagger-ui-express** documenta la API y sirve Swagger UI en `/docs` para pruebas manuales.
 - **TypeScript** escribe el servicio.
 - **pnpm** es el gestor de paquetes de `api-rustfs/`. Las versiones van fijas, sin `^`.
 
-El API-router no accede a RustFS; `data-access/postgres/` lo consumirá cuando exista esa persistencia.
+El flujo de producto es Frontend → `api-rustfs` → `data-access/rustfs` → RustFS. `api-rustfs` aún no importa ese paquete; Express sigue con `minio`. El API-router no accede a RustFS.
 
-## 7. Stack de `api-sqlite/`
+## 7. Stack de `data-access/rustfs/`
+
+- **Paquete librería** `@atempo/data-access-rustfs` en `data-access/rustfs/`. No es un servicio HTTP.
+- **TypeScript** escribe el SDK.
+- **@atempo/errors** (`errors/node/`) da las clases de error y `createErrorFactory`. Se enlaza con `link:../../errors/node` y no se publica en npm.
+- **`@aws-sdk/client-s3` 3.943.0** habla con RustFS (`forcePathStyle: true`, `region: "us-east-1"`). El paquete npm `minio` no entra en este SDK.
+- **pnpm** 10.33.0. Las versiones van fijas, sin `^`.
+
+El flujo de producto es Frontend → `api-rustfs` → `data-access/rustfs` → RustFS. El paquete abre el almacén. `api-rustfs` aún no lo importa.
+
+## 8. Stack de `api-sqlite/`
 
 - **Flask** expone el servicio local de persistencia.
 - **Pydantic** valida los modelos de entrada y salida.
@@ -81,8 +92,8 @@ El API-router no accede a RustFS; `data-access/postgres/` lo consumirá cuando e
 
 `api-sqlite/` delegará en `data-access/sqlite/` las lecturas y escrituras. La SQLite de este servicio es independiente de `desktop/atempo.sqlite`.
 
-## 8. Dónde seguir
+## 9. Dónde seguir
 
 - [STYLE.md](STYLE.md): los dos temas y el enlace a la guía visual.
 - [ARCHITECTURE.md](ARCHITECTURE.md): capas del escritorio, flujo de `api-router/` y `sdk/`, flujos previstos Frontend → `api-postgresql` → `data-access/postgres` → PostgreSQL y Frontend → `api-sqlite` → `data-access/sqlite` → SQLite, las APIs de persistencia y los almacenes.
-- [TREE.md](TREE.md): árboles de `desktop/`, `api-router/`, `sdk/`, `data-access/postgres/`, `data-access/sqlite/`, `errors/node/`, `errors/python/`, `api-postgresql/`, `api-rustfs/`, `api-sqlite/` y los almacenes.
+- [TREE.md](TREE.md): árboles de `desktop/`, `api-router/`, `sdk/`, `data-access/postgres/`, `data-access/sqlite/`, `data-access/rustfs/`, `errors/node/`, `errors/python/`, `api-postgresql/`, `api-rustfs/`, `api-sqlite/` y los almacenes.

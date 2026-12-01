@@ -9,6 +9,8 @@
     "logOut": "Log out",
     "cancel": "Cancel",
     "save": "Save",
+    "showPassword": "Show password",
+    "hidePassword": "Hide password",
     "pagination": {
       "previous": "Previous page",
       "next": "Next page",

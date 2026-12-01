@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
-import { destinationAfterSignIn, hasPendingCheckIn } from '../student/checkIn/pendingCheckIn'
+import { PasswordInput } from 'atempo-ui'
+import { hasPendingCheckIn, takePendingCheckIn } from '../student/checkIn/pendingCheckIn'
 import { LanguagePicker } from '../lang/LanguagePicker'
 import { useText } from '../lang/useText'
 import { ThemeToggle } from '../shared/ThemeToggle'
@@ -34,7 +35,12 @@ export function LoginScreen(): React.JSX.Element {
     event.preventDefault()
     if (!(await submitWithAuth())) return
     if (useSessionStore.getState().profile === 'admin') void navigate({ to: '/admin' })
-    else void navigate({ to: destinationAfterSignIn() })
+    else {
+      // Si venía del QR de clase, la pantalla del QR manda el código ya con la sesión abierta.
+      const code = takePendingCheckIn()
+      if (code === null) void navigate({ to: '/student/dashboard' })
+      else void navigate({ to: '/student/check-in', search: { code }, replace: true })
+    }
   }
 
   return (
@@ -81,10 +87,10 @@ export function LoginScreen(): React.JSX.Element {
           </div>
           <div className="field">
             <label htmlFor="password">{t('login.password')}</label>
-            <input
+            <PasswordInput
               id="password"
+              labels={{ show: t('common.showPassword'), hide: t('common.hidePassword') }}
               className={passwordError !== '' ? 'input input-error w-full' : 'input w-full'}
-              type="password"
               autoComplete="current-password"
               value={password}
               aria-invalid={passwordError !== ''}

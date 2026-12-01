@@ -229,7 +229,8 @@ export async function main() {
   try {
     await waitForWeb(webProcess)
     console.log(`Web lista en http://localhost:${webPort}`)
-    electronProcess = startProcess(process.execPath, [electronVite, 'dev'], {
+    // La pestaña Hoy usa el mismo router que la web: las llegadas del QR (POST /check-ins) salen en la lista.
+    electronProcess = startProcess(process.execPath, [electronVite, 'dev', '--', '--api-transport=http'], {
       cwd: desktopRoot,
       env: { ...process.env, ATEMPO_API_ROUTER_URL: `http://localhost:${port}` }
     })

@@ -9,6 +9,11 @@ export type WebSession = {
 }
 
 const loginErrorCode = 'WEB_LOGIN_FAILED'
+export const registerErrorCodes = {
+  existingAccount: 'WEB_REGISTER_EXISTING_ACCOUNT',
+  weakPassword: 'WEB_REGISTER_WEAK_PASSWORD',
+  failed: 'WEB_REGISTER_FAILED'
+} as const
 
 // Ordena los inicios de sesión respecto al cierre para no perder una cookie recién creada.
 let pendingLogout: Promise<void> = Promise.resolve()
@@ -38,6 +43,24 @@ export async function loginWebSession(email: string, password: string): Promise<
     throw new Error(loginErrorCode)
   }
   if (!response.ok) throw new Error(loginErrorCode)
+  return (await response.json()) as WebSession
+}
+
+// Crear cuenta: Auth0 crea el acceso y el router deja la sesión web abierta, como en el login.
+export async function registerWebSession(email: string, password: string): Promise<WebSession> {
+  await afterPendingLogout()
+  let response: Response
+  try {
+    response = await jsonRequest('/api/auth/register', 'POST', {
+      email: email.trim().toLowerCase(),
+      password
+    })
+  } catch {
+    throw new Error(registerErrorCodes.failed)
+  }
+  if (response.status === 409) throw new Error(registerErrorCodes.existingAccount)
+  if (response.status === 400) throw new Error(registerErrorCodes.weakPassword)
+  if (!response.ok) throw new Error(registerErrorCodes.failed)
   return (await response.json()) as WebSession
 }
 

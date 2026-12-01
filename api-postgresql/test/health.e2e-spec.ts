@@ -17,7 +17,6 @@ describe('Health (e2e)', () => {
       .useValue({
         check,
         listPersons: async () => [],
-        retrieveAllCourses: async () => [],
         listPersonRoles: async () => [],
         usesMock: () => false,
       })
