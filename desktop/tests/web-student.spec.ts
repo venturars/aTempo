@@ -1,16 +1,18 @@
 import { expect, test, type Page } from '@playwright/test'
-import { codeForPeriod } from '../../web/src/student/classCode'
-import { todayClass } from '../../web/src/student/studentExample'
 import { classMorning, mockStudentSession, signIn } from './studentSession'
 
 // Las pantallas del alumno en el móvil, en los dos temas.
 // Son la referencia: un cambio de estilos o de componentes no puede mover ninguna.
 const themes = ['atempo-oscuro', 'atempo-claro'] as const
 
-// El código que enseña el QR de clase a la hora fija de la prueba.
-function classCodeNow(): string {
-  const period = Math.floor(classMorning.getTime() / 30_000)
-  return `${todayClass.id}-${codeForPeriod(todayClass.id, period)}`
+// POST /check-ins del router responde que Ada ha llegado a su hora.
+async function mockArrival(page: Page): Promise<void> {
+  await page.context().route(/\/api\/check-ins$/, async (route) => {
+    await route.fulfill({
+      status: 201,
+      json: { status: 'present', checkedInAt: classMorning.toISOString() }
+    })
+  })
 }
 
 // Un navegador sin ventana no tiene cámara, y cuándo falla depende de la máquina.
@@ -131,7 +133,8 @@ for (const theme of themes) {
     test('registered', async ({ page }) => {
       await signIn(page, 'Entrar')
       await expect(page.getByRole('link', { name: 'Resumen' })).toBeVisible()
-      await page.goto(`/student/check-in?code=${classCodeNow()}`)
+      await mockArrival(page)
+      await page.goto('/student/check-in?code=ATEMPO-CLASE-1109-123456')
       await expect(page.getByRole('heading', { level: 1, name: 'Disfruta la clase' })).toBeVisible()
       await capture(page, `web-student-registrado-${theme}-390.png`)
     })
