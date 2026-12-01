@@ -94,6 +94,9 @@ for (const theme of themes) {
       await capture(page, `web-student-aviso-hora-${theme}-390.png`)
       await page.keyboard.press('Escape')
 
+      // El aviso se quita solo a los 4 segundos. Con el reloj parado se queda para la captura.
+      await page.clock.install({ time: classMorning })
+      await page.clock.pauseAt(classMorning)
       await page.locator('#hora-llegada').fill('09:30')
       await page.getByRole('button', { name: 'Enviar', exact: true }).click()
       await expect(page.getByRole('status')).toContainText('Gracias por avisar')

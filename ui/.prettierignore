@@ -1,1 +1,3 @@
 pnpm-lock.yaml
+# El generador de la guía lee estas hojas con las comillas dobles que tienen.
+src/styles/*.css

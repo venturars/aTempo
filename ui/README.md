@@ -7,7 +7,7 @@ El paquete publica su código TypeScript (`src/index.ts`) sin compilar. `react` 
 ## Usarlo en una app
 
 1. Añade la dependencia: `"atempo-ui": "file:../ui"` (desde `docs/storybook/`, `file:../../ui`) y ejecuta `pnpm install`.
-2. En el CSS de entrada de la app, después de Tailwind y daisyUI, importa las dos hojas en este orden y añade `@source` de `ui/src`, para que Tailwind genere las clases del paquete:
+2. En el CSS de entrada de la app, después de Tailwind y daisyUI, importa las dos hojas en este orden y añade `@source` de `ui/src`, para que Tailwind genere las clases del paquete. Las rutas son relativas a ese CSS; estas son las de `web/src/styles/app.css`:
 
    ```css
    @import 'tailwindcss';
