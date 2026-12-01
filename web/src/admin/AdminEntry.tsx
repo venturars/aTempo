@@ -6,6 +6,7 @@ import { useLoginStore } from '../login/loginStore'
 import { useSessionStore } from '../session/sessionStore'
 import { ThemeToggle } from '../shared/ThemeToggle'
 import { useAdminText } from './adminText'
+import { SignUpForm } from './SignUpForm'
 
 export function AdminEntry({
   dark,
@@ -16,7 +17,7 @@ export function AdminEntry({
 }): React.JSX.Element {
   const text = useText()
   const t = useAdminText()
-  const [showSignUpNotice, setShowSignUpNotice] = useState(false)
+  const [signingUp, setSigningUp] = useState(false)
   const email = useLoginStore((state) => state.email)
   const password = useLoginStore((state) => state.password)
   const emailError = useLoginStore((state) => state.emailError)
@@ -46,63 +47,73 @@ export function AdminEntry({
           </div>
           <ThemeToggle dark={dark} label={t('layout.darkTheme')} onToggle={onTheme} />
         </div>
-        <div className="flex flex-col gap-2">
-          <h1 className="text-2xl font-semibold tracking-tight">{t('entry.title')}</h1>
-          <p className="text-base-content/65">{t('entry.intro')}</p>
-        </div>
-        <form className="flex flex-col gap-5" noValidate onSubmit={(event) => void onSubmit(event)}>
-          <div className="field">
-            <label htmlFor="admin-email">{t('entry.email')}</label>
-            <input
-              id="admin-email"
-              className={emailError ? 'input input-error w-full' : 'input w-full'}
-              type="email"
-              autoComplete="username"
-              value={email}
-              aria-invalid={emailError !== ''}
-              disabled={isSubmitting}
-              onChange={(event) => setEmail(event.target.value)}
-            />
-            {emailError ? <p className="text-sm text-error">{text(emailError)}</p> : null}
-          </div>
-          <div className="field">
-            <label htmlFor="admin-password">{t('entry.password')}</label>
-            <input
-              id="admin-password"
-              className={passwordError ? 'input input-error w-full' : 'input w-full'}
-              type="password"
-              autoComplete="current-password"
-              value={password}
-              aria-invalid={passwordError !== ''}
-              disabled={isSubmitting}
-              onChange={(event) => setPassword(event.target.value)}
-            />
-            {passwordError ? <p className="text-sm text-error">{text(passwordError)}</p> : null}
-          </div>
-          <button className="btn btn-primary" type="submit" disabled={isSubmitting}>
-            {isSubmitting ? t('entry.signingIn') : t('entry.signIn')}
-          </button>
-          {loginError ? (
-            <div className="alert alert-soft alert-error" role="alert">
-              <span>{text(loginError)}</span>
+        {signingUp ? (
+          <>
+            <div className="flex flex-col gap-2">
+              <h1 className="text-2xl font-semibold tracking-tight">{t('signUp.title')}</h1>
+              <p className="text-base-content/65">{t('signUp.intro')}</p>
             </div>
-          ) : null}
-        </form>
-        <p className="text-sm text-base-content/60">
-          {t('entry.noAccount')}{' '}
-          <button
-            type="button"
-            className="link link-primary font-medium"
-            onClick={() => setShowSignUpNotice(true)}
-          >
-            {t('entry.signUp')}
-          </button>
-        </p>
-        {showSignUpNotice ? (
-          <p className="alert alert-soft alert-info" role="status">
-            {t('entry.signUpUnavailable')}
-          </p>
-        ) : null}
+            <SignUpForm
+              onDone={() => void navigate({ to: '/admin' })}
+              onCancel={() => setSigningUp(false)}
+            />
+          </>
+        ) : (
+          <>
+            <div className="flex flex-col gap-2">
+              <h1 className="text-2xl font-semibold tracking-tight">{t('entry.title')}</h1>
+              <p className="text-base-content/65">{t('entry.intro')}</p>
+            </div>
+            <form className="flex flex-col gap-5" noValidate onSubmit={(event) => void onSubmit(event)}>
+              <div className="field">
+                <label htmlFor="admin-email">{t('entry.email')}</label>
+                <input
+                  id="admin-email"
+                  className={emailError ? 'input input-error w-full' : 'input w-full'}
+                  type="email"
+                  autoComplete="username"
+                  value={email}
+                  aria-invalid={emailError !== ''}
+                  disabled={isSubmitting}
+                  onChange={(event) => setEmail(event.target.value)}
+                />
+                {emailError ? <p className="text-sm text-error">{text(emailError)}</p> : null}
+              </div>
+              <div className="field">
+                <label htmlFor="admin-password">{t('entry.password')}</label>
+                <input
+                  id="admin-password"
+                  className={passwordError ? 'input input-error w-full' : 'input w-full'}
+                  type="password"
+                  autoComplete="current-password"
+                  value={password}
+                  aria-invalid={passwordError !== ''}
+                  disabled={isSubmitting}
+                  onChange={(event) => setPassword(event.target.value)}
+                />
+                {passwordError ? <p className="text-sm text-error">{text(passwordError)}</p> : null}
+              </div>
+              <button className="btn btn-primary" type="submit" disabled={isSubmitting}>
+                {isSubmitting ? t('entry.signingIn') : t('entry.signIn')}
+              </button>
+              {loginError ? (
+                <div className="alert alert-soft alert-error" role="alert">
+                  <span>{text(loginError)}</span>
+                </div>
+              ) : null}
+            </form>
+            <p className="text-sm text-base-content/60">
+              {t('entry.noAccount')}{' '}
+              <button
+                type="button"
+                className="link link-primary font-medium"
+                onClick={() => setSigningUp(true)}
+              >
+                {t('entry.signUp')}
+              </button>
+            </p>
+          </>
+        )}
         <Link className="link w-fit text-sm" to="/">
           {t('entry.backToStudent')}
         </Link>

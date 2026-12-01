@@ -21,8 +21,34 @@
     "signingIn": "Entrando…",
     "noAccount": "¿Tu organización aún no usa aTempo?",
     "signUp": "Crear cuenta",
-    "signUpUnavailable": "Crear una cuenta todavía no está disponible.",
     "backToStudent": "Volver al acceso del alumno"
+  },
+  "signUp": {
+    "title": "Crear cuenta",
+    "intro": "Registra tu organización en aTempo. Entrarás como su administrador.",
+    "organizationName": "Nombre de la organización",
+    "document": "Documento de identidad (CIF, NIF, NIE o pasaporte)",
+    "firstName": "Nombre",
+    "lastName": "Apellidos",
+    "email": "Correo",
+    "password": "Contraseña",
+    "passwordHint": "Al menos 8 caracteres.",
+    "submit": "Crear cuenta",
+    "submitting": "Creando la cuenta…",
+    "haveAccount": "¿Ya tienes cuenta?",
+    "signIn": "Entrar",
+    "errors": {
+      "organizationName": "Escribe el nombre de la organización.",
+      "document": "Escribe un CIF, NIF, NIE o pasaporte válido.",
+      "firstName": "Escribe tu nombre.",
+      "lastName": "Escribe tus apellidos.",
+      "email": "Escribe un correo válido.",
+      "password": "La contraseña tiene que tener al menos 8 caracteres.",
+      "existingAccount": "Ya hay una cuenta con este correo.",
+      "existingDocument": "Ya hay una cuenta con este documento.",
+      "weakPassword": "Esa contraseña no es lo bastante segura. Prueba con una más larga, con letras y cifras.",
+      "connection": "No se ha podido conectar con aTempo. Prueba otra vez."
+    }
   },
   "common": {
     "cancel": "Cancelar",

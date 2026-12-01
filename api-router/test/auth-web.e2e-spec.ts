@@ -161,6 +161,141 @@ describe('Web authentication cookies (e2e)', () => {
     },
   )
 
+  it('POST /auth/register from the web opens an admin session with HttpOnly cookies', async () => {
+    const accessToken = createAccessToken(
+      tokenClaims('auth0|new-admin', 'nueva@escuela.test'),
+    )
+    mockJwks()
+    fetchMock
+      .mockResolvedValueOnce(auth0Response({ _id: 'new-admin' }))
+      .mockResolvedValueOnce(
+        auth0Response({
+          access_token: accessToken,
+          refresh_token: 'new-admin-refresh-token',
+          expires_in: 300,
+        }),
+      )
+
+    const response = await request(app.getHttpServer())
+      .post('/auth/register')
+      .set('Origin', 'http://localhost:5191')
+      .send({ email: 'Nueva@Escuela.test', password: 'test-password' })
+      .expect(201)
+      .expect({ email: 'nueva@escuela.test', profile: 'admin', person: null })
+
+    const setCookie = String(response.headers['set-cookie'])
+    expect(setCookie).toMatch(/atempo_access=/)
+    expect(setCookie).toMatch(/atempo_refresh=/)
+    expect(setCookie).toMatch(/HttpOnly/i)
+    expect(JSON.stringify(response.body)).not.toContain(accessToken)
+    expect(JSON.stringify(response.body)).not.toContain(
+      'new-admin-refresh-token',
+    )
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'https://tenant.example.test/dbconnections/signup',
+    )
+  })
+
+  it('POST /auth/register keeps returning tokens without an Origin, as Electron uses it', async () => {
+    const accessToken = createAccessToken(
+      tokenClaims('auth0|desktop-user', 'desktop@escuela.test'),
+    )
+    mockJwks()
+    fetchMock
+      .mockResolvedValueOnce(auth0Response({ _id: 'desktop-user' }))
+      .mockResolvedValueOnce(
+        auth0Response({
+          access_token: accessToken,
+          refresh_token: 'desktop-refresh-token',
+          expires_in: 300,
+        }),
+      )
+
+    const response = await request(app.getHttpServer())
+      .post('/auth/register')
+      .send({ email: 'desktop@escuela.test', password: 'test-password' })
+      .expect(201)
+      .expect({
+        userId: 'auth0|desktop-user',
+        token: accessToken,
+        refreshToken: 'desktop-refresh-token',
+      })
+    expect(response.headers['set-cookie']).toBeUndefined()
+  })
+
+  it('POST /auth/login opens the admin web for the admin of an organization created after the sign-up', async () => {
+    await request(app.getHttpServer())
+      .post('/organizations')
+      .set('Authorization', 'Bearer any-token')
+      .send({
+        name: 'Escuela Nueva',
+        tax_id: 'B12345678',
+        first_name: 'Nora',
+        last_name: 'Vidal',
+        identification_document: 'B12345678',
+        email: 'nueva@escuela.test',
+      })
+      .expect(201)
+    mockSuccessfulLogin('auth0|new-admin', 'nueva@escuela.test')
+
+    await request(app.getHttpServer())
+      .post('/auth/login')
+      .set('Origin', 'http://localhost:5191')
+      .send({ email: 'nueva@escuela.test', password: 'test-password' })
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body.email).toBe('nueva@escuela.test')
+        expect(body.profile).toBe('admin')
+        expect(body.person.roles).toEqual(['organization_admin'])
+      })
+  })
+
+  it('GET /auth/me and POST /auth/refresh keep the admin of an organization outside the demo', async () => {
+    await request(app.getHttpServer())
+      .post('/organizations')
+      .set('Authorization', 'Bearer any-token')
+      .send({
+        name: 'Escuela Nueva',
+        tax_id: 'B12345678',
+        first_name: 'Nora',
+        last_name: 'Vidal',
+        identification_document: 'B12345678',
+        email: 'nueva@escuela.test',
+      })
+      .expect(201)
+    const accessToken = createAccessToken(
+      tokenClaims('auth0|new-admin', 'nueva@escuela.test'),
+    )
+    mockJwks()
+
+    await request(app.getHttpServer())
+      .get('/auth/me')
+      .set('Cookie', `atempo_access=${accessToken}`)
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body.profile).toBe('admin')
+        expect(body.person.roles).toEqual(['organization_admin'])
+      })
+
+    fetchMock.mockResolvedValueOnce(
+      auth0Response({
+        access_token: accessToken,
+        refresh_token: 'rotated-refresh-token',
+        expires_in: 300,
+      }),
+    )
+    const refresh = await request(app.getHttpServer())
+      .post('/auth/refresh')
+      .set('Origin', 'http://localhost:5191')
+      .set('Cookie', 'atempo_refresh=private-refresh-token')
+      .send({})
+      .expect(200)
+    expect(webIdentityCookie(refresh.headers['set-cookie'])).toEqual({
+      email: 'nueva@escuela.test',
+      profile: 'admin',
+    })
+  })
+
   it('POST /auth/login rejects an unknown identity and revokes its refresh token', async () => {
     const accessToken = createAccessToken(
       tokenClaims('auth0|unknown-user', 'other@atempo.test'),

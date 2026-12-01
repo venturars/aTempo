@@ -21,8 +21,34 @@
     "signingIn": "Signing in…",
     "noAccount": "Your organization doesn't use aTempo yet?",
     "signUp": "Create account",
-    "signUpUnavailable": "Creating an account isn't available yet.",
     "backToStudent": "Back to the student sign-in"
+  },
+  "signUp": {
+    "title": "Create account",
+    "intro": "Register your organization in aTempo. You'll sign in as its administrator.",
+    "organizationName": "Organization name",
+    "document": "ID document (CIF, NIF, NIE or passport)",
+    "firstName": "First name",
+    "lastName": "Last name",
+    "email": "Email",
+    "password": "Password",
+    "passwordHint": "At least 8 characters.",
+    "submit": "Create account",
+    "submitting": "Creating the account…",
+    "haveAccount": "Already have an account?",
+    "signIn": "Sign in",
+    "errors": {
+      "organizationName": "Enter the organization name.",
+      "document": "Enter a valid CIF, NIF, NIE or passport.",
+      "firstName": "Enter your first name.",
+      "lastName": "Enter your last name.",
+      "email": "Enter a valid email.",
+      "password": "The password needs at least 8 characters.",
+      "existingAccount": "There's already an account with this email.",
+      "existingDocument": "There's already an account with this document.",
+      "weakPassword": "That password isn't strong enough. Try a longer one with letters and numbers.",
+      "connection": "Couldn't connect to aTempo. Try again."
+    }
   },
   "common": {
     "cancel": "Cancel",

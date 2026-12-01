@@ -54,7 +54,10 @@ export class AuthController {
 
   @Post('register')
   @HttpCode(HttpStatus.CREATED)
-  @ApiOperation({ summary: 'Crea un usuario Auth0 y devuelve tokens' })
+  @ApiOperation({
+    summary:
+      'Crea un usuario Auth0 y devuelve tokens, o abre la sesión con cookies HttpOnly en la web',
+  })
   @ApiBody({ type: RegisterRequestDto })
   @ApiCreatedResponse({ type: RegisterResponseDto })
   @ApiConflictResponse({ description: 'El email ya existe' })
@@ -63,7 +66,32 @@ export class AuthController {
     status: 503,
     description: 'Auth0 no está configurado o no responde',
   })
-  register(@Body() body: RegisterRequestDto): Promise<RegisterResponseDto> {
+  async register(
+    @Body() body: RegisterRequestDto,
+    @Headers('origin') origin: string | undefined,
+    @Headers('cookie') cookieHeader: string | undefined,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<RegisterResponseDto | WebSessionDto> {
+    this.rejectForeignOrigin(origin)
+    if (this.isWebOrigin(origin)) {
+      response.setHeader('Cache-Control', 'no-store')
+      const previousRefresh = readCookie(cookieHeader, refreshCookieName)
+      await this.webSessionService.revoke(previousRefresh)
+      const result = await this.webSessionService.register(
+        body.email,
+        body.password,
+      )
+      setAuthCookies(response, request, {
+        accessToken: result.tokens.accessToken,
+        refreshToken: result.tokens.refreshToken,
+        identity: this.webSessionService.serializeIdentity(
+          result.user.email,
+          result.user.profile,
+        ),
+      })
+      return result.user
+    }
     return this.authService.register(body.email, body.password)
   }
 
@@ -125,9 +153,8 @@ export class AuthController {
       }
       try {
         const tokens = await this.authService.refreshToken(refreshToken)
-        const session = this.webSessionService.sessionFromVerifiedEmail(
-          (await this.authService.verifyAccessToken(`Bearer ${tokens.token}`))
-            .email,
+        const session = await this.webSessionService.sessionFromAccessToken(
+          tokens.token,
         )
         setAuthCookies(response, request, {
           accessToken: tokens.token,
@@ -218,7 +245,10 @@ export class AuthController {
       `Bearer ${accessToken}`,
     )
     return {
-      ...this.webSessionService.sessionFromVerifiedEmail(user.email),
+      ...this.webSessionService.sessionFromVerifiedEmail(
+        user.email,
+        user.person,
+      ),
       person: user.person,
     }
   }
