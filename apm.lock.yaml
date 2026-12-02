@@ -8,9 +8,9 @@ dependencies:
 - repo_url: venturars/delivery-workflow
   name: delivery-workflow
   host: github.com
-  resolved_commit: b4257828eb1bdd4e021eb9013acaa4123664415f
-  resolved_ref: v2.8.0
-  version: 2.7.0
+  resolved_commit: ede8f3bb231b85a5313b1540db1a7ee0d1cb502c
+  resolved_ref: v2.9.0
+  version: 2.8.1
   package_type: apm_package
   deployed_files:
   - .agents/skills/assign-author
@@ -625,8 +625,8 @@ dependencies:
     .agents/skills/assign-reviewers/scripts/gh.sh: sha256:e932a31f01873bc5b3aa94603a66568bb5a965ff138426a2c91dce6b2af46f4a
     .agents/skills/assign-reviewers/scripts/gitlab.mjs: sha256:db290fd9cf740dc955aac5eca35298f5cfa7d65649b725bc038b07867cfa9049
     .agents/skills/check-status/LICENSE: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
-    .agents/skills/check-status/SKILL.md: sha256:0a0e81e6ed21b44bde553644a69636b5ee4ba586fd50d7387bd83b31d5ba6733
-    .agents/skills/check-status/scripts/check-status.sh: sha256:f693f5e8c988de4b785507a8befe8b36440faa1eb9e1ceb2251479db7ed51dd9
+    .agents/skills/check-status/SKILL.md: sha256:02dff90c3dfd020962853a67dbf2c2b3e885d41159e6afe4ffccf5d38e0ce5b9
+    .agents/skills/check-status/scripts/check-status.sh: sha256:73bc6212848c8e76d0cb34cfe750b76dad955a56e073095f8a4565d34e3818ee
     .agents/skills/check-status/scripts/gh.sh: sha256:e932a31f01873bc5b3aa94603a66568bb5a965ff138426a2c91dce6b2af46f4a
     .agents/skills/check-status/scripts/gitlab.mjs: sha256:db290fd9cf740dc955aac5eca35298f5cfa7d65649b725bc038b07867cfa9049
     .agents/skills/close-issue/LICENSE: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
@@ -678,7 +678,7 @@ dependencies:
     .agents/skills/data-protection-guideline/assets/rgpd/articulo-9.md: sha256:7319856caa4c7c44bb7d05a87ca9ad61a3ce2f67d1336a10cc9366535af44bcf
     .agents/skills/data-protection-guideline/assets/sources.json: sha256:81e2e32189db9193b793c21456202155fb8990812c2886f798478f467b43341d
     .agents/skills/delivery-workflow/LICENSE: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
-    .agents/skills/delivery-workflow/SKILL.md: sha256:d73d50d86724a3d5e4641bbb5d31642cfa1d6ffb6373ab008bccf7cc0ade6c8e
+    .agents/skills/delivery-workflow/SKILL.md: sha256:7f9fe725a012062f3359fd4ff2b4c9a345a406792ed5d40adb5e3b172858ec2f
     .agents/skills/docker-best-practices/LICENSE: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
     .agents/skills/docker-best-practices/SKILL.md: sha256:47dd96ed69a2db8d53fe4ae10dc6dab8aa293b3965c08d0adff35c7fd12e6c4d
     .agents/skills/docker-best-practices/assets/Dockerfile.template: sha256:89598ffef9f0a9e197c8577a2abc3b0a94c2f32cb8967b725f3a5ec5b6378594
@@ -777,7 +777,7 @@ dependencies:
     .agents/skills/report-feedback/LICENSE: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
     .agents/skills/report-feedback/SKILL.md: sha256:e18fdf4399b10b3a1a9eaad4591bde444b63aef1875a3e8062f9ac71c397a2e5
     .agents/skills/report-feedback/scripts/ensure-feedback-label.sh: sha256:7c85ab1c492e1f6f27771cedbd92b3739daeca0d21229c724602801a367bad85
-    .agents/skills/report-feedback/scripts/report-feedback.mjs: sha256:fb70486073a51a82248f07cc5cb606f872ce7a4ef6e2684c52366d20a3f0d046
+    .agents/skills/report-feedback/scripts/report-feedback.mjs: sha256:0de2e574f1ea0e44f65ca85a613a002dd3ad4aaeddc9899acba1972b7e5295bd
     .agents/skills/review-pr/LICENSE: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
     .agents/skills/review-pr/SKILL.md: sha256:a9bdf54606d3a64d0f454aa4cbab3e703f5bde1dcf87b7aa23e8275836912d5b
     .agents/skills/review-pr/scripts/gh.sh: sha256:e932a31f01873bc5b3aa94603a66568bb5a965ff138426a2c91dce6b2af46f4a
@@ -804,10 +804,10 @@ dependencies:
     .agents/skills/setup-compliance/assets/system-card.md: sha256:627446bde4b6404af410353bc6a6934668140f87d1062268807f72475be4dcff
     .agents/skills/setup-compliance/scripts/setup-compliance.mjs: sha256:5c1d0536eea0f9eeb5053c39dc02735f81a70c5017cdcc9a2d15a6f14c6b6d08
     .agents/skills/setup-constitution/LICENSE: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
-    .agents/skills/setup-constitution/SKILL.md: sha256:bb44212b524c568472b75fdb133e2902b67f1e16fcc4709dab9a6c1f27ecbd6c
-    .agents/skills/setup-constitution/assets/AGENTS.template.md: sha256:c7a492cc00cd3b3d0bdd5e407c5a9c9719799092c0fc2bc91132d7d4d378a84b
-    .agents/skills/setup-constitution/assets/CONSTITUTION.template.md: sha256:265cf217d54663e53821074a4ca30341119a84cbcd722dc235b9ff75703bd4ab
-    .agents/skills/setup-constitution/scripts/setup-constitution.mjs: sha256:0107a05afacd1d9a3420179794cea0011a8667dac23fb7be1fcaef31ab3dc571
+    .agents/skills/setup-constitution/SKILL.md: sha256:57e3a7697d601e5a34ace12cec7d71695e0fa9f1e36897204a7a0536613b8477
+    .agents/skills/setup-constitution/assets/AGENTS.template.md: sha256:428dff6800555c5da0155f8704409974c473e972503d4aceab06b7a3938edca2
+    .agents/skills/setup-constitution/assets/CONSTITUTION.template.md: sha256:ac1b1771d835b486febd2e694cbf67319d3cdec28ce6a96ff5ce673f72c5055a
+    .agents/skills/setup-constitution/scripts/setup-constitution.mjs: sha256:286363f992fddf8a9a3ecb9680648ae395d0a6154a6d96cefc6a755e1410cee0
     .agents/skills/setup-context7/LICENSE: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
     .agents/skills/setup-context7/SKILL.md: sha256:2c9abc41f229b71b4078f682c8c1cb5dc7c2e06508243b24488499e6c86f3e7f
     .agents/skills/setup-context7/assets/library-profiles.json: sha256:bcfa9f501d23197fdba0e72951951fed082a5285cd1a1ed61f1c416a3fbec692
@@ -842,22 +842,22 @@ dependencies:
     .agents/skills/setup-docs-rag/scripts/docs_rag/pyproject.toml: sha256:f9c4bdf7412bb11c65ce1bd85559193e27df91953839ee552808a5f990af4bea
     .agents/skills/setup-docs-rag/scripts/setup-docs-rag.mjs: sha256:efc891e8308565926fe8a3fdb9810c1c47d0d6350efd57189c18f75ad47ee856
     .agents/skills/setup-langfuse/LICENSE: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
-    .agents/skills/setup-langfuse/SKILL.md: sha256:719ffd6cf3696f4901743a5b01026a7a5bd9b7cf3d8774b7c4c16abc0351832f
+    .agents/skills/setup-langfuse/SKILL.md: sha256:8ec3c93346ac573a10f228ea40ee8176053ac621475987e36481d483e2e34227
     .agents/skills/setup-langfuse/assets/adapter-design.json: sha256:ad3398a2be6d583c87e103913e3aaa02985c594040209cde3a0d09fdbebe440f
     .agents/skills/setup-langfuse/assets/langfuse/docker-compose.yml: sha256:44c74e411c6ee3b212abe7f885e03ebf2d0d09167e83941a36672ca84c0f5a54
-    .agents/skills/setup-langfuse/assets/opencode-plugin/index.ts: sha256:084521fce7e8de354a7d733f016bfe8793d8d71f143e2ebb31b085367ee1608d
+    .agents/skills/setup-langfuse/assets/opencode-plugin/index.ts: sha256:73d154cb036e2e30cfc54c68704e4237002f92ebf9f25226e1c787df8d0198ed
     .agents/skills/setup-langfuse/assets/telemetry-capability-matrix.json: sha256:c8eddb35a3a66a44d87b4db3e33776e434b75e504967a49f64e51d2c7004036d
-    .agents/skills/setup-langfuse/scripts/eval.mjs: sha256:a963fa2d8b9db24c330158de44f2e115c16d3035e2a2462381914d5e3129bdea
-    .agents/skills/setup-langfuse/scripts/setup-langfuse.mjs: sha256:6a1a038a9279fa4da3a5c471afbd6c5241c0b52eb1921b1be0bd0e3200380576
-    .agents/skills/setup-langfuse/scripts/telemetry/adapters/claude.mjs: sha256:67d4b531a417661f1c766a3b58ddae408cb362c7fed0ba16497d99391e3b22a4
-    .agents/skills/setup-langfuse/scripts/telemetry/adapters/codex.mjs: sha256:500f9a05b840e8c323691140ef38e1712bfae784fcd841f7825d6c76d910a194
-    .agents/skills/setup-langfuse/scripts/telemetry/adapters/cursor.mjs: sha256:3fd99df71e9273bc88fb782640b667617776b350349c8e54ef478c4f2ebf24d3
+    .agents/skills/setup-langfuse/scripts/eval.mjs: sha256:b11ac7a13db949923a670e1e8cc6c3db611c0843740f26b0501dac2da83d35e0
+    .agents/skills/setup-langfuse/scripts/setup-langfuse.mjs: sha256:70f961315261f9b354acff94277c26cd35a17cda910dbf6f107191dda23fdd40
+    .agents/skills/setup-langfuse/scripts/telemetry/adapters/claude.mjs: sha256:a87675bfeb73aa58e0c8ccf116f4d3cbb307a450d497de7eeb8be1f6355b5ede
+    .agents/skills/setup-langfuse/scripts/telemetry/adapters/codex.mjs: sha256:8381a606d4d8c1dea0cf3f29e09cbdccab0159e3a4ac35fce740f5f051e04c0c
+    .agents/skills/setup-langfuse/scripts/telemetry/adapters/cursor.mjs: sha256:764014bd6490f1f2f76dc9e561eb521e596d2d206f80eecac7400841c7d79e46
     .agents/skills/setup-langfuse/scripts/telemetry/assignment.mjs: sha256:e9b1f921f984b40012a3ad89902396747f7cd63761aaa16f880c581d55cbca51
     .agents/skills/setup-langfuse/scripts/telemetry/env.mjs: sha256:7d1729e7317dbf2ff3efd226bd0bf8e123cacd2d4891a97ff62bf7828c65cd25
     .agents/skills/setup-langfuse/scripts/telemetry/mask.mjs: sha256:c55008891846dce6b3804a784f2a752bcfd08e5bd58e0f646cb989dfb59819de
-    .agents/skills/setup-langfuse/scripts/telemetry/otlp.mjs: sha256:a4671f9f4f682278700d99edf15ba807bab50a97096050940b3f7cb3915396ed
+    .agents/skills/setup-langfuse/scripts/telemetry/otlp.mjs: sha256:b2c425268447b702fa95b1ac5649d81eb71963b3ea450763dbb841df787d1925
     .agents/skills/setup-langfuse/scripts/telemetry/queue.mjs: sha256:6c186efe9af572b7b3c2bdc4a24d3d4bb44b5b1b7fd122f9eb9afeb068c5158e
-    .agents/skills/setup-langfuse/scripts/telemetry/send.mjs: sha256:63ef907aa32c48c9ef43f7a23dfb4e497dc675fa50e0a6a23636d8dfb5979e02
+    .agents/skills/setup-langfuse/scripts/telemetry/send.mjs: sha256:f44497579013ffca83207ef0aa08a8740f2b32596a19a67dbea541906c0eb440
     .agents/skills/setup-langfuse/scripts/telemetry/session-state.mjs: sha256:99674f06646f5429b7f179316b2cc8811b760e6abb0fc5179b647a6b73ce69b3
     .agents/skills/setup-langfuse/scripts/telemetry/version.mjs: sha256:bf9651cefe04d1013977e6a94342bf846b68a2dff68979f85d91dcc8285de58b
     .agents/skills/setup-simple-mode/LICENSE: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
@@ -1036,7 +1036,7 @@ dependencies:
     .claude/skills/report-feedback/LICENSE: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
     .claude/skills/report-feedback/SKILL.md: sha256:e18fdf4399b10b3a1a9eaad4591bde444b63aef1875a3e8062f9ac71c397a2e5
     .claude/skills/report-feedback/scripts/ensure-feedback-label.sh: sha256:7c85ab1c492e1f6f27771cedbd92b3739daeca0d21229c724602801a367bad85
-    .claude/skills/report-feedback/scripts/report-feedback.mjs: sha256:fb70486073a51a82248f07cc5cb606f872ce7a4ef6e2684c52366d20a3f0d046
+    .claude/skills/report-feedback/scripts/report-feedback.mjs: sha256:0de2e574f1ea0e44f65ca85a613a002dd3ad4aaeddc9899acba1972b7e5295bd
     .claude/skills/review-pr/LICENSE: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
     .claude/skills/review-pr/SKILL.md: sha256:a9bdf54606d3a64d0f454aa4cbab3e703f5bde1dcf87b7aa23e8275836912d5b
     .claude/skills/review-pr/scripts/gh.sh: sha256:e932a31f01873bc5b3aa94603a66568bb5a965ff138426a2c91dce6b2af46f4a
@@ -1104,19 +1104,19 @@ dependencies:
     .claude/skills/setup-langfuse/SKILL.md: sha256:8ec3c93346ac573a10f228ea40ee8176053ac621475987e36481d483e2e34227
     .claude/skills/setup-langfuse/assets/adapter-design.json: sha256:ad3398a2be6d583c87e103913e3aaa02985c594040209cde3a0d09fdbebe440f
     .claude/skills/setup-langfuse/assets/langfuse/docker-compose.yml: sha256:44c74e411c6ee3b212abe7f885e03ebf2d0d09167e83941a36672ca84c0f5a54
-    .claude/skills/setup-langfuse/assets/opencode-plugin/index.ts: sha256:0a39dd7c6a226f17a9ee9e2be876723433636c23ff7aa61213658a359b4cc1b9
+    .claude/skills/setup-langfuse/assets/opencode-plugin/index.ts: sha256:73d154cb036e2e30cfc54c68704e4237002f92ebf9f25226e1c787df8d0198ed
     .claude/skills/setup-langfuse/assets/telemetry-capability-matrix.json: sha256:c8eddb35a3a66a44d87b4db3e33776e434b75e504967a49f64e51d2c7004036d
-    .claude/skills/setup-langfuse/scripts/eval.mjs: sha256:a963fa2d8b9db24c330158de44f2e115c16d3035e2a2462381914d5e3129bdea
-    .claude/skills/setup-langfuse/scripts/setup-langfuse.mjs: sha256:0286116288cbe9a235f5c44b8d8d52c5e063dc22e1d7a27510738274af959c26
-    .claude/skills/setup-langfuse/scripts/telemetry/adapters/claude.mjs: sha256:67d4b531a417661f1c766a3b58ddae408cb362c7fed0ba16497d99391e3b22a4
-    .claude/skills/setup-langfuse/scripts/telemetry/adapters/codex.mjs: sha256:500f9a05b840e8c323691140ef38e1712bfae784fcd841f7825d6c76d910a194
-    .claude/skills/setup-langfuse/scripts/telemetry/adapters/cursor.mjs: sha256:3fd99df71e9273bc88fb782640b667617776b350349c8e54ef478c4f2ebf24d3
+    .claude/skills/setup-langfuse/scripts/eval.mjs: sha256:b11ac7a13db949923a670e1e8cc6c3db611c0843740f26b0501dac2da83d35e0
+    .claude/skills/setup-langfuse/scripts/setup-langfuse.mjs: sha256:70f961315261f9b354acff94277c26cd35a17cda910dbf6f107191dda23fdd40
+    .claude/skills/setup-langfuse/scripts/telemetry/adapters/claude.mjs: sha256:a87675bfeb73aa58e0c8ccf116f4d3cbb307a450d497de7eeb8be1f6355b5ede
+    .claude/skills/setup-langfuse/scripts/telemetry/adapters/codex.mjs: sha256:8381a606d4d8c1dea0cf3f29e09cbdccab0159e3a4ac35fce740f5f051e04c0c
+    .claude/skills/setup-langfuse/scripts/telemetry/adapters/cursor.mjs: sha256:764014bd6490f1f2f76dc9e561eb521e596d2d206f80eecac7400841c7d79e46
     .claude/skills/setup-langfuse/scripts/telemetry/assignment.mjs: sha256:e9b1f921f984b40012a3ad89902396747f7cd63761aaa16f880c581d55cbca51
     .claude/skills/setup-langfuse/scripts/telemetry/env.mjs: sha256:7d1729e7317dbf2ff3efd226bd0bf8e123cacd2d4891a97ff62bf7828c65cd25
     .claude/skills/setup-langfuse/scripts/telemetry/mask.mjs: sha256:c55008891846dce6b3804a784f2a752bcfd08e5bd58e0f646cb989dfb59819de
-    .claude/skills/setup-langfuse/scripts/telemetry/otlp.mjs: sha256:a4671f9f4f682278700d99edf15ba807bab50a97096050940b3f7cb3915396ed
+    .claude/skills/setup-langfuse/scripts/telemetry/otlp.mjs: sha256:b2c425268447b702fa95b1ac5649d81eb71963b3ea450763dbb841df787d1925
     .claude/skills/setup-langfuse/scripts/telemetry/queue.mjs: sha256:6c186efe9af572b7b3c2bdc4a24d3d4bb44b5b1b7fd122f9eb9afeb068c5158e
-    .claude/skills/setup-langfuse/scripts/telemetry/send.mjs: sha256:fb53d16de8d8a934ac9f38efbff97d7f331295bf0a6927d8e8c8fb78f996b3c9
+    .claude/skills/setup-langfuse/scripts/telemetry/send.mjs: sha256:f44497579013ffca83207ef0aa08a8740f2b32596a19a67dbea541906c0eb440
     .claude/skills/setup-langfuse/scripts/telemetry/session-state.mjs: sha256:99674f06646f5429b7f179316b2cc8811b760e6abb0fc5179b647a6b73ce69b3
     .claude/skills/setup-langfuse/scripts/telemetry/version.mjs: sha256:bf9651cefe04d1013977e6a94342bf846b68a2dff68979f85d91dcc8285de58b
     .claude/skills/setup-simple-mode/LICENSE: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
@@ -1146,7 +1146,7 @@ dependencies:
     .cursor/agents/pr-judge.md: sha256:ae95baad8b6982e251b6c46902428658b8e32514e04925c874c960679d451e9a
     .cursor/agents/pr-reviewer.md: sha256:b95d9d37ac16576c37c7c7163f7098311c81fe65cb05d89a6b70e33e4d17b5c8
     .cursor/agents/pr-second-reviewer.md: sha256:4ac98a4442d4c7772583923b8aa790ed825ddc8051368e4edb5d2556d75399db
-  content_hash: sha256:d81649dc2a91fc50766507930b0dcd71695729d0cc2dfdc74ce645b591c7b6af
+  content_hash: sha256:f49079d05d8283b640991f9a030c556843634d555dbb0220f9c5ee2662476107
   package_targets:
   - claude
   - codex
@@ -1261,6 +1261,20 @@ dependencies:
   - path: .apm/skills/setup-simple-mode/LICENSE
     source: LICENSE
     hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+- repo_url: venturars/delivery-workflow
+  name: delivery-workflow-opencode-commands
+  host: github.com
+  resolved_commit: ede8f3bb231b85a5313b1540db1a7ee0d1cb502c
+  resolved_ref: ede8f3bb231b85a5313b1540db1a7ee0d1cb502c
+  version: 0.0.0
+  virtual_path: opencode-commands
+  is_virtual: true
+  depth: 2
+  resolved_by: venturars/delivery-workflow
+  package_type: apm_package
+  content_hash: sha256:14eb453d27ec7c4a5ecb2ebca4f4bdeb7b9937eb0b37e29d10584f0ef3c15ac6
+  package_targets:
+  - opencode
 deployments:
 - kind: project-relative
   target: claude
@@ -3061,7 +3075,7 @@ deployments:
   owners:
   - venturars/delivery-workflow
   active_owner: venturars/delivery-workflow
-  content_hash: sha256:fb70486073a51a82248f07cc5cb606f872ce7a4ef6e2684c52366d20a3f0d046
+  content_hash: sha256:0de2e574f1ea0e44f65ca85a613a002dd3ad4aaeddc9899acba1972b7e5295bd
 - kind: project-relative
   target: claude
   value: .claude/skills/review-pr
@@ -3754,7 +3768,7 @@ deployments:
   owners:
   - venturars/delivery-workflow
   active_owner: venturars/delivery-workflow
-  content_hash: sha256:0a39dd7c6a226f17a9ee9e2be876723433636c23ff7aa61213658a359b4cc1b9
+  content_hash: sha256:73d154cb036e2e30cfc54c68704e4237002f92ebf9f25226e1c787df8d0198ed
 - kind: project-relative
   target: claude
   value: .claude/skills/setup-langfuse/assets/telemetry-capability-matrix.json
@@ -3772,7 +3786,7 @@ deployments:
   owners:
   - venturars/delivery-workflow
   active_owner: venturars/delivery-workflow
-  content_hash: sha256:a963fa2d8b9db24c330158de44f2e115c16d3035e2a2462381914d5e3129bdea
+  content_hash: sha256:b11ac7a13db949923a670e1e8cc6c3db611c0843740f26b0501dac2da83d35e0
 - kind: project-relative
   target: claude
   value: .claude/skills/setup-langfuse/scripts/setup-langfuse.mjs
@@ -3781,7 +3795,7 @@ deployments:
   owners:
   - venturars/delivery-workflow
   active_owner: venturars/delivery-workflow
-  content_hash: sha256:0286116288cbe9a235f5c44b8d8d52c5e063dc22e1d7a27510738274af959c26
+  content_hash: sha256:70f961315261f9b354acff94277c26cd35a17cda910dbf6f107191dda23fdd40
 - kind: project-relative
   target: claude
   value: .claude/skills/setup-langfuse/scripts/telemetry/adapters/claude.mjs
@@ -3790,7 +3804,7 @@ deployments:
   owners:
   - venturars/delivery-workflow
   active_owner: venturars/delivery-workflow
-  content_hash: sha256:67d4b531a417661f1c766a3b58ddae408cb362c7fed0ba16497d99391e3b22a4
+  content_hash: sha256:a87675bfeb73aa58e0c8ccf116f4d3cbb307a450d497de7eeb8be1f6355b5ede
 - kind: project-relative
   target: claude
   value: .claude/skills/setup-langfuse/scripts/telemetry/adapters/codex.mjs
@@ -3799,7 +3813,7 @@ deployments:
   owners:
   - venturars/delivery-workflow
   active_owner: venturars/delivery-workflow
-  content_hash: sha256:500f9a05b840e8c323691140ef38e1712bfae784fcd841f7825d6c76d910a194
+  content_hash: sha256:8381a606d4d8c1dea0cf3f29e09cbdccab0159e3a4ac35fce740f5f051e04c0c
 - kind: project-relative
   target: claude
   value: .claude/skills/setup-langfuse/scripts/telemetry/adapters/cursor.mjs
@@ -3808,7 +3822,7 @@ deployments:
   owners:
   - venturars/delivery-workflow
   active_owner: venturars/delivery-workflow
-  content_hash: sha256:3fd99df71e9273bc88fb782640b667617776b350349c8e54ef478c4f2ebf24d3
+  content_hash: sha256:764014bd6490f1f2f76dc9e561eb521e596d2d206f80eecac7400841c7d79e46
 - kind: project-relative
   target: claude
   value: .claude/skills/setup-langfuse/scripts/telemetry/assignment.mjs
@@ -3844,7 +3858,7 @@ deployments:
   owners:
   - venturars/delivery-workflow
   active_owner: venturars/delivery-workflow
-  content_hash: sha256:a4671f9f4f682278700d99edf15ba807bab50a97096050940b3f7cb3915396ed
+  content_hash: sha256:b2c425268447b702fa95b1ac5649d81eb71963b3ea450763dbb841df787d1925
 - kind: project-relative
   target: claude
   value: .claude/skills/setup-langfuse/scripts/telemetry/queue.mjs
@@ -3862,7 +3876,7 @@ deployments:
   owners:
   - venturars/delivery-workflow
   active_owner: venturars/delivery-workflow
-  content_hash: sha256:fb53d16de8d8a934ac9f38efbff97d7f331295bf0a6927d8e8c8fb78f996b3c9
+  content_hash: sha256:f44497579013ffca83207ef0aa08a8740f2b32596a19a67dbea541906c0eb440
 - kind: project-relative
   target: claude
   value: .claude/skills/setup-langfuse/scripts/telemetry/session-state.mjs
@@ -4033,7 +4047,7 @@ deployments:
   owners:
   - venturars/delivery-workflow
   active_owner: venturars/delivery-workflow
-  content_hash: sha256:0a0e81e6ed21b44bde553644a69636b5ee4ba586fd50d7387bd83b31d5ba6733
+  content_hash: sha256:02dff90c3dfd020962853a67dbf2c2b3e885d41159e6afe4ffccf5d38e0ce5b9
 - kind: project-relative
   target: codex
   value: .agents/skills/check-status/scripts/check-status.sh
@@ -4042,7 +4056,7 @@ deployments:
   owners:
   - venturars/delivery-workflow
   active_owner: venturars/delivery-workflow
-  content_hash: sha256:f693f5e8c988de4b785507a8befe8b36440faa1eb9e1ceb2251479db7ed51dd9
+  content_hash: sha256:73bc6212848c8e76d0cb34cfe750b76dad955a56e073095f8a4565d34e3818ee
 - kind: project-relative
   target: codex
   value: .agents/skills/check-status/scripts/gh.sh
@@ -4555,7 +4569,7 @@ deployments:
   owners:
   - venturars/delivery-workflow
   active_owner: venturars/delivery-workflow
-  content_hash: sha256:d73d50d86724a3d5e4641bbb5d31642cfa1d6ffb6373ab008bccf7cc0ade6c8e
+  content_hash: sha256:7f9fe725a012062f3359fd4ff2b4c9a345a406792ed5d40adb5e3b172858ec2f
 - kind: project-relative
   target: codex
   value: .agents/skills/docker-best-practices
@@ -5608,7 +5622,7 @@ deployments:
   owners:
   - venturars/delivery-workflow
   active_owner: venturars/delivery-workflow
-  content_hash: sha256:fb70486073a51a82248f07cc5cb606f872ce7a4ef6e2684c52366d20a3f0d046
+  content_hash: sha256:0de2e574f1ea0e44f65ca85a613a002dd3ad4aaeddc9899acba1972b7e5295bd
 - kind: project-relative
   target: codex
   value: .agents/skills/review-pr
@@ -5896,7 +5910,7 @@ deployments:
   owners:
   - venturars/delivery-workflow
   active_owner: venturars/delivery-workflow
-  content_hash: sha256:bb44212b524c568472b75fdb133e2902b67f1e16fcc4709dab9a6c1f27ecbd6c
+  content_hash: sha256:57e3a7697d601e5a34ace12cec7d71695e0fa9f1e36897204a7a0536613b8477
 - kind: project-relative
   target: codex
   value: .agents/skills/setup-constitution/assets/AGENTS.template.md
@@ -5905,7 +5919,7 @@ deployments:
   owners:
   - venturars/delivery-workflow
   active_owner: venturars/delivery-workflow
-  content_hash: sha256:c7a492cc00cd3b3d0bdd5e407c5a9c9719799092c0fc2bc91132d7d4d378a84b
+  content_hash: sha256:428dff6800555c5da0155f8704409974c473e972503d4aceab06b7a3938edca2
 - kind: project-relative
   target: codex
   value: .agents/skills/setup-constitution/assets/CONSTITUTION.template.md
@@ -5914,7 +5928,7 @@ deployments:
   owners:
   - venturars/delivery-workflow
   active_owner: venturars/delivery-workflow
-  content_hash: sha256:265cf217d54663e53821074a4ca30341119a84cbcd722dc235b9ff75703bd4ab
+  content_hash: sha256:ac1b1771d835b486febd2e694cbf67319d3cdec28ce6a96ff5ce673f72c5055a
 - kind: project-relative
   target: codex
   value: .agents/skills/setup-constitution/scripts/setup-constitution.mjs
@@ -5923,7 +5937,7 @@ deployments:
   owners:
   - venturars/delivery-workflow
   active_owner: venturars/delivery-workflow
-  content_hash: sha256:0107a05afacd1d9a3420179794cea0011a8667dac23fb7be1fcaef31ab3dc571
+  content_hash: sha256:286363f992fddf8a9a3ecb9680648ae395d0a6154a6d96cefc6a755e1410cee0
 - kind: project-relative
   target: codex
   value: .agents/skills/setup-context7
@@ -6274,7 +6288,7 @@ deployments:
   owners:
   - venturars/delivery-workflow
   active_owner: venturars/delivery-workflow
-  content_hash: sha256:719ffd6cf3696f4901743a5b01026a7a5bd9b7cf3d8774b7c4c16abc0351832f
+  content_hash: sha256:8ec3c93346ac573a10f228ea40ee8176053ac621475987e36481d483e2e34227
 - kind: project-relative
   target: codex
   value: .agents/skills/setup-langfuse/assets/adapter-design.json
@@ -6301,7 +6315,7 @@ deployments:
   owners:
   - venturars/delivery-workflow
   active_owner: venturars/delivery-workflow
-  content_hash: sha256:084521fce7e8de354a7d733f016bfe8793d8d71f143e2ebb31b085367ee1608d
+  content_hash: sha256:73d154cb036e2e30cfc54c68704e4237002f92ebf9f25226e1c787df8d0198ed
 - kind: project-relative
   target: codex
   value: .agents/skills/setup-langfuse/assets/telemetry-capability-matrix.json
@@ -6319,7 +6333,7 @@ deployments:
   owners:
   - venturars/delivery-workflow
   active_owner: venturars/delivery-workflow
-  content_hash: sha256:a963fa2d8b9db24c330158de44f2e115c16d3035e2a2462381914d5e3129bdea
+  content_hash: sha256:b11ac7a13db949923a670e1e8cc6c3db611c0843740f26b0501dac2da83d35e0
 - kind: project-relative
   target: codex
   value: .agents/skills/setup-langfuse/scripts/setup-langfuse.mjs
@@ -6328,7 +6342,7 @@ deployments:
   owners:
   - venturars/delivery-workflow
   active_owner: venturars/delivery-workflow
-  content_hash: sha256:6a1a038a9279fa4da3a5c471afbd6c5241c0b52eb1921b1be0bd0e3200380576
+  content_hash: sha256:70f961315261f9b354acff94277c26cd35a17cda910dbf6f107191dda23fdd40
 - kind: project-relative
   target: codex
   value: .agents/skills/setup-langfuse/scripts/telemetry/adapters/claude.mjs
@@ -6337,7 +6351,7 @@ deployments:
   owners:
   - venturars/delivery-workflow
   active_owner: venturars/delivery-workflow
-  content_hash: sha256:67d4b531a417661f1c766a3b58ddae408cb362c7fed0ba16497d99391e3b22a4
+  content_hash: sha256:a87675bfeb73aa58e0c8ccf116f4d3cbb307a450d497de7eeb8be1f6355b5ede
 - kind: project-relative
   target: codex
   value: .agents/skills/setup-langfuse/scripts/telemetry/adapters/codex.mjs
@@ -6346,7 +6360,7 @@ deployments:
   owners:
   - venturars/delivery-workflow
   active_owner: venturars/delivery-workflow
-  content_hash: sha256:500f9a05b840e8c323691140ef38e1712bfae784fcd841f7825d6c76d910a194
+  content_hash: sha256:8381a606d4d8c1dea0cf3f29e09cbdccab0159e3a4ac35fce740f5f051e04c0c
 - kind: project-relative
   target: codex
   value: .agents/skills/setup-langfuse/scripts/telemetry/adapters/cursor.mjs
@@ -6355,7 +6369,7 @@ deployments:
   owners:
   - venturars/delivery-workflow
   active_owner: venturars/delivery-workflow
-  content_hash: sha256:3fd99df71e9273bc88fb782640b667617776b350349c8e54ef478c4f2ebf24d3
+  content_hash: sha256:764014bd6490f1f2f76dc9e561eb521e596d2d206f80eecac7400841c7d79e46
 - kind: project-relative
   target: codex
   value: .agents/skills/setup-langfuse/scripts/telemetry/assignment.mjs
@@ -6391,7 +6405,7 @@ deployments:
   owners:
   - venturars/delivery-workflow
   active_owner: venturars/delivery-workflow
-  content_hash: sha256:a4671f9f4f682278700d99edf15ba807bab50a97096050940b3f7cb3915396ed
+  content_hash: sha256:b2c425268447b702fa95b1ac5649d81eb71963b3ea450763dbb841df787d1925
 - kind: project-relative
   target: codex
   value: .agents/skills/setup-langfuse/scripts/telemetry/queue.mjs
@@ -6409,7 +6423,7 @@ deployments:
   owners:
   - venturars/delivery-workflow
   active_owner: venturars/delivery-workflow
-  content_hash: sha256:63ef907aa32c48c9ef43f7a23dfb4e497dc675fa50e0a6a23636d8dfb5979e02
+  content_hash: sha256:f44497579013ffca83207ef0aa08a8740f2b32596a19a67dbea541906c0eb440
 - kind: project-relative
   target: codex
   value: .agents/skills/setup-langfuse/scripts/telemetry/session-state.mjs
