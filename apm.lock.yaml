@@ -1,5 +1,5 @@
 lockfile_version: '4'
-apm_version: 0.39.3
+apm_version: 0.39.2
 manifest_targets:
 - claude
 - codex
@@ -1146,7 +1146,7 @@ dependencies:
     .cursor/agents/pr-judge.md: sha256:ae95baad8b6982e251b6c46902428658b8e32514e04925c874c960679d451e9a
     .cursor/agents/pr-reviewer.md: sha256:b95d9d37ac16576c37c7c7163f7098311c81fe65cb05d89a6b70e33e4d17b5c8
     .cursor/agents/pr-second-reviewer.md: sha256:4ac98a4442d4c7772583923b8aa790ed825ddc8051368e4edb5d2556d75399db
-  content_hash: sha256:f49079d05d8283b640991f9a030c556843634d555dbb0220f9c5ee2662476107
+  content_hash: sha256:8f1c56a572294e37235b298dbc77a1309a73c44eb784e1fb99bb79836a54113a
   package_targets:
   - claude
   - codex
