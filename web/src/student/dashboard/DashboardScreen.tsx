@@ -78,7 +78,7 @@ export function DashboardScreen(): React.JSX.Element {
         {canRegister(state) ? (
           <Link
             id="registrar-asistencia"
-            className={`${buttonClassName({ tone: 'primary', size: 'lg' })} w-full max-w-xs`}
+            className={buttonClassName({ tone: 'primary', size: 'lg' }, 'w-full max-w-xs')}
             to="/student/scan"
           >
             {t('dashboard.register')}

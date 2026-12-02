@@ -51,6 +51,7 @@ describe('buttonClassName', () => {
   it('gives the classes of Button for the router Link', () => {
     expect(buttonClassName({ tone: 'primary', size: 'lg' })).toBe('btn btn-primary btn-lg')
     expect(buttonClassName()).toBe('btn')
+    expect(buttonClassName({ tone: 'primary' }, 'w-fit')).toBe('btn btn-primary w-fit')
   })
 })
 
@@ -68,6 +69,17 @@ describe('ButtonGroup', () => {
     expect(screen.getByRole('button', { name: '−' }).className).toBe('btn join-item')
     expect(screen.getByText('10').tagName).toBe('LABEL')
     expect(screen.getByText('10').className).toBe('join-item')
+  })
+
+  it('leaves a button inside a group item alone', () => {
+    render(
+      <ButtonGroup>
+        <ButtonGroupItem>
+          <Button>Borrar</Button>
+        </ButtonGroupItem>
+      </ButtonGroup>
+    )
+    expect(screen.getByRole('button', { name: 'Borrar' }).className).toBe('btn')
   })
 
   it('leaves a button outside a group alone', () => {

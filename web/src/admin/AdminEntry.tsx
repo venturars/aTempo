@@ -121,7 +121,7 @@ export function AdminEntry({
             </p>
           </>
         )}
-        <Link className={`${textLinkClassName()} w-fit text-sm`} to="/">
+        <Link className={textLinkClassName({}, 'w-fit text-sm')} to="/">
           {t('entry.backToStudent')}
         </Link>
       </section>

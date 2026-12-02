@@ -17,6 +17,7 @@ describe('TextLink', () => {
   it('gives its classes for the router Link', () => {
     expect(textLinkClassName({ hover: true })).toBe('link link-hover')
     expect(textLinkClassName({ tone: 'primary' })).toBe('link link-primary')
+    expect(textLinkClassName({}, 'w-fit')).toBe('link w-fit')
   })
 
   it('can be another element', () => {

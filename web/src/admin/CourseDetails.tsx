@@ -48,7 +48,7 @@ export function CourseDetails({
   return (
     <>
       <Link
-        className={`${textLinkClassName()} w-fit text-sm`}
+        className={textLinkClassName({}, 'w-fit text-sm')}
         to={readOnly ? '/admin/my-classes' : '/admin/courses'}
       >
         {readOnly ? t('common.backToMyClasses') : t('common.backToCourses')}
@@ -242,7 +242,7 @@ function UnavailableCourse({ readOnly }: { readOnly: boolean }): React.JSX.Eleme
     <>
       <PageHeading title={t('course.unavailable')} description={t('course.unavailableText')} />
       <Link
-        className={`${textLinkClassName()} w-fit`}
+        className={textLinkClassName({}, 'w-fit')}
         to={readOnly ? '/admin/my-classes' : '/admin/courses'}
       >
         {readOnly ? t('common.backToMyClasses') : t('common.backToCourses')}

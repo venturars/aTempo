@@ -29,7 +29,7 @@ export function CoursesScreen({ mine = false }: { mine?: boolean }): React.JSX.E
         ) : null}
       </PageHeading>
       {mine ? (
-        <Link className={`${textLinkClassName()} w-fit text-sm`} to="/admin">
+        <Link className={textLinkClassName({}, 'w-fit text-sm')} to="/admin">
           {t('courses.backToAdmin')}
         </Link>
       ) : null}

@@ -38,7 +38,7 @@ export function SessionDetails({
       <>
         <PageHeading title={t('session.unavailable')} description={t('session.unavailableText')} />
         <Link
-          className={`${textLinkClassName()} w-fit`}
+          className={textLinkClassName({}, 'w-fit')}
           to={readOnly ? '/admin/my-classes' : '/admin/courses'}
         >
           {t('common.backToCourses')}
@@ -57,7 +57,7 @@ export function SessionDetails({
     <>
       {readOnly ? (
         <Link
-          className={`${textLinkClassName()} w-fit text-sm`}
+          className={textLinkClassName({}, 'w-fit text-sm')}
           to="/admin/my-classes/$courseId"
           params={{ courseId: course.id }}
         >
@@ -65,7 +65,7 @@ export function SessionDetails({
         </Link>
       ) : (
         <Link
-          className={`${textLinkClassName()} w-fit text-sm`}
+          className={textLinkClassName({}, 'w-fit text-sm')}
           to="/admin/courses/$courseId"
           params={{ courseId: course.id }}
         >

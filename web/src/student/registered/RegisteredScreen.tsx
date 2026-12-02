@@ -45,7 +45,7 @@ function RegisteredView(): React.JSX.Element {
         <span className="font-medium tabular-nums text-base-content">{formatTime(arrival)}</span>
       </p>
       <Link
-        className={`${buttonClassName({ tone: 'primary', size: 'lg' })} mt-5 w-full max-w-xs`}
+        className={buttonClassName({ tone: 'primary', size: 'lg' }, 'mt-5 w-full max-w-xs')}
         to="/student/dashboard"
       >
         {t('registered.backHome')}

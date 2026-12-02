@@ -42,20 +42,20 @@ const shapeClass: Record<ButtonShape, string> = {
   circle: 'btn-circle'
 }
 
-// Las clases de un botón. Para el Link del router, que así conserva sus tipos de rutas:
-// <Link to="/admin/courses" className={buttonClassName({ tone: 'primary' })}>.
-export function buttonClassName({
-  variant = 'solid',
-  tone,
-  size = 'md',
-  shape
-}: ButtonLook = {}): string {
+// Las clases de un botón, más las de colocación que se pasen. Para el Link del router,
+// que así conserva sus tipos de rutas:
+// <Link to="/admin/courses" className={buttonClassName({ tone: 'primary' }, 'w-fit')}>.
+export function buttonClassName(
+  { variant = 'solid', tone, size = 'md', shape }: ButtonLook = {},
+  className?: string
+): string {
   return classNames(
     'btn',
     variantClass[variant],
     tone && toneClass[tone],
     sizeClass[size],
-    shape && shapeClass[shape]
+    shape && shapeClass[shape],
+    className
   )
 }
 
@@ -72,10 +72,9 @@ export function Button<T extends ElementType = 'button'>({
 }: ButtonProps<T>): React.JSX.Element {
   const inGroup = useContext(ButtonGroupContext)
   const Root: ElementType = as ?? 'button'
-  const classes = classNames(
-    buttonClassName({ variant, tone, size, shape }),
-    inGroup && 'join-item',
-    className
+  const classes = buttonClassName(
+    { variant, tone, size, shape },
+    classNames(inGroup && 'join-item', className)
   )
   return <Root {...props} className={classes} />
 }

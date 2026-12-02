@@ -71,7 +71,7 @@ export function CheckInScreen({ code }: { code: string }): React.JSX.Element | n
       <h1 className="text-2xl font-semibold tracking-tight">{t(problemText[problem].title)}</h1>
       <p className="max-w-xs text-base text-base-content/60">{t(problemText[problem].body)}</p>
       <Link
-        className={`${buttonClassName({ tone: 'primary', size: 'lg' })} mt-5 w-full max-w-xs`}
+        className={buttonClassName({ tone: 'primary', size: 'lg' }, 'mt-5 w-full max-w-xs')}
         to="/student/scan"
         search={{ escribir: true }}
         replace
