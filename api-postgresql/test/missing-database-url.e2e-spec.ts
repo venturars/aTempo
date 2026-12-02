@@ -78,4 +78,48 @@ describe('Sin DATABASE_URL (e2e)', () => {
       'postgres.DATABASE_URL.missing_env',
     )
   })
+
+  const ORGANIZATION_ID = '44444444-4444-4444-8444-444444444444'
+
+  it.each([
+    [
+      'GET /organization/:id',
+      () =>
+        request(app.getHttpServer()).get(`/organization/${ORGANIZATION_ID}`),
+    ],
+    [
+      'POST /organization',
+      () =>
+        request(app.getHttpServer())
+          .post('/organization')
+          .send({
+            name: 'Academia Horizonte',
+            tax_id: 'B12345678',
+            admin: {
+              identification_document: '12345678A',
+              email: 'ada@example.test',
+              first_name: 'Ada',
+              last_name: 'López',
+            },
+          }),
+    ],
+    [
+      'PATCH /organization/:id',
+      () =>
+        request(app.getHttpServer())
+          .patch(`/organization/${ORGANIZATION_ID}`)
+          .send({ name: 'Nueva' }),
+    ],
+    [
+      'DELETE /organization/:id',
+      () =>
+        request(app.getHttpServer()).delete(`/organization/${ORGANIZATION_ID}`),
+    ],
+  ])('%s responde 503 y registra qué falta', async (_name, send) => {
+    await send().expect(503)
+
+    expect(JSON.stringify(logged.mock.calls)).toContain(
+      'postgres.DATABASE_URL.missing_env',
+    )
+  })
 })

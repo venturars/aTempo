@@ -480,10 +480,13 @@ api-postgresql/
       create-person-course.dto.ts
     organization/
       organization.module.ts
-      organization.controller.ts
+      organization.controller.ts   # GET, POST /organization y GET, PATCH, DELETE /organization/:id
       organization.service.ts
       organization.repository.ts   # contrato
       organization-response.dto.ts
+      create-organization.dto.ts
+      patch-organization.dto.ts
+      register-organization-response.dto.ts
     postgres/
       postgres.module.ts
       postgres-connection.ts   # cierra las conexiones del paquete

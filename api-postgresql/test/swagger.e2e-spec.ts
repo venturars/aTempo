@@ -11,8 +11,7 @@ describe('Swagger (e2e)', () => {
   beforeEach(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
-    })
-      .compile()
+    }).compile()
 
     app = moduleFixture.createNestApplication()
     configureApp(app)
@@ -63,7 +62,9 @@ describe('Swagger (e2e)', () => {
     const organizationRoute = response.body.paths['/organization'].get
 
     expect(organizationRoute.tags).toContain('organization')
-    expect(organizationRoute.responses['200'].content['application/json'].schema).toEqual({
+    expect(
+      organizationRoute.responses['200'].content['application/json'].schema,
+    ).toEqual({
       type: 'array',
       items: { $ref: '#/components/schemas/OrganizationResponseDto' },
     })
@@ -110,6 +111,32 @@ describe('Swagger (e2e)', () => {
     expect(item.delete.tags).toContain('person')
     expect(Object.keys(item.delete.responses)).toEqual(
       expect.arrayContaining(['204', '400', '404', '409', '503']),
+    )
+  })
+
+  it('GET /docs-json documents GET, POST, PATCH and DELETE of /organization with their codes', async () => {
+    const response = await request(app.getHttpServer())
+      .get('/docs-json')
+      .expect(200)
+
+    const collection = response.body.paths['/organization']
+    const item = response.body.paths['/organization/{id}']
+
+    expect(collection.post.tags).toContain('organization')
+    expect(Object.keys(collection.post.responses)).toEqual(
+      expect.arrayContaining(['201', '400', '409', '503']),
+    )
+    expect(item.get.tags).toContain('organization')
+    expect(Object.keys(item.get.responses)).toEqual(
+      expect.arrayContaining(['200', '400', '404', '503']),
+    )
+    expect(item.patch.tags).toContain('organization')
+    expect(Object.keys(item.patch.responses)).toEqual(
+      expect.arrayContaining(['200', '400', '404', '409', '503']),
+    )
+    expect(item.delete.tags).toContain('organization')
+    expect(Object.keys(item.delete.responses)).toEqual(
+      expect.arrayContaining(['204', '400', '404', '503']),
     )
   })
 })
