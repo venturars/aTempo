@@ -24,10 +24,7 @@ export function SessionsFilters({
         : sessionsListDemo.filter((session) => session.courseId === filters.courseId),
     [filters.courseId]
   )
-  const available = useMemo(
-    () => sortedSessionIds(scoped.map((session) => session.id)),
-    [scoped]
-  )
+  const available = useMemo(() => sortedSessionIds(scoped.map((session) => session.id)), [scoped])
   const dates = filters.dateIds ?? available
 
   function sameIds(left: string[], right: string[]): boolean {
