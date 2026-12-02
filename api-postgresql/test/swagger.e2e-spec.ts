@@ -90,4 +90,18 @@ describe('Swagger (e2e)', () => {
     expect(route).toHaveProperty('delete')
     expect(route.delete.tags).toContain('person-course')
   })
+
+  it('GET /docs-json exposes POST /person-role and DELETE /person-role/{personId}/{role}', async () => {
+    const response = await request(app.getHttpServer())
+      .get('/docs-json')
+      .expect(200)
+
+    expect(response.body.paths['/person-role']).toHaveProperty('post')
+    expect(response.body.paths['/person-role'].post.tags).toContain(
+      'person-role',
+    )
+    const route = response.body.paths['/person-role/{personId}/{role}']
+    expect(route).toHaveProperty('delete')
+    expect(route.delete.tags).toContain('person-role')
+  })
 })

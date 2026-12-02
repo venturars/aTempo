@@ -46,4 +46,26 @@ describe('Sin DATABASE_URL (e2e)', () => {
       'postgres.DATABASE_URL.missing_env',
     )
   })
+
+  it.each([
+    [
+      'post',
+      '/person-role',
+      { person_id: '8c540e7a-5e8e-4744-9896-e6159dbd0c72', role: 'teacher' },
+    ],
+    [
+      'delete',
+      '/person-role/8c540e7a-5e8e-4744-9896-e6159dbd0c72/teacher',
+      undefined,
+    ],
+  ] as const)(
+    '%s %s responde 503 y registra qué falta',
+    async (method, path, body) => {
+      await request(app.getHttpServer())[method](path).send(body).expect(503)
+
+      expect(JSON.stringify(logged.mock.calls)).toContain(
+        'postgres.DATABASE_URL.missing_env',
+      )
+    },
+  )
 })

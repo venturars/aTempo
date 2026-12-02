@@ -11,4 +11,12 @@ export class PersonRoleService {
   retrieveAllPersonRoles(): Promise<PersonRoleRecord[]> {
     return this.personRoles.retrieveAllPersonRoles()
   }
+
+  assignRole(personRole: PersonRoleRecord): Promise<PersonRoleRecord> {
+    return this.personRoles.assignRole(personRole)
+  }
+
+  revokeRole(personRole: PersonRoleRecord): Promise<void> {
+    return this.personRoles.revokeRole(personRole)
+  }
 }
