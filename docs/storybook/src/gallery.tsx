@@ -1,3 +1,4 @@
+import type { Decorator } from '@storybook/react-vite'
 import type { ReactNode } from 'react'
 
 export function Frame(props: { children: ReactNode }) {
@@ -12,3 +13,9 @@ export function Section(props: { title: string; children: ReactNode }) {
     </section>
   )
 }
+
+export const framed: Decorator = (Story) => (
+  <Frame>
+    <Story />
+  </Frame>
+)

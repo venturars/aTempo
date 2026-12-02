@@ -4,7 +4,6 @@ import { Pagination, type PaginationLabels } from '../src'
 
 afterEach(cleanup)
 
-// Los textos llegan siempre de la app. Estos están en inglés para que se vea que se usan los recibidos.
 const labels: PaginationLabels = {
   navigation: 'Pages',
   previous: 'Previous page',

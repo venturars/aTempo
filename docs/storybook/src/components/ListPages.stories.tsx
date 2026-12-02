@@ -1,8 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { ListPages, type PaginationLabels, type PaginationState } from 'atempo-ui'
-import { Frame } from '../gallery'
+import { fn } from 'storybook/test'
+import { framed } from '../gallery'
 
-// Los textos llegan siempre de la app. Estos son los de una lista de cursos en español.
 const labels: PaginationLabels = {
   navigation: 'Páginas de cursos',
   previous: 'Página anterior',
@@ -10,7 +10,6 @@ const labels: PaginationLabels = {
   page: (page) => `Página ${page}`
 }
 
-// Lo que devuelve usePagination con 45 cursos de 20 en 20, en la segunda página.
 const pages: PaginationState<unknown> = {
   page: 2,
   pageCount: 3,
@@ -18,20 +17,14 @@ const pages: PaginationState<unknown> = {
   from: 21,
   to: 40,
   total: 45,
-  setPage: () => undefined
+  setPage: fn()
 }
 
 const meta = {
   title: 'Navegación/ListPages',
   component: ListPages,
   args: { labels },
-  decorators: [
-    (Story) => (
-      <Frame>
-        <Story />
-      </Frame>
-    )
-  ]
+  decorators: [framed]
 } satisfies Meta<typeof ListPages>
 
 export default meta

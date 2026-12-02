@@ -1,19 +1,12 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { PasswordInput } from 'atempo-ui'
-import { Frame } from '../gallery'
+import { framed } from '../gallery'
 
 const meta = {
   title: 'Entrada/PasswordInput',
   component: PasswordInput,
-  // Los textos llegan siempre de la app. Estos son los del login en español.
   args: { labels: { show: 'Mostrar contraseña', hide: 'Ocultar contraseña' } },
-  decorators: [
-    (Story) => (
-      <Frame>
-        <Story />
-      </Frame>
-    )
-  ]
+  decorators: [framed]
 } satisfies Meta<typeof PasswordInput>
 
 export default meta
