@@ -44,11 +44,12 @@ test.describe('Sesiones pagination', () => {
     expect(html).not.toContain('aria-label="Página 4"')
   })
 
-  test('shows every sample session without pagination', () => {
+  test('shows the first page of sample sessions with pagination', () => {
     const html = renderTable(classSessions)
 
-    expect(html.match(/<tbody>.*<\/tbody>/s)?.[0].match(/<tr/g)).toHaveLength(classSessions.length)
-    expect(html).not.toContain('Páginas de sesiones')
+    expect(html.match(/<tbody>.*<\/tbody>/s)?.[0].match(/<tr/g)).toHaveLength(10)
+    expect(html).toContain('Páginas de sesiones')
+    expect(html).toContain(`de ${classSessions.length} sesiones`)
   })
 
   test('writes the page range and buttons in English', () => {

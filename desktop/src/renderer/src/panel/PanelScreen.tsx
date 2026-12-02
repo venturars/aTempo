@@ -28,6 +28,7 @@ import { MarkControl } from './markControl'
 import { CorrectionDialog, type CorrectionDraft } from './markCorrection'
 import { SettingsView } from './SettingsView'
 import { SessionQr } from './sessionQr'
+import { SessionsListView } from './SessionsListView'
 import { SessionsTable } from './SessionsTable'
 import { StatsView } from './StatsView'
 import { StudentHistory } from './StudentHistory'
@@ -529,7 +530,7 @@ function ClassesView({ selected }: { selected: ClassSession | null }): React.JSX
   const t = useText()
 
   if (selected === null) {
-    return <SessionsTable sessions={classSessions} />
+    return <SessionsListView />
   }
 
   const rows = rowsWithMarks(selected.rows, sessionMarks[selected.id]).sort((a, b) =>
@@ -558,7 +559,7 @@ function ClassesView({ selected }: { selected: ClassSession | null }): React.JSX
     <section className="card overflow-hidden bg-base-100 shadow-sm">
       <div className="card-body gap-4">
         <div className="flex flex-col gap-1">
-          <h2 className="text-lg font-medium">{course.name}</h2>
+          <h2 className="text-lg font-medium">{selected.courseName}</h2>
           <p className="text-sm text-base-content/60">{timeRangeLabel(selected.time)}</p>
         </div>
         <div className="grid grid-cols-3 gap-3">

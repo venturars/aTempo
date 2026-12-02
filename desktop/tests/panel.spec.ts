@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { classSessions } from '../src/renderer/src/panel/roster'
 import { launchHiddenElectron } from './helpers/electron'
 
 // Seis sesiones celebradas. Mié 4 nov está cancelada y no entra en el porcentaje.
@@ -167,13 +168,25 @@ function headerStaysInTheCard(scroll: AttendanceScroll): void {
   expect(scroll.headerBottom).toBeLessThanOrEqual(scroll.boxBottom)
 }
 
-test('lists every sample session in Sesiones without pages', async () => {
+test('lists sample sessions in Sesiones with pagination', async () => {
   await withPanel(async (window) => {
     await window.getByRole('button', { name: 'Sesiones' }).click()
     await expect(window.getByRole('heading', { level: 1, name: 'Sesiones' })).toBeVisible()
-    await expect(window.locator('tbody tr')).toHaveCount(7)
-    await expect(window.getByRole('navigation', { name: 'Páginas de sesiones' })).toHaveCount(0)
-    await expect(window.getByText(/de 7 sesiones/)).toHaveCount(0)
+    await expect(window.locator('tbody tr')).toHaveCount(10)
+    await expect(window.getByRole('navigation', { name: 'Páginas de sesiones' })).toHaveCount(1)
+    await expect(window.getByText(new RegExp(`de ${classSessions.length} sesiones`))).toBeVisible()
+  })
+})
+
+test('filters sessions by course in Sesiones', async () => {
+  await withPanel(async (window) => {
+    await window.getByRole('button', { name: 'Sesiones' }).click()
+    await window.getByLabel('Clase', { exact: true }).selectOption({ label: 'Product Design' })
+    const rows = window.locator('tbody tr')
+    await expect(rows).not.toHaveCount(0)
+    await expect(rows).toHaveCount(
+      classSessions.filter((session) => session.courseName === 'Product Design').length
+    )
   })
 })
 

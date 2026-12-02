@@ -24,11 +24,13 @@ function rangeDates(range: DateRange | undefined): string[] {
 export function DateFilter({
   dates,
   available,
-  onChange
+  onChange,
+  trackStats = true
 }: {
   dates: string[]
   available: string[]
   onChange: (dates: string[]) => void
+  trackStats?: boolean
 }): React.JSX.Element {
   const t = useText()
   const id = useId()
@@ -122,7 +124,9 @@ export function DateFilter({
             disabled={!draft.length}
             onClick={() => {
               onChange([...draft].sort())
-              setAppliedMode('range')
+              if (trackStats) {
+                setAppliedMode('range')
+              }
               popover.current?.hidePopover()
             }}
           >
