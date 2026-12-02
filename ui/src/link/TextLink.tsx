@@ -1,6 +1,6 @@
 import type { ElementType } from 'react'
 import { classNames } from '../classNames'
-import type { PolymorphicProps } from '../polymorphic'
+import type { AsProps } from '../polymorphic'
 
 export type TextLinkLook = {
   tone?: 'primary'
@@ -8,7 +8,7 @@ export type TextLinkLook = {
   hover?: boolean
 }
 
-export type TextLinkProps<T extends ElementType = 'a'> = PolymorphicProps<T, TextLinkLook>
+export type TextLinkProps<T extends ElementType = 'a'> = TextLinkLook & AsProps<T, TextLinkLook>
 
 // Las clases de un enlace de texto. Para el Link del router, que así conserva sus tipos de rutas:
 // <Link to="/admin/courses" className={textLinkClassName({ hover: true })}>.
@@ -20,7 +20,7 @@ export function textLinkClassName({ tone, hover = false }: TextLinkLook = {}): s
 export function TextLink<T extends ElementType = 'a'>({
   as,
   tone,
-  hover,
+  hover = false,
   className,
   ...props
 }: TextLinkProps<T>): React.JSX.Element {

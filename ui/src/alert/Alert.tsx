@@ -1,16 +1,16 @@
 import type { ElementType } from 'react'
 import { classNames } from '../classNames'
-import type { PolymorphicProps } from '../polymorphic'
+import type { AsProps } from '../polymorphic'
 
 export type AlertVariant = 'solid' | 'soft'
 export type AlertTone = 'info' | 'warning' | 'error'
 
-type AlertOwnProps = {
+export type AlertLook = {
   variant?: AlertVariant
   tone?: AlertTone
 }
 
-export type AlertProps<T extends ElementType = 'div'> = PolymorphicProps<T, AlertOwnProps>
+export type AlertProps<T extends ElementType = 'div'> = AlertLook & AsProps<T, AlertLook>
 
 const variantClass: Record<AlertVariant, string> = {
   solid: '',

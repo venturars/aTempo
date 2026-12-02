@@ -1,6 +1,6 @@
 import { useContext, type ElementType } from 'react'
 import { classNames } from '../classNames'
-import type { PolymorphicProps } from '../polymorphic'
+import type { AsProps } from '../polymorphic'
 import { ButtonGroupContext } from './ButtonGroup'
 
 export type ButtonVariant = 'solid' | 'soft' | 'ghost'
@@ -15,7 +15,7 @@ export type ButtonLook = {
   shape?: ButtonShape
 }
 
-export type ButtonProps<T extends ElementType = 'button'> = PolymorphicProps<T, ButtonLook>
+export type ButtonProps<T extends ElementType = 'button'> = ButtonLook & AsProps<T, ButtonLook>
 
 const variantClass: Record<ButtonVariant, string> = {
   solid: '',
@@ -63,9 +63,9 @@ export function buttonClassName({
 // `type` no tiene valor por defecto: como en un <button>, dentro de un formulario envía.
 export function Button<T extends ElementType = 'button'>({
   as,
-  variant,
+  variant = 'solid',
   tone,
-  size,
+  size = 'md',
   shape,
   className,
   ...props

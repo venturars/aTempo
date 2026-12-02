@@ -1,6 +1,6 @@
 import { createContext, type ComponentPropsWithRef, type ElementType } from 'react'
 import { classNames } from '../classNames'
-import type { PolymorphicProps } from '../polymorphic'
+import type { AsProps } from '../polymorphic'
 
 // Un Button dentro de un ButtonGroup se marca solo con join-item.
 export const ButtonGroupContext = createContext(false)
@@ -16,7 +16,7 @@ export function ButtonGroup({ className, ...props }: ButtonGroupProps): React.JS
   )
 }
 
-export type ButtonGroupItemProps<T extends ElementType = 'div'> = PolymorphicProps<T, object>
+export type ButtonGroupItemProps<T extends ElementType = 'div'> = AsProps<T, object>
 
 // Una pieza del grupo que no es un Button, como el campo del contador de minutos.
 export function ButtonGroupItem<T extends ElementType = 'div'>({

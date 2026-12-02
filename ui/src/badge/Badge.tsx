@@ -1,18 +1,18 @@
 import type { ElementType } from 'react'
 import { classNames } from '../classNames'
-import type { PolymorphicProps } from '../polymorphic'
+import type { AsProps } from '../polymorphic'
 
 export type BadgeVariant = 'solid' | 'soft' | 'ghost'
 export type BadgeTone = 'neutral' | 'info' | 'success' | 'warning' | 'error'
 export type BadgeSize = 'sm' | 'md'
 
-type BadgeOwnProps = {
+export type BadgeLook = {
   variant?: BadgeVariant
   tone?: BadgeTone
   size?: BadgeSize
 }
 
-export type BadgeProps<T extends ElementType = 'span'> = PolymorphicProps<T, BadgeOwnProps>
+export type BadgeProps<T extends ElementType = 'span'> = BadgeLook & AsProps<T, BadgeLook>
 
 const variantClass: Record<BadgeVariant, string> = {
   solid: '',
