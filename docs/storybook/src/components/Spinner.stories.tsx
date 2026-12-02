@@ -1,30 +1,36 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { Frame, Section } from '../gallery'
+import { Spinner } from 'atempo-ui'
+import { framed } from '../gallery'
+
 const meta = {
-  title: 'Aviso/Loading'
-} satisfies Meta
+  title: 'Aviso/Spinner',
+  component: Spinner,
+  parameters: {
+    docs: {
+      description: {
+        component:
+          'Con `label`, el lector de pantalla dice qué se está cargando. Sin él, el spinner es decorativo y queda oculto: úsalo así solo si un texto al lado ya lo dice.'
+      }
+    }
+  },
+  decorators: [framed]
+} satisfies Meta<typeof Spinner>
 
 export default meta
 
 type Story = StoryObj<typeof meta>
 
-export const Gallery: Story = {
-  render: () => (
-    <Frame>
-      <Section title="Forma">
-        <span className="inline-flex items-center gap-2">Cargando <span className="loading loading-spinner"></span></span>
-        <span className="loading loading-dots"></span>
-        <span className="loading loading-ring"></span>
-        <span className="loading loading-ball"></span>
-        <span className="loading loading-bars"></span>
-        <span className="loading loading-infinity"></span>
-      </Section>
-      <Section title="Tamaño y color">
-        <span className="loading loading-spinner loading-xs"></span>
-        <span className="loading loading-spinner loading-lg"></span>
-        <span className="loading loading-spinner loading-primary"></span>
-        <span className="loading loading-spinner loading-error"></span>
-      </Section>
-    </Frame>
-  )
+export const Named: Story = {
+  name: 'Con nombre',
+  args: { label: 'Cargando las clases de hoy' }
+}
+
+export const Large: Story = {
+  name: 'Grande, a pantalla completa',
+  args: { size: 'lg', label: 'Abriendo administración' }
+}
+
+export const Decorative: Story = {
+  name: 'Decorativo, junto a un texto',
+  args: {}
 }

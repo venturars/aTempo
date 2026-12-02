@@ -238,15 +238,15 @@ for (const theme of themes) {
   }) => {
     // Inventory of shared daisyUI components present in the five current screens.
     for (const [id, selector] of [
-      ['acciones-button', '.btn'],
-      ['entrada-input', '.input'],
-      ['aviso-alert', '.alert'],
-      ['datos-card', '.card'],
-      ['datos-badge', '.badge'],
-      ['datos-stat', '.stat'],
-      ['datos-table', '.table']
+      ['acciones-button--primary', '.btn'],
+      ['entrada-input--gallery', '.input'],
+      ['aviso-alert--error-notice', '.alert'],
+      ['datos-card--gallery', '.card'],
+      ['datos-badge--present', '.badge'],
+      ['datos-stat--gallery', '.stat'],
+      ['datos-table--gallery', '.table']
     ]) {
-      await story(page, `${id}--gallery`, theme)
+      await story(page, id, theme)
       await expect(page.locator(`#storybook-root ${selector}`).first()).toBeVisible()
       await expect(page.locator(`#storybook-root ${selector}`).first()).toHaveCSS(
         'letter-spacing',
@@ -255,8 +255,9 @@ for (const theme of themes) {
     }
     await expect.soft(page.locator('#storybook-root th').first()).toHaveCSS('font-size', '11px')
     await expect.soft(page.locator('#storybook-root td').first()).toHaveCSS('height', '56px')
-    await story(page, 'acciones-button--gallery', theme)
+    await story(page, 'acciones-button--disabled', theme)
     await expect(page.getByRole('button', { name: 'Desactivado', exact: true })).toBeDisabled()
+    await story(page, 'acciones-button--primary', theme)
     await expectFocus(page.getByRole('button', { name: 'Guardar', exact: true }))
     await story(page, 'entrada-input--gallery', theme)
     await expect(page.getByLabel('Correo', { exact: true })).toHaveAttribute('aria-invalid', 'true')
@@ -266,7 +267,7 @@ for (const theme of themes) {
       const touch = await context.newPage()
       expect(await touch.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true)
       for (const [id, selector] of [
-        ['acciones-button--gallery', '.btn:not(.btn-xs,.btn-lg,.btn-xl)'],
+        ['acciones-button--primary', '.btn:not(.btn-xs,.btn-lg,.btn-xl)'],
         ['entrada-input--gallery', '.input:not(.input-xs,.input-lg,.input-xl)'],
         ['entrada-select--gallery', '.select:not(.select-xs,.select-lg,.select-xl)'],
         ['entrada-passwordinput--with-value', '.input:not(.input-xs,.input-lg,.input-xl)']

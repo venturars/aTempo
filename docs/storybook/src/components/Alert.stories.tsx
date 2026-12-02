@@ -1,29 +1,56 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { Frame, Section } from '../gallery'
+import { Alert } from 'atempo-ui'
+import { framed } from '../gallery'
+
 const meta = {
-  title: 'Aviso/Alert'
-} satisfies Meta
+  title: 'Aviso/Alert',
+  component: Alert,
+  parameters: {
+    docs: {
+      description: {
+        component:
+          'El `role` lo pone quien lo usa: `alert` si el aviso interrumpe (un error), `status` si informa sin interrumpir. Con `as` pinta otro elemento, como `p`, y acepta sus atributos.'
+      }
+    }
+  },
+  decorators: [framed]
+} satisfies Meta<typeof Alert>
 
 export default meta
 
 type Story = StoryObj<typeof meta>
 
-export const Gallery: Story = {
-  render: () => (
-    <Frame>
-      <Section title="Color">
-        <div role="alert" className="alert"><span>Neutro</span></div>
-        <div role="alert" className="alert alert-info"><span>Aviso</span></div>
-        <div role="alert" className="alert alert-success"><span>Listo</span></div>
-        <div role="alert" className="alert alert-warning"><span>Revisar</span></div>
-        <div role="alert" className="alert alert-error"><span>Borrar</span></div>
-      </Section>
-      <Section title="Estilo">
-        <div role="alert" className="alert alert-outline alert-info"><span>Contorno</span></div>
-        <div role="alert" className="alert alert-dash alert-warning"><span>Trazo</span></div>
-        <div role="alert" className="alert alert-soft alert-success"><span>Suave</span></div>
-        <div role="alert" className="alert alert-vertical"><span>Vertical</span></div>
-      </Section>
-    </Frame>
-  )
+export const ErrorNotice: Story = {
+  name: 'Error',
+  args: {
+    variant: 'soft',
+    tone: 'error',
+    role: 'alert',
+    children: 'No se pudo cerrar la sesión. Inténtalo otra vez.'
+  }
+}
+
+export const Warning: Story = {
+  name: 'Advertencia',
+  args: {
+    variant: 'soft',
+    tone: 'warning',
+    role: 'alert',
+    children: 'Los datos de hoy todavía son provisionales.'
+  }
+}
+
+export const Info: Story = {
+  name: 'Información',
+  args: {
+    variant: 'soft',
+    tone: 'info',
+    role: 'status',
+    children: 'Entra para registrar tu asistencia.'
+  }
+}
+
+export const Plain: Story = {
+  name: 'Gris',
+  args: { role: 'status', children: 'Esta invitación ya no vale.' }
 }
