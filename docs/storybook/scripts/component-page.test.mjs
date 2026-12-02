@@ -1,0 +1,198 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { describe, it } from 'node:test'
+import { readComponentProps, readComponentStory, readUiSource } from './component-page.mjs'
+
+function story(body, imports = "import { Pagination } from 'atempo-ui'") {
+  return readComponentStory('Example.stories.tsx', `${imports}\n${body}`)
+}
+
+function uiSource(files) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'guide-ui-'))
+  const paths = Object.entries(files).map(([name, source]) => {
+    const file = path.join(dir, name)
+    fs.writeFileSync(file, source)
+    return file
+  })
+  return readUiSource(paths)
+}
+
+describe('readComponentStory', () => {
+  it('returns null for a story without component', () => {
+    assert.equal(story("const meta = { title: 'Datos/Table' } satisfies Meta"), null)
+  })
+
+  it('returns null for a plain story whose meta uses a spread', () => {
+    assert.equal(story("const meta = { ...base, title: 'Datos/Table' } satisfies Meta"), null)
+  })
+
+  it('returns null when component does not come from atempo-ui', () => {
+    const source = "const meta = { title: 'Entrada/Calendar', component: DayPicker } satisfies Meta"
+    assert.equal(story(source, "import { DayPicker } from 'react-day-picker'"), null)
+  })
+
+  it('prints the original name of an aliased atempo-ui import', () => {
+    const result = story(
+      "const meta = { title: 'N/P', component: P } satisfies Meta\nexport const A = { name: 'Uno', args: { page: 1 } }",
+      "import { Pagination as P } from 'atempo-ui'"
+    )
+    assert.equal(result.component, 'Pagination')
+    assert.equal(result.examples[0].jsx, '<Pagination page={1} />')
+  })
+
+  it('prints story args before the meta args it does not override', () => {
+    const result = story(`
+const meta = { title: 'N/P', component: Pagination, args: { size: 'md', onPageChange: fn(), labels } } satisfies Meta
+export const A = { name: 'Uno', args: { page: -1, size: 'sm', compact: true, wide: false, label: 'Di "hola"' } }`)
+    assert.deepEqual(result.examples, [
+      {
+        name: 'Uno',
+        jsx: [
+          '<Pagination',
+          '  page={-1}',
+          '  size="sm"',
+          '  compact',
+          '  wide={false}',
+          '  label={"Di \\"hola\\""}',
+          '  onPageChange={…}',
+          '  labels={…}',
+          '/>'
+        ].join('\n')
+      }
+    ])
+  })
+
+  it('leaves out the exports that excludeStories names', () => {
+    const result = story(`
+const meta = { title: 'N/P', component: Pagination, excludeStories: ['labels'] } satisfies Meta
+export const labels = { ...shared }
+export const A = { name: 'Uno', args: { page: 1 } }`)
+    assert.deepEqual(
+      result.examples.map((example) => example.name),
+      ['Uno']
+    )
+  })
+
+  it('keeps only the exports that includeStories matches', () => {
+    const result = story(`
+const meta = { title: 'N/P', component: Pagination, includeStories: /^[A-Z]/g } satisfies Meta
+export const labels = { x: 1 }
+export const A = { name: 'Uno', args: { page: 1 } }
+export const B = { name: 'Dos', args: { page: 2 } }`)
+    assert.deepEqual(
+      result.examples.map((example) => example.name),
+      ['Uno', 'Dos']
+    )
+  })
+
+  it('reads the component description from parameters.docs', () => {
+    const result = story(`
+const meta = {
+  title: 'N/P',
+  component: Pagination,
+  parameters: { docs: { description: { component: 'Va debajo de una lista.' } } }
+} satisfies Meta
+export const A = { name: 'Uno', args: { page: 1 } }`)
+    assert.equal(result.description, 'Va debajo de una lista.')
+  })
+
+  it('fails when the meta of a component story uses a spread', () => {
+    assert.throws(
+      () => story("const meta = { ...base, title: 'N/P', component: Pagination } satisfies Meta"),
+      /spread/
+    )
+  })
+
+  it('fails when a story has no name', () => {
+    assert.throws(
+      () => story("const meta = { title: 'N/P', component: Pagination } satisfies Meta\nexport const A = { args: {} }"),
+      /La historia A no tiene name/
+    )
+  })
+
+  it('fails when a story has no args', () => {
+    assert.throws(
+      () =>
+        story("const meta = { title: 'N/P', component: Pagination } satisfies Meta\nexport const A = { name: 'Uno' }"),
+      /La historia A no tiene args/
+    )
+  })
+
+  it('fails when the file exports no story', () => {
+    assert.throws(
+      () => story("const meta = { title: 'N/P', component: Pagination } satisfies Meta"),
+      /no exporta ninguna historia/
+    )
+  })
+})
+
+describe('readComponentProps', () => {
+  const pagination = `
+export type PaginationSize = 'xs' | 'sm' | 'md'
+export type PaginationLabels = { navigation: string; page: (page: number) => string }
+export type PaginationState<T> = { items: T[]; setPage: (page: number) => void }
+export type PaginationProps = ComponentProps<'nav'> & {
+  page: number
+  size?: PaginationSize
+  labels: PaginationLabels
+  pages?: PaginationState<Table>
+}
+export function Pagination({ size = 'md', className = baseClass, page }: PaginationProps) {}`
+
+  it('reads props, defaults, other parts and object shapes', () => {
+    const result = readComponentProps(uiSource({ 'Pagination.tsx': pagination }), 'Pagination')
+    assert.deepEqual(result.props, [
+      { name: 'page', type: 'number', required: true, fallback: null },
+      { name: 'size', type: "'xs' | 'sm' | 'md'", required: false, fallback: "'md'" },
+      { name: 'labels', type: 'PaginationLabels', required: true, fallback: null },
+      { name: 'pages', type: 'PaginationState<Table>', required: false, fallback: null }
+    ])
+    assert.deepEqual(result.otherParts, ["ComponentProps<'nav'>"])
+    assert.deepEqual(result.otherDefaults, [{ name: 'className', fallback: 'baseClass' }])
+    assert.deepEqual(result.shapes, [
+      {
+        name: 'PaginationLabels',
+        fields: [
+          { name: 'navigation', type: 'string', required: true },
+          { name: 'page', type: '(page: number) => string', required: true }
+        ]
+      },
+      {
+        name: 'PaginationState',
+        fields: [
+          { name: 'items', type: 'Table[]', required: true },
+          { name: 'setPage', type: '(page: number) => void', required: true }
+        ]
+      }
+    ])
+  })
+
+  it('fails when ui/src does not define the props type', () => {
+    assert.throws(
+      () => readComponentProps(uiSource({ 'Other.tsx': 'export function Other() {}' }), 'Pagination'),
+      /no define el tipo PaginationProps/
+    )
+  })
+
+  it('fails when a type the props use is declared twice', () => {
+    const files = uiSource({
+      'Pagination.tsx': pagination,
+      'Other.tsx': 'type PaginationLabels = { other: string }'
+    })
+    assert.throws(() => readComponentProps(files, 'Pagination'), /define el tipo PaginationLabels más de una vez/)
+  })
+
+  it('fails when the props type has a member that is not a property', () => {
+    const files = uiSource({
+      'Pagination.tsx': 'export type PaginationProps = { go(): void }\nexport function Pagination() {}'
+    })
+    assert.throws(() => readComponentProps(files, 'Pagination'), /no es una propiedad/)
+  })
+
+  it('fails when ui/src has no function for the component', () => {
+    const files = uiSource({ 'Pagination.tsx': 'export type PaginationProps = { page: number }' })
+    assert.throws(() => readComponentProps(files, 'Pagination'), /no tiene function Pagination/)
+  })
+})
