@@ -6,13 +6,8 @@ export type PasswordInputLabels = {
   hide: string
 }
 
-export const defaultPasswordInputLabels: PasswordInputLabels = {
-  show: 'Mostrar contraseña',
-  hide: 'Ocultar contraseña'
-}
-
 export type PasswordInputProps = Omit<ComponentProps<'input'>, 'type'> & {
-  labels?: Partial<PasswordInputLabels>
+  labels: PasswordInputLabels
 }
 
 const eyeIcon = (
@@ -55,7 +50,6 @@ export function PasswordInput({
   labels,
   ...props
 }: PasswordInputProps): React.JSX.Element {
-  const text = { ...defaultPasswordInputLabels, ...labels }
   const [visible, setVisible] = useState(false)
   const input = useRef<HTMLInputElement>(null)
 
@@ -81,7 +75,7 @@ export function PasswordInput({
       >
         {visible ? eyeOffIcon : eyeIcon}
         {/* Texto oculto y no aria-label: así getByLabel('Contraseña') sigue encontrando solo el campo. */}
-        <span className="sr-only">{visible ? text.hide : text.show}</span>
+        <span className="sr-only">{visible ? labels.hide : labels.show}</span>
       </Button>
     </div>
   )

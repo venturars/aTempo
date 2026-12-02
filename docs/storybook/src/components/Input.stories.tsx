@@ -1,5 +1,4 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { PasswordInput } from 'atempo-ui'
 import { Frame, Section } from '../gallery'
 const meta = {
   title: 'Entrada/Input'
@@ -27,9 +26,6 @@ export const Gallery: Story = {
         <input className="input input-lg" type="text" aria-label="Grande" placeholder="Grande" />
         <input className="input input-ghost" type="text" aria-label="Ghost" placeholder="Ghost" />
         <input className="input input-error" type="text" aria-label="Correo" aria-invalid="true" defaultValue="ana" />
-      </Section>
-      <Section title="Contraseña">
-        <PasswordInput className="input" aria-label="Contraseña" defaultValue="clase-2026" />
       </Section>
     </Frame>
   )

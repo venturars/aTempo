@@ -4,7 +4,7 @@ import type { PaginationState } from './usePagination'
 export type ListPagesProps = {
   pages: PaginationState<unknown>
   range: string
-  labels?: Partial<PaginationLabels>
+  labels: PaginationLabels
   className?: string
 }
 

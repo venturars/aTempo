@@ -40,12 +40,17 @@ RETURNING id`,
   return result.rows[0]!.id
 }
 
-/** Inserta una persona con ese rol, o sin ninguno. */
+/**
+ * Inserta una persona con ese rol, o sin ninguno. Con `key` el documento y el
+ * email llevan ese identificador y se pueden crear varias personas con el
+ * mismo rol.
+ */
 export async function insertPerson(
   database: Pool,
   role: 'organization_admin' | 'teacher' | 'student' | null,
+  key?: string,
 ): Promise<string> {
-  const suffix = role ?? 'sin-rol'
+  const suffix = key ?? role ?? 'sin-rol'
   const result = await database.query<{ id: string }>(
     `INSERT INTO person (identification_document, email, first_name, last_name, birth_date, phone)
 VALUES ($1, $2, 'Ada', 'De Prueba', '2000-01-15', NULL)
@@ -75,7 +80,7 @@ export async function enrollNewStudent(
 
 export async function countRows(
   database: Pool,
-  table: 'course' | 'person_course',
+  table: 'course' | 'person' | 'person_course' | 'person_role',
 ): Promise<number> {
   const result = await database.query<{ total: string }>(
     `SELECT count(*) AS total FROM ${table}`,

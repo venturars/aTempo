@@ -24,7 +24,14 @@ El paquete publica su código TypeScript (`src/index.ts`) sin compilar. `react` 
 3. Impórtalo:
 
 ```tsx
-import { Pagination, usePagination } from 'atempo-ui'
+import { Pagination, usePagination, type PaginationLabels } from 'atempo-ui'
+
+const labels: PaginationLabels = {
+  navigation: 'Páginas de sesiones',
+  previous: 'Página anterior',
+  next: 'Página siguiente',
+  page: (page) => `Página ${page}`
+}
 
 function SessionList({ sessions }: { sessions: Session[] }) {
   const sessionsPage = usePagination(sessions, 10)
@@ -35,6 +42,7 @@ function SessionList({ sessions }: { sessions: Session[] }) {
         page={sessionsPage.page}
         pageCount={sessionsPage.pageCount}
         onPageChange={sessionsPage.setPage}
+        labels={labels}
         size="sm"
       />
     </>
@@ -46,9 +54,12 @@ pnpm copia el paquete al instalar: tras cambiar `ui/`, vuelve a ejecutar `pnpm i
 
 ## Componentes
 
-- `Pagination`: `page` (empieza en 1), `pageCount` y `onPageChange`. Opcionales: `siblings` (vecinas de la página actual, 1 por defecto), `size` (`xs`, `sm` o `md`), `labels` (textos del `nav`, anterior, siguiente y cada página) y `className`. Con una página o ninguna no pinta nada.
+Los componentes no traen textos: `labels` es obligatoria y la app pasa los suyos, en su idioma. La guía visual (`docs/guia`) enseña el uso y las props de cada uno.
+
+- `Pagination`: `page` (empieza en 1), `pageCount`, `onPageChange` y `labels` (textos del `nav`, anterior, siguiente y cada página). Opcionales: `siblings` (vecinas de la página actual, 1 por defecto), `size` (`xs`, `sm` o `md`) y `className`. Con una página o ninguna no pinta nada.
 - `usePagination(items, pageSize)`: devuelve `page`, `pageCount`, `items` de la página, `from`, `to`, `total` y `setPage`.
-- `ListPages`: debajo de una lista, el rango («1–10 de 45 cursos») a la izquierda y `Pagination` a la derecha. Recibe `pages` (lo que devuelve `usePagination`), `range` (el texto del rango), y opcionalmente `labels` y `className`. Con una página no pinta nada.
+- `ListPages`: debajo de una lista, el rango («1–10 de 45 cursos») a la izquierda y `Pagination` a la derecha. Recibe `pages` (lo que devuelve `usePagination`), `range` (el texto del rango) y `labels`, y opcionalmente `className`. Con una página no pinta nada.
+- `PasswordInput`: un campo de contraseña con un botón de ojo que la enseña y la oculta. Recibe `labels` (`show` y `hide`) y los atributos de `input`, menos `type`. `className` va al contenedor (`input w-full` por defecto). Al enviar el formulario la contraseña vuelve a ocultarse.
 - `pageItems(page, pageCount, siblings)`: los botones de página, con `'gap'` en los huecos.
 - `Button`: `variant` (`solid`, `soft` o `ghost`), `tone` (`primary`, `success`, `warning` o `error`; sin él, el gris), `size` (`xs`, `sm`, `md` o `lg`) y `shape` (`square` o `circle`). No pone `type`: dentro de un formulario envía, como un `<button>`.
 - `buttonClassName(look)`: las clases de `Button`, para el `Link` del router. `<Button as={Link}>` pierde los tipos de las rutas.

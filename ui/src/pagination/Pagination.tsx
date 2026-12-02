@@ -9,13 +9,6 @@ export type PaginationLabels = {
   page: (page: number) => string
 }
 
-export const defaultPaginationLabels: PaginationLabels = {
-  navigation: 'Paginación',
-  previous: 'Página anterior',
-  next: 'Página siguiente',
-  page: (page) => `Página ${page}`
-}
-
 export type PaginationSize = 'xs' | 'sm' | 'md'
 
 export type PaginationProps = {
@@ -24,7 +17,7 @@ export type PaginationProps = {
   onPageChange: (page: number) => void
   siblings?: number
   size?: PaginationSize
-  labels?: Partial<PaginationLabels>
+  labels: PaginationLabels
   className?: string
 }
 
@@ -41,15 +34,14 @@ export function Pagination({
     return null
   }
   const current = clampPage(page, pageCount)
-  const text = { ...defaultPaginationLabels, ...labels }
 
   return (
-    <nav aria-label={text.navigation} className={className}>
+    <nav aria-label={labels.navigation} className={className}>
       <ButtonGroup>
         <Button
           type="button"
           size={size}
-          aria-label={text.previous}
+          aria-label={labels.previous}
           disabled={current === 1}
           onClick={() => onPageChange(current - 1)}
         >
@@ -72,7 +64,7 @@ export function Pagination({
               type="button"
               size={size}
               tone={item === current ? 'primary' : undefined}
-              aria-label={text.page(item)}
+              aria-label={labels.page(item)}
               aria-current={item === current ? 'page' : undefined}
               onClick={() => onPageChange(item)}
             >
@@ -83,7 +75,7 @@ export function Pagination({
         <Button
           type="button"
           size={size}
-          aria-label={text.next}
+          aria-label={labels.next}
           disabled={current === pageCount}
           onClick={() => onPageChange(current + 1)}
         >
