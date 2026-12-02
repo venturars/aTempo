@@ -87,8 +87,8 @@ describe('PersonRole contra PostgreSQL', () => {
     })
 
     it('rechaza mezclar student con otro rol', async () => {
-      const student = await insertPerson(database, 'student', '-a')
-      const teacher = await insertPerson(database, 'teacher', '-b')
+      const student = await insertPerson(database, 'student', 'student-a')
+      const teacher = await insertPerson(database, 'teacher', 'teacher-b')
 
       await assign(student, 'teacher').expect(409, CONFLICT)
       await assign(teacher, 'student').expect(409, CONFLICT)
@@ -131,7 +131,7 @@ describe('PersonRole contra PostgreSQL', () => {
     })
 
     it('rechaza quitar el rol de quien está en un curso', async () => {
-      const student = await insertPerson(database, 'student', '-a')
+      const student = await insertPerson(database, 'student', 'student-a')
       await enrollInCourse(student)
 
       await revoke(student, 'student').expect(409, CONFLICT)
