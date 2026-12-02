@@ -387,7 +387,7 @@ Funciones fábrica. `createCreateCourse` devuelve `createCourse`. El mismo patr�
 
 ## Verificación de fronteras
 
-La herramienta es dependency-cruiser, una por paquete, con la versión fijada y sin `^`, como el resto de `devDependencies`. Hoy la tiene `api-postgresql/`.
+La herramienta es dependency-cruiser, una por paquete, con la versión fijada y sin `^`, como el resto de `devDependencies`. Hoy la tiene `api-postgresql/`. [REVIEW_CHECKLIST.md](REVIEW_CHECKLIST.md) es la lista para revisar un proyecto contra estas reglas.
 
 ### `sdk/`
 
