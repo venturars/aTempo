@@ -15,6 +15,7 @@ import {
   type AdminMessage
 } from './adminText'
 import { FormError } from './adminUi'
+import { Button } from 'atempo-ui'
 
 export function SessionForm({
   courseId,
@@ -234,16 +235,16 @@ export function SessionForm({
       <FormError message={error} />
       {notice.length > 0 ? <p role="status">{messages(notice)}</p> : null}
       <div className="flex flex-wrap gap-3">
-        <button className="btn btn-primary" type="submit">
+        <Button tone="primary" type="submit">
           {session
             ? t('common.saveChanges')
             : weekly
               ? t('sessionForm.saveAll')
               : t('sessionForm.saveOne')}
-        </button>
-        <button className="btn btn-ghost" type="button" onClick={onCancel}>
+        </Button>
+        <Button variant="ghost" type="button" onClick={onCancel}>
           {t('common.cancel')}
-        </button>
+        </Button>
       </div>
     </form>
   )

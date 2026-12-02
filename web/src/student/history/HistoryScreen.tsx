@@ -1,11 +1,11 @@
 import { Link } from '@tanstack/react-router'
-import { usePagination } from 'atempo-ui'
+import { Alert, Badge, buttonClassName, Spinner, usePagination } from 'atempo-ui'
 import { formatNumber, formatTime } from '../../lang/format'
 import type { TextKey } from '../../lang/messages'
 import { text, useText } from '../../lang/useText'
 import { PagedListFooter } from '../../shared/PagedListFooter'
 import { pageSize } from '../../shared/pageSize'
-import { statusBadgeClass, statusLabelKey } from '../attendanceStatus'
+import { statusBadgeProps, statusLabelKey } from '../attendanceStatus'
 import { StudentLayout } from '../StudentLayout'
 import { useCurrentStudent } from '../studentAccounts'
 import { dateFromKey, formatShortDate, weekdayName } from '../studentDate'
@@ -34,15 +34,15 @@ export function HistoryScreen({ fixture }: { fixture?: HistoryFixture }): React.
       <h1 className="text-2xl font-semibold tracking-tight">{t('history.title')}</h1>
       {fixture === 'carga' ? (
         <p className="panel-card rounded-box flex items-center gap-3 p-5" role="status">
-          <span className="loading loading-spinner motion-reduce:animate-none" aria-hidden="true" />
+          <Spinner className="motion-reduce:animate-none" />
           {t('history.loading')}
         </p>
       ) : fixture === 'error' ? (
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="alert alert-soft alert-error min-w-0 flex-1" role="alert">
+          <Alert as="p" variant="soft" tone="error" className="min-w-0 flex-1" role="alert">
             {t('history.loadError')}
-          </p>
-          <Link className="btn btn-ghost" to="/student/history" search={{}}>
+          </Alert>
+          <Link className={buttonClassName({ variant: 'ghost' })} to="/student/history" search={{}}>
             {t('history.retry')}
           </Link>
         </div>
@@ -205,7 +205,7 @@ function HistoryRow({ entry }: { entry: ClassEntry }): React.JSX.Element {
         )}
       </td>
       <td>
-        <span className={statusBadgeClass(entry.status)}>{t(statusLabelKey[entry.status])}</span>
+        <Badge {...statusBadgeProps(entry.status)}>{t(statusLabelKey[entry.status])}</Badge>
       </td>
     </tr>
   )
@@ -227,9 +227,9 @@ function NoticeRow({ notice }: { notice: StudentNotice }): React.JSX.Element {
     <tr>
       <DateCell date={notice.date} />
       <td>
-        <span className="badge badge-sm badge-soft badge-neutral">
+        <Badge size="sm" variant="soft" tone="neutral">
           {t(noticeLabelKey[notice.kind])}
-        </span>
+        </Badge>
       </td>
       <td className="truncate text-base-content/70" title={noticeDetail(notice)}>
         {noticeDetail(notice)}

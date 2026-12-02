@@ -5,6 +5,7 @@ import { SessionForm } from './SessionForm'
 import { DeleteConfirmation } from './DeleteConfirmation'
 import { useAdminDate, useAdminText } from './adminText'
 import { PageHeading, PersonState } from './adminUi'
+import { Button, textLinkClassName } from 'atempo-ui'
 
 export function SessionDetails({
   sessionId,
@@ -36,7 +37,10 @@ export function SessionDetails({
     return (
       <>
         <PageHeading title={t('session.unavailable')} description={t('session.unavailableText')} />
-        <Link className="link w-fit" to={readOnly ? '/admin/my-classes' : '/admin/courses'}>
+        <Link
+          className={`${textLinkClassName()} w-fit`}
+          to={readOnly ? '/admin/my-classes' : '/admin/courses'}
+        >
           {t('common.backToCourses')}
         </Link>
       </>
@@ -53,7 +57,7 @@ export function SessionDetails({
     <>
       {readOnly ? (
         <Link
-          className="link w-fit text-sm"
+          className={`${textLinkClassName()} w-fit text-sm`}
           to="/admin/my-classes/$courseId"
           params={{ courseId: course.id }}
         >
@@ -61,7 +65,7 @@ export function SessionDetails({
         </Link>
       ) : (
         <Link
-          className="link w-fit text-sm"
+          className={`${textLinkClassName()} w-fit text-sm`}
           to="/admin/courses/$courseId"
           params={{ courseId: course.id }}
         >
@@ -74,16 +78,17 @@ export function SessionDetails({
       >
         {!readOnly && !editing ? (
           <div className="flex flex-wrap gap-2">
-            <button className="btn" type="button" onClick={() => setEditing(true)}>
+            <Button type="button" onClick={() => setEditing(true)}>
               {t('session.edit')}
-            </button>
-            <button
-              className="btn btn-ghost text-error"
+            </Button>
+            <Button
+              variant="ghost"
+              className="text-error"
               type="button"
               onClick={() => setDeleting(true)}
             >
               {t('session.delete')}
-            </button>
+            </Button>
           </div>
         ) : null}
       </PageHeading>

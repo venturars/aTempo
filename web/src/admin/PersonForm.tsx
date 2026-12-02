@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useAdminStore, type Person } from './adminStore'
 import { useAdminText, type AdminError } from './adminText'
 import { FormError } from './adminUi'
+import { Button } from 'atempo-ui'
 
 type PersonFields = {
   firstName: string
@@ -155,16 +156,16 @@ export function PersonForm({
       )}
       <FormError message={error} />
       <div className="flex flex-wrap gap-3">
-        <button className="btn btn-primary" type="submit" disabled={isSaving}>
+        <Button tone="primary" type="submit" disabled={isSaving}>
           {isSaving
             ? t('common.saving')
             : person
               ? t('common.saveChanges')
               : t('personForm.prepareInvitation')}
-        </button>
-        <button className="btn btn-ghost" type="button" onClick={onCancel}>
+        </Button>
+        <Button variant="ghost" type="button" onClick={onCancel}>
           {t('common.cancel')}
-        </button>
+        </Button>
       </div>
     </form>
   )

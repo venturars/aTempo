@@ -8,6 +8,7 @@ import { Tempito } from '../mascot/Tempito'
 import { useCurrentStudent } from '../studentAccounts'
 import { dateKey } from '../studentDate'
 import { fireSideCannons } from './celebrate'
+import { buttonClassName } from 'atempo-ui'
 
 // Primero se comprueba la sesión: sin ella, se va al login sin lanzar el confeti.
 export function RegisteredScreen(): React.JSX.Element {
@@ -43,7 +44,10 @@ function RegisteredView(): React.JSX.Element {
         {t('registered.arrivedAt')}{' '}
         <span className="font-medium tabular-nums text-base-content">{formatTime(arrival)}</span>
       </p>
-      <Link className="btn btn-primary btn-lg mt-5 w-full max-w-xs" to="/student/dashboard">
+      <Link
+        className={`${buttonClassName({ tone: 'primary', size: 'lg' })} mt-5 w-full max-w-xs`}
+        to="/student/dashboard"
+      >
         {t('registered.backHome')}
       </Link>
     </main>

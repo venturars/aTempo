@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
-import { PasswordInput } from 'atempo-ui'
+import { Alert, Button, PasswordInput } from 'atempo-ui'
 import { hasPendingCheckIn, takePendingCheckIn } from '../student/checkIn/pendingCheckIn'
 import { LanguagePicker } from '../lang/LanguagePicker'
 import { useText } from '../lang/useText'
@@ -66,9 +66,9 @@ export function LoginScreen(): React.JSX.Element {
           </div>
         </div>
         {invitation !== undefined ? (
-          <div className="alert alert-soft alert-info" role="status">
+          <Alert variant="soft" tone="info" role="status">
             <span>{t('login.invitationUnavailable')}</span>
-          </div>
+          </Alert>
         ) : null}
         <form className="flex flex-col gap-5" noValidate onSubmit={(event) => void onSubmit(event)}>
           <div className="field">
@@ -99,13 +99,13 @@ export function LoginScreen(): React.JSX.Element {
             />
             {passwordError !== '' ? <p className="text-sm text-error">{t(passwordError)}</p> : null}
           </div>
-          <button className="btn btn-primary" type="submit" disabled={isSubmitting}>
+          <Button tone="primary" type="submit" disabled={isSubmitting}>
             {isSubmitting ? t('login.submitting') : t('login.submit')}
-          </button>
+          </Button>
           {loginError !== '' ? (
-            <div className="alert alert-soft alert-error" role="alert">
+            <Alert variant="soft" tone="error" role="alert">
               <span>{t(loginError)}</span>
-            </div>
+            </Alert>
           ) : null}
         </form>
         <p className="text-center text-sm text-base-content/60">

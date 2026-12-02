@@ -7,6 +7,7 @@ import { useFlashStore } from '../flashStore'
 import { flowTopWithoutHeader } from '../flowLayout'
 import { checkInWithCode, type CheckInProblem } from './checkInApi'
 import { rememberCheckIn } from './pendingCheckIn'
+import { buttonClassName } from 'atempo-ui'
 
 // Aquí llega el alumno al escanear el QR de clase con la cámara del móvil:
 // /student/check-in?code=ATEMPO-CLASE-1109-123456
@@ -70,7 +71,7 @@ export function CheckInScreen({ code }: { code: string }): React.JSX.Element | n
       <h1 className="text-2xl font-semibold tracking-tight">{t(problemText[problem].title)}</h1>
       <p className="max-w-xs text-base text-base-content/60">{t(problemText[problem].body)}</p>
       <Link
-        className="btn btn-primary btn-lg mt-5 w-full max-w-xs"
+        className={`${buttonClassName({ tone: 'primary', size: 'lg' })} mt-5 w-full max-w-xs`}
         to="/student/scan"
         search={{ escribir: true }}
         replace

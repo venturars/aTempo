@@ -9,6 +9,7 @@ import { ThemeToggle } from '../shared/ThemeToggle'
 import { AdminEntry } from './AdminEntry'
 import { adminText, AdminLocaleProvider, useAdminText, type AdminTextKey } from './adminText'
 import { useAdminStore } from './adminStore'
+import { Alert, Button, Spinner } from 'atempo-ui'
 
 const pageWidth = 'mx-auto w-full max-w-5xl px-4 sm:px-6'
 
@@ -86,7 +87,7 @@ export function AdminLayout(): React.JSX.Element {
   ) {
     return (
       <main className="flex min-h-screen items-center justify-center" role="status">
-        <span className="loading loading-spinner loading-lg" aria-label={t('layout.opening')} />
+        <Spinner size="lg" label={t('layout.opening')} />
       </main>
     )
   }
@@ -126,20 +127,21 @@ export function AdminLayout(): React.JSX.Element {
                 label={t('layout.darkTheme')}
                 onToggle={onTheme}
               />
-              <button
-                className="btn btn-ghost btn-sm"
+              <Button
+                variant="ghost"
+                size="sm"
                 type="button"
                 disabled={isLoggingOut}
                 onClick={() => void onExit()}
               >
                 {isLoggingOut ? t('layout.loggingOut') : t('layout.logOut')}
-              </button>
+              </Button>
             </div>
           </div>
           {logoutError !== '' ? (
-            <p className={`${pageWidth} alert alert-soft alert-error`} role="alert">
+            <Alert as="p" variant="soft" tone="error" className={pageWidth} role="alert">
               {text(logoutError)}
-            </p>
+            </Alert>
           ) : null}
           <nav
             className={`${pageWidth} flex h-12 items-stretch gap-1 sm:gap-4`}
@@ -192,19 +194,19 @@ function AdminNotice({
         <p className="text-lg font-semibold">aTempo</p>
         <p role="status">{t(message)}</p>
         {logoutError !== '' ? (
-          <p className="alert alert-soft alert-error" role="alert">
+          <Alert as="p" variant="soft" tone="error" role="alert">
             {text(logoutError)}
-          </p>
+          </Alert>
         ) : null}
         <div className="flex flex-wrap gap-3">
           {onRetry ? (
-            <button className="btn btn-primary" type="button" onClick={onRetry}>
+            <Button tone="primary" type="button" onClick={onRetry}>
               {t('layout.retry')}
-            </button>
+            </Button>
           ) : null}
-          <button className="btn btn-ghost" type="button" disabled={isLoggingOut} onClick={onExit}>
+          <Button variant="ghost" type="button" disabled={isLoggingOut} onClick={onExit}>
             {isLoggingOut ? t('layout.loggingOut') : t('layout.logOut')}
-          </button>
+          </Button>
         </div>
       </section>
     </main>

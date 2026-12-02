@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
-import { usePagination } from 'atempo-ui'
+import { Button, textLinkClassName, usePagination } from 'atempo-ui'
 import { pageSize } from '../shared/pageSize'
 import { useAdminStore, type Course, type Person } from './adminStore'
 import { useAdminText } from './adminText'
@@ -23,13 +23,13 @@ export function CoursesScreen({ mine = false }: { mine?: boolean }): React.JSX.E
         description={mine ? t('courses.myDescription') : t('courses.description')}
       >
         {!mine && !creating ? (
-          <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>
+          <Button tone="primary" type="button" onClick={() => setCreating(true)}>
             {t('courses.create')}
-          </button>
+          </Button>
         ) : null}
       </PageHeading>
       {mine ? (
-        <Link className="link w-fit text-sm" to="/admin">
+        <Link className={`${textLinkClassName()} w-fit text-sm`} to="/admin">
           {t('courses.backToAdmin')}
         </Link>
       ) : null}
@@ -94,7 +94,7 @@ export function CoursesTable({
 function CourseLink({ course, mine }: { course: Course; mine: boolean }): React.JSX.Element {
   return mine ? (
     <Link
-      className="link link-hover"
+      className={textLinkClassName({ hover: true })}
       to="/admin/my-classes/$courseId"
       params={{ courseId: course.id }}
     >
@@ -102,7 +102,7 @@ function CourseLink({ course, mine }: { course: Course; mine: boolean }): React.
     </Link>
   ) : (
     <Link
-      className="link link-hover"
+      className={textLinkClassName({ hover: true })}
       to="/admin/courses/$courseId"
       params={{ courseId: course.id }}
     >

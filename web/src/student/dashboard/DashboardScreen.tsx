@@ -8,6 +8,7 @@ import { readNoticesFor } from '../notice/studentNotices'
 import { useCurrentStudent } from '../studentAccounts'
 import { greetingKeyForHour } from '../studentDate'
 import { canRegister, homeStateFor, moodFor, subtitleFor } from './homeState'
+import { buttonClassName } from 'atempo-ui'
 
 const previewDays = ['dom', 'lun', 'mar', 'mie', 'jue', 'vie', 'sab']
 
@@ -77,7 +78,7 @@ export function DashboardScreen(): React.JSX.Element {
         {canRegister(state) ? (
           <Link
             id="registrar-asistencia"
-            className="btn btn-primary btn-lg w-full max-w-xs"
+            className={`${buttonClassName({ tone: 'primary', size: 'lg' })} w-full max-w-xs`}
             to="/student/scan"
           >
             {t('dashboard.register')}

@@ -11,6 +11,7 @@ import { dateKey, minutesOfDay } from '../studentDate'
 import { DayField } from './DayField'
 import { TimeField } from './TimeField'
 import { saveNotice, type NoticeKind } from './studentNotices'
+import { Button } from 'atempo-ui'
 
 const kinds: { id: NoticeKind; labelKey: TextKey; icon: React.JSX.Element }[] = [
   {
@@ -116,16 +117,15 @@ export function NoticeScreen(): React.JSX.Element {
         <form className="flex flex-col gap-6" noValidate onSubmit={onSubmit}>
           <div className="segment" role="group" aria-label={t('notice.kindGroup')}>
             {kinds.map((option) => (
-              <button
+              <Button
                 key={option.id}
-                className="btn"
                 type="button"
                 aria-pressed={kind === option.id}
                 onClick={() => chooseKind(option.id)}
               >
                 {option.icon}
                 {t(option.labelKey)}
-              </button>
+              </Button>
             ))}
           </div>
           <div className="field">
@@ -148,9 +148,9 @@ export function NoticeScreen(): React.JSX.Element {
             />
           </div>
           <DocumentField name={documentName} onChange={setDocumentName} />
-          <button className="btn btn-primary mt-2 w-full" type="submit">
+          <Button tone="primary" className="mt-2 w-full" type="submit">
             {t('notice.send')}
-          </button>
+          </Button>
         </form>
       </div>
     </StudentLayout>
@@ -228,9 +228,9 @@ function DocumentField({
           <span className="field-button-value">{name === '' ? t('notice.addDocument') : name}</span>
         </button>
         {name !== '' ? (
-          <button className="btn btn-ghost shrink-0" type="button" onClick={remove}>
+          <Button variant="ghost" className="shrink-0" type="button" onClick={remove}>
             {t('notice.removeDocument')}
-          </button>
+          </Button>
         ) : null}
       </div>
       <input

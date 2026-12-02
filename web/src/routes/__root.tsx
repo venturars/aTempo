@@ -5,6 +5,7 @@ import { useText } from '../lang/useText'
 import { LoginScreen } from '../login/LoginScreen'
 import { useSessionStore } from '../session/sessionStore'
 import { hasPendingCheckIn } from '../student/checkIn/pendingCheckIn'
+import { Spinner } from 'atempo-ui'
 
 export const Route = createRootRoute({
   component: RootLayout,
@@ -46,10 +47,7 @@ function RootLayout(): React.JSX.Element {
   if (!isReady) {
     return (
       <main className="flex min-h-screen items-center justify-center" role="status">
-        <span
-          className="loading loading-spinner loading-lg"
-          aria-label={t('app.checkingSession')}
-        />
+        <Spinner size="lg" label={t('app.checkingSession')} />
       </main>
     )
   }
