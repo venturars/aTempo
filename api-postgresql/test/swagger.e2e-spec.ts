@@ -104,4 +104,26 @@ describe('Swagger (e2e)', () => {
     expect(route).toHaveProperty('delete')
     expect(route.delete.tags).toContain('person-role')
   })
+
+  it('GET /docs-json documents POST, PATCH and DELETE of /person with their codes', async () => {
+    const response = await request(app.getHttpServer())
+      .get('/docs-json')
+      .expect(200)
+
+    const collection = response.body.paths['/person']
+    const item = response.body.paths['/person/{id}']
+
+    expect(collection.post.tags).toContain('person')
+    expect(Object.keys(collection.post.responses)).toEqual(
+      expect.arrayContaining(['201', '400', '409', '503']),
+    )
+    expect(item.patch.tags).toContain('person')
+    expect(Object.keys(item.patch.responses)).toEqual(
+      expect.arrayContaining(['200', '400', '404', '409', '503']),
+    )
+    expect(item.delete.tags).toContain('person')
+    expect(Object.keys(item.delete.responses)).toEqual(
+      expect.arrayContaining(['204', '400', '404', '409', '503']),
+    )
+  })
 })
