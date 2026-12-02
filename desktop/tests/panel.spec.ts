@@ -1,4 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { useLanguageStore } from '../src/renderer/src/lang/languageStore'
+import { pageSize } from '../src/renderer/src/navigation/pageSize'
 import { sessionTitle, sessionsListDemo } from '../src/renderer/src/panel/roster'
 import { launchHiddenElectron } from './helpers/electron'
 
@@ -29,6 +31,12 @@ type BodyStyle = {
 }
 
 test.describe.configure({ timeout: 60_000 })
+
+// Filas de la tabla de sesiones. El calendario del filtro de fechas también es una tabla,
+// oculta en la página, pero con role="grid": getByRole('table') no lo encuentra.
+function sessionRows(window: Page): Locator {
+  return window.getByRole('table').locator('tbody tr')
+}
 
 async function withPanel(
   run: (window: Page) => Promise<void>,
@@ -172,7 +180,7 @@ test('lists sample sessions in Sesiones with pagination', async () => {
   await withPanel(async (window) => {
     await window.getByRole('button', { name: 'Sesiones' }).click()
     await expect(window.getByRole('heading', { level: 1, name: 'Sesiones' })).toBeVisible()
-    await expect(window.locator('tbody tr')).toHaveCount(10)
+    await expect(sessionRows(window)).toHaveCount(pageSize)
     await expect(window.getByRole('navigation', { name: 'Páginas de sesiones' })).toHaveCount(1)
     await expect(
       window.getByText(new RegExp(`de ${sessionsListDemo.length} sesiones`))
@@ -184,7 +192,7 @@ test('filters sessions by course in Sesiones', async () => {
   await withPanel(async (window) => {
     await window.getByRole('button', { name: 'Sesiones' }).click()
     await window.getByLabel('Clase', { exact: true }).selectOption({ label: 'Product Design' })
-    const rows = window.locator('tbody tr')
+    const rows = sessionRows(window)
     await expect(rows).not.toHaveCount(0)
     await expect(rows).toHaveCount(
       sessionsListDemo.filter((session) => session.courseName === 'Product Design').length
@@ -197,13 +205,15 @@ test('shows the course name in each session row', async () => {
     await window.getByRole('button', { name: 'Sesiones' }).click()
     await expect(window.getByRole('columnheader', { name: 'Clase' })).toBeVisible()
     await expect(
-      window.locator('tbody tr').first().getByRole('cell', { name: 'AI Engineering' })
+      sessionRows(window).first().getByRole('cell', { name: 'AI Engineering' })
     ).toBeVisible()
   })
 })
 
 test('opens a Product Design session detail from Sesiones', async () => {
   const designSessionId = '2026-10-28'
+  // El título se formatea con el idioma de la app, que en las pruebas arranca en español.
+  useLanguageStore.setState({ choice: 'es', lang: 'es', region: 'es-ES' })
   const title = sessionTitle(designSessionId)
 
   await withPanel(async (window) => {
@@ -264,7 +274,7 @@ test('groups the Sesiones counts under Alumnos and lines up the dates', async ()
     await expect(window.getByRole('heading', { level: 1, name: 'Sesiones' })).toBeVisible()
 
     const group = window.getByRole('columnheader', { name: 'Alumnos', exact: true })
-    await expect(group).toHaveAttribute('colspan', '5')
+    await expect(group).toHaveAttribute('colspan', '6')
     await expect(group).toHaveAttribute('scope', 'colgroup')
     const groupBox = await group.boundingBox()
     for (const name of ['Fecha', 'Asistencia', 'Presentes', 'Tarde', 'Ausentes']) {
@@ -278,8 +288,8 @@ test('groups the Sesiones counts under Alumnos and lines up the dates', async ()
       }
     }
 
-    const days = window.locator('tbody tr td:first-child button > span:nth-child(2)')
-    await expect(days).toHaveCount(7)
+    const days = sessionRows(window).locator('td:first-child button > span:nth-child(2)')
+    await expect(days).toHaveCount(pageSize)
     const starts = await days.evaluateAll((spans) =>
       spans.map((span) => Math.round(span.getBoundingClientRect().left))
     )
