@@ -1,3 +1,4 @@
+import { Button } from 'atempo-ui'
 import { useMemo } from 'react'
 import { useText } from '../lang/useText'
 import { DateFilter } from './DateFilter'
@@ -76,13 +77,15 @@ export function SessionsFilters({
         </div>
       </div>
       {sessionFiltersActive(filters) ? (
-        <button
+        <Button
           type="button"
-          className="btn btn-ghost btn-sm w-fit"
+          variant="ghost"
+          size="sm"
+          className="w-fit"
           onClick={() => onChange(noSessionFilters)}
         >
           {t('panel.sessions.filters.clear')}
-        </button>
+        </Button>
       ) : null}
     </div>
   )
