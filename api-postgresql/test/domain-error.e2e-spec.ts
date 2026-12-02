@@ -72,6 +72,41 @@ describe('Errores de curso (e2e)', () => {
     )
   })
 
+  function unmappedFailure(causeMessage: string): PersistenceError {
+    return new PersistenceError('detalle', {
+      id: 'postgres.unmapped',
+      cause: new Error(causeMessage),
+    })
+  }
+
+  it('una conexión cerrada sin aviso se reconoce en el registro', async () => {
+    await initAppThatFailsWith(
+      unmappedFailure('Connection terminated unexpectedly'),
+    )
+
+    await request(app.getHttpServer())
+      .get('/course')
+      .expect(503, { message: 'Service Unavailable', statusCode: 503 })
+    expect(logged).toHaveBeenCalledWith(
+      'postgres.unmapped, causa: Error cierre inesperado',
+      expect.any(String),
+    )
+  })
+
+  it.each([
+    'postgres://atempo:secreto@db:5432/atempo',
+    'Connection terminated unexpectedly: secreto',
+  ])('otro error sin código registra solo su tipo', async (message) => {
+    await initAppThatFailsWith(unmappedFailure(message))
+
+    await request(app.getHttpServer()).get('/course').expect(503)
+    expect(logged).toHaveBeenCalledWith(
+      'postgres.unmapped, causa: Error',
+      expect.any(String),
+    )
+    expect(JSON.stringify(logged.mock.calls)).not.toContain('secreto')
+  })
+
   it('un fallo inesperado responde 503 y no registra su mensaje', async () => {
     await initAppThatFailsWith(new TypeError('alumno@atempo.test'))
 

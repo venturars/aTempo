@@ -251,11 +251,19 @@
     },
     "sessions": {
       "date": "Fecha",
+      "course": "Clase",
       "attendance": "Asistencia",
       "students": "Alumnos",
       "cancelled": "Cancelada",
       "range": "{from}–{to} de {total} sesiones",
-      "pages": "Páginas de sesiones"
+      "pages": "Páginas de sesiones",
+      "filters": {
+        "course": "Clase",
+        "allCourses": "Todas las clases",
+        "dates": "Fechas",
+        "clear": "Quitar filtros",
+        "noMatch": "No hay sesiones con estos filtros."
+      }
     },
     "student": {
       "attendance": "Asistencia",

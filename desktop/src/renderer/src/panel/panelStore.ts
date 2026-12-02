@@ -16,7 +16,7 @@ import { text } from '../lang/useText'
 import { teacherDemoAccount } from '../login/teacherDemoAccount'
 import { useSessionStore } from '../session/sessionStore'
 import { correctedStatusOf, isEditablePhase, markOf, phaseOf } from './apiValues'
-import { classSessions, type Attendance, type Phase, type SessionMarkBook } from './roster'
+import { sessionsListDemo, type Attendance, type Phase, type SessionMarkBook } from './roster'
 
 export type PanelTab = 0 | 1 | 2 | 3
 export type TodayLoad = 'loading' | 'ready' | 'empty' | 'denied' | 'failed' | 'signedOut'
@@ -546,7 +546,7 @@ export const usePanelStore = create<PanelState>((set, get) => {
     },
     correctSessionMark: (sessionId, name, mark, reason, by) => {
       const state = get()
-      const row = classSessions
+      const row = sessionsListDemo
         .find((session) => session.id === sessionId && !session.cancel)
         ?.rows?.find((item) => item.name === name)
       const from = state.sessionMarks[sessionId]?.[name] ?? row?.mark

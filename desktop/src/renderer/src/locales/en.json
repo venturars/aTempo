@@ -251,11 +251,19 @@
     },
     "sessions": {
       "date": "Date",
+      "course": "Class",
       "attendance": "Attendance",
       "students": "Students",
       "cancelled": "Cancelled",
       "range": "{from}–{to} of {total} sessions",
-      "pages": "Session pages"
+      "pages": "Session pages",
+      "filters": {
+        "course": "Class",
+        "allCourses": "All classes",
+        "dates": "Dates",
+        "clear": "Clear filters",
+        "noMatch": "No sessions match these filters."
+      }
     },
     "student": {
       "attendance": "Attendance",
