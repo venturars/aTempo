@@ -24,7 +24,14 @@ El paquete publica su código TypeScript (`src/index.ts`) sin compilar. `react` 
 3. Impórtalo:
 
 ```tsx
-import { Pagination, usePagination } from 'atempo-ui'
+import { Pagination, usePagination, type PaginationLabels } from 'atempo-ui'
+
+const labels: PaginationLabels = {
+  navigation: 'Páginas de sesiones',
+  previous: 'Página anterior',
+  next: 'Página siguiente',
+  page: (page) => `Página ${page}`
+}
 
 function SessionList({ sessions }: { sessions: Session[] }) {
   const sessionsPage = usePagination(sessions, 10)
@@ -35,6 +42,7 @@ function SessionList({ sessions }: { sessions: Session[] }) {
         page={sessionsPage.page}
         pageCount={sessionsPage.pageCount}
         onPageChange={sessionsPage.setPage}
+        labels={labels}
         size="sm"
       />
     </>
