@@ -19,11 +19,16 @@ export function ButtonGroup({ className, ...props }: ButtonGroupProps): React.JS
 export type ButtonGroupItemProps<T extends ElementType = 'div'> = AsProps<T, object>
 
 // Una pieza del grupo que no es un Button, como el campo del contador de minutos.
+// Lo que lleva dentro ya no es parte del grupo: un Button de dentro no se marca.
 export function ButtonGroupItem<T extends ElementType = 'div'>({
   as,
   className,
   ...props
 }: ButtonGroupItemProps<T>): React.JSX.Element {
   const Root: ElementType = as ?? 'div'
-  return <Root {...props} className={classNames('join-item', className)} />
+  return (
+    <ButtonGroupContext.Provider value={false}>
+      <Root {...props} className={classNames('join-item', className)} />
+    </ButtonGroupContext.Provider>
+  )
 }
