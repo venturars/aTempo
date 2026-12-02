@@ -1,0 +1,320 @@
+import fs from 'node:fs'
+import ts from 'typescript'
+
+export function readComponentStory(file, source) {
+  if (!/\bcomponent\s*:/.test(source)) return null
+  const story = parseFile(file, source)
+  const metaObject = findMeta(story)
+  if (!metaObject || !hasField(metaObject, 'component')) return null
+  const meta = fieldsOf(metaObject)
+  const component = meta.get('component')
+  if (!ts.isIdentifier(component)) fail('component tiene que ser el nombre del componente')
+  const componentName = atempoUiName(story, component.text)
+  if (!componentName) return null
+
+  const title = meta.get('title')
+  if (!title || !ts.isStringLiteral(title)) fail('La historia no tiene título')
+
+  const sharedArgs = readArgs(meta.get('args'), 'meta') ?? []
+  const examples = findStories(story, storyFilter(meta)).map((entry) => {
+    const name = entry.fields.get('name')
+    if (!name || !ts.isStringLiteral(name)) fail(`La historia ${entry.exportName} no tiene name`)
+    const ownArgs = readArgs(entry.fields.get('args'), entry.exportName)
+    if (!ownArgs) fail(`La historia ${entry.exportName} no tiene args`)
+    return { name: name.text, jsx: printJsx(componentName, mergeArgs(ownArgs, sharedArgs)) }
+  })
+  if (examples.length === 0) fail('La historia de componente no exporta ninguna historia')
+
+  return { title: title.text, component: componentName, description: readDescription(meta), examples }
+}
+
+function readDescription(meta) {
+  let node = meta.get('parameters')
+  for (const field of ['docs', 'description', 'component']) {
+    if (!node) return null
+    const object = unwrap(node)
+    if (!ts.isObjectLiteralExpression(object)) fail(`parameters tiene que ser un objeto para leer ${field}`)
+    node = fieldsOf(object).get(field)
+  }
+  if (!node) return null
+  const text = unwrap(node)
+  if (!ts.isStringLiteral(text) && !ts.isNoSubstitutionTemplateLiteral(text)) {
+    fail('parameters.docs.description.component tiene que ser un texto')
+  }
+  return text.text
+}
+
+export function readUiSource(uiFiles) {
+  const files = uiFiles.map((file) => parseFile(file, fs.readFileSync(file, 'utf8')))
+  return { files, aliases: typeAliases(files) }
+}
+
+export function readComponentProps({ files, aliases }, componentName) {
+  const propsName = `${componentName}Props`
+  const propsType = aliasNamed(aliases, propsName)
+  if (!propsType) fail(`ui/src no define el tipo ${propsName}`)
+
+  const ownMembers = []
+  const otherParts = []
+  for (const part of typeParts(propsType.type)) {
+    if (ts.isTypeLiteralNode(part)) ownMembers.push(...propertiesOf(part, propsName))
+    else otherParts.push(part.getText())
+  }
+
+  const defaults = readDefaults(files, componentName)
+  const props = ownMembers.map((member) => ({
+    name: propertyName(member.name),
+    type: typeText(member.type, aliases),
+    required: !member.questionToken,
+    fallback: defaults.get(propertyName(member.name)) ?? null
+  }))
+
+  const shapes = []
+  for (const member of ownMembers) {
+    const shape = objectShape(member.type, aliases)
+    if (shape && !shapes.some((item) => item.name === shape.name)) shapes.push(shape)
+  }
+
+  const ownNames = new Set(props.map((prop) => prop.name))
+  const otherDefaults = [...defaults]
+    .filter(([name]) => !ownNames.has(name))
+    .map(([name, fallback]) => ({ name, fallback }))
+
+  return { props, otherParts, otherDefaults, shapes }
+}
+
+function parseFile(file, source) {
+  return ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+}
+
+function findMeta(story) {
+  for (const statement of story.statements) {
+    if (!ts.isVariableStatement(statement)) continue
+    for (const declaration of statement.declarationList.declarations) {
+      if (declaration.name.getText() !== 'meta' || !declaration.initializer) continue
+      const object = unwrap(declaration.initializer)
+      if (ts.isObjectLiteralExpression(object)) return object
+    }
+  }
+  return null
+}
+
+function hasField(object, name) {
+  return object.properties.some(
+    (property) =>
+      (ts.isPropertyAssignment(property) || ts.isShorthandPropertyAssignment(property)) &&
+      propertyName(property.name) === name
+  )
+}
+
+function atempoUiName(story, localName) {
+  for (const statement of story.statements) {
+    if (!ts.isImportDeclaration(statement)) continue
+    if (!ts.isStringLiteral(statement.moduleSpecifier) || statement.moduleSpecifier.text !== 'atempo-ui') continue
+    const bindings = statement.importClause?.namedBindings
+    if (!bindings || !ts.isNamedImports(bindings)) continue
+    const element = bindings.elements.find((item) => item.name.text === localName)
+    if (element) return (element.propertyName ?? element.name).text
+  }
+  return null
+}
+
+function storyFilter(meta) {
+  const include = readStoryNames(meta.get('includeStories'), 'includeStories')
+  const exclude = readStoryNames(meta.get('excludeStories'), 'excludeStories')
+  return (exportName) => (!include || include(exportName)) && !(exclude && exclude(exportName))
+}
+
+function readStoryNames(node, field) {
+  if (!node) return null
+  const value = unwrap(node)
+  if (ts.isArrayLiteralExpression(value)) {
+    const names = value.elements.map((element) => {
+      if (!ts.isStringLiteral(element)) fail(`${field} solo puede tener textos o ser una expresión regular`)
+      return element.text
+    })
+    return (exportName) => names.includes(exportName)
+  }
+  if (ts.isRegularExpressionLiteral(value)) {
+    const text = value.text
+    const end = text.lastIndexOf('/')
+    const pattern = new RegExp(text.slice(1, end), text.slice(end + 1).replace(/[gy]/g, ''))
+    return (exportName) => pattern.test(exportName)
+  }
+  fail(`${field} solo puede tener textos o ser una expresión regular`)
+}
+
+function findStories(story, isStory) {
+  const stories = []
+  for (const statement of story.statements) {
+    if (!ts.isVariableStatement(statement)) continue
+    const exported = statement.modifiers?.some((item) => item.kind === ts.SyntaxKind.ExportKeyword)
+    if (!exported) continue
+    for (const declaration of statement.declarationList.declarations) {
+      if (!isStory(declaration.name.getText())) continue
+      const object = declaration.initializer && unwrap(declaration.initializer)
+      if (!object || !ts.isObjectLiteralExpression(object)) continue
+      stories.push({ exportName: declaration.name.getText(), fields: fieldsOf(object) })
+    }
+  }
+  return stories
+}
+
+function unwrap(node) {
+  let current = node
+  while (
+    ts.isSatisfiesExpression(current) ||
+    ts.isAsExpression(current) ||
+    ts.isParenthesizedExpression(current)
+  ) {
+    current = current.expression
+  }
+  return current
+}
+
+function fieldsOf(object) {
+  const fields = new Map()
+  for (const property of object.properties) {
+    if (ts.isSpreadAssignment(property)) fail('Las historias no pueden usar ... (spread): escribe cada prop')
+    if (ts.isPropertyAssignment(property)) fields.set(propertyName(property.name), property.initializer)
+    if (ts.isShorthandPropertyAssignment(property)) fields.set(property.name.text, property.name)
+  }
+  return fields
+}
+
+function readArgs(node, owner) {
+  if (!node) return null
+  const object = unwrap(node)
+  if (!ts.isObjectLiteralExpression(object)) fail(`Los args de ${owner} no son un objeto`)
+  return [...fieldsOf(object)].map(([name, value]) => ({ name, value }))
+}
+
+function mergeArgs(ownArgs, sharedArgs) {
+  const ownNames = new Set(ownArgs.map((arg) => arg.name))
+  return [...ownArgs, ...sharedArgs.filter((arg) => !ownNames.has(arg.name))]
+}
+
+function printJsx(component, args) {
+  const props = args.map((arg) => printProp(arg.name, unwrap(arg.value)))
+  const oneLine = `<${component}${props.map((prop) => ` ${prop}`).join('')} />`
+  if (oneLine.length <= 100) return oneLine
+  return [`<${component}`, ...props.map((prop) => `  ${prop}`), '/>'].join('\n')
+}
+
+function printProp(name, value) {
+  if (ts.isStringLiteral(value) || ts.isNoSubstitutionTemplateLiteral(value)) {
+    return value.text.includes('"') ? `${name}={${JSON.stringify(value.text)}}` : `${name}="${value.text}"`
+  }
+  if (value.kind === ts.SyntaxKind.TrueKeyword) return name
+  if (value.kind === ts.SyntaxKind.FalseKeyword) return `${name}={false}`
+  if (ts.isNumericLiteral(value) || isNegativeNumber(value)) return `${name}={${value.getText()}}`
+  return `${name}={…}`
+}
+
+function isNegativeNumber(value) {
+  return (
+    ts.isPrefixUnaryExpression(value) &&
+    value.operator === ts.SyntaxKind.MinusToken &&
+    ts.isNumericLiteral(value.operand)
+  )
+}
+
+function propertyName(name) {
+  if (ts.isIdentifier(name) || ts.isStringLiteral(name)) return name.text
+  return name.getText()
+}
+
+function propertiesOf(typeLiteral, typeName) {
+  return typeLiteral.members.map((member) => {
+    if (!ts.isPropertySignature(member)) {
+      fail(`${typeName} tiene un miembro que no es una propiedad (${member.getText()}): la guía solo lee propiedades`)
+    }
+    return member
+  })
+}
+
+function typeAliases(files) {
+  const aliases = new Map()
+  for (const file of files) {
+    for (const statement of file.statements) {
+      if (!ts.isTypeAliasDeclaration(statement)) continue
+      const name = statement.name.text
+      aliases.set(name, [...(aliases.get(name) ?? []), statement])
+    }
+  }
+  return aliases
+}
+
+function aliasNamed(aliases, name) {
+  const found = aliases.get(name)
+  if (!found) return null
+  if (found.length > 1) {
+    const files = found.map((alias) => alias.getSourceFile().fileName).join(', ')
+    fail(`ui/src define el tipo ${name} más de una vez (${files}): cambia uno de los nombres`)
+  }
+  return found[0]
+}
+
+function typeParts(type) {
+  return ts.isIntersectionTypeNode(type) ? type.types.flatMap(typeParts) : [type]
+}
+
+function typeText(type, aliases) {
+  if (ts.isTypeReferenceNode(type) && !type.typeArguments) {
+    const alias = aliasNamed(aliases, type.typeName.getText())
+    if (alias && ts.isUnionTypeNode(alias.type) && alias.type.types.every(ts.isLiteralTypeNode)) {
+      return alias.type.getText()
+    }
+  }
+  return type.getText()
+}
+
+function objectShape(type, aliases) {
+  if (!ts.isTypeReferenceNode(type)) return null
+  const alias = aliasNamed(aliases, type.typeName.getText())
+  if (!alias || !ts.isTypeLiteralNode(alias.type)) return null
+  const argumentsByParameter = new Map()
+  alias.typeParameters?.forEach((parameter, index) => {
+    const argument = type.typeArguments?.[index]
+    if (argument) argumentsByParameter.set(parameter.name.text, argument.getText())
+  })
+  const fields = propertiesOf(alias.type, alias.name.text).map((member) => ({
+    name: propertyName(member.name),
+    type: replaceWords(typeText(member.type, aliases), argumentsByParameter),
+    required: !member.questionToken
+  }))
+  return { name: alias.name.text, fields }
+}
+
+function replaceWords(text, replacements) {
+  let result = text
+  for (const [word, replacement] of replacements) {
+    result = result.replace(new RegExp(`\\b${word}\\b`, 'g'), replacement)
+  }
+  return result
+}
+
+function readDefaults(files, componentName) {
+  const defaults = new Map()
+  let found = false
+  for (const file of files) {
+    for (const statement of file.statements) {
+      if (!ts.isFunctionDeclaration(statement) || statement.name?.text !== componentName) continue
+      found = true
+      const pattern = statement.parameters[0]?.name
+      if (!pattern || !ts.isObjectBindingPattern(pattern)) return defaults
+      for (const element of pattern.elements) {
+        if (!element.initializer || element.dotDotDotToken) continue
+        defaults.set(propertyName(element.propertyName ?? element.name), element.initializer.getText())
+      }
+    }
+  }
+  if (!found) {
+    fail(`ui/src no tiene function ${componentName}(...): la guía lee de ahí los valores por defecto`)
+  }
+  return defaults
+}
+
+function fail(message) {
+  throw new Error(message)
+}

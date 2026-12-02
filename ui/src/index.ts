@@ -1,6 +1,5 @@
 export {
   Pagination,
-  defaultPaginationLabels,
   type PaginationLabels,
   type PaginationProps,
   type PaginationSize
@@ -10,7 +9,6 @@ export { clampPage, pageItems, type PageItem } from './pagination/pageItems'
 export { usePagination, type PaginationState } from './pagination/usePagination'
 export {
   PasswordInput,
-  defaultPasswordInputLabels,
   type PasswordInputLabels,
   type PasswordInputProps
 } from './password/PasswordInput'
