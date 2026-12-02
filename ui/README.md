@@ -62,18 +62,20 @@ Los componentes no traen textos: `labels` es obligatoria y la app pasa los suyos
 - `PasswordInput`: un campo de contraseña con un botón de ojo que la enseña y la oculta. Recibe `labels` (`show` y `hide`) y los atributos de `input`, menos `type`. `className` va al contenedor (`input w-full` por defecto). Al enviar el formulario la contraseña vuelve a ocultarse.
 - `pageItems(page, pageCount, siblings)`: los botones de página, con `'gap'` en los huecos.
 - `Button`: `variant` (`solid`, `soft` o `ghost`), `tone` (`primary`, `success`, `warning` o `error`; sin él, el gris), `size` (`xs`, `sm`, `md` o `lg`) y `shape` (`square` o `circle`). No pone `type`: dentro de un formulario envía, como un `<button>`.
-- `buttonClassName(look)`: las clases de `Button`, para el `Link` del router. `<Button as={Link}>` pierde los tipos de las rutas.
-- `ButtonGroup`: botones pegados (`join`). Cada `Button` de dentro se marca solo; `ButtonGroupItem` marca otra pieza, como un campo.
+- `buttonClassName(look, className)`: las clases de `Button`, más las de colocación, para el `Link` del router. `<Button as={Link}>` pierde los tipos de las rutas.
+- `ButtonGroup`: botones pegados (`join`). Cada `Button` de dentro se marca solo; `ButtonGroupItem` marca otra pieza, como un campo, y lo que lleva dentro ya no cuenta como parte del grupo.
 - `Badge`: `variant` (`solid`, `soft` o `ghost`), `tone` (`neutral`, `info`, `success`, `warning` o `error`; sin él, el gris) y `size` (`sm` o `md`).
 - `Alert`: `variant` (`solid` o `soft`) y `tone` (`info`, `warning` o `error`). El `role` lo pone quien lo usa.
-- `Spinner`: `size` (`md` o `lg`) y `label`. Sin `label`, el lector de pantalla no lo lee.
-- `TextLink` y `textLinkClassName(look)`: enlace dentro de un texto, con `tone="primary"` y `hover` (subrayado solo al pasar).
+- `Spinner`: `size` (`md` o `lg`) y `label`, que va como texto oculto para el lector de pantalla. Sin `label`, el spinner es decorativo.
+- `TextLink` y `textLinkClassName(look, className)`: enlace dentro de un texto, con `tone="primary"` y `hover` (subrayado solo al pasar).
 
 `Button`, `Badge`, `Alert` y `TextLink` aceptan `as` para pintar otro elemento (`span`, `p`, `a`, `label`) y pasan sus atributos y su `ref`. `className` añade clases de colocación.
 
 ## Lint de las apps
 
 `eslint/daisyClasses.mjs` es la regla que `desktop/` y `web/` añaden a su ESLint: prohíbe en sus pantallas las clases de daisyUI que ya tienen componente aquí. Cuando una familia nueva entra en el paquete, sus clases se suman a esa regla.
+
+La regla mira cadenas y no sigue variables. Las palabras solas `alert`, `loading`, `link` y `join` solo cuentan dentro de `className`, así que `const box = 'alert w-full'` usado luego en `className={box}` no falla. Y una cadena con `btn-…` o `badge-…` que no es una clase, como `data-testid="btn-save"`, sí falla: cámbiala por otro nombre.
 
 ## Comprobaciones
 
