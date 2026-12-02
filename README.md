@@ -118,7 +118,7 @@ Abre <http://localhost:5191/> para el alumno o <http://localhost:5191/admin> par
 | `web/` | Web del alumno y demo de administración con Vite y React, en el puerto 5191. |
 | `api-router/` | API REST con NestJS entre los frontends y `atempo-sdk`. Auth0 permanece en `AuthService`; tras login, register y `me` llama a `afterAuth`. |
 | `sdk/` | Paquete `atempo-sdk`: capas shared, dominio, aplicación, infraestructura mock y composición. Expone `afterAuth({ email })`. No es un servicio HTTP. El CRUD HTTP y el GET del Resumen aún no están. |
-| `ui/` | Paquete `atempo-ui`: componentes de interfaz compartidos por `desktop/`, `web/` y Storybook. Tiene los estilos compartidos (tokens, temas y fuentes) y la paginación. |
+| `ui/` | Paquete `atempo-ui`: componentes de interfaz compartidos por `desktop/`, `web/` y Storybook. Tiene los estilos compartidos (tokens, temas y fuentes), los botones, etiquetas, avisos, spinners y enlaces, y la paginación. |
 | `data-access/` | Acceso a datos. `postgres/` (TypeScript, `@atempo/data-access-postgres`) es la SDK de PostgreSQL, `sqlite/` (Python, `atempo-data-access-sqlite`) la de SQLite de fichaje y `rustfs/` (TypeScript, `@atempo/data-access-rustfs`) la de justificantes en RustFS. No es un servicio HTTP. `api-postgresql/` usa `postgres/`. Ningún servicio importa `rustfs/` todavía. |
 | `errors/` | `node/` es el paquete local `@atempo/errors` (clases de error y fábrica `createErrorFactory`); lo enlazan `data-access/postgres/` y `data-access/rustfs/` con `link:../../errors/node`, y `api-postgresql/` con `link:../errors/node`, y no se publica en npm. `python/` es el paquete local `atempo-errors` (clases de error y fábrica `create_error_factory`); lo enlaza `data-access/sqlite/` con uv (`[tool.uv.sources]`) y no se publica en PyPI. |
 | `api-postgresql/` | API REST con NestJS entre la SDK y PostgreSQL. El flujo es Frontend → `api-postgresql` → `data-access/postgres` → PostgreSQL. |
@@ -128,7 +128,7 @@ Abre <http://localhost:5191/> para el alumno o <http://localhost:5191/admin> par
 | `sqlite/` | SQLite operativo de fichaje y Datasette. Distinto del `atempo.sqlite` del escritorio. |
 | `rustfs/` | Justificantes (bucket `justifications`) y consola de RustFS. |
 | `blockend/` | Anvil, Hardhat, contrato por curso y Otterscan. |
-| `docs/storybook/` | Fuente de verdad visual: Tailwind y daisyUI. Las pantallas usan las clases. No hay un paquete de componentes. |
+| `docs/storybook/` | Fuente de verdad visual: Tailwind, daisyUI y los componentes de `atempo-ui`. |
 | `docs/guia/` | Markdown generado desde Storybook. No se versiona. Lo leen los agentes. |
 | `docs/` | Cómo se construye: constitución, arquitectura, estilo, árbol y modelo de cada almacén. |
 | `permanent-data.md` | Enlaces entre las cuatro bases. No es un quinto almacén. |

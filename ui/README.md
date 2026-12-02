@@ -50,6 +50,19 @@ pnpm copia el paquete al instalar: tras cambiar `ui/`, vuelve a ejecutar `pnpm i
 - `usePagination(items, pageSize)`: devuelve `page`, `pageCount`, `items` de la página, `from`, `to`, `total` y `setPage`.
 - `ListPages`: debajo de una lista, el rango («1–10 de 45 cursos») a la izquierda y `Pagination` a la derecha. Recibe `pages` (lo que devuelve `usePagination`), `range` (el texto del rango), y opcionalmente `labels` y `className`. Con una página no pinta nada.
 - `pageItems(page, pageCount, siblings)`: los botones de página, con `'gap'` en los huecos.
+- `Button`: `variant` (`solid`, `soft` o `ghost`), `tone` (`primary`, `success`, `warning` o `error`; sin él, el gris), `size` (`xs`, `sm`, `md` o `lg`) y `shape` (`square` o `circle`). No pone `type`: dentro de un formulario envía, como un `<button>`.
+- `buttonClassName(look)`: las clases de `Button`, para el `Link` del router. `<Button as={Link}>` pierde los tipos de las rutas.
+- `ButtonGroup`: botones pegados (`join`). Cada `Button` de dentro se marca solo; `ButtonGroupItem` marca otra pieza, como un campo.
+- `Badge`: `variant` (`solid`, `soft` o `ghost`), `tone` (`neutral`, `info`, `success`, `warning` o `error`; sin él, el gris) y `size` (`sm` o `md`).
+- `Alert`: `variant` (`solid` o `soft`) y `tone` (`info`, `warning` o `error`). El `role` lo pone quien lo usa.
+- `Spinner`: `size` (`md` o `lg`) y `label`. Sin `label`, el lector de pantalla no lo lee.
+- `TextLink` y `textLinkClassName(look)`: enlace dentro de un texto, con `tone="primary"` y `hover` (subrayado solo al pasar).
+
+`Button`, `Badge`, `Alert` y `TextLink` aceptan `as` para pintar otro elemento (`span`, `p`, `a`, `label`) y pasan sus atributos y su `ref`. `className` añade clases de colocación.
+
+## Lint de las apps
+
+`eslint/daisyClasses.mjs` es la regla que `desktop/` y `web/` añaden a su ESLint: prohíbe en sus pantallas las clases de daisyUI que ya tienen componente aquí. Cuando una familia nueva entra en el paquete, sus clases se suman a esa regla.
 
 ## Comprobaciones
 
