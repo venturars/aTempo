@@ -3,6 +3,7 @@ import eslintConfigPrettier from 'eslint-config-prettier'
 import reactHooks from 'eslint-plugin-react-hooks'
 import globals from 'globals'
 import tseslint from 'typescript-eslint'
+import { daisyClassRules } from '../ui/eslint/daisyClasses.mjs'
 
 export default tseslint.config(
   {
@@ -18,5 +19,6 @@ export default tseslint.config(
       }
     }
   },
+  daisyClassRules,
   eslintConfigPrettier
 )
