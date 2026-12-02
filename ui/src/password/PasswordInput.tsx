@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ComponentProps } from 'react'
+import { Button } from '../button/Button'
 
 export type PasswordInputLabels = {
   show: string
@@ -70,16 +71,18 @@ export function PasswordInput({
   return (
     <div className={`${className} pr-1`}>
       <input {...props} ref={input} className="grow" type={visible ? 'text' : 'password'} />
-      <button
+      <Button
         type="button"
-        className="btn btn-ghost btn-square btn-sm"
+        variant="ghost"
+        shape="square"
+        size="sm"
         disabled={props.disabled}
         onClick={() => setVisible((current) => !current)}
       >
         {visible ? eyeOffIcon : eyeIcon}
         {/* Texto oculto y no aria-label: así getByLabel('Contraseña') sigue encontrando solo el campo. */}
         <span className="sr-only">{visible ? text.hide : text.show}</span>
-      </button>
+      </Button>
     </div>
   )
 }
