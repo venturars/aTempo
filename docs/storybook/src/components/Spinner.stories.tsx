@@ -9,7 +9,7 @@ const meta = {
     docs: {
       description: {
         component:
-          'Con `label`, el lector de pantalla dice qué se está cargando. Sin él, el spinner es decorativo y queda oculto: úsalo así solo si un texto al lado ya lo dice.'
+          'Con `label`, el lector de pantalla dice qué se está cargando: va como texto oculto dentro del spinner, así se lee dentro de un `role="status"`. Sin él, el spinner es decorativo y queda oculto: úsalo así solo si un texto al lado ya lo dice.'
       }
     }
   },

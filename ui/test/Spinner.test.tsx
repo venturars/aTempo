@@ -5,9 +5,14 @@ import { Spinner } from '../src'
 afterEach(cleanup)
 
 describe('Spinner', () => {
-  it('is named by its label', () => {
-    render(<Spinner size="lg" label="Abriendo administración" />)
-    const spinner = screen.getByLabelText('Abriendo administración')
+  it('says its label to screen readers as hidden text', () => {
+    render(
+      <main role="status">
+        <Spinner size="lg" label="Abriendo administración" />
+      </main>
+    )
+    expect(screen.getByRole('status').textContent).toBe('Abriendo administración')
+    const spinner = screen.getByText('Abriendo administración').parentElement!
     expect(spinner.className).toBe('loading loading-spinner loading-lg')
     expect(spinner.getAttribute('aria-hidden')).toBeNull()
   })
