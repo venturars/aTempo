@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ComponentProps } from 'react'
 import { Button } from '../button/Button'
+import { classNames } from '../classNames'
 
 export type PasswordInputLabels = {
   show: string
@@ -63,7 +64,7 @@ export function PasswordInput({
   }, [])
 
   return (
-    <div className={`${className} pr-1`}>
+    <div className={classNames(className, 'pr-1')}>
       <input {...props} ref={input} className="grow" type={visible ? 'text' : 'password'} />
       <Button
         type="button"
