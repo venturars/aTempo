@@ -32,9 +32,7 @@ jobs:
           docker compose run --build --rm setup
 
       - name: Repeat install with existing volumes
-        run: |
-          docker compose run --rm setup apm cache clean --yes
-          docker compose run --rm setup
+        run: docker compose run --rm setup
 
       - name: Verify Linux dependencies stay in Docker volumes
         run: |
