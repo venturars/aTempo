@@ -1,47 +1,46 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { Pagination, type PaginationSize } from 'atempo-ui'
-import { useState } from 'react'
-import { Frame, Section } from '../gallery'
+import { Pagination, type PaginationLabels } from 'atempo-ui'
+import { useArgs } from 'storybook/preview-api'
+import { fn } from 'storybook/test'
+import { framed } from '../gallery'
+
+const labels: PaginationLabels = {
+  navigation: 'Páginas de sesiones',
+  previous: 'Página anterior',
+  next: 'Página siguiente',
+  page: (page) => `Página ${page}`
+}
 
 const meta = {
-  title: 'Navegación/Pagination'
-} satisfies Meta
+  title: 'Navegación/Pagination',
+  component: Pagination,
+  args: { onPageChange: fn(), labels },
+  render: function Render(args) {
+    const [, updateArgs] = useArgs()
+    const changePage = (page: number) => {
+      updateArgs({ page })
+      args.onPageChange(page)
+    }
+    return <Pagination {...args} onPageChange={changePage} />
+  },
+  decorators: [framed]
+} satisfies Meta<typeof Pagination>
 
 export default meta
 
 type Story = StoryObj<typeof meta>
 
-function PaginationExample(props: { pageCount: number; firstPage: number; size?: PaginationSize }) {
-  const [page, setPage] = useState(props.firstPage)
-  return (
-    <Pagination page={page} pageCount={props.pageCount} onPageChange={setPage} size={props.size} />
-  )
+export const FewPages: Story = {
+  name: 'Pocas páginas',
+  args: { page: 2, pageCount: 5 }
 }
 
-function FewPages() {
-  return <PaginationExample pageCount={5} firstPage={2} />
+export const ManyPages: Story = {
+  name: 'Muchas páginas, con huecos',
+  args: { page: 10, pageCount: 20 }
 }
 
-function ManyPages() {
-  return <PaginationExample pageCount={20} firstPage={10} />
-}
-
-function SmallPages() {
-  return <PaginationExample pageCount={12} firstPage={1} size="sm" />
-}
-
-export const Gallery: Story = {
-  render: () => (
-    <Frame>
-      <Section title="Pocas páginas">
-        <FewPages />
-      </Section>
-      <Section title="Muchas páginas, con huecos">
-        <ManyPages />
-      </Section>
-      <Section title="Pequeña, para tablas">
-        <SmallPages />
-      </Section>
-    </Frame>
-  )
+export const SmallPages: Story = {
+  name: 'Pequeña, para tablas',
+  args: { page: 1, pageCount: 12, size: 'sm' }
 }
