@@ -156,6 +156,23 @@ export const A = {
     )
   })
 
+  it('keeps an empty fragment as {…}', () => {
+    const result = story(
+      "const meta = { title: 'A/B', component: Pagination } satisfies Meta\nexport const A = { name: 'Uno', args: { children: <> </> } }"
+    )
+    assert.equal(result.examples[0].jsx, '<Pagination children={…} />')
+  })
+
+  it('splits a self-closing tag that only fits without its closing', () => {
+    const value = 'x'.repeat(78)
+    const result = story(
+      `const meta = { title: 'A/B', component: Pagination } satisfies Meta\nexport const A = { name: 'Uno', args: { label: '${value}' } }`
+    )
+    const oneLine = `<Pagination label="${value}" />`
+    assert.equal(oneLine.length, 101)
+    assert.equal(result.examples[0].jsx, ['<Pagination', `  label="${value}"`, '/>'].join('\n'))
+  })
+
   it('keeps other children as {…}', () => {
     const result = story(
       "const meta = { title: 'A/B', component: Pagination } satisfies Meta\nexport const A = { name: 'Uno', args: { children: items } }"

@@ -202,7 +202,9 @@ function printJsx(component, args) {
   const propArgs = content === null ? args : args.filter((arg) => arg !== childrenArg)
   const props = propArgs.map((arg) => printProp(arg.name, unwrap(arg.value)))
   const oneLineProps = props.map((prop) => ` ${prop}`).join('')
-  const fitsOneLine = `<${component}${oneLineProps}>`.length <= 100
+  // Sin children la etiqueta se cierra con ` />`; con children, con `>`.
+  const closing = content === null ? ' />' : '>'
+  const fitsOneLine = `<${component}${oneLineProps}${closing}`.length <= 100
   const openTag = fitsOneLine ? `<${component}${oneLineProps}` : [`<${component}`, ...props.map((prop) => `  ${prop}`)].join('\n')
 
   if (content === null) return fitsOneLine ? `${openTag} />` : `${openTag}\n/>`
@@ -215,13 +217,17 @@ function printJsx(component, args) {
 // Un texto o JSX en `children` se escribe dentro de la etiqueta: <Button>Guardar</Button>.
 function childrenText(value) {
   if (ts.isStringLiteral(value) || ts.isNoSubstitutionTemplateLiteral(value)) return value.text
-  if (ts.isJsxFragment(value)) return dedent(value.children.map((child) => child.getFullText()).join(''))
+  if (ts.isJsxFragment(value)) {
+    const text = dedent(value.children.map((child) => child.getFullText()).join(''))
+    return text === '' ? null : text
+  }
   if (ts.isJsxElement(value) || ts.isJsxSelfClosingElement(value)) return value.getText()
   return null
 }
 
 function dedent(text) {
   const lines = text.split('\n').filter((line) => line.trim() !== '')
+  if (lines.length === 0) return ''
   const indent = Math.min(...lines.map((line) => line.match(/^ */)[0].length))
   return lines.map((line) => line.slice(indent)).join('\n')
 }
