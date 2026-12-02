@@ -41,7 +41,7 @@ export const ManyPages: Story = {
 }
 ```
 
-`pnpm guide` escribe un bloque `tsx` por historia, con los `args` de la historia y después los del `meta`. Los textos salen tal cual; las funciones y los objetos, como `{…}`. Debajo va la tabla de props, que sale del tipo `<Componente>Props` de `ui/src`, y la forma de los tipos de objeto que usa (por ejemplo, `PaginationLabels`).
+`pnpm guide` escribe un bloque `tsx` por historia, con los `args` de la historia y después los del `meta`. Los textos salen tal cual; las funciones y los objetos, como `{…}`. Un texto o JSX en `children` sale dentro de la etiqueta: `<Button tone="primary">Guardar</Button>`. Debajo va la tabla de props, que sale del tipo `<Componente>Props` de `ui/src`: sus campos propios, los de un tipo de objeto de `ui/src` que forme parte de él (como `ButtonLook` en `ButtonLook & AsProps<T, ButtonLook>`), y la forma de los tipos de objeto que usan (por ejemplo, `PaginationLabels`). Un parámetro de tipo se escribe con su valor por defecto: `AsProps<'button', ButtonLook>`.
 
 Si el `meta` trae `parameters.docs.description.component`, ese texto va en la página, antes de los ejemplos. Sirve para lo que la tabla de props no dice, como que `className` de `PasswordInput` va al contenedor.
 

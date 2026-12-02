@@ -54,11 +54,13 @@ export function readComponentProps({ files, aliases }, componentName) {
   const propsType = aliasNamed(aliases, propsName)
   if (!propsType) fail(`ui/src no define el tipo ${propsName}`)
 
+  const typeDefaults = typeParameterDefaults(propsType)
   const ownMembers = []
   const otherParts = []
   for (const part of typeParts(propsType.type)) {
-    if (ts.isTypeLiteralNode(part)) ownMembers.push(...propertiesOf(part, propsName))
-    else otherParts.push(part.getText())
+    const own = ownObjectType(part, aliases, propsName)
+    if (own) ownMembers.push(...propertiesOf(own.literal, own.name))
+    else otherParts.push(replaceWords(part.getText(), typeDefaults))
   }
 
   const defaults = readDefaults(files, componentName)
@@ -195,10 +197,33 @@ function mergeArgs(ownArgs, sharedArgs) {
 }
 
 function printJsx(component, args) {
-  const props = args.map((arg) => printProp(arg.name, unwrap(arg.value)))
-  const oneLine = `<${component}${props.map((prop) => ` ${prop}`).join('')} />`
-  if (oneLine.length <= 100) return oneLine
-  return [`<${component}`, ...props.map((prop) => `  ${prop}`), '/>'].join('\n')
+  const childrenArg = args.find((arg) => arg.name === 'children')
+  const content = childrenArg ? childrenText(unwrap(childrenArg.value)) : null
+  const propArgs = content === null ? args : args.filter((arg) => arg !== childrenArg)
+  const props = propArgs.map((arg) => printProp(arg.name, unwrap(arg.value)))
+  const oneLineProps = props.map((prop) => ` ${prop}`).join('')
+  const fitsOneLine = `<${component}${oneLineProps}>`.length <= 100
+  const openTag = fitsOneLine ? `<${component}${oneLineProps}` : [`<${component}`, ...props.map((prop) => `  ${prop}`)].join('\n')
+
+  if (content === null) return fitsOneLine ? `${openTag} />` : `${openTag}\n/>`
+  const oneLine = `${openTag}>${content}</${component}>`
+  if (fitsOneLine && !content.includes('\n') && oneLine.length <= 100) return oneLine
+  const body = content.split('\n').map((line) => `  ${line}`)
+  return [fitsOneLine ? `${openTag}>` : `${openTag}\n>`, ...body, `</${component}>`].join('\n')
+}
+
+// Un texto o JSX en `children` se escribe dentro de la etiqueta: <Button>Guardar</Button>.
+function childrenText(value) {
+  if (ts.isStringLiteral(value) || ts.isNoSubstitutionTemplateLiteral(value)) return value.text
+  if (ts.isJsxFragment(value)) return dedent(value.children.map((child) => child.getFullText()).join(''))
+  if (ts.isJsxElement(value) || ts.isJsxSelfClosingElement(value)) return value.getText()
+  return null
+}
+
+function dedent(text) {
+  const lines = text.split('\n').filter((line) => line.trim() !== '')
+  const indent = Math.min(...lines.map((line) => line.match(/^ */)[0].length))
+  return lines.map((line) => line.slice(indent)).join('\n')
 }
 
 function printProp(name, value) {
@@ -231,6 +256,25 @@ function propertiesOf(typeLiteral, typeName) {
     }
     return member
   })
+}
+
+// Las props propias son un objeto escrito ahí mismo o un tipo de objeto de ui/src sin argumentos,
+// como ButtonLook en `ButtonLook & AsProps<T, ButtonLook>`.
+function ownObjectType(part, aliases, propsName) {
+  if (ts.isTypeLiteralNode(part)) return { literal: part, name: propsName }
+  if (!ts.isTypeReferenceNode(part) || part.typeArguments) return null
+  const alias = aliasNamed(aliases, part.typeName.getText())
+  if (!alias || !ts.isTypeLiteralNode(alias.type)) return null
+  return { literal: alias.type, name: alias.name.text }
+}
+
+// `ButtonProps<T extends ElementType = 'button'>`: T se escribe como 'button' en la guía.
+function typeParameterDefaults(alias) {
+  const defaults = new Map()
+  for (const parameter of alias.typeParameters ?? []) {
+    if (parameter.default) defaults.set(parameter.name.text, parameter.default.getText())
+  }
+  return defaults
 }
 
 function typeAliases(files) {

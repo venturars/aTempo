@@ -148,18 +148,15 @@ function pageFromComponentStory(file, story) {
   }
 
   parts.push('## Props', '')
-  parts.push(
-    table(
-      ['Prop', 'Tipo', 'Obligatoria', 'Por defecto'],
-      props.map((prop) => [
-        code(prop.name),
-        code(prop.type),
-        prop.required ? 'sí' : 'no',
-        prop.fallback === null ? '' : code(prop.fallback)
-      ])
-    ),
-    ''
-  )
+  if (props.length > 0) {
+    const rows = props.map((prop) => [
+      code(prop.name),
+      code(prop.type),
+      prop.required ? 'sí' : 'no',
+      prop.fallback === null ? '' : code(prop.fallback)
+    ])
+    parts.push(table(['Prop', 'Tipo', 'Obligatoria', 'Por defecto'], rows), '')
+  }
   for (const other of otherParts) parts.push(`Además acepta las props de ${code(other)}.`, '')
   for (const other of otherDefaults) {
     parts.push(`Si no se pasa, ${code(other.name)} vale ${code(other.fallback)}.`, '')
