@@ -142,13 +142,37 @@ export type RosterRow = {
   just: JustKey
 }
 
+export type DemoCourse = {
+  id: string
+  name: string
+}
+
+export const demoCourses: DemoCourse[] = [
+  { id: 'ai-engineering', name: 'AI Engineering' },
+  { id: 'product-design', name: 'Product Design' }
+]
+
 export type ClassSession = {
   id: string
   time: string
   room: string
+  courseId: string
+  courseName: string
   state: 'Cerrada' | 'Cancelada'
   cancel: boolean
   rows: RosterRow[] | null
+}
+
+type SessionCourse = {
+  courseId: string
+  courseName: string
+  time?: string
+  room?: string
+}
+
+const defaultSessionCourse: SessionCourse = {
+  courseId: demoCourses[0].id,
+  courseName: demoCourses[0].name
 }
 
 export type HistoryEntry = RosterRow & {
@@ -197,7 +221,8 @@ function buildSession(
   id: string,
   late: Record<string, string>,
   absent: string[],
-  just: Record<string, JustKey>
+  just: Record<string, JustKey>,
+  sessionCourse: SessionCourse = defaultSessionCourse
 ): ClassSession {
   const day = String(sessionDate(id).getDate())
   const rows = rosterNames.map((name) => {
@@ -216,8 +241,10 @@ function buildSession(
 
   return {
     id,
-    time: course.time,
-    room: course.room,
+    time: sessionCourse.time ?? course.time,
+    room: sessionCourse.room ?? course.room,
+    courseId: sessionCourse.courseId,
+    courseName: sessionCourse.courseName,
     state: 'Cerrada',
     cancel: false,
     rows: ordered
@@ -232,7 +259,7 @@ function markCancelled(session: ClassSession): ClassSession {
   }
 }
 
-export const classSessions: ClassSession[] = [
+const coreClassSessions: ClassSession[] = [
   buildSession(
     '2026-11-10',
     { 'Diego Molero': '09:14', 'Miguel Rodriguez': '09:18', 'Victor Chang': '09:21' },
@@ -256,6 +283,54 @@ export const classSessions: ClassSession[] = [
   buildSession('2026-11-03', {}, [], {}),
   buildSession('2026-11-02', { 'Ella Deyavorsky': '09:13' }, [], {})
 ]
+
+const sessionsListOnlyDemo: ClassSession[] = [
+  buildSession('2026-11-01', { 'Maria Osipuk': '09:11' }, [], {}),
+  buildSession(
+    '2026-10-31',
+    { 'Jimena Duran': '10:08' },
+    [],
+    {},
+    {
+      courseId: demoCourses[1].id,
+      courseName: demoCourses[1].name,
+      time: '10:00–14:00',
+      room: 'Aula 2'
+    }
+  ),
+  buildSession(
+    '2026-10-30',
+    {},
+    ['Raul Santamaria'],
+    { 'Raul Santamaria': 'no' },
+    {
+      courseId: demoCourses[1].id,
+      courseName: demoCourses[1].name,
+      time: '10:00–14:00',
+      room: 'Aula 2'
+    }
+  ),
+  buildSession('2026-10-29', { 'Sergio Moras': '09:12' }, [], {}),
+  buildSession(
+    '2026-10-28',
+    { 'Jose Miguel': '10:05' },
+    [],
+    {},
+    {
+      courseId: demoCourses[1].id,
+      courseName: demoCourses[1].name,
+      time: '10:00–14:00',
+      room: 'Aula 2'
+    }
+  ),
+  buildSession('2026-10-27', {}, ['Manuel Diaz'], { 'Manuel Diaz': 'pend' }, defaultSessionCourse)
+]
+
+// Estadísticas, historial de alumnos y justificantes solo usan el curso principal.
+export const classSessions: ClassSession[] = coreClassSessions
+
+// Sesiones extra solo para la pestaña Sesiones (filtros, paginación y varios cursos).
+export const sessionsListDemo: ClassSession[] = [...coreClassSessions, ...sessionsListOnlyDemo]
 
 function initials(name: string): string {
   return name
