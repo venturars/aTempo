@@ -451,10 +451,12 @@ api-postgresql/
       health-response.dto.ts
     person/
       person.module.ts
-      person.controller.ts     # GET /person y GET /person/:id
+      person.controller.ts     # GET /person, GET /person/:id, POST /person, PATCH y DELETE /person/:id
       person.service.ts
       person.repository.ts     # contrato
       person-response.dto.ts
+      create-person.dto.ts
+      patch-person.dto.ts
     course/
       course.module.ts
       course.controller.ts

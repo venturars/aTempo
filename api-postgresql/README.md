@@ -2,7 +2,7 @@
 
 Servicio de persistencia con NestJS y TypeScript. El flujo de producto es Frontend → `api-postgresql` → `data-access/postgres` → PostgreSQL. Este servicio transforma HTTP. El API-router no habla con la base. No escribe SQL.
 
-Expone `GET /health`, los listados `GET /person`, `GET /course`, `GET /organization`, `GET /person-role` y `GET /person-course`, `GET /person/:id`, `GET /course/:id`, `POST /course`, `PATCH /course/:id`, `DELETE /course/:id`, `POST /person-course` y `DELETE /person-course/:personId/:courseId`. Cada listado consulta su tabla del esquema core (#32), `GET /person/:id` devuelve una fila por UUID, el POST de matrícula inserta una fila de `person_course` y su DELETE la borra. El servicio necesita `DATABASE_URL`: sin ella arranca y sirve Swagger, pero las rutas de datos y `/health` responden **503** y el log dice que falta. El escritorio no llama a este servicio.
+Expone `GET /health`, los listados `GET /person`, `GET /course`, `GET /organization`, `GET /person-role` y `GET /person-course`, `GET /person/:id`, `POST /person`, `PATCH /person/:id`, `DELETE /person/:id`, `GET /course/:id`, `POST /course`, `PATCH /course/:id`, `DELETE /course/:id`, `POST /person-course` y `DELETE /person-course/:personId/:courseId`. Cada listado consulta su tabla del esquema core (#32), `GET /person/:id` devuelve una fila por UUID, las rutas de escritura de persona dan de alta, cambian y borran una persona, el POST de matrícula inserta una fila de `person_course` y su DELETE la borra. El servicio necesita `DATABASE_URL`: sin ella arranca y sirve Swagger, pero las rutas de datos y `/health` responden **503** y el log dice que falta. El escritorio no llama a este servicio.
 
 ## Acceso a datos
 
@@ -28,6 +28,19 @@ echo "INSERT INTO organization (name, tax_id) VALUES ('Academia de prueba', 'B00
 ```
 
 El servicio enlaza `data-access/postgres/` y `errors/node/`, que se leen desde su `dist/`. `pnpm install` los instala y compila con el script `prepare`. `pnpm dev` no los recompila: tras cambiarlos, ejecuta `docker compose run --rm api-postgresql pnpm install` y reinicia el servicio.
+
+## Personas
+
+`POST /person`, `PATCH /person/:id` y `DELETE /person/:id` delegan en [`data-access/postgres`](../data-access/postgres/README.md), que aplica sus reglas. El DTO (`create-person.dto.ts` y `patch-person.dto.ts`) valida solo la forma; el resto lo aplica el paquete y llega como **400**, **404**, **409** o **503** por `DomainErrorFilter`.
+
+- **Forma (DTO):** `identification_document`, `email`, `first_name` y `last_name` son texto obligatorio; `birth_date` y `phone` son texto o `null`. `identification_document`, `first_name` y `last_name` se recortan y no pueden quedar vacíos; `phone` no se toca. El `id` de ruta tiene que ser un UUID. Cualquier fallo de forma responde **400** de `ValidationPipe`. El `id` del cuerpo se descarta (whitelist), no se rechaza.
+- **Alta:** `POST /person` responde **201** con las siete columnas. Los `birth_date` y `phone` que faltan se guardan como `null`. No crea rol ni matrícula.
+- **Cambio:** `PATCH /person/:id` solo envía los campos recibidos y responde **200** con las siete columnas. `birth_date` y `phone` admiten `null`; los obligatorios no. Un cuerpo vacío, o con solo campos que el servicio ignora, responde **400**, exista o no la persona.
+- **Reglas del paquete:** `birth_date` tiene el formato `AAAA-MM-DD` y existe en el calendario; si no, **400**. El email se guarda recortado y en minúsculas, y un `PATCH` de cualquier campo pasa también a minúsculas el email ya guardado. Un email o un documento repetido, aunque cambien las mayúsculas, responde **409** y no escribe nada. Una persona que no existe responde **404**.
+- **Borrado:** `DELETE /person/:id` responde **204** y borra la persona con sus roles y matrículas. Si es `organization_admin`, o es `teacher` y está en algún curso, responde **409** y no borra nada.
+- Si la base falla, **503** y el log registra el tipo y el código de la causa. Ni los logs ni los cuerpos de error repiten datos de la persona.
+
+Una persona guardada con el nombre vacío, escribiendo directamente en la base, hace que su `PATCH` responda **400**.
 
 ## Arranque
 
@@ -94,6 +107,9 @@ Con la base en marcha (`docker compose up api-postgresql`), abre `http://localho
 1. **health** → `GET /health` → **Execute**: **200**; **503** si la base no responde.
 2. **person** → `GET /person`: **200** con las filas de `person`.
    - `GET /person/{id}`: con el `id` de una fila → **200**; otro UUID válido → **404**; un `id` que no es UUID → **400**; base caída → **503**.
+   - `POST /person` con `identification_document`, `email`, `first_name` y `last_name` (y, si quieres, `birth_date` y `phone`): **201**; email o documento ya usados → **409**; un obligatorio ausente o vacío, o un `birth_date` que no es `AAAA-MM-DD` → **400**; base caída → **503**.
+   - `PATCH /person/{id}` con los campos que cambian: **200**; cuerpo sin cambios → **400**; UUID que no existe → **404**; email o documento de otra persona → **409**.
+   - `DELETE /person/{id}`: **204**; si la persona no existe → **404**; si es `organization_admin`, o `teacher` en un curso → **409**; un `id` que no es UUID → **400**.
 3. **course** → `GET /course`: **200** con las filas de `course`. El resto de rutas de curso sigue las reglas de [Cursos](#cursos).
 4. **organization** → `GET /organization`: **200** con las filas de `organization` (`id`, `name` y `tax_id`). Con la tabla vacía devuelve `[]`; si la consulta falla, **503**.
 5. **person-role** → `GET /person-role`: **200** con las filas de `person_role`.
