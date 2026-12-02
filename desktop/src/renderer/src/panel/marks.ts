@@ -1,4 +1,4 @@
-import type { BadgeProps } from 'atempo-ui'
+import type { BadgeLook } from 'atempo-ui'
 import type { TextKey } from '../lang/messages'
 import { text } from '../lang/useText'
 import type { Attendance } from './roster'
@@ -19,7 +19,7 @@ export function markLabel(mark: MarkName): string {
 }
 
 // Las props del Badge de cada marca: se pasan con `<Badge {...markBadge[mark]}>`.
-export const markBadge: Record<MarkName, Pick<BadgeProps, 'variant' | 'size' | 'tone'>> = {
+export const markBadge: Record<MarkName, BadgeLook> = {
   presente: { variant: 'soft', size: 'sm', tone: 'success' },
   retraso: { variant: 'soft', size: 'sm', tone: 'warning' },
   ausente: { variant: 'soft', size: 'sm', tone: 'error' },

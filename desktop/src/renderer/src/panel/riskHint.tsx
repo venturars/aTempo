@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Badge, type BadgeProps } from 'atempo-ui'
+import { Badge, type BadgeLook } from 'atempo-ui'
 import { useText } from '../lang/useText'
 import { usePanelStore } from './panelStore'
 import { studentRisk } from './roster'
@@ -9,7 +9,7 @@ import { studentRisk } from './roster'
 const riskBadge = {
   warning: { variant: 'soft', size: 'sm', tone: 'warning' },
   info: { variant: 'soft', size: 'sm', tone: 'info' }
-} as const satisfies Record<string, Pick<BadgeProps, 'variant' | 'size' | 'tone'>>
+} as const satisfies Record<string, BadgeLook>
 
 export function RiskHint({ name }: { name: string }): React.JSX.Element | null {
   useText()

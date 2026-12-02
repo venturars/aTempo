@@ -12,9 +12,16 @@ export {
   type PasswordInputLabels,
   type PasswordInputProps
 } from './password/PasswordInput'
-export { Alert, type AlertProps, type AlertTone, type AlertVariant } from './alert/Alert'
+export {
+  Alert,
+  type AlertLook,
+  type AlertProps,
+  type AlertTone,
+  type AlertVariant
+} from './alert/Alert'
 export {
   Badge,
+  type BadgeLook,
   type BadgeProps,
   type BadgeSize,
   type BadgeTone,

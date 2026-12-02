@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Badge, Button, type ButtonProps } from 'atempo-ui'
+import { Badge, Button, type ButtonLook } from 'atempo-ui'
 import { formatDateTime } from '../lang/format'
 import { text, useText } from '../lang/useText'
 import { markBadge, markLabel } from './marks'
@@ -8,7 +8,7 @@ import type { MarkChange } from './panelStore'
 import { course, type Attendance, type JustKey } from './roster'
 
 // Las props del Button de cada estado: se pasan con `<Button {...markButton[status]}>`.
-const markButton: Record<Attendance, Pick<ButtonProps, 'variant' | 'size' | 'tone'>> = {
+const markButton: Record<Attendance, ButtonLook> = {
   presente: { size: 'xs', variant: 'soft', tone: 'success' },
   retraso: { size: 'xs', variant: 'soft', tone: 'warning' },
   ausente: { size: 'xs', variant: 'soft', tone: 'error' },
