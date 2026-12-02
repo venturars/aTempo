@@ -1,4 +1,5 @@
 import { useNavigate } from '@tanstack/react-router'
+import { Button } from 'atempo-ui'
 import type { TextKey } from '../../lang/messages'
 import { useText } from '../../lang/useText'
 import { useSessionStore } from '../../session/sessionStore'
@@ -54,15 +55,16 @@ export function DashboardScreen(): React.JSX.Element {
               {t('student.dashboard.welcome', { name: student.name })}
             </p>
           </div>
-          <button className="btn btn-ghost btn-sm" type="button" onClick={logOut}>
+          <Button variant="ghost" size="sm" type="button" onClick={logOut}>
             {t('common.logOut')}
-          </button>
+          </Button>
         </div>
         <div className="mt-8 grid grid-cols-1 gap-5 sm:grid-cols-2">
           {dashboardActions.map((action) => (
             <button
               key={action.id}
               id={action.id}
+              // eslint-disable-next-line no-restricted-syntax -- #311 lo cambia por FieldButton
               className="btn input login-field h-auto min-h-16 w-full flex-col gap-0 bg-base-100 font-normal"
               type="button"
               data-action={action.id}

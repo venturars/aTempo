@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
+import { Alert, Badge, Button, Spinner } from 'atempo-ui'
 import { checkedInByStudent } from '../api/attendanceRules'
 import { getDemoControls } from '../api/client'
 import { clockTime } from '../api/isoTime'
@@ -253,16 +254,16 @@ function TodayView(): React.JSX.Element {
 
   const alert =
     todayError === null ? null : (
-      <div role="alert" className="alert alert-error alert-soft">
+      <Alert role="alert" tone="error" variant="soft">
         <span>{t(todayError)}</span>
-      </div>
+      </Alert>
     )
 
   if (todayLoad === 'loading' || todayLoad === 'signedOut') {
     return (
       <section className="card bg-base-100 shadow-sm">
         <div className="card-body items-center">
-          <span className="loading loading-spinner" aria-label={t('panel.today.loading')} />
+          <Spinner label={t('panel.today.loading')} />
         </div>
       </section>
     )
@@ -274,9 +275,9 @@ function TodayView(): React.JSX.Element {
     return (
       <>
         {alert}
-        <button type="button" className="btn w-fit" onClick={() => void loadToday()}>
+        <Button type="button" className="w-fit" onClick={() => void loadToday()}>
           {t('panel.today.retry')}
-        </button>
+        </Button>
       </>
     )
   }
@@ -357,42 +358,35 @@ function TodayClass(): React.JSX.Element {
             <p className="text-sm text-base-content/60">{courseTime}</p>
           </div>
           {phase === 'programada' ? (
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={busy}
-              onClick={() => void openSession()}
-            >
+            <Button type="button" tone="primary" disabled={busy} onClick={() => void openSession()}>
               {t('panel.today.openList')}
-            </button>
+            </Button>
           ) : null}
           {phase === 'abierta' ? (
             <div className="flex flex-wrap gap-2">
-              <button
+              <Button
                 type="button"
-                className="btn"
                 disabled={busy || !canSimulateArrival}
                 onClick={() => void simulateArrival()}
               >
                 {t('panel.today.simulateArrival')}
-              </button>
-              <button type="button" className="btn btn-primary" disabled={busy} onClick={askClose}>
+              </Button>
+              <Button type="button" tone="primary" disabled={busy} onClick={askClose}>
                 {t('panel.today.closeList')}
-              </button>
+              </Button>
             </div>
           ) : null}
           {phase === 'cancelada' ? (
-            <span className="badge badge-ghost">{t('panel.today.cancelled')}</span>
+            <Badge variant="ghost">{t('panel.today.cancelled')}</Badge>
           ) : null}
           {phase === 'cerrada' ? (
-            <button
+            <Button
               type="button"
-              className="btn"
               disabled={busy || !canReopen}
               onClick={() => void reopenSession()}
             >
               {t('panel.today.reopen')}
-            </button>
+            </Button>
           ) : null}
         </div>
         {phase === 'abierta' ? (
@@ -793,12 +787,12 @@ function CloseDialog(): React.JSX.Element | null {
         </h2>
         <p className="py-3">{t('panel.close.body')}</p>
         <div className="modal-action">
-          <button ref={backRef} type="button" className="btn" onClick={cancelClose}>
+          <Button ref={backRef} type="button" onClick={cancelClose}>
             {t('common.back')}
-          </button>
-          <button type="button" className="btn btn-error" onClick={() => void closeSession()}>
+          </Button>
+          <Button type="button" tone="error" onClick={() => void closeSession()}>
             {t('panel.today.closeList')}
-          </button>
+          </Button>
         </div>
       </div>
     </div>

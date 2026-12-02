@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { usePagination } from 'atempo-ui'
+import { Badge, Button, usePagination } from 'atempo-ui'
 import { formatTime } from '../lang/format'
 import { useText } from '../lang/useText'
 import { PagedListFooter } from '../navigation/PagedListFooter'
@@ -33,7 +33,7 @@ export function StudentHistory({ entries }: { entries: HistoryEntry[] }): React.
                     {formatTime(entry.time)}
                   </time>
                 ) : null}
-                <span className={markBadge[entry.mark]}>{markLabel(entry.mark)}</span>
+                <Badge {...markBadge[entry.mark]}>{markLabel(entry.mark)}</Badge>
               </div>
             </div>
             {entry.just === 'pend' || entry.just === 'ok' ? (
@@ -74,9 +74,9 @@ export function StudentHistory({ entries }: { entries: HistoryEntry[] }): React.
           ) : null}
           <p className="mt-4 text-sm text-base-content/60">{t('history.sampleNotice')}</p>
           <div className="modal-action">
-            <button type="button" className="btn btn-sm" onClick={() => dialog.current?.close()}>
+            <Button type="button" size="sm" onClick={() => dialog.current?.close()}>
               {t('common.close')}
-            </button>
+            </Button>
           </div>
         </div>
       </dialog>

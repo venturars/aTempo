@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Button } from 'atempo-ui'
 import { clockTime } from '../api/isoTime'
 import { formatDate, formatTime } from '../lang/format'
 import { text, useText } from '../lang/useText'
@@ -111,12 +112,12 @@ function ReasonDialog({ pending }: { pending: PendingCorrection }): React.JSX.El
           )}
         </div>
         <div className="modal-action mt-0">
-          <button type="button" className="btn" disabled={busy} onClick={cancelCorrection}>
+          <Button type="button" disabled={busy} onClick={cancelCorrection}>
             {t('common.cancel')}
-          </button>
-          <button type="submit" className="btn btn-primary" disabled={busy}>
+          </Button>
+          <Button type="submit" tone="primary" disabled={busy}>
             {t('common.save')}
-          </button>
+          </Button>
         </div>
       </form>
     </div>

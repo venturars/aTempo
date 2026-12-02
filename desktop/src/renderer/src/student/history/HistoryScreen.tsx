@@ -1,4 +1,5 @@
 import { Link } from '@tanstack/react-router'
+import { textLinkClassName } from 'atempo-ui'
 import { formatTime } from '../../lang/format'
 import { useText } from '../../lang/useText'
 import { markClass } from '../../login/trimesterExample'
@@ -23,7 +24,7 @@ export function HistoryScreen(): React.JSX.Element {
   return (
     <main className="flex min-h-screen items-center justify-center p-4 md:p-8">
       <section className="flex w-full max-w-md flex-col gap-6 rounded-box bg-base-100 p-4 md:p-8">
-        <Link to="/student/dashboard" className="link w-fit">
+        <Link to="/student/dashboard" className={`${textLinkClassName()} w-fit`}>
           {t('common.back')}
         </Link>
         <h1 className="text-3xl font-semibold text-base-content">{t('student.history.title')}</h1>

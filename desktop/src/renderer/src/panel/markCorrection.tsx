@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useRef, useState } from 'react'
+import { Button } from 'atempo-ui'
 import type { TextKey } from '../lang/messages'
 import { useText } from '../lang/useText'
 import { markLabel } from './marks'
@@ -89,12 +90,12 @@ function CorrectionForm({
           ) : null}
         </div>
         <div className="modal-action mt-0">
-          <button type="button" className="btn" onClick={() => dialog.current?.close()}>
+          <Button type="button" onClick={() => dialog.current?.close()}>
             {t('common.cancel')}
-          </button>
-          <button type="submit" className="btn btn-primary">
+          </Button>
+          <Button type="submit" tone="primary">
             {t('common.save')}
-          </button>
+          </Button>
         </div>
       </form>
     </dialog>

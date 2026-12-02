@@ -1,4 +1,4 @@
-import { usePagination } from 'atempo-ui'
+import { Alert, Badge, usePagination } from 'atempo-ui'
 import { formatDateRange, formatNumber } from '../lang/format'
 import type { TextKey } from '../lang/messages'
 import { useText } from '../lang/useText'
@@ -55,14 +55,14 @@ export function OrganizationDashboardScreen({
         <main className="mx-auto flex max-w-[1440px] flex-col gap-6 p-5 md:p-8">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <h1 className="text-2xl font-semibold">{t('organization.summary')}</h1>
-            <p className="badge badge-ghost h-auto py-2 text-meta">
+            <Badge as="p" variant="ghost" className="h-auto py-2 text-meta">
               {t('organization.prototypeBadge')}
-            </p>
+            </Badge>
           </div>
           {model.provisional ? (
-            <div role="alert" className="alert alert-soft alert-warning">
+            <Alert role="alert" variant="soft" tone="warning">
               <span>{t('organization.provisionalNotice')}</span>
-            </div>
+            </Alert>
           ) : null}
           <ReviewSummary model={model} />
           <div className="grid min-w-0 items-start gap-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
@@ -139,9 +139,9 @@ function OrganizationHeader({ model }: { model: OrganizationDashboard }): React.
       </div>
       <div className="flex flex-wrap items-center gap-5">
         {hasPendingNotices ? (
-          <span className="badge badge-warning badge-soft h-auto py-2 text-meta">
+          <Badge variant="soft" tone="warning" className="h-auto py-2 text-meta">
             {t('organization.header.pendingNotices')}
-          </span>
+          </Badge>
         ) : null}
         <div className="flex items-center gap-3">
           <span

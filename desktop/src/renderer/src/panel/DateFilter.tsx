@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from 'react'
 import { DayPicker, type DateRange } from 'react-day-picker'
 import 'react-day-picker/style.css'
+import { Badge, Button } from 'atempo-ui'
 import { calendarLocale, formatDate } from '../lang/format'
 import { useText } from '../lang/useText'
 import { usePanelStore } from './panelStore'
@@ -53,12 +54,15 @@ export function DateFilter({
 
   return (
     <div className="date-filter">
-      <button
+      <Badge
+        as="button"
         type="button"
         popoverTarget={id}
         aria-haspopup="dialog"
         aria-label={t('dateFilter.triggerLabel', { dates: label })}
-        className="badge badge-sm badge-soft date-trigger"
+        variant="soft"
+        size="sm"
+        className="date-trigger"
         style={{ anchorName: '--attendance-dates' }}
         onClick={() => preset(dates)}
       >
@@ -75,7 +79,7 @@ export function DateFilter({
           <path d="M7 2v6m10-6v6M3 11h18" />
         </svg>
         <span>{label}</span>
-      </button>
+      </Badge>
       <div
         id={id}
         ref={popover}
@@ -104,21 +108,23 @@ export function DateFilter({
           />
         </div>
         <div className="date-presets px-3 py-2">
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => preset(available)}>
+          <Button type="button" variant="ghost" size="sm" onClick={() => preset(available)}>
             {t('dateFilter.allHistory')}
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
-            className="btn btn-ghost btn-sm"
+            variant="ghost"
+            size="sm"
             onClick={() => preset(available.slice(-3))}
           >
             {t('dateFilter.lastThreeSessions')}
-          </button>
+          </Button>
         </div>
         <div className="flex items-center justify-end gap-3 px-3 py-3">
-          <button
+          <Button
             type="button"
-            className="btn btn-sm btn-primary"
+            size="sm"
+            tone="primary"
             disabled={!draft.length}
             onClick={() => {
               onChange([...draft].sort())
@@ -127,7 +133,7 @@ export function DateFilter({
             }}
           >
             {t('dateFilter.apply')}
-          </button>
+          </Button>
         </div>
       </div>
     </div>

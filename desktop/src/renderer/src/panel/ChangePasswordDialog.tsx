@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { PasswordInput } from 'atempo-ui'
+import { Button, PasswordInput } from 'atempo-ui'
 import type { TextKey } from '../lang/messages'
 import { useText } from '../lang/useText'
 import { useTeacherAccountsStore } from '../login/teacherAccounts'
@@ -86,12 +86,12 @@ export function ChangePasswordDialog({
           </p>
         ) : null}
         <div className="modal-action mt-0">
-          <button type="button" className="btn" onClick={() => dialog.current?.close()}>
+          <Button type="button" onClick={() => dialog.current?.close()}>
             {t('common.cancel')}
-          </button>
-          <button type="submit" className="btn btn-primary">
+          </Button>
+          <Button type="submit" tone="primary">
             {t('panel.password.save')}
-          </button>
+          </Button>
         </div>
       </form>
     </dialog>

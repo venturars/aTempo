@@ -2,6 +2,7 @@ import './styles/app.css'
 
 import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import { Button } from 'atempo-ui'
 import {
   createHashHistory,
   createRouter,
@@ -86,9 +87,9 @@ export function AuthSessionBootstrap(): React.JSX.Element {
     <>
       <RouterProvider router={router} />
       {authConfigured && profile !== null && !ownLogout.includes(pathname) ? (
-        <button className="btn btn-ghost fixed right-4 top-4 z-50" type="button" onClick={logOut}>
+        <Button variant="ghost" className="fixed right-4 top-4 z-50" type="button" onClick={logOut}>
           {t('common.logOut')}
-        </button>
+        </Button>
       ) : null}
     </>
   )

@@ -1,5 +1,5 @@
 import { useRef } from 'react'
-import { usePagination } from 'atempo-ui'
+import { Badge, Button, usePagination } from 'atempo-ui'
 import { useText } from '../lang/useText'
 import { PagedListFooter } from '../navigation/PagedListFooter'
 import { pageSize } from '../navigation/pageSize'
@@ -37,17 +37,18 @@ export function JustificationAccess(): React.JSX.Element {
 
   return (
     <>
-      <button
+      <Button
         ref={trigger}
         type="button"
-        className="btn btn-sm shrink-0"
+        size="sm"
+        className="shrink-0"
         aria-haspopup="dialog"
         onClick={() => dialog.current?.showModal()}
       >
         {pending
           ? t('history.justifications.buttonWithPending', { pending })
           : t('history.justifications.title')}
-      </button>
+      </Button>
       <dialog
         ref={dialog}
         className="modal"
@@ -59,9 +60,9 @@ export function JustificationAccess(): React.JSX.Element {
             <h2 id="justifications-title" className="text-lg font-medium">
               {t('history.justifications.title')}
             </h2>
-            <button type="button" className="btn btn-sm" onClick={close}>
+            <Button type="button" size="sm" onClick={close}>
               {t('common.close')}
-            </button>
+            </Button>
           </div>
           <JustificationList
             documents={documents}
@@ -106,15 +107,15 @@ export function JustificationList({
                   {sessionDateLabel(document.session.id)}
                 </span>
               </span>
-              <span
-                className={`badge badge-sm badge-soft ${
-                  document.just === 'pend' ? '' : 'badge-success'
-                }`}
+              <Badge
+                variant="soft"
+                size="sm"
+                tone={document.just === 'pend' ? undefined : 'success'}
               >
                 {document.just === 'pend'
                   ? t('history.justifications.pending')
                   : t('history.justifications.approved')}
-              </span>
+              </Badge>
             </button>
           </li>
         ))}

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { createPortal } from 'react-dom'
+import { Badge, Button } from 'atempo-ui'
 import { formatTime } from '../lang/format'
 import { useText } from '../lang/useText'
 import { MobileAttendance } from './MobileAttendance'
@@ -273,24 +274,24 @@ export function StatsView(): React.JSX.Element {
               </div>
               {overflow.left || overflow.right ? (
                 <div className="flex justify-end gap-2 border-t border-base-content/4 px-4 py-3">
-                  <button
+                  <Button
                     type="button"
-                    className="btn btn-sm"
+                    size="sm"
                     aria-label={t('stats.grid.previousSessions')}
                     disabled={!overflow.left}
                     onClick={() => scroll.current?.scrollBy({ left: -168 })}
                   >
                     ←
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
-                    className="btn btn-sm"
+                    size="sm"
                     aria-label={t('stats.grid.nextSessions')}
                     disabled={!overflow.right}
                     onClick={() => scroll.current?.scrollBy({ left: 168 })}
                   >
                     →
-                  </button>
+                  </Button>
                 </div>
               ) : null}
             </div>
@@ -323,22 +324,20 @@ export function StatsView(): React.JSX.Element {
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-3">
-              <span
-                className={
-                  markBadge[
-                    selected.session.cancel ? 'cancelada' : (selected.row?.mark ?? 'sin-registro')
-                  ]
-                }
+              <Badge
+                {...markBadge[
+                  selected.session.cancel ? 'cancelada' : (selected.row?.mark ?? 'sin-registro')
+                ]}
               >
                 {selected.session.cancel
                   ? t('stats.cancelled')
                   : selected.row
                     ? markLabel(selected.row.mark)
                     : t('stats.noRecord')}
-              </span>
-              <button type="button" className="btn btn-sm" onClick={() => setSelected(null)}>
+              </Badge>
+              <Button type="button" size="sm" onClick={() => setSelected(null)}>
                 {t('common.close')}
-              </button>
+              </Button>
             </div>
           </div>
         ) : null}
