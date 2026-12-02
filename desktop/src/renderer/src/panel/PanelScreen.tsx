@@ -33,13 +33,13 @@ import { StatsView } from './StatsView'
 import { StudentHistory } from './StudentHistory'
 import { RiskHint } from './riskHint'
 import {
-  classSessions,
   compareByName,
   course,
   dashboardDate,
   dashboardHeading,
   rowsWithMarks,
   sessionCounts,
+  sessionsListDemo,
   sessionTitle,
   studentHistory,
   studentSummary,
@@ -82,7 +82,7 @@ export function PanelScreen(): React.JSX.Element {
   const studentName = usePanelStore((state) => state.studentName)
   const setTab = usePanelStore((state) => state.setTab)
   const goBack = usePanelStore((state) => state.goBack)
-  const selected = classSessions.find((session) => session.id === classId) ?? null
+  const selected = sessionsListDemo.find((session) => session.id === classId) ?? null
   const title = pageTitle(tab, selected)
   const back = backLabel(tab, selected, studentName)
   const teacherName = useTeacherName()

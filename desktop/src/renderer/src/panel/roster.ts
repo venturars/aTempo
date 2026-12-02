@@ -281,11 +281,11 @@ const coreClassSessions: ClassSession[] = [
   }),
   markCancelled(buildSession('2026-11-04', { 'Manuel Diaz': '09:15' }, [], {})),
   buildSession('2026-11-03', {}, [], {}),
-  buildSession('2026-11-02', { 'Ella Deyavorsky': '09:13' }, [], {}),
-  buildSession('2026-11-01', { 'Maria Osipuk': '09:11' }, [], {})
+  buildSession('2026-11-02', { 'Ella Deyavorsky': '09:13' }, [], {})
 ]
 
 const sessionsListOnlyDemo: ClassSession[] = [
+  buildSession('2026-11-01', { 'Maria Osipuk': '09:11' }, [], {}),
   buildSession(
     '2026-10-31',
     { 'Jimena Duran': '10:08' },

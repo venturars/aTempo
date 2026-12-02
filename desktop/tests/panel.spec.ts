@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { sessionsListDemo } from '../src/renderer/src/panel/roster'
+import { sessionTitle, sessionsListDemo } from '../src/renderer/src/panel/roster'
 import { launchHiddenElectron } from './helpers/electron'
 
 // Seis sesiones celebradas. Mié 4 nov está cancelada y no entra en el porcentaje.
@@ -199,6 +199,19 @@ test('shows the course name in each session row', async () => {
     await expect(
       window.locator('tbody tr').first().getByRole('cell', { name: 'AI Engineering' })
     ).toBeVisible()
+  })
+})
+
+test('opens a Product Design session detail from Sesiones', async () => {
+  const designSessionId = '2026-10-28'
+  const title = sessionTitle(designSessionId)
+
+  await withPanel(async (window) => {
+    await window.getByRole('button', { name: 'Sesiones' }).click()
+    await window.getByLabel('Clase', { exact: true }).selectOption({ label: 'Product Design' })
+    await window.getByRole('button', { name: title, exact: true }).click()
+    await expect(window.getByRole('heading', { level: 1, name: title })).toBeVisible()
+    await expect(window.getByRole('heading', { level: 2, name: 'Product Design' })).toBeVisible()
   })
 })
 
