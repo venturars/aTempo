@@ -7,6 +7,10 @@ export type SessionFilters = {
 
 export const noSessionFilters: SessionFilters = { courseId: '', dateIds: null }
 
+export function sortedSessionIds(ids: readonly string[]): string[] {
+  return [...ids].sort()
+}
+
 export function filterSessions(
   sessions: readonly ClassSession[],
   filters: SessionFilters

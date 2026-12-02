@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { useText } from '../lang/useText'
 import { SessionsFilters } from './SessionsFilters'
 import { SessionsTable } from './SessionsTable'
-import { classSessions } from './roster'
+import { sessionsListDemo } from './roster'
 import {
   filterSessions,
   noSessionFilters,
@@ -13,7 +13,7 @@ import {
 export function SessionsListView(): React.JSX.Element {
   const t = useText()
   const [filters, setFilters] = useState<SessionFilters>(noSessionFilters)
-  const filtered = useMemo(() => filterSessions(classSessions, filters), [filters])
+  const filtered = useMemo(() => filterSessions(sessionsListDemo, filters), [filters])
   const filterKey = `${filters.courseId}:${filters.dateIds?.join(',') ?? 'all'}`
 
   return (

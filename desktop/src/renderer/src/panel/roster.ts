@@ -259,7 +259,7 @@ function markCancelled(session: ClassSession): ClassSession {
   }
 }
 
-export const classSessions: ClassSession[] = [
+const coreClassSessions: ClassSession[] = [
   buildSession(
     '2026-11-10',
     { 'Diego Molero': '09:14', 'Miguel Rodriguez': '09:18', 'Victor Chang': '09:21' },
@@ -282,7 +282,10 @@ export const classSessions: ClassSession[] = [
   markCancelled(buildSession('2026-11-04', { 'Manuel Diaz': '09:15' }, [], {})),
   buildSession('2026-11-03', {}, [], {}),
   buildSession('2026-11-02', { 'Ella Deyavorsky': '09:13' }, [], {}),
-  buildSession('2026-11-01', { 'Maria Osipuk': '09:11' }, [], {}),
+  buildSession('2026-11-01', { 'Maria Osipuk': '09:11' }, [], {})
+]
+
+const sessionsListOnlyDemo: ClassSession[] = [
   buildSession(
     '2026-10-31',
     { 'Jimena Duran': '10:08' },
@@ -322,6 +325,12 @@ export const classSessions: ClassSession[] = [
   ),
   buildSession('2026-10-27', {}, ['Manuel Diaz'], { 'Manuel Diaz': 'pend' }, defaultSessionCourse)
 ]
+
+// Estadísticas, historial de alumnos y justificantes solo usan el curso principal.
+export const classSessions: ClassSession[] = coreClassSessions
+
+// Sesiones extra solo para la pestaña Sesiones (filtros, paginación y varios cursos).
+export const sessionsListDemo: ClassSession[] = [...coreClassSessions, ...sessionsListOnlyDemo]
 
 function initials(name: string): string {
   return name

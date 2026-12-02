@@ -1,8 +1,13 @@
 import { useMemo } from 'react'
 import { useText } from '../lang/useText'
 import { DateFilter } from './DateFilter'
-import { classSessions, demoCourses } from './roster'
-import { noSessionFilters, sessionFiltersActive, type SessionFilters } from './sessionFilters'
+import { demoCourses, sessionsListDemo } from './roster'
+import {
+  noSessionFilters,
+  sessionFiltersActive,
+  sortedSessionIds,
+  type SessionFilters
+} from './sessionFilters'
 
 export function SessionsFilters({
   filters,
@@ -15,11 +20,14 @@ export function SessionsFilters({
   const scoped = useMemo(
     () =>
       filters.courseId === ''
-        ? classSessions
-        : classSessions.filter((session) => session.courseId === filters.courseId),
+        ? sessionsListDemo
+        : sessionsListDemo.filter((session) => session.courseId === filters.courseId),
     [filters.courseId]
   )
-  const available = useMemo(() => scoped.map((session) => session.id), [scoped])
+  const available = useMemo(
+    () => sortedSessionIds(scoped.map((session) => session.id)),
+    [scoped]
+  )
   const dates = filters.dateIds ?? available
 
   function sameIds(left: string[], right: string[]): boolean {
@@ -43,7 +51,7 @@ export function SessionsFilters({
             onChange={(event) =>
               onChange({
                 courseId: event.target.value,
-                dateIds: event.target.value === '' ? filters.dateIds : null
+                dateIds: filters.dateIds
               })
             }
           >

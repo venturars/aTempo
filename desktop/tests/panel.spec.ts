@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { classSessions } from '../src/renderer/src/panel/roster'
+import { classSessions, sessionsListDemo } from '../src/renderer/src/panel/roster'
 import { launchHiddenElectron } from './helpers/electron'
 
 // Seis sesiones celebradas. Mié 4 nov está cancelada y no entra en el porcentaje.
@@ -174,7 +174,7 @@ test('lists sample sessions in Sesiones with pagination', async () => {
     await expect(window.getByRole('heading', { level: 1, name: 'Sesiones' })).toBeVisible()
     await expect(window.locator('tbody tr')).toHaveCount(10)
     await expect(window.getByRole('navigation', { name: 'Páginas de sesiones' })).toHaveCount(1)
-    await expect(window.getByText(new RegExp(`de ${classSessions.length} sesiones`))).toBeVisible()
+    await expect(window.getByText(new RegExp(`de ${sessionsListDemo.length} sesiones`))).toBeVisible()
   })
 })
 
@@ -185,8 +185,31 @@ test('filters sessions by course in Sesiones', async () => {
     const rows = window.locator('tbody tr')
     await expect(rows).not.toHaveCount(0)
     await expect(rows).toHaveCount(
-      classSessions.filter((session) => session.courseName === 'Product Design').length
+      sessionsListDemo.filter((session) => session.courseName === 'Product Design').length
     )
+  })
+})
+
+test('shows the course name in each session row', async () => {
+  await withPanel(async (window) => {
+    await window.getByRole('button', { name: 'Sesiones' }).click()
+    await expect(window.getByRole('columnheader', { name: 'Clase' })).toBeVisible()
+    await expect(window.locator('tbody tr').first().getByRole('cell', { name: 'AI Engineering' })).toBeVisible()
+  })
+})
+
+test('keeps the date filter when changing the course filter', async () => {
+  await withPanel(async (window) => {
+    await window.getByRole('button', { name: 'Sesiones' }).click()
+    await window.locator('.date-filter .date-trigger').click()
+    await window
+      .getByRole('dialog', { name: 'Elegir fechas' })
+      .getByRole('button', { name: 'Últimas 3 sesiones' })
+      .click()
+    await window.getByRole('dialog', { name: 'Elegir fechas' }).getByRole('button', { name: 'Aplicar' }).click()
+    const labelBefore = await window.locator('.date-filter .date-trigger span').textContent()
+    await window.getByLabel('Clase', { exact: true }).selectOption({ label: 'Product Design' })
+    await expect(await window.locator('.date-filter .date-trigger span').textContent()).toBe(labelBefore)
   })
 })
 

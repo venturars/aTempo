@@ -251,6 +251,7 @@
     },
     "sessions": {
       "date": "Fecha",
+      "course": "Clase",
       "attendance": "Asistencia",
       "students": "Alumnos",
       "cancelled": "Cancelada",
