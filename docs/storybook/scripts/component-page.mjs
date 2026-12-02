@@ -1,46 +1,41 @@
 import fs from 'node:fs'
 import ts from 'typescript'
 
-// Una historia de componente declara `component` en su meta y pinta un componente de atempo-ui.
-// De ella sale una página con el uso en JSX de cada historia y la tabla de props del componente.
-// Solo se lee el código con el parser de TypeScript: no hace falta instalar ui/ para generar la guía.
-
-// Devuelve null si la historia no es de componente: entonces se escribe como HTML.
 export function readComponentStory(file, source) {
+  if (!/\bcomponent\s*:/.test(source)) return null
   const story = parseFile(file, source)
-  const meta = findMeta(story)
-  if (!meta) return null
+  const metaObject = findMeta(story)
+  if (!metaObject || !hasField(metaObject, 'component')) return null
+  const meta = fieldsOf(metaObject)
   const component = meta.get('component')
-  if (!component) return null
   if (!ts.isIdentifier(component)) fail('component tiene que ser el nombre del componente')
+  const componentName = atempoUiName(story, component.text)
+  if (!componentName) return null
 
   const title = meta.get('title')
   if (!title || !ts.isStringLiteral(title)) fail('La historia no tiene título')
 
   const sharedArgs = readArgs(meta.get('args'), 'meta') ?? []
-  const examples = findStories(story).map((entry) => {
+  const examples = findStories(story, storyFilter(meta)).map((entry) => {
     const name = entry.fields.get('name')
     if (!name || !ts.isStringLiteral(name)) fail(`La historia ${entry.exportName} no tiene name`)
     const ownArgs = readArgs(entry.fields.get('args'), entry.exportName)
     if (!ownArgs) fail(`La historia ${entry.exportName} no tiene args`)
-    return { name: name.text, jsx: printJsx(component.text, mergeArgs(ownArgs, sharedArgs)) }
+    return { name: name.text, jsx: printJsx(componentName, mergeArgs(ownArgs, sharedArgs)) }
   })
   if (examples.length === 0) fail('La historia de componente no exporta ninguna historia')
 
-  return { title: title.text, component: component.text, examples }
+  return { title: title.text, component: componentName, examples }
 }
 
-// Parsea una sola vez los ficheros de ui/src (una lista de rutas) para todas las historias.
 export function readUiSource(uiFiles) {
   const files = uiFiles.map((file) => parseFile(file, fs.readFileSync(file, 'utf8')))
   return { files, aliases: typeAliases(files) }
 }
 
-// Lee de ui/src el tipo <Componente>Props, los valores por defecto del componente
-// y los tipos de objeto que usan sus props (por ejemplo, PaginationLabels).
 export function readComponentProps({ files, aliases }, componentName) {
   const propsName = `${componentName}Props`
-  const propsType = aliases.get(propsName)
+  const propsType = aliasNamed(aliases, propsName)
   if (!propsType) fail(`ui/src no define el tipo ${propsName}`)
 
   const ownMembers = []
@@ -64,7 +59,6 @@ export function readComponentProps({ files, aliases }, componentName) {
     if (shape && !shapes.some((item) => item.name === shape.name)) shapes.push(shape)
   }
 
-  // Valores por defecto de props que no son propias, como el className de PasswordInput.
   const ownNames = new Set(props.map((prop) => prop.name))
   const otherDefaults = [...defaults]
     .filter(([name]) => !ownNames.has(name))
@@ -77,27 +71,71 @@ function parseFile(file, source) {
   return ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
 }
 
-// `const meta = { ... } satisfies Meta<...>`: devuelve sus campos por nombre.
 function findMeta(story) {
   for (const statement of story.statements) {
     if (!ts.isVariableStatement(statement)) continue
     for (const declaration of statement.declarationList.declarations) {
       if (declaration.name.getText() !== 'meta' || !declaration.initializer) continue
       const object = unwrap(declaration.initializer)
-      if (ts.isObjectLiteralExpression(object)) return fieldsOf(object)
+      if (ts.isObjectLiteralExpression(object)) return object
     }
   }
   return null
 }
 
-// `export const Nombre: Story = { name, args }`, en el orden del fichero.
-function findStories(story) {
+function hasField(object, name) {
+  return object.properties.some(
+    (property) =>
+      (ts.isPropertyAssignment(property) || ts.isShorthandPropertyAssignment(property)) &&
+      propertyName(property.name) === name
+  )
+}
+
+function atempoUiName(story, localName) {
+  for (const statement of story.statements) {
+    if (!ts.isImportDeclaration(statement)) continue
+    if (!ts.isStringLiteral(statement.moduleSpecifier) || statement.moduleSpecifier.text !== 'atempo-ui') continue
+    const bindings = statement.importClause?.namedBindings
+    if (!bindings || !ts.isNamedImports(bindings)) continue
+    const element = bindings.elements.find((item) => item.name.text === localName)
+    if (element) return (element.propertyName ?? element.name).text
+  }
+  return null
+}
+
+function storyFilter(meta) {
+  const include = readStoryNames(meta.get('includeStories'), 'includeStories')
+  const exclude = readStoryNames(meta.get('excludeStories'), 'excludeStories')
+  return (exportName) => (!include || include(exportName)) && !(exclude && exclude(exportName))
+}
+
+function readStoryNames(node, field) {
+  if (!node) return null
+  const value = unwrap(node)
+  if (ts.isArrayLiteralExpression(value)) {
+    const names = value.elements.map((element) => {
+      if (!ts.isStringLiteral(element)) fail(`${field} solo puede tener textos o ser una expresión regular`)
+      return element.text
+    })
+    return (exportName) => names.includes(exportName)
+  }
+  if (ts.isRegularExpressionLiteral(value)) {
+    const text = value.text
+    const end = text.lastIndexOf('/')
+    const pattern = new RegExp(text.slice(1, end), text.slice(end + 1).replace(/[gy]/g, ''))
+    return (exportName) => pattern.test(exportName)
+  }
+  fail(`${field} solo puede tener textos o ser una expresión regular`)
+}
+
+function findStories(story, isStory) {
   const stories = []
   for (const statement of story.statements) {
     if (!ts.isVariableStatement(statement)) continue
     const exported = statement.modifiers?.some((item) => item.kind === ts.SyntaxKind.ExportKeyword)
     if (!exported) continue
     for (const declaration of statement.declarationList.declarations) {
+      if (!isStory(declaration.name.getText())) continue
       const object = declaration.initializer && unwrap(declaration.initializer)
       if (!object || !ts.isObjectLiteralExpression(object)) continue
       stories.push({ exportName: declaration.name.getText(), fields: fieldsOf(object) })
@@ -135,14 +173,11 @@ function readArgs(node, owner) {
   return [...fieldsOf(object)].map(([name, value]) => ({ name, value }))
 }
 
-// Primero los args de la historia y después los del meta que la historia no cambia.
 function mergeArgs(ownArgs, sharedArgs) {
   const ownNames = new Set(ownArgs.map((arg) => arg.name))
   return [...ownArgs, ...sharedArgs.filter((arg) => !ownNames.has(arg.name))]
 }
 
-// Los textos salen tal cual. Los números y booleanos, entre llaves.
-// Las funciones, los objetos y las variables salen como {…}: su forma está en la tabla de props.
 function printJsx(component, args) {
   const props = args.map((arg) => printProp(arg.name, unwrap(arg.value)))
   const oneLine = `<${component}${props.map((prop) => ` ${prop}`).join('')} />`
@@ -173,7 +208,6 @@ function propertyName(name) {
   return name.getText()
 }
 
-// Los campos de un tipo de objeto. Un método o una firma de índice no cabe en la tabla: se avisa.
 function propertiesOf(typeLiteral, typeName) {
   return typeLiteral.members.map((member) => {
     if (!ts.isPropertySignature(member)) {
@@ -187,22 +221,31 @@ function typeAliases(files) {
   const aliases = new Map()
   for (const file of files) {
     for (const statement of file.statements) {
-      if (ts.isTypeAliasDeclaration(statement)) aliases.set(statement.name.text, statement)
+      if (!ts.isTypeAliasDeclaration(statement)) continue
+      const name = statement.name.text
+      aliases.set(name, [...(aliases.get(name) ?? []), statement])
     }
   }
   return aliases
 }
 
-// `A & B & { ... }` se lee por partes. Cualquier otro tipo es una sola parte.
+function aliasNamed(aliases, name) {
+  const found = aliases.get(name)
+  if (!found) return null
+  if (found.length > 1) {
+    const files = found.map((alias) => alias.getSourceFile().fileName).join(', ')
+    fail(`ui/src define el tipo ${name} más de una vez (${files}): cambia uno de los nombres`)
+  }
+  return found[0]
+}
+
 function typeParts(type) {
   return ts.isIntersectionTypeNode(type) ? type.types.flatMap(typeParts) : [type]
 }
 
-// Un alias de ui/ que es una unión de literales se escribe entero: 'xs' | 'sm' | 'md'.
-// El resto sale como está escrito.
 function typeText(type, aliases) {
   if (ts.isTypeReferenceNode(type) && !type.typeArguments) {
-    const alias = aliases.get(type.typeName.getText())
+    const alias = aliasNamed(aliases, type.typeName.getText())
     if (alias && ts.isUnionTypeNode(alias.type) && alias.type.types.every(ts.isLiteralTypeNode)) {
       return alias.type.getText()
     }
@@ -210,11 +253,9 @@ function typeText(type, aliases) {
   return type.getText()
 }
 
-// Si la prop usa un tipo de objeto de ui/ (PaginationLabels, PaginationState<T>), devuelve sus campos.
-// En un tipo genérico, cada parámetro (T) se sustituye por su argumento (PaginationState<unknown>).
 function objectShape(type, aliases) {
   if (!ts.isTypeReferenceNode(type)) return null
-  const alias = aliases.get(type.typeName.getText())
+  const alias = aliasNamed(aliases, type.typeName.getText())
   if (!alias || !ts.isTypeLiteralNode(alias.type)) return null
   const argumentsByParameter = new Map()
   alias.typeParameters?.forEach((parameter, index) => {
@@ -229,7 +270,6 @@ function objectShape(type, aliases) {
   return { name: alias.name.text, fields }
 }
 
-// Cambia cada palabra entera (T) por su texto, sin tocar las que la contienen (Tabla).
 function replaceWords(text, replacements) {
   let result = text
   for (const [word, replacement] of replacements) {
@@ -238,7 +278,6 @@ function replaceWords(text, replacements) {
   return result
 }
 
-// Valores por defecto de la desestructuración: `function Pagination({ size = 'md' })`.
 function readDefaults(files, componentName) {
   const defaults = new Map()
   let found = false
@@ -250,7 +289,7 @@ function readDefaults(files, componentName) {
       if (!pattern || !ts.isObjectBindingPattern(pattern)) return defaults
       for (const element of pattern.elements) {
         if (!element.initializer || element.dotDotDotToken) continue
-        defaults.set(propertyName(element.propertyName ?? element.name), literalText(element.initializer))
+        defaults.set(propertyName(element.propertyName ?? element.name), element.initializer.getText())
       }
     }
   }
@@ -260,17 +299,6 @@ function readDefaults(files, componentName) {
   return defaults
 }
 
-// Un valor que no es literal sale como —.
-function literalText(value) {
-  if (ts.isStringLiteral(value)) return `'${value.text}'`
-  if (ts.isNumericLiteral(value) || isNegativeNumber(value)) return value.getText()
-  if (value.kind === ts.SyntaxKind.TrueKeyword || value.kind === ts.SyntaxKind.FalseKeyword) {
-    return value.getText()
-  }
-  return '—'
-}
-
-// write-guide.mjs añade al mensaje el fichero de la historia.
 function fail(message) {
   throw new Error(message)
 }
