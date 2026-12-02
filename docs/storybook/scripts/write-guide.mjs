@@ -136,6 +136,7 @@ function pageFromComponentStory(file, story) {
     '',
     `Componente \`${story.component}\` de \`atempo-ui\`. Las funciones y los objetos salen como \`{…}\`; su forma está en las tablas.`,
     '',
+    ...(story.description ? [story.description, ''] : []),
     '```tsx',
     `import { ${story.component} } from 'atempo-ui'`,
     '```',

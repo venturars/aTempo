@@ -6,6 +6,14 @@ const meta = {
   title: 'Entrada/PasswordInput',
   component: PasswordInput,
   args: { labels: { show: 'Mostrar contraseña', hide: 'Ocultar contraseña' } },
+  parameters: {
+    docs: {
+      description: {
+        component:
+          '`className` va al contenedor del campo, no al `<input>`: lleva las clases de daisyUI del campo, como `input input-error w-full`.'
+      }
+    }
+  },
   decorators: [framed]
 } satisfies Meta<typeof PasswordInput>
 

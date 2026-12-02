@@ -25,7 +25,23 @@ export function readComponentStory(file, source) {
   })
   if (examples.length === 0) fail('La historia de componente no exporta ninguna historia')
 
-  return { title: title.text, component: componentName, examples }
+  return { title: title.text, component: componentName, description: readDescription(meta), examples }
+}
+
+function readDescription(meta) {
+  let node = meta.get('parameters')
+  for (const field of ['docs', 'description', 'component']) {
+    if (!node) return null
+    const object = unwrap(node)
+    if (!ts.isObjectLiteralExpression(object)) fail(`parameters tiene que ser un objeto para leer ${field}`)
+    node = fieldsOf(object).get(field)
+  }
+  if (!node) return null
+  const text = unwrap(node)
+  if (!ts.isStringLiteral(text) && !ts.isNoSubstitutionTemplateLiteral(text)) {
+    fail('parameters.docs.description.component tiene que ser un texto')
+  }
+  return text.text
 }
 
 export function readUiSource(uiFiles) {
