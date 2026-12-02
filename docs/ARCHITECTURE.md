@@ -385,6 +385,18 @@ Funciones fábrica. `createCreateCourse` devuelve `createCourse`. El mismo patr�
 - `kind` además de `VALIDATION`, `NOT_FOUND` y `CONFLICT`: `CONFIGURATION` y `PERSISTENCE`.
 - Qué se hace fuera del dominio: `api-router/src/contract/map-app-error.ts` pasa `VALIDATION` a 400, `CONFLICT` a 409, `NOT_FOUND` a 404 y `CONFIGURATION` o `PERSISTENCE` a 503. `api-postgresql/src/domain-error.filter.ts` pasa los errores de `data-access/postgres` a 400, 404, 409 o 503. El dominio no nombra HTTP.
 
+## Registro de fallos
+
+Al registrar un fallo de la base, el paquete y el servicio escriben datos fijos: nunca el objeto del error, su mensaje libre ni datos de conexión (usuario, contraseña, servidor, base o cadena de conexión).
+
+| Caso | `data-access/postgres`, al romperse una conexión | `api-postgresql`, como causa de un fallo |
+| --- | --- | --- |
+| El error trae código | `código ECONNRESET` | Tipo y código: `Error ECONNRESET` |
+| No trae código y su mensaje es `Connection terminated unexpectedly` | `cierre inesperado` | `Error cierre inesperado` |
+| Cualquier otro caso | `sin código` | Solo el tipo: `Error` |
+
+El paquete escribe con `console.error` la línea `postgres: se ha roto una conexión (…)`. `api-postgresql` escribe el `id` del error y la causa, con las líneas de la traza sin el mensaje, desde `DomainErrorFilter` en cada 503 que decide y desde `HealthService` cuando la base no responde. La función que describe la causa está en `api-postgresql/src/shared/describe-error.ts`.
+
 ## Verificación de fronteras
 
 La herramienta es dependency-cruiser, una por paquete, con la versión fijada y sin `^`, como el resto de `devDependencies`. Hoy la tiene `api-postgresql/`.
