@@ -11,5 +11,4 @@ export type PersonRoleRecord = {
 export abstract class PersonRoleRepository {
   abstract retrieveAllPersonRoles(): Promise<PersonRoleRecord[]>
   abstract assignRole(personRole: PersonRoleRecord): Promise<PersonRoleRecord>
-  abstract revokeRole(personRole: PersonRoleRecord): Promise<void>
 }

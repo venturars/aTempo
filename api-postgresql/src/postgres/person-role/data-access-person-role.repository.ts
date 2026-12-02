@@ -21,11 +21,4 @@ export class DataAccessPersonRoleRepository extends PersonRoleRepository {
     })
     return assigned.personRole
   }
-
-  async revokeRole(personRole: PersonRoleRecord): Promise<void> {
-    await dataAccess.revokeRole({
-      personId: personRole.person_id,
-      role: dataAccess.assertRoleName(personRole.role),
-    })
-  }
 }

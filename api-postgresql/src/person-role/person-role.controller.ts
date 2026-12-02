@@ -1,25 +1,14 @@
-import {
-  Body,
-  Controller,
-  Delete,
-  Get,
-  HttpCode,
-  Param,
-  ParseEnumPipe,
-  ParseUUIDPipe,
-  Post,
-} from '@nestjs/common'
+import { Body, Controller, Get, Post } from '@nestjs/common'
 import {
   ApiBadRequestResponse,
   ApiConflictResponse,
   ApiCreatedResponse,
-  ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiServiceUnavailableResponse,
   ApiTags,
 } from '@nestjs/swagger'
-import { CreatePersonRoleDto, PERSON_ROLES } from './create-person-role.dto'
+import { CreatePersonRoleDto } from './create-person-role.dto'
 import { PersonRoleResponseDto } from './person-role-response.dto'
 import { PersonRoleRecord } from './person-role.repository'
 import { PersonRoleService } from './person-role.service'
@@ -57,27 +46,6 @@ export class PersonRoleController {
       role: body.role,
     })
     return toPersonRoleResponse(personRole)
-  }
-
-  @Delete(':personId/:role')
-  @HttpCode(204)
-  @ApiNoContentResponse({ description: 'Se quitó el rol' })
-  @ApiBadRequestResponse({
-    description: 'personId no es UUID o el rol no existe',
-  })
-  @ApiNotFoundResponse({
-    description: 'La persona no tiene ese rol y no está en ningún curso',
-  })
-  @ApiConflictResponse({
-    description:
-      'El rol es organization_admin o la persona está en algún curso',
-  })
-  @ApiServiceUnavailableResponse({ description: 'PostgreSQL no responde' })
-  async revoke(
-    @Param('personId', ParseUUIDPipe) personId: string,
-    @Param('role', new ParseEnumPipe(PERSON_ROLES)) role: string,
-  ): Promise<void> {
-    await this.personRoleService.revokeRole({ person_id: personId, role })
   }
 }
 

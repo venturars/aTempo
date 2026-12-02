@@ -2,7 +2,7 @@
 
 Servicio de persistencia con NestJS y TypeScript. El flujo de producto es Frontend → `api-postgresql` → `data-access/postgres` → PostgreSQL. Este servicio transforma HTTP. El API-router no habla con la base. No escribe SQL.
 
-Expone `GET /health`, los listados `GET /person`, `GET /course`, `GET /organization`, `GET /person-role` y `GET /person-course`, `POST /person-role`, `DELETE /person-role/:personId/:role`, `GET /person/:id`, `POST /person`, `PATCH /person/:id`, `DELETE /person/:id`, `GET /course/:id`, `POST /course`, `PATCH /course/:id`, `DELETE /course/:id`, `POST /person-course` y `DELETE /person-course/:personId/:courseId`. Cada listado consulta su tabla del esquema core (#32), `GET /person/:id` devuelve una fila por UUID, las rutas de escritura de persona dan de alta, cambian y borran una persona, el POST de rol asigna un rol y su DELETE lo quita, el POST de matrícula inserta una fila de `person_course` y su DELETE la borra. El servicio necesita `DATABASE_URL`: sin ella arranca y sirve Swagger, pero las rutas de datos y `/health` responden **503** y el log dice que falta. El escritorio no llama a este servicio.
+Expone `GET /health`, los listados `GET /person`, `GET /course`, `GET /organization`, `GET /person-role` y `GET /person-course`, `POST /person-role`, `GET /person/:id`, `POST /person`, `PATCH /person/:id`, `DELETE /person/:id`, `GET /course/:id`, `POST /course`, `PATCH /course/:id`, `DELETE /course/:id`, `POST /person-course` y `DELETE /person-course/:personId/:courseId`. Cada listado consulta su tabla del esquema core (#32), `GET /person/:id` devuelve una fila por UUID, las rutas de escritura de persona dan de alta, cambian y borran una persona, el POST de rol asigna un rol, el POST de matrícula inserta una fila de `person_course` y su DELETE la borra. El servicio necesita `DATABASE_URL`: sin ella arranca y sirve Swagger, pero las rutas de datos y `/health` responden **503** y el log dice que falta. El escritorio no llama a este servicio.
 
 ## Acceso a datos
 
@@ -12,7 +12,7 @@ Solo un `student` o un `teacher` se matricula en un curso: otra persona recibe *
 
 ## Roles
 
-`GET /person-role`, `POST /person-role` y `DELETE /person-role/:personId/:role` delegan en [`data-access/postgres`](../data-access/postgres/README.md) y siguen sus reglas: `organization_admin` está protegido, `student` es exclusivo y una matrícula en un curso bloquea el `DELETE`. Los códigos de respuesta están en [Probar con Swagger](#probar-con-swagger).
+`GET /person-role` y `POST /person-role` delegan en [`data-access/postgres`](../data-access/postgres/README.md) y siguen sus reglas: `organization_admin` está protegido y `student` es exclusivo. Los roles no se quitan: una persona siempre conserva el suyo. Los códigos de respuesta están en [Probar con Swagger](#probar-con-swagger).
 
 ## Cursos
 
@@ -118,7 +118,6 @@ Con la base en marcha (`docker compose up api-postgresql`), abre `http://localho
 4. **organization** → `GET /organization`: **200** con las filas de `organization` (`id`, `name` y `tax_id`). Con la tabla vacía devuelve `[]`; si la consulta falla, **503**.
 5. **person-role** → `GET /person-role`: **200** con las filas de `person_role`.
    - `POST /person-role` con `{ "person_id", "role" }` (`role`: `organization_admin`, `teacher` o `student`): persona existente y rol nuevo → **201** con `person_id` y `role`; `organization_admin`, un rol que la persona ya tiene o `student` mezclado con otro rol → **409**; persona inexistente con `teacher` o `student` → **404**; UUID mal formado, rol fuera de los tres valores o cuerpo incompleto → **400**; si la base no responde → **503**. Los campos de más del cuerpo se descartan.
-   - `DELETE /person-role/{personId}/{role}`: la persona tiene el rol y no está en ningún curso → **204** y la fila deja de salir en `GET /person-role`; no tiene ese rol y no está en ningún curso → **404**; `organization_admin` o una persona matriculada en algún curso → **409**; `personId` que no es UUID o rol fuera de los tres valores → **400**; si la base no responde → **503**. La persona no se borra aunque se quede sin roles.
 6. **person-course** → `GET /person-course`: **200** con las filas de `person_course` (`person_id` y `course_id`). Con la tabla vacía devuelve `[]`; si la consulta falla, **503**.
    - `POST /person-course` con `{ "person_id", "course_id" }`: persona y curso existentes y pareja nueva → **201**; la misma pareja otra vez, o una persona que no es `student` ni `teacher` → **409**; un id que no está en `person` o `course` → **404**; UUID mal formado o cuerpo vacío → **400**; si la base no responde → **503**. El POST no crea persona ni curso.
    - `DELETE /person-course/{personId}/{courseId}`: si existe la matrícula → **204** y deja de salir en `GET /person-course`; si no existe → **404**; un parámetro que no es UUID → **400**; si la base no responde → **503**. `person` y `course` no se borran.
