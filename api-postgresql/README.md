@@ -19,7 +19,7 @@ Solo un `student` o un `teacher` se matricula en un curso: otra persona recibe *
 - `contract_address` se guarda en minúsculas. Un `PATCH` de cualquier campo pasa también a minúsculas la dirección ya guardada.
 - Siglas repetidas en la organización o dirección de contrato repetida: **409**. Organización o curso que no existen: **404**. Un alta con una organización que no existe responde **404** aunque la dirección esté repetida.
 - `DELETE` borra el curso y sus matrículas.
-- Si la base falla, **503** y el log registra el tipo y el código de la causa.
+- Si la base falla, **503** y el log registra el tipo y el código de la causa, o `cierre inesperado` si la conexión se cerró sin aviso ([registro de fallos](../docs/ARCHITECTURE.md#registro-de-fallos)).
 
 Para dar de alta un curso hace falta una organización, y la API todavía no la crea. Con Compose en marcha, créala una vez y usa el `id` que devuelve como `organization_id`:
 
