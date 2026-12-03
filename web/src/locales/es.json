@@ -203,7 +203,8 @@
       "pickTo": "Elegir fecha final",
       "clearBound": "Quitar",
       "clear": "Quitar filtros",
-      "noMatch": "No hay clases que coincidan con los filtros."
+      "noMatch": "No hay clases que coincidan con los filtros.",
+      "invalidRange": "La fecha inicial no puede ser posterior a la fecha final."
     }
   }
 }

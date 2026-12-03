@@ -18,11 +18,8 @@ const statusOptions: { id: HistoryStatusFilter; labelKey: TextKey }[] = [
   { id: 'justificado', labelKey: 'attendance.status.justified' }
 ]
 
-function startOfToday(): Date {
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-  return today
-}
+// Calendario por defecto al elegir fechas del historial (demo en octubre–noviembre 2026).
+const defaultHistoryCalendarDay = dateFromKey('2026-10-15')
 
 export function HistoryFiltersBar({
   filters,
@@ -43,14 +40,6 @@ export function HistoryFiltersBar({
 
   function setTo(day: Date): void {
     onChange({ ...filters, to: dateKey(day) })
-  }
-
-  function beginFrom(): void {
-    onChange({ ...filters, from: dateKey(startOfToday()) })
-  }
-
-  function beginTo(): void {
-    onChange({ ...filters, to: dateKey(startOfToday()) })
   }
 
   return (
@@ -76,8 +65,6 @@ export function HistoryFiltersBar({
           id="history-filter-from"
           label={t('history.filters.from')}
           bound={filters.from}
-          pickLabel={t('history.filters.pickFrom')}
-          onBegin={beginFrom}
           onChange={setFrom}
           onClear={() => onChange({ ...filters, from: null })}
         />
@@ -85,8 +72,6 @@ export function HistoryFiltersBar({
           id="history-filter-to"
           label={t('history.filters.to')}
           bound={filters.to}
-          pickLabel={t('history.filters.pickTo')}
-          onBegin={beginTo}
           onChange={setTo}
           onClear={() => onChange({ ...filters, to: null })}
         />
@@ -108,35 +93,28 @@ function DateBound({
   id,
   label,
   bound,
-  pickLabel,
-  onBegin,
   onChange,
   onClear
 }: {
   id: string
   label: string
   bound: string | null
-  pickLabel: string
-  onBegin: () => void
   onChange: (day: Date) => void
   onClear: () => void
 }): React.JSX.Element {
   const t = useText()
+  const displayDay = bound === null ? defaultHistoryCalendarDay : dateFromKey(bound)
   return (
     <div className="field">
       <label htmlFor={id}>{label}</label>
-      {bound === null ? (
-        <button id={id} type="button" className="input field-button" onClick={onBegin}>
-          {pickLabel}
-        </button>
-      ) : (
-        <div className="field-row">
-          <DayField id={id} day={dateFromKey(bound)} onChange={onChange} />
+      <div className="field-row">
+        <DayField id={id} day={displayDay} onChange={onChange} allowPastDates />
+        {bound !== null ? (
           <button type="button" className="btn btn-ghost shrink-0" onClick={onClear}>
             {t('history.filters.clearBound')}
           </button>
-        </div>
-      )}
+        ) : null}
+      </div>
     </div>
   )
 }

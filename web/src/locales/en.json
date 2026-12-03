@@ -203,7 +203,8 @@
       "pickTo": "Pick end date",
       "clearBound": "Remove",
       "clear": "Clear filters",
-      "noMatch": "No classes match the filters."
+      "noMatch": "No classes match the filters.",
+      "invalidRange": "The start date cannot be after the end date."
     }
   }
 }

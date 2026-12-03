@@ -69,8 +69,19 @@ for (const theme of themes) {
     await shot(page, `web-student-historial-filtro-justificado-${theme}-390.png`)
 
     await page.getByRole('button', { name: 'Quitar filtros', exact: true }).click()
-    await page.locator('#history-filter-status').selectOption('ausente')
     await page.locator('#history-filter-from').click()
+    await page
+      .getByRole('dialog', { name: 'Elegir día' })
+      .getByRole('button', { name: /\b2\b/ })
+      .first()
+      .click()
+    await page.locator('#history-filter-to').click()
+    await page
+      .getByRole('dialog', { name: 'Elegir día' })
+      .getByRole('button', { name: /\b2\b/ })
+      .first()
+      .click()
+    await page.locator('#history-filter-status').selectOption('ausente')
     await expect(page.getByText('No hay clases que coincidan con los filtros.')).toBeVisible()
     await shot(page, `web-student-historial-sin-resultados-${theme}-390.png`)
 

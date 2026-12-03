@@ -21,6 +21,10 @@ export function statusBadgeClass(status: AttendanceStatus): string {
   return statusBadge[status]
 }
 
+export function countsAsAttendance(status: AttendanceStatus): boolean {
+  return status === 'presente' || status === 'tarde'
+}
+
 export function statusForArrival(
   arrival: string,
   start: string,

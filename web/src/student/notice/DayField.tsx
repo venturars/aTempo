@@ -29,14 +29,17 @@ function dayLabel(day: Date): string {
 export function DayField({
   id,
   day,
-  onChange
+  onChange,
+  allowPastDates = false
 }: {
   id: string
   day: Date
   onChange: (day: Date) => void
+  allowPastDates?: boolean
 }): React.JSX.Element {
   const t = useText()
   const popoverId = useId()
+  const anchorName = `--day-field-${useId().replace(/:/g, '')}`
   const popover = useRef<HTMLDivElement>(null)
 
   return (
@@ -47,7 +50,7 @@ export function DayField({
         popoverTarget={popoverId}
         aria-haspopup="dialog"
         className="input field-button"
-        style={{ anchorName: '--notice-day' }}
+        style={{ anchorName }}
       >
         <svg
           aria-hidden="true"
@@ -84,7 +87,7 @@ export function DayField({
           className="picker-panel"
           style={{
             position: 'fixed',
-            positionAnchor: '--notice-day',
+            positionAnchor: anchorName,
             margin: 0,
             inset: 'auto',
             top: 'calc(anchor(bottom) + 8px)',
@@ -99,7 +102,7 @@ export function DayField({
             mode="single"
             navLayout="around"
             selected={day}
-            disabled={{ before: startOfToday() }}
+            disabled={allowPastDates ? undefined : { before: startOfToday() }}
             defaultMonth={day}
             onSelect={(next) => {
               if (!next) return

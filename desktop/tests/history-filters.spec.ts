@@ -1,7 +1,9 @@
 import { expect, test } from '@playwright/test'
 import { exampleStudent } from '../../web/src/student/studentExample'
+import { countsAsAttendance } from '../../web/src/student/attendanceStatus'
 import {
   filterHistory,
+  historyDateRangeInvalid,
   historyFiltersActive,
   noHistoryFilters
 } from '../../web/src/student/history/studentHistoryFilters'
@@ -36,6 +38,30 @@ test.describe('historyFilters', () => {
     )
     expect(narrowed.length).toBeGreaterThan(0)
     expect(narrowed.length).toBeLessThan(history.length)
+  })
+
+  test('rejects an inverted date range', () => {
+    const inverted = { status: '' as const, from: '2026-11-20', to: '2026-11-05' }
+    expect(historyDateRangeInvalid(inverted)).toBe(true)
+    expect(filterHistory(history, inverted)).toHaveLength(0)
+  })
+
+  test('filters with only a start date', () => {
+    const narrowed = filterHistory(history, { ...noHistoryFilters, from: '2026-11-06' })
+    expect(narrowed.every((entry) => entry.date >= '2026-11-06')).toBe(true)
+    expect(narrowed.length).toBeGreaterThan(0)
+  })
+
+  test('filters with only an end date', () => {
+    const narrowed = filterHistory(history, { ...noHistoryFilters, to: '2026-11-05' })
+    expect(narrowed.every((entry) => entry.date <= '2026-11-05')).toBe(true)
+    expect(narrowed.length).toBeGreaterThan(0)
+  })
+
+  test('does not count justified classes as attendance', () => {
+    const attended = history.filter((entry) => countsAsAttendance(entry.status)).length
+    expect(history.some((entry) => entry.status === 'justificado')).toBe(true)
+    expect(attended).toBeLessThan(history.length)
   })
 
   test('combines status and date filters', () => {

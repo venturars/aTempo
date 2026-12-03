@@ -80,6 +80,11 @@ for (const theme of themes) {
 
       await page.locator('#history-filter-status').selectOption('ausente')
       await page.locator('#history-filter-from').click()
+      await page
+        .getByRole('dialog', { name: 'Elegir día' })
+        .getByRole('button', { name: /\b11\b/ })
+        .first()
+        .click()
       await expect(page.getByText('No hay clases que coincidan con los filtros.')).toBeVisible()
       await capture(page, `web-student-historial-sin-resultados-${theme}-390.png`)
     })

@@ -15,7 +15,12 @@ export function historyFiltersActive(filters: HistoryFilters): boolean {
   return filters.status !== '' || filters.from !== null || filters.to !== null
 }
 
+export function historyDateRangeInvalid(filters: HistoryFilters): boolean {
+  return filters.from !== null && filters.to !== null && filters.from > filters.to
+}
+
 export function filterHistory(entries: ClassEntry[], filters: HistoryFilters): ClassEntry[] {
+  if (historyDateRangeInvalid(filters)) return []
   return entries.filter((entry) => {
     if (filters.status !== '' && entry.status !== filters.status) return false
     if (filters.from !== null && entry.date < filters.from) return false

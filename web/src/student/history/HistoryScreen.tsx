@@ -6,24 +6,29 @@ import type { TextKey } from '../../lang/messages'
 import { text, useText } from '../../lang/useText'
 import { PagedListFooter } from '../../shared/PagedListFooter'
 import { pageSize } from '../../shared/pageSize'
-import { statusBadgeClass, statusLabelKey } from '../attendanceStatus'
+import { countsAsAttendance, statusBadgeClass, statusLabelKey } from '../attendanceStatus'
 import { StudentLayout } from '../StudentLayout'
 import { useCurrentStudent } from '../studentAccounts'
 import { dateFromKey, formatShortDate, weekdayName } from '../studentDate'
 import { type ClassEntry } from '../studentExample'
 import { readNoticesFor, type NoticeKind, type StudentNotice } from '../notice/studentNotices'
 import { HistoryFiltersBar } from './HistoryFiltersBar'
-import { filterHistory, noHistoryFilters, type HistoryFilters } from './studentHistoryFilters'
+import {
+  filterHistory,
+  historyDateRangeInvalid,
+  noHistoryFilters,
+  type HistoryFilters
+} from './studentHistoryFilters'
 
 const noticeLabelKey: Record<NoticeKind, TextKey> = {
   retraso: 'history.noticeKind.late',
   ausencia: 'history.noticeKind.absent'
 }
 
-// Llegar tarde cuenta como asistencia.
+// Llegar tarde cuenta como asistencia; ausente y justificado no.
 function attendancePercent(history: ClassEntry[]): string {
   if (history.length === 0) return '—'
-  const attended = history.filter((entry) => entry.status !== 'ausente').length
+  const attended = history.filter((entry) => countsAsAttendance(entry.status)).length
   const value = formatNumber(Math.round((attended / history.length) * 100))
   return text('history.percent', { value })
 }
@@ -62,6 +67,7 @@ function HistoryContent({ empty }: { empty: boolean }): React.JSX.Element {
   const history = empty ? [] : student.history
   const notices = empty ? [] : readNoticesFor(student.email)
   const [filters, setFilters] = useState<HistoryFilters>(noHistoryFilters)
+  const dateRangeInvalid = historyDateRangeInvalid(filters)
   const filteredHistory = useMemo(() => filterHistory(history, filters), [history, filters])
   const filterKey = `${filters.status}:${filters.from ?? ''}:${filters.to ?? ''}`
   const late = history.filter((entry) => entry.status === 'tarde').length
@@ -82,6 +88,10 @@ function HistoryContent({ empty }: { empty: boolean }): React.JSX.Element {
       <TableCard title={t('history.classes')}>
         {history.length === 0 ? (
           <p className="px-5 pb-5 text-sm text-base-content/60">{t('history.empty')}</p>
+        ) : dateRangeInvalid ? (
+          <p className="px-5 pb-5 text-sm text-error" role="alert">
+            {t('history.filters.invalidRange')}
+          </p>
         ) : filteredHistory.length === 0 ? (
           <p className="px-5 pb-5 text-sm text-base-content/60" role="status">
             {t('history.filters.noMatch')}
