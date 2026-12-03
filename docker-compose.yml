@@ -149,7 +149,8 @@ services:
       postgres:
         condition: service_healthy
     ports:
-      - "3001:3001"
+      # Sin autorización todavía: solo se publica en este ordenador.
+      - "127.0.0.1:3001:3001"
     environment:
       PORT: "3001"
       DATABASE_URL: postgres://${POSTGRES_USER:-atempo}:${ATEMPO_POSTGRES_PASSWORD:-${POSTGRES_PASSWORD:?Define ATEMPO_POSTGRES_PASSWORD or POSTGRES_PASSWORD before starting Compose}}@postgres:5432/${POSTGRES_DB:-atempo}

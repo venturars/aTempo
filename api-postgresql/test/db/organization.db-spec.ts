@@ -61,6 +61,21 @@ describe('Organization contra PostgreSQL', () => {
     }
   }
 
+  /** Espera a que alguna consulta de esta base quede detenida por un bloqueo. */
+  async function waitForBlockedQuery(): Promise<void> {
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const result = await database.query(
+        `SELECT 1 FROM pg_stat_activity
+WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+      )
+      if (result.rows.length > 0) {
+        return
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    throw new Error('Ninguna consulta quedó esperando un bloqueo')
+  }
+
   async function countRoles(role: string): Promise<number> {
     const result = await database.query<{ total: string }>(
       'SELECT count(*) AS total FROM person_role WHERE role = $1',
@@ -145,7 +160,11 @@ describe('Organization contra PostgreSQL', () => {
     }
 
     it.each([
-      ['tax_id', { tax_id: 'b12345678' }, {}],
+      [
+        'tax_id',
+        { tax_id: 'b12345678' },
+        { identification_document: '99999999Z', email: 'otra@example.test' },
+      ],
       [
         'document',
         { tax_id: 'B99999999' },
@@ -214,6 +233,37 @@ describe('Organization contra PostgreSQL', () => {
       .patch(`/organization/${id}`)
       .send({ tax_id: 'B00000009' })
       .expect(200, { id, name: 'Academia Nueva', tax_id: 'B00000009' })
+    await request(app.getHttpServer())
+      .get(`/organization/${id}`)
+      .expect(200, { id, name: 'Academia Nueva', tax_id: 'B00000009' })
+  })
+
+  it('PATCH /organization/:id does not lose a change committed by another connection', async () => {
+    const id = await insertOrganization(database)
+    const otherConnection = await database.connect()
+
+    try {
+      // La otra conexión cambia el nombre y deja la transacción abierta.
+      await otherConnection.query('BEGIN')
+      await otherConnection.query(
+        "UPDATE organization SET name = 'Academia Nueva' WHERE id = $1",
+        [id],
+      )
+      // then() envía la petición ya, sin esperar su respuesta.
+      const patch = request(app.getHttpServer())
+        .patch(`/organization/${id}`)
+        .send({ tax_id: 'B00000009' })
+        .then((response) => response)
+      await waitForBlockedQuery()
+      await otherConnection.query('COMMIT')
+
+      expect((await patch).status).toBe(200)
+    } finally {
+      // Después de un COMMIT, este ROLLBACK no hace nada.
+      await otherConnection.query('ROLLBACK')
+      otherConnection.release()
+    }
+
     await request(app.getHttpServer())
       .get(`/organization/${id}`)
       .expect(200, { id, name: 'Academia Nueva', tax_id: 'B00000009' })
@@ -299,6 +349,31 @@ describe('Organization contra PostgreSQL', () => {
     await request(app.getHttpServer())
       .delete(`/person/${adminId}`)
       .expect(409, conflict)
+  })
+
+  it('DELETE /organization/:id rolls everything back if a later step fails', async () => {
+    const organizationId = await insertOrganization(database)
+    const courseId = await insertCourse(database, organizationId)
+    await enrollNewStudent(database, courseId)
+    // Falla el último DELETE, cuando matrículas y cursos ya se han borrado.
+    await database.query(`CREATE FUNCTION fail_organization_delete() RETURNS trigger
+LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'forced failure'; END $$`)
+
+    try {
+      await database.query(`CREATE TRIGGER fail_organization_delete
+BEFORE DELETE ON organization
+FOR EACH ROW EXECUTE FUNCTION fail_organization_delete()`)
+
+      await request(app.getHttpServer())
+        .delete(`/organization/${organizationId}`)
+        .expect(503)
+    } finally {
+      await database.query('DROP FUNCTION fail_organization_delete() CASCADE')
+    }
+
+    expect(await countRows(database, 'organization')).toBe(1)
+    expect(await countRows(database, 'course')).toBe(1)
+    expect(await countRows(database, 'person_course')).toBe(1)
   })
 
   it('DELETE /organization/:id returns 404 for an unknown id', async () => {

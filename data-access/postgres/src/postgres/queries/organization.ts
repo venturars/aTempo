@@ -9,6 +9,9 @@ export const GET_ORGANIZATION_BY_ID = `SELECT
 FROM organization
 WHERE id = $1::uuid`
 
+export const LOCK_ORGANIZATION_BY_ID = `${GET_ORGANIZATION_BY_ID}
+FOR UPDATE`
+
 export const FIND_ORGANIZATION_ID_BY_TAX_ID = `SELECT id::text AS id
 FROM organization
 WHERE lower(tax_id) = $1`
