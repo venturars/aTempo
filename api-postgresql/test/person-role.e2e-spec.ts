@@ -1,3 +1,4 @@
+import { ConflictError, NotFoundError } from '@atempo/errors'
 import { INestApplication } from '@nestjs/common'
 import { Test, TestingModule } from '@nestjs/testing'
 import request from 'supertest'
@@ -8,6 +9,10 @@ import {
   PersonRoleRecord,
   PersonRoleRepository,
 } from '../src/person-role/person-role.repository'
+
+const PERSON_ID = '8c540e7a-5e8e-4744-9896-e6159dbd0c72'
+const TEACHER: PersonRoleRecord = { person_id: PERSON_ID, role: 'teacher' }
+const ROLES = ['organization_admin', 'teacher', 'student'] as const
 
 describe('PersonRole (e2e)', () => {
   let app: INestApplication<App>
@@ -55,5 +60,122 @@ describe('PersonRole (e2e)', () => {
     })
 
     await request(app.getHttpServer()).get('/person-role').expect(503)
+  })
+
+  describe('POST /person-role', () => {
+    it('returns 201 with the role sent to the contract', async () => {
+      const assignRole = jest.fn(
+        async (personRole: PersonRoleRecord) => personRole,
+      )
+      await initApp({ assignRole })
+
+      await request(app.getHttpServer())
+        .post('/person-role')
+        .send(TEACHER)
+        .expect(201, TEACHER)
+      expect(assignRole).toHaveBeenCalledWith(TEACHER)
+    })
+
+    it.each(ROLES)('passes %s to the contract', async (role) => {
+      const assignRole = jest.fn(
+        async (personRole: PersonRoleRecord) => personRole,
+      )
+      await initApp({ assignRole })
+
+      await request(app.getHttpServer())
+        .post('/person-role')
+        .send({ person_id: PERSON_ID, role })
+        .expect(201)
+      expect(assignRole).toHaveBeenCalledWith({ person_id: PERSON_ID, role })
+    })
+
+    it('returns 404 when the person is missing', async () => {
+      await initApp({
+        assignRole: async () => {
+          throw new NotFoundError('no existe', { id: 'person.missing' })
+        },
+      })
+
+      await request(app.getHttpServer())
+        .post('/person-role')
+        .send(TEACHER)
+        .expect(404, { message: 'Not Found', statusCode: 404 })
+    })
+
+    it('returns 409 when the role is taken', async () => {
+      await initApp({
+        assignRole: async () => {
+          throw new ConflictError('ya existe', { id: 'person_role.taken' })
+        },
+      })
+
+      await request(app.getHttpServer())
+        .post('/person-role')
+        .send(TEACHER)
+        .expect(409, { message: 'Conflict', statusCode: 409 })
+    })
+
+    it('returns 503 when the insert fails', async () => {
+      await initApp({
+        assignRole: async () => {
+          throw new Error('PostgreSQL unavailable')
+        },
+      })
+
+      await request(app.getHttpServer())
+        .post('/person-role')
+        .send(TEACHER)
+        .expect(503)
+    })
+
+    it('does not repeat the person id in the error body', async () => {
+      await initApp({
+        assignRole: async () => {
+          throw new ConflictError('ya existe', { id: 'person_role.taken' })
+        },
+      })
+
+      const response = await request(app.getHttpServer())
+        .post('/person-role')
+        .send(TEACHER)
+        .expect(409)
+      expect(JSON.stringify(response.body)).not.toContain(PERSON_ID)
+    })
+
+    it.each([
+      ['an empty body', {}],
+      ['a missing person_id', { role: 'teacher' }],
+      ['a missing role', { person_id: PERSON_ID }],
+      ['an empty person_id', { person_id: '', role: 'teacher' }],
+      ['an empty role', { person_id: PERSON_ID, role: '' }],
+      ['a null person_id', { person_id: null, role: 'teacher' }],
+      ['a null role', { person_id: PERSON_ID, role: null }],
+      ['a numeric person_id', { person_id: 1, role: 'teacher' }],
+      ['a numeric role', { person_id: PERSON_ID, role: 1 }],
+      ['a person_id that is not a UUID', { person_id: 'abc', role: 'teacher' }],
+      ['a role outside the three', { person_id: PERSON_ID, role: 'admin' }],
+    ])('returns 400 for %s and does not call the contract', async (_, body) => {
+      const assignRole = jest.fn()
+      await initApp({ assignRole })
+
+      await request(app.getHttpServer())
+        .post('/person-role')
+        .send(body)
+        .expect(400)
+      expect(assignRole).not.toHaveBeenCalled()
+    })
+
+    it('discards extra fields', async () => {
+      const assignRole = jest.fn(
+        async (personRole: PersonRoleRecord) => personRole,
+      )
+      await initApp({ assignRole })
+
+      await request(app.getHttpServer())
+        .post('/person-role')
+        .send({ ...TEACHER, extra: 'x' })
+        .expect(201, TEACHER)
+      expect(assignRole).toHaveBeenCalledWith(TEACHER)
+    })
   })
 })
