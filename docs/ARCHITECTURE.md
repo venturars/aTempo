@@ -238,7 +238,7 @@ Las cuentas de alumno viven en `student/studentAccounts.ts`, en el store de Zust
 
 `useCurrentStudent()`, en `student/studentAccounts.ts`, da la cuenta de la sesión abierta: busca el correo de `useSessionStore` entre las cuentas con `normalizeEmail`. Sin sesión da la cuenta de ejemplo del propio store, con su historial actualizado. Por eso `#/student/dashboard`, `#/student/scan` y `#/student/history` sin sesión muestran a Ada López. Si la sesión no es de alumno (por ejemplo, la del profesor) o su correo no es de ninguna cuenta, da `null` y esas pantallas muestran `NoStudentSession` («No hay una sesión de alumno»): nunca enseñan ni guardan datos de otra persona.
 
-`student/studentExample.ts` también tiene la clase de hoy (Mié 11 nov, 09:00), el margen de tarde (`lateMinutes`, 10 minutos) y las lecturas de ejemplo del QR. `student/attendanceStatus.ts` define el tipo `AttendanceStatus` (`'presente'`, `'tarde'` o `'ausente'`), sus textos en `statusLabel` y `statusForArrival(arrival, start, lateMinutes)`, que da `'presente'` si la llegada es como mucho `start` más el margen y `'tarde'` si es después.
+`student/studentExample.ts` también tiene la clase de hoy (Mié 11 nov, 09:00), el margen de tarde (`lateMinutes`, 10 minutos) y las lecturas de ejemplo del QR. `student/attendanceStatus.ts` define el tipo `AttendanceStatus` (`'presente'`, `'tarde'`, `'ausente'` o `'justificado'`), sus textos en `statusLabelKey` y `statusForArrival(arrival, start, lateMinutes)`, que da `'presente'` si la llegada es como mucho `start` más el margen y `'tarde'` si es después.
 
 Las pantallas del alumno viven en `student/` y usan `useCurrentStudent()`:
 
@@ -247,7 +247,7 @@ Las pantallas del alumno viven en `student/` y usan `useCurrentStudent()`:
   - Código de otra clase: «Este código no es de esta clase.» El historial no cambia.
   - La clase de hoy ya está en el historial: «Ya registraste tu entrada a las HH:MM.», con la hora de la primera lectura.
   - Si no: calcula el estado con `statusForArrival`, guarda la clase con `recordEntry` y muestra el estado y la hora, por ejemplo «Presente · 08:58».
-- `student/history/HistoryScreen.tsx` lista el historial de la cuenta en su orden, de la más reciente a la más antigua. Cada fila dice la fecha, la hora de entrada («—» si es una ausencia) y el estado con su punto de color, que toma de `markClass` de `login/trimesterExample.ts`. Sin clases dice «Todavía no tienes clases.»
+- `student/history/HistoryScreen.tsx` muestra totales globales, un panel de filtros por estado y rango de fechas, y lista el historial filtrado con paginación, de la más reciente a la más antigua. Cada fila dice la fecha, la hora de entrada («—» si es una ausencia o un justificado) y el estado con badge de color vía `statusBadgeClass`. Las ausencias justificadas no entran en el porcentaje de asistencia. Sin clases dice «Todavía no tienes clases.»
 
 Escaneo e historial tienen un enlace «Volver» a `/student/dashboard`.
 

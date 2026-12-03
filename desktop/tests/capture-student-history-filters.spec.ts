@@ -7,7 +7,7 @@ import { seedStudentPaginationHistory } from './studentHistoryTestData'
 
 // Capturas de filtros y paginación del resumen (sin duplicar web-student.spec.ts).
 const themes = ['atempo-oscuro', 'atempo-claro'] as const
-const evidenceDir = path.join(__dirname, 'snapshots')
+const evidenceDir = path.join(__dirname, 'screenshots')
 
 async function shot(page: Page, name: string): Promise<void> {
   await page.evaluate(() => document.fonts.ready)

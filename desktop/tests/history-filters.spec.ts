@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { exampleStudent } from '../../web/src/student/studentExample'
-import { countsAsAttendance } from '../../web/src/student/attendanceStatus'
+import { attendancePercentValue } from '../../web/src/student/history/HistoryScreen'
 import {
   filterHistory,
   historyDateRangeInvalid,
@@ -58,10 +58,11 @@ test.describe('historyFilters', () => {
     expect(narrowed.length).toBeGreaterThan(0)
   })
 
-  test('does not count justified classes as attendance', () => {
-    const attended = history.filter((entry) => countsAsAttendance(entry.status)).length
+  test('excludes justified classes from attendance percent', () => {
     expect(history.some((entry) => entry.status === 'justificado')).toBe(true)
-    expect(attended).toBeLessThan(history.length)
+    expect(attendancePercentValue(history)).toBe(83)
+    const onlyJustified = [{ date: '2026-11-01', arrival: null, status: 'justificado' as const }]
+    expect(attendancePercentValue(onlyJustified)).toBeNull()
   })
 
   test('combines status and date filters', () => {

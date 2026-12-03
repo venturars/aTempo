@@ -118,7 +118,7 @@ function DateBound({
           id={id}
           day={bound === null ? null : dateFromKey(bound)}
           unsetLabel={unsetLabel}
-          calendarMonth={startOfToday()}
+          calendarMonth={bound === null ? startOfToday() : undefined}
           allowPastDates
           onChange={onChange}
         />

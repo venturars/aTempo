@@ -25,11 +25,19 @@ const noticeLabelKey: Record<NoticeKind, TextKey> = {
   ausencia: 'history.noticeKind.absent'
 }
 
-// Llegar tarde cuenta como asistencia; ausente y justificado no.
+// Llegar tarde cuenta como asistencia; ausente y justificado no. Justificado no entra en el %.
+export function attendancePercentValue(history: ClassEntry[]): number | null {
+  const eligible = history.filter((entry) => entry.status !== 'justificado')
+  if (eligible.length === 0) return null
+  const attended = eligible.filter((entry) => countsAsAttendance(entry.status)).length
+  return Math.round((attended / eligible.length) * 100)
+}
+
 function attendancePercent(history: ClassEntry[]): string {
   if (history.length === 0) return '—'
-  const attended = history.filter((entry) => countsAsAttendance(entry.status)).length
-  const value = formatNumber(Math.round((attended / history.length) * 100))
+  const percent = attendancePercentValue(history)
+  if (percent === null) return '—'
+  const value = formatNumber(percent)
   return text('history.percent', { value })
 }
 
