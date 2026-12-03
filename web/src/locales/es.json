@@ -49,7 +49,8 @@
     "status": {
       "present": "Presente",
       "late": "Tarde",
-      "absent": "Ausente"
+      "absent": "Ausente",
+      "justified": "Justificado"
     }
   },
   "dashboard": {
@@ -190,6 +191,19 @@
     "classesRange": "{from}–{to} de {total} clases",
     "classesPages": "Páginas de tus clases",
     "noticesRange": "{from}–{to} de {total} avisos",
-    "noticesPages": "Páginas de tus avisos"
+    "noticesPages": "Páginas de tus avisos",
+    "filters": {
+      "panel": "Filtros del resumen",
+      "status": "Estado",
+      "allStatuses": "Todos los estados",
+      "dateRange": "Rango de fechas",
+      "from": "Desde",
+      "to": "Hasta",
+      "pickFrom": "Elegir fecha inicial",
+      "pickTo": "Elegir fecha final",
+      "clearBound": "Quitar",
+      "clear": "Quitar filtros",
+      "noMatch": "No hay clases que coincidan con los filtros."
+    }
   }
 }

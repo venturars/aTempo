@@ -49,7 +49,8 @@
     "status": {
       "present": "Present",
       "late": "Late",
-      "absent": "Absent"
+      "absent": "Absent",
+      "justified": "Excused"
     }
   },
   "dashboard": {
@@ -190,6 +191,19 @@
     "classesRange": "{from}–{to} of {total} classes",
     "classesPages": "Class pages",
     "noticesRange": "{from}–{to} of {total} notices",
-    "noticesPages": "Notice pages"
+    "noticesPages": "Notice pages",
+    "filters": {
+      "panel": "Summary filters",
+      "status": "Status",
+      "allStatuses": "All statuses",
+      "dateRange": "Date range",
+      "from": "From",
+      "to": "To",
+      "pickFrom": "Pick start date",
+      "pickTo": "Pick end date",
+      "clearBound": "Remove",
+      "clear": "Clear filters",
+      "noMatch": "No classes match the filters."
+    }
   }
 }

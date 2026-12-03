@@ -1,3 +1,4 @@
+import { useMemo, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { usePagination } from 'atempo-ui'
 import { formatNumber, formatTime } from '../../lang/format'
@@ -11,6 +12,8 @@ import { useCurrentStudent } from '../studentAccounts'
 import { dateFromKey, formatShortDate, weekdayName } from '../studentDate'
 import { type ClassEntry } from '../studentExample'
 import { readNoticesFor, type NoticeKind, type StudentNotice } from '../notice/studentNotices'
+import { HistoryFiltersBar } from './HistoryFilters'
+import { filterHistory, noHistoryFilters, type HistoryFilters } from './historyFilters'
 
 const noticeLabelKey: Record<NoticeKind, TextKey> = {
   retraso: 'history.noticeKind.late',
@@ -58,6 +61,9 @@ function HistoryContent({ empty }: { empty: boolean }): React.JSX.Element {
   const student = useCurrentStudent()
   const history = empty ? [] : student.history
   const notices = empty ? [] : readNoticesFor(student.email)
+  const [filters, setFilters] = useState<HistoryFilters>(noHistoryFilters)
+  const filteredHistory = useMemo(() => filterHistory(history, filters), [history, filters])
+  const filterKey = `${filters.status}:${filters.from ?? ''}:${filters.to ?? ''}`
   const late = history.filter((entry) => entry.status === 'tarde').length
   const absent = history.filter((entry) => entry.status === 'ausente').length
 
@@ -70,11 +76,18 @@ function HistoryContent({ empty }: { empty: boolean }): React.JSX.Element {
           <Stat label={t('history.absentCount')} value={formatNumber(absent)} />
         </dl>
       </section>
+      <section className="panel-card rounded-box p-5" aria-label={t('history.filters.panel')}>
+        <HistoryFiltersBar filters={filters} onChange={setFilters} />
+      </section>
       <TableCard title={t('history.classes')}>
         {history.length === 0 ? (
           <p className="px-5 pb-5 text-sm text-base-content/60">{t('history.empty')}</p>
+        ) : filteredHistory.length === 0 ? (
+          <p className="px-5 pb-5 text-sm text-base-content/60" role="status">
+            {t('history.filters.noMatch')}
+          </p>
         ) : (
-          <ClassesTable history={history} />
+          <ClassesTable key={filterKey} history={filteredHistory} />
         )}
       </TableCard>
       {notices.length > 0 ? (
