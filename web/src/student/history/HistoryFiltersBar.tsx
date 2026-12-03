@@ -18,8 +18,11 @@ const statusOptions: { id: HistoryStatusFilter; labelKey: TextKey }[] = [
   { id: 'justificado', labelKey: 'attendance.status.justified' }
 ]
 
-// Calendario por defecto al elegir fechas del historial (demo en octubre–noviembre 2026).
-const defaultHistoryCalendarDay = dateFromKey('2026-10-15')
+function startOfToday(): Date {
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  return today
+}
 
 export function HistoryFiltersBar({
   filters,
@@ -65,6 +68,7 @@ export function HistoryFiltersBar({
           id="history-filter-from"
           label={t('history.filters.from')}
           bound={filters.from}
+          unsetLabel={t('history.filters.pickFrom')}
           onChange={setFrom}
           onClear={() => onChange({ ...filters, from: null })}
         />
@@ -72,6 +76,7 @@ export function HistoryFiltersBar({
           id="history-filter-to"
           label={t('history.filters.to')}
           bound={filters.to}
+          unsetLabel={t('history.filters.pickTo')}
           onChange={setTo}
           onClear={() => onChange({ ...filters, to: null })}
         />
@@ -93,22 +98,30 @@ function DateBound({
   id,
   label,
   bound,
+  unsetLabel,
   onChange,
   onClear
 }: {
   id: string
   label: string
   bound: string | null
+  unsetLabel: string
   onChange: (day: Date) => void
   onClear: () => void
 }): React.JSX.Element {
   const t = useText()
-  const displayDay = bound === null ? defaultHistoryCalendarDay : dateFromKey(bound)
   return (
     <div className="field">
       <label htmlFor={id}>{label}</label>
       <div className="field-row">
-        <DayField id={id} day={displayDay} onChange={onChange} allowPastDates />
+        <DayField
+          id={id}
+          day={bound === null ? null : dateFromKey(bound)}
+          unsetLabel={unsetLabel}
+          calendarMonth={startOfToday()}
+          allowPastDates
+          onChange={onChange}
+        />
         {bound !== null ? (
           <button type="button" className="btn btn-ghost shrink-0" onClick={onClear}>
             {t('history.filters.clearBound')}

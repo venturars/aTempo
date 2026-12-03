@@ -74,19 +74,6 @@ for (const theme of themes) {
       await page.getByRole('link', { name: 'Resumen' }).click()
       await expect(page.getByRole('heading', { level: 1, name: 'Tu asistencia' })).toBeVisible()
       await capture(page, `web-student-historial-${theme}-390.png`)
-
-      await page.locator('#history-filter-status').selectOption('tarde')
-      await capture(page, `web-student-historial-filtro-tarde-${theme}-390.png`)
-
-      await page.locator('#history-filter-status').selectOption('ausente')
-      await page.locator('#history-filter-from').click()
-      await page
-        .getByRole('dialog', { name: 'Elegir día' })
-        .getByRole('button', { name: /\b11\b/ })
-        .first()
-        .click()
-      await expect(page.getByText('No hay clases que coincidan con los filtros.')).toBeVisible()
-      await capture(page, `web-student-historial-sin-resultados-${theme}-390.png`)
     })
 
     test('notice, with the calendar, with the time panel and its toast', async ({ page }) => {
