@@ -797,6 +797,9 @@ desktop/
       panel-estadisticas-movil.png
       panel-claro.png
       panel-ficha.png
+      panel-ficha-sin-justificantes.png
+      pagination-student-justifications.png
+      pagination-student-justifications-pagina-2.png
       dashboard-normal-atempo-oscuro-1280.png
       dashboard-normal-atempo-oscuro-390.png
       dashboard-normal-atempo-claro-1280.png

@@ -12,10 +12,11 @@ import { lists, useSpanish } from './pagedLists'
 
 const appRoot = path.resolve(__dirname, '..')
 const require = createRequire(path.join(appRoot, 'package.json'))
-const evidenceDir = path.resolve(appRoot, '..', '231-pr-screenshots')
+const snapshotsDir = path.join(__dirname, 'snapshots')
+const scratchDir = path.join(tmpdir(), 'atempo-capture-231')
 
-function ensureEvidenceDir(): void {
-  mkdirSync(evidenceDir, { recursive: true })
+function ensureScratchDir(): void {
+  mkdirSync(scratchDir, { recursive: true })
 }
 
 async function openPanelStudent(window: Page, name: string): Promise<void> {
@@ -30,7 +31,7 @@ async function openPanelStudent(window: Page, name: string): Promise<void> {
 
 test.describe('PR evidence for #231', () => {
   test('writes desktop screenshots for the pull request', async () => {
-    ensureEvidenceDir()
+    mkdirSync(snapshotsDir, { recursive: true })
     const executable = require('electron') as string
     const auditDir = mkdtempSync(path.join(tmpdir(), 'atempo-pr-capture-'))
     const auditFile = path.join(auditDir, 'native.jsonl')
@@ -58,7 +59,7 @@ test.describe('PR evidence for #231', () => {
       const justifications = window.getByRole('region', { name: 'Justificantes' })
       await expect(justifications.getByText('Visita médica')).toBeVisible()
       await window.screenshot({
-        path: path.join(evidenceDir, '231-1-ficha-justificantes.png'),
+        path: path.join(snapshotsDir, 'panel-ficha.png'),
         animations: 'disabled',
         timeout: 120_000
       })
@@ -68,7 +69,7 @@ test.describe('PR evidence for #231', () => {
   })
 
   test('writes static screenshots for empty justifications', async ({ page }) => {
-    ensureEvidenceDir()
+    ensureScratchDir()
     useSpanish()
     const stylesDir = path.join(appRoot, 'out/renderer/assets')
     const css = readdirSync(stylesDir).find((file) => file.endsWith('.css'))
@@ -78,7 +79,7 @@ test.describe('PR evidence for #231', () => {
     const html = renderToStaticMarkup(
       createElement(StudentJustifications, { entries: studentJustifications('Diego Molero') })
     )
-    const file = path.join(evidenceDir, 'empty-student-justifications.html')
+    const file = path.join(scratchDir, 'empty-student-justifications.html')
     writeFileSync(
       file,
       `<!doctype html><html lang="es" data-theme="atempo-oscuro"><head><meta charset="utf-8">` +
@@ -89,13 +90,13 @@ test.describe('PR evidence for #231', () => {
     await page.goto(pathToFileURL(file).href)
     await page.evaluate(() => document.fonts.ready)
     await page.locator('main').screenshot({
-      path: path.join(evidenceDir, '231-2-ficha-sin-justificantes.png'),
+      path: path.join(snapshotsDir, 'panel-ficha-sin-justificantes.png'),
       animations: 'disabled'
     })
   })
 
   test('writes pagination screenshot for student justifications list', async ({ page }) => {
-    ensureEvidenceDir()
+    ensureScratchDir()
     useSpanish()
     const list = lists.find((entry) => entry.name === 'student-justifications')
     if (list === undefined) {
@@ -107,7 +108,7 @@ test.describe('PR evidence for #231', () => {
       throw new Error('Build desktop before capturing pagination evidence')
     }
     const html = renderToStaticMarkup(list.render())
-    const file = path.join(evidenceDir, 'pagination-student-justifications.html')
+    const file = path.join(scratchDir, 'pagination-student-justifications.html')
     writeFileSync(
       file,
       `<!doctype html><html lang="es" data-theme="atempo-oscuro"><head><meta charset="utf-8">` +
@@ -118,12 +119,12 @@ test.describe('PR evidence for #231', () => {
     await page.goto(pathToFileURL(file).href)
     await page.evaluate(() => document.fonts.ready)
     await page.screenshot({
-      path: path.join(evidenceDir, '231-3-lista-paginacion-p1.png'),
+      path: path.join(snapshotsDir, 'pagination-student-justifications.png'),
       animations: 'disabled'
     })
     await page.getByRole('button', { name: 'Página 2' }).click()
     await page.screenshot({
-      path: path.join(evidenceDir, '231-4-lista-paginacion-p2.png'),
+      path: path.join(snapshotsDir, 'pagination-student-justifications-pagina-2.png'),
       animations: 'disabled'
     })
   })
