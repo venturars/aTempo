@@ -16,7 +16,7 @@ module.exports = {
       severity: 'error',
       from: { path: '^src/' },
       to: {
-        path: 'api-postgresql|api-sqlite|api-rustfs|data-access|(^|/)node_modules/(@types/)?pg/',
+        path: 'api-postgresql|api-sqlite|api-rustfs|data-access|(^|/)node_modules/(@types/)?pg/|^pg(/|$)',
       },
     },
     {
