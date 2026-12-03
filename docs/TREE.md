@@ -467,9 +467,10 @@ api-postgresql/
       patch-course.dto.ts
     person-role/
       person-role.module.ts
-      person-role.controller.ts
+      person-role.controller.ts    # GET y POST /person-role
       person-role.service.ts
       person-role.repository.ts   # contrato
+      create-person-role.dto.ts
       person-role-response.dto.ts
     person-course/
       person-course.module.ts
@@ -560,6 +561,7 @@ api-rustfs/
 api-router/
   package.json           # dependencia file:../sdk (atempo-sdk)
   pnpm-lock.yaml
+  .dependency-cruiser.cjs # fronteras entre capas
   .npmrc
   nest-cli.json
   tsconfig.json

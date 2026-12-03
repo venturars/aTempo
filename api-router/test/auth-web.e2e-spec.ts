@@ -410,9 +410,10 @@ describe('Web authentication cookies (e2e)', () => {
       })
   })
 
-  function webIdentityCookie(
-    setCookie: string | string[] | undefined,
-  ): { email: string; profile: string } {
+  function webIdentityCookie(setCookie: string | string[] | undefined): {
+    email: string
+    profile: string
+  } {
     const header = Array.isArray(setCookie)
       ? setCookie.join(';')
       : String(setCookie ?? '')
