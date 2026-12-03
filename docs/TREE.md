@@ -560,6 +560,7 @@ api-rustfs/
 api-router/
   package.json           # dependencia file:../sdk (atempo-sdk)
   pnpm-lock.yaml
+  .dependency-cruiser.cjs # fronteras entre capas
   .npmrc
   nest-cli.json
   tsconfig.json
