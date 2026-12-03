@@ -21,14 +21,20 @@ function rangeDates(range: DateRange | undefined): string[] {
   return dates
 }
 
+function chronologicalIds(ids: readonly string[]): string[] {
+  return [...ids].sort()
+}
+
 export function DateFilter({
   dates,
   available,
-  onChange
+  onChange,
+  trackStats = true
 }: {
   dates: string[]
   available: string[]
   onChange: (dates: string[]) => void
+  trackStats?: boolean
 }): React.JSX.Element {
   const t = useText()
   const id = useId()
@@ -43,7 +49,14 @@ export function DateFilter({
     dates.length === 1
       ? format(ordered[0])
       : t('dateFilter.range', { start: format(ordered[0]), end: format(ordered.at(-1)!) })
-  const month = parseDate(available.at(-1)!)
+  const bounds = chronologicalIds(available)
+  const fallback = ordered[0] ?? bounds[0] ?? dateKey(new Date())
+  const startMonth = parseDate(bounds[0] ?? fallback)
+  const endMonth = parseDate(bounds.at(-1) ?? fallback)
+  const defaultMonth = parseDate(ordered[0] ?? bounds.at(-1) ?? fallback)
+  const spansMonths =
+    startMonth.getFullYear() !== endMonth.getFullYear() ||
+    startMonth.getMonth() !== endMonth.getMonth()
 
   function preset(next: string[]): void {
     const nextRange = { from: parseDate(next[0]), to: parseDate(next.at(-1)!) }
@@ -90,11 +103,11 @@ export function DateFilter({
             className="react-day-picker"
             locale={calendarLocale()}
             mode="range"
-            hideNavigation
-            disableNavigation
-            startMonth={month}
-            endMonth={month}
-            defaultMonth={month}
+            hideNavigation={!spansMonths}
+            disableNavigation={!spansMonths}
+            startMonth={startMonth}
+            endMonth={endMonth}
+            defaultMonth={defaultMonth}
             selected={range}
             onSelect={(next, day) => {
               const selection = range?.from && range?.to ? { from: day } : next
@@ -104,13 +117,13 @@ export function DateFilter({
           />
         </div>
         <div className="date-presets px-3 py-2">
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => preset(available)}>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => preset(bounds)}>
             {t('dateFilter.allHistory')}
           </button>
           <button
             type="button"
             className="btn btn-ghost btn-sm"
-            onClick={() => preset(available.slice(-3))}
+            onClick={() => preset(bounds.slice(-3))}
           >
             {t('dateFilter.lastThreeSessions')}
           </button>
@@ -122,7 +135,9 @@ export function DateFilter({
             disabled={!draft.length}
             onClick={() => {
               onChange([...draft].sort())
-              setAppliedMode('range')
+              if (trackStats) {
+                setAppliedMode('range')
+              }
               popover.current?.hidePopover()
             }}
           >

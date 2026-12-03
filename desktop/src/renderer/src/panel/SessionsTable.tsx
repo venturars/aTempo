@@ -21,15 +21,16 @@ export function SessionsTable({ sessions }: { sessions: ClassSession[] }): React
   return (
     <section className="card w-full overflow-hidden bg-base-100 shadow-sm">
       <table className="table table-spread">
-        <colgroup span={5} />
+        <colgroup span={6} />
         <thead>
           <tr>
-            <th colSpan={5} scope="colgroup" className="text-center">
+            <th colSpan={6} scope="colgroup" className="text-center">
               {t('panel.sessions.students')}
             </th>
           </tr>
           <tr>
             <th scope="col">{t('panel.sessions.date')}</th>
+            <th scope="col">{t('panel.sessions.course')}</th>
             <th scope="col" className="text-center">
               {t('panel.sessions.attendance')}
             </th>
@@ -70,6 +71,7 @@ export function SessionsTable({ sessions }: { sessions: ClassSession[] }): React
                     <SessionDate id={session.id} strong />
                   </button>
                 </td>
+                <td className="whitespace-nowrap text-base-content/80">{session.courseName}</td>
                 <td className="text-center tabular-nums text-base-content/50">{attendance}</td>
                 <td className="text-center">
                   {counts === null ? (

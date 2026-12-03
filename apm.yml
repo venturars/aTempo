@@ -6,12 +6,12 @@ author: xFNighTMaRe
 # Resolution order: --target flag > this field > auto-detect from filesystem.
 # Accepted values: agent-skills, antigravity, claude, codex, copilot, cursor, gemini, grok-bot, grok-build, hermes, kiro, opencode, vscode, windsurf
 targets:
-  - cursor
   - codex
   - claude
+  - opencode
 dependencies:
   apm:
-    - venturars/delivery-workflow#v2.7.0
+    - venturars/delivery-workflow#v3.0.1
   mcp: []
 includes: auto
 scripts: {}

@@ -74,8 +74,6 @@ Desktop.ini
 *.swo
 .codex/
 
-.codex/
-
 *storybook.log
 storybook-static
 
@@ -86,3 +84,5 @@ apm_modules/
 .cursor/
 .claude/skills/
 .claude/agents/
+.opencode/
+opencode.json

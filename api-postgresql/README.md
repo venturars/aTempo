@@ -2,13 +2,17 @@
 
 Servicio de persistencia con NestJS y TypeScript. El flujo de producto es Frontend → `api-postgresql` → `data-access/postgres` → PostgreSQL. Este servicio transforma HTTP. El API-router no habla con la base. No escribe SQL.
 
-Expone `GET /health`, los listados `GET /person`, `GET /course`, `GET /organization`, `GET /person-role` y `GET /person-course`, `GET /organization/:id`, `POST /organization`, `PATCH /organization/:id`, `DELETE /organization/:id`, `GET /person/:id`, `POST /person`, `PATCH /person/:id`, `DELETE /person/:id`, `GET /course/:id`, `POST /course`, `PATCH /course/:id`, `DELETE /course/:id`, `POST /person-course` y `DELETE /person-course/:personId/:courseId`. Cada listado consulta su tabla del esquema core (#32), `GET /person/:id` devuelve una fila por UUID, `GET /organization/:id` devuelve una organización por UUID, las rutas de escritura de organización la dan de alta con su administrador, la cambian y la borran en cascada, las rutas de escritura de persona dan de alta, cambian y borran una persona, el POST de matrícula inserta una fila de `person_course` y su DELETE la borra. El servicio necesita `DATABASE_URL`: sin ella arranca y sirve Swagger, pero las rutas de datos y `/health` responden **503** y el log dice que falta. El escritorio no llama a este servicio.
+Expone `GET /health`, los listados `GET /person`, `GET /course`, `GET /organization`, `GET /person-role` y `GET /person-course`, `POST /person-role`, `GET /organization/:id`, `POST /organization`, `PATCH /organization/:id`, `DELETE /organization/:id`, `GET /person/:id`, `POST /person`, `PATCH /person/:id`, `DELETE /person/:id`, `GET /course/:id`, `POST /course`, `PATCH /course/:id`, `DELETE /course/:id`, `POST /person-course` y `DELETE /person-course/:personId/:courseId`. Cada listado consulta su tabla del esquema core (#32), `GET /person/:id` devuelve una fila por UUID, `GET /organization/:id` devuelve una organización por UUID, las rutas de escritura de organización la dan de alta con su administrador, la cambian y la borran en cascada, las rutas de escritura de persona dan de alta, cambian y borran una persona, el POST de rol asigna un rol, el POST de matrícula inserta una fila de `person_course` y su DELETE la borra. El servicio necesita `DATABASE_URL`: sin ella arranca y sirve Swagger, pero las rutas de datos y `/health` responden **503** y el log dice que falta. El escritorio no llama a este servicio.
 
 ## Acceso a datos
 
 Todas las rutas delegan en [`data-access/postgres`](../data-access/postgres/README.md). Cada módulo declara un contrato como clase abstracta, `src/postgres/<módulo>/` lo implementa con el paquete y el módulo Nest los conecta. Los controllers no capturan errores: `DomainErrorFilter` responde 400, 404, 409 o 503 y registra el tipo y el código de la causa de cada 503 que decide. `/health` conserva su cuerpo y también registra la causa.
 
 Solo un `student` o un `teacher` se matricula en un curso: otra persona recibe **409**.
+
+## Roles
+
+`GET /person-role` y `POST /person-role` delegan en [`data-access/postgres`](../data-access/postgres/README.md) y siguen sus reglas: `organization_admin` está protegido y `student` es exclusivo. Los roles no se quitan: una persona siempre conserva el suyo. Los códigos de respuesta están en [Probar con Swagger](#probar-con-swagger).
 
 ## Cursos
 
@@ -19,7 +23,7 @@ Solo un `student` o un `teacher` se matricula en un curso: otra persona recibe *
 - `contract_address` se guarda en minúsculas. Un `PATCH` de cualquier campo pasa también a minúsculas la dirección ya guardada.
 - Siglas repetidas en la organización o dirección de contrato repetida: **409**. Organización o curso que no existen: **404**. Un alta con una organización que no existe responde **404** aunque la dirección esté repetida.
 - `DELETE` borra el curso y sus matrículas.
-- Si la base falla, **503** y el log registra el tipo y el código de la causa.
+- Si la base falla, **503** y el log registra el tipo y el código de la causa, o `cierre inesperado` si la conexión se cerró sin aviso ([registro de fallos](../docs/ARCHITECTURE.md#registro-de-fallos)).
 
 Para dar de alta un curso hace falta una organización. Créala con `POST /organization` (ver [Organizaciones](#organizaciones)) y usa su `id` como `organization_id`.
 
@@ -124,6 +128,7 @@ Con la base en marcha (`docker compose up api-postgresql`), abre `http://localho
    - `PATCH /organization/{id}` con `name` o `tax_id`: **200**; cuerpo sin cambios → **400**; UUID que no existe → **404**; `tax_id` de otra organización → **409**; un `id` que no es UUID → **400**; base caída → **503**.
    - `DELETE /organization/{id}`: **204**; si no existe → **404**; un `id` que no es UUID → **400**; base caída → **503**. Borra sus cursos y matrículas, no las personas.
 5. **person-role** → `GET /person-role`: **200** con las filas de `person_role`.
+   - `POST /person-role` con `{ "person_id", "role" }` (`role`: `organization_admin`, `teacher` o `student`): persona existente y rol nuevo → **201** con `person_id` y `role`; `organization_admin`, un rol que la persona ya tiene o `student` mezclado con otro rol → **409**; persona inexistente con `teacher` o `student` → **404**; UUID mal formado, rol fuera de los tres valores o cuerpo incompleto → **400**; si la base no responde → **503**. Los campos de más del cuerpo se descartan.
 6. **person-course** → `GET /person-course`: **200** con las filas de `person_course` (`person_id` y `course_id`). Con la tabla vacía devuelve `[]`; si la consulta falla, **503**.
    - `POST /person-course` con `{ "person_id", "course_id" }`: persona y curso existentes y pareja nueva → **201**; la misma pareja otra vez, o una persona que no es `student` ni `teacher` → **409**; un id que no está en `person` o `course` → **404**; UUID mal formado o cuerpo vacío → **400**; si la base no responde → **503**. El POST no crea persona ni curso.
    - `DELETE /person-course/{personId}/{courseId}`: si existe la matrícula → **204** y deja de salir en `GET /person-course`; si no existe → **404**; un parámetro que no es UUID → **400**; si la base no responde → **503**. `person` y `course` no se borran.

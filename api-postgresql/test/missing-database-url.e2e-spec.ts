@@ -47,6 +47,20 @@ describe('Sin DATABASE_URL (e2e)', () => {
     )
   })
 
+  it('POST /person-role responde 503 y registra qué falta', async () => {
+    await request(app.getHttpServer())
+      .post('/person-role')
+      .send({
+        person_id: '8c540e7a-5e8e-4744-9896-e6159dbd0c72',
+        role: 'teacher',
+      })
+      .expect(503)
+
+    expect(JSON.stringify(logged.mock.calls)).toContain(
+      'postgres.DATABASE_URL.missing_env',
+    )
+  })
+
   const PERSON_ID = '22222222-2222-4222-8222-222222222222'
 
   it.each([

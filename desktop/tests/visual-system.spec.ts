@@ -266,11 +266,12 @@ for (const theme of themes) {
       const touch = await context.newPage()
       expect(await touch.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true)
       for (const [id, selector] of [
-        ['acciones-button', '.btn:not(.btn-xs,.btn-lg,.btn-xl)'],
-        ['entrada-input', '.input:not(.input-xs,.input-lg,.input-xl)'],
-        ['entrada-select', '.select:not(.select-xs,.select-lg,.select-xl)']
+        ['acciones-button--gallery', '.btn:not(.btn-xs,.btn-lg,.btn-xl)'],
+        ['entrada-input--gallery', '.input:not(.input-xs,.input-lg,.input-xl)'],
+        ['entrada-select--gallery', '.select:not(.select-xs,.select-lg,.select-xl)'],
+        ['entrada-passwordinput--with-value', '.input:not(.input-xs,.input-lg,.input-xl)']
       ]) {
-        await story(touch, `${id}--gallery`, theme)
+        await story(touch, id, theme)
         const heights = await touch
           .locator(selector)
           .evaluateAll((controls) =>

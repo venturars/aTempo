@@ -1,3 +1,4 @@
+import { PersistenceError } from '@atempo/errors'
 import { INestApplication, Logger } from '@nestjs/common'
 import { Test, TestingModule } from '@nestjs/testing'
 import request from 'supertest'
@@ -46,6 +47,25 @@ describe('Health (e2e)', () => {
       .expect(503)
       .expect({ status: 'error', postgres: 'error' })
     expect(logged).toHaveBeenCalledWith('Error', expect.any(String))
+    logged.mockRestore()
+  })
+
+  it('GET /health reconoce una conexión cerrada sin aviso', async () => {
+    const logged = jest.spyOn(Logger.prototype, 'error').mockImplementation()
+    await initApp(async () => {
+      throw new PersistenceError('detalle', {
+        id: 'postgres.unmapped',
+        cause: new Error('Connection terminated unexpectedly'),
+      })
+    })
+
+    await request(app.getHttpServer())
+      .get('/health')
+      .expect(503, { status: 'error', postgres: 'error' })
+    expect(logged).toHaveBeenCalledWith(
+      'postgres.unmapped, causa: Error cierre inesperado',
+      expect.any(String),
+    )
     logged.mockRestore()
   })
 })

@@ -7,13 +7,6 @@ export type PaginationLabels = {
   page: (page: number) => string
 }
 
-export const defaultPaginationLabels: PaginationLabels = {
-  navigation: 'Paginación',
-  previous: 'Página anterior',
-  next: 'Página siguiente',
-  page: (page) => `Página ${page}`
-}
-
 export type PaginationSize = 'xs' | 'sm' | 'md'
 
 const buttonSize: Record<PaginationSize, string> = {
@@ -28,7 +21,7 @@ export type PaginationProps = {
   onPageChange: (page: number) => void
   siblings?: number
   size?: PaginationSize
-  labels?: Partial<PaginationLabels>
+  labels: PaginationLabels
   className?: string
 }
 
@@ -45,16 +38,15 @@ export function Pagination({
     return null
   }
   const current = clampPage(page, pageCount)
-  const text = { ...defaultPaginationLabels, ...labels }
   const button = ['join-item btn', buttonSize[size]].filter(Boolean).join(' ')
 
   return (
-    <nav aria-label={text.navigation} className={className}>
+    <nav aria-label={labels.navigation} className={className}>
       <div className="join">
         <button
           type="button"
           className={button}
-          aria-label={text.previous}
+          aria-label={labels.previous}
           disabled={current === 1}
           onClick={() => onPageChange(current - 1)}
         >
@@ -74,7 +66,7 @@ export function Pagination({
               key={item}
               type="button"
               className={item === current ? `${button} btn-primary` : button}
-              aria-label={text.page(item)}
+              aria-label={labels.page(item)}
               aria-current={item === current ? 'page' : undefined}
               onClick={() => onPageChange(item)}
             >
@@ -85,7 +77,7 @@ export function Pagination({
         <button
           type="button"
           className={button}
-          aria-label={text.next}
+          aria-label={labels.next}
           disabled={current === pageCount}
           onClick={() => onPageChange(current + 1)}
         >

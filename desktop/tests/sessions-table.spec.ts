@@ -6,6 +6,7 @@ import { SessionsTable } from '../src/renderer/src/panel/SessionsTable'
 import {
   classSessions,
   sessionDateLabel,
+  sessionsListDemo,
   type ClassSession
 } from '../src/renderer/src/panel/roster'
 
@@ -44,11 +45,14 @@ test.describe('Sesiones pagination', () => {
     expect(html).not.toContain('aria-label="Página 4"')
   })
 
-  test('shows every sample session without pagination', () => {
-    const html = renderTable(classSessions)
+  test('shows the first page of sample sessions with pagination', () => {
+    const html = renderTable(sessionsListDemo)
 
-    expect(html.match(/<tbody>.*<\/tbody>/s)?.[0].match(/<tr/g)).toHaveLength(classSessions.length)
-    expect(html).not.toContain('Páginas de sesiones')
+    expect(html.match(/<tbody>.*<\/tbody>/s)?.[0].match(/<tr/g)).toHaveLength(10)
+    expect(html).toContain('Páginas de sesiones')
+    expect(html).toContain(`de ${sessionsListDemo.length} sesiones`)
+    expect(html).toContain('AI Engineering')
+    expect(html).toContain('Product Design')
   })
 
   test('writes the page range and buttons in English', () => {

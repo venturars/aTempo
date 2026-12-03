@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { readComponentProps, readComponentStory, readUiSource } from './component-page.mjs'
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url))
 const storybookRoot = path.resolve(scriptDir, '..')
@@ -12,6 +13,8 @@ const themeFile = path.join(sourceRoot, 'theme.css')
 const stylesRoot = path.join(repoRoot, 'ui', 'src', 'styles')
 const tokensFile = path.join(stylesRoot, 'tokens.css')
 const componentsFile = path.join(stylesRoot, 'components.css')
+const uiSourceRoot = path.join(repoRoot, 'ui', 'src')
+let uiSource = null
 const previewFile = path.join(storybookRoot, '.storybook', 'preview.tsx')
 
 const checkOnly = process.argv.includes('--check')
@@ -52,6 +55,11 @@ function groupRank(group) {
   return index === -1 ? pinned.length : index
 }
 
+function readUiSourceOnce() {
+  uiSource ??= readUiSource(walkFiles(uiSourceRoot).filter((file) => /\.tsx?$/.test(file)))
+  return uiSource
+}
+
 function walkFiles(dir) {
   const files = []
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -84,12 +92,15 @@ function pageFromRule(file) {
 function pageFromStory(file) {
   try {
     const source = fs.readFileSync(file, 'utf8')
+    const componentStory = readComponentStory(file, source)
+    if (componentStory) return pageFromComponentStory(file, componentStory)
     const title = readStoryTitle(source)
     const expanded = expandListMaps(source, file)
     const frameIndex = expanded.indexOf('<Frame>')
     if (frameIndex < 0) fail(file, 'No hay Frame')
     const frame = parseElement(expanded, frameIndex).node
     const imports = readImports(source, file)
+    const packageComponents = readPackageComponents(source)
     const sections = frame.children.filter((node) => typeof node !== 'string')
     if (sections.length === 0) fail(file, 'La historia no tiene secciones')
 
@@ -97,9 +108,9 @@ function pageFromStory(file) {
     for (const section of sections) {
       if (section.tag !== 'Section') fail(file, `Dentro de Frame hay un ${section.tag}`)
       const heading = attributeString(section, 'title')
-      const html = printNodes(section.children, imports)
-      if (html.includes('```')) fail(file, 'El ejemplo rompe el bloque de código')
-      parts.push(`## ${heading}`, '', '```html', html, '```', '')
+      const example = printSection(section, imports, packageComponents)
+      if (example.code.includes('```')) fail(file, 'El ejemplo rompe el bloque de código')
+      parts.push(`## ${heading}`, '', `\`\`\`${example.language}`, example.code, '```', '')
     }
 
     const [group, name] = splitTitle(title, file)
@@ -114,6 +125,66 @@ function pageFromStory(file) {
     if (error.file) throw error
     fail(file, error.message)
   }
+}
+
+function pageFromComponentStory(file, story) {
+  const { props, otherParts, otherDefaults, shapes } = readComponentProps(readUiSourceOnce(), story.component)
+  const parts = [
+    `# ${story.title}`,
+    '',
+    generatedNote(file),
+    '',
+    `Componente \`${story.component}\` de \`atempo-ui\`. Las funciones y los objetos salen como \`{…}\`; su forma está en las tablas.`,
+    '',
+    ...(story.description ? [story.description, ''] : []),
+    '```tsx',
+    `import { ${story.component} } from 'atempo-ui'`,
+    '```',
+    ''
+  ]
+  for (const example of story.examples) {
+    if (example.jsx.includes('```')) fail(file, 'El ejemplo rompe el bloque de código')
+    parts.push(`## ${example.name}`, '', '```tsx', example.jsx, '```', '')
+  }
+
+  parts.push('## Props', '')
+  parts.push(
+    table(
+      ['Prop', 'Tipo', 'Obligatoria', 'Por defecto'],
+      props.map((prop) => [
+        code(prop.name),
+        code(prop.type),
+        prop.required ? 'sí' : 'no',
+        prop.fallback === null ? '' : code(prop.fallback)
+      ])
+    ),
+    ''
+  )
+  for (const other of otherParts) parts.push(`Además acepta las props de ${code(other)}.`, '')
+  for (const other of otherDefaults) {
+    parts.push(`Si no se pasa, ${code(other.name)} vale ${code(other.fallback)}.`, '')
+  }
+  for (const shape of shapes) {
+    parts.push(`### ${shape.name}`, '')
+    parts.push(
+      table(
+        ['Campo', 'Tipo', 'Obligatorio'],
+        shape.fields.map((field) => [code(field.name), code(field.type), field.required ? 'sí' : 'no'])
+      ),
+      ''
+    )
+  }
+
+  const [group, name] = splitTitle(story.title, file)
+  return { title: story.title, group, name, output: outputPath(story.title), markdown: finish(parts.join('\n')) }
+}
+
+function code(text) {
+  const inline = text.replace(/\s+/g, ' ').replaceAll('|', '\\|')
+  const longestRun = Math.max(0, ...(inline.match(/`+/g) ?? []).map((run) => run.length))
+  const fence = '`'.repeat(longestRun + 1)
+  const padding = inline.startsWith('`') || inline.endsWith('`') ? ' ' : ''
+  return `${fence}${padding}${inline}${padding}${fence}`
 }
 
 function themeCss() {
@@ -305,7 +376,7 @@ function parseElement(text, index) {
   if (text[cursor] === '/') {
     if (text[cursor + 1] !== '>') throw new Error(`Cierre mal formado en ${nameMatch[1]}`)
     return {
-      node: { tag: nameMatch[1], attrs: parsed.attrs, children: [] },
+      node: { tag: nameMatch[1], attrs: parsed.attrs, children: [], source: sourceOf(text, index, cursor + 2) },
       index: cursor + 2
     }
   }
@@ -315,10 +386,20 @@ function parseElement(text, index) {
   if (!text.startsWith(closing, children.index)) {
     throw new Error(`Falta ${closing} cerca de ${text.slice(children.index, children.index + 40)}`)
   }
+  const end = children.index + closing.length
   return {
-    node: { tag: nameMatch[1], attrs: parsed.attrs, children: children.nodes },
-    index: children.index + closing.length
+    node: { tag: nameMatch[1], attrs: parsed.attrs, children: children.nodes, source: sourceOf(text, index, end) },
+    index: end
   }
+}
+
+function sourceOf(text, start, end) {
+  const column = start - text.lastIndexOf('\n', start - 1) - 1
+  return text
+    .slice(start, end)
+    .split('\n')
+    .map((line, number) => (number === 0 ? line : line.slice(Math.min(column, line.search(/\S|$/)))))
+    .join('\n')
 }
 
 function parseNodes(text, index) {
@@ -382,6 +463,24 @@ function parseAttributes(text, index) {
   return { attrs, index: cursor }
 }
 
+function printSection(section, imports, packageComponents) {
+  const components = section.children.filter((node) => typeof node !== 'string' && isComponentTag(node.tag))
+  if (components.length === 0) return { language: 'html', code: printNodes(section.children, imports) }
+  if (components.length !== section.children.length) {
+    throw new Error(`La sección ${attributeString(section, 'title')} mezcla componentes con HTML`)
+  }
+  for (const node of components) {
+    if (!packageComponents.has(node.tag)) {
+      throw new Error(`${node.tag} no viene de un paquete: escribe su JSX dentro de la sección`)
+    }
+  }
+  return { language: 'tsx', code: components.map((node) => node.source).join('\n\n') }
+}
+
+function isComponentTag(tag) {
+  return /^[A-Z]/.test(tag)
+}
+
 function printNodes(nodes, imports) {
   return nodes
     .map((node) => (typeof node === 'string' ? escapeText(node) : printNode(node, 0, imports)))
@@ -389,6 +488,7 @@ function printNodes(nodes, imports) {
 }
 
 function printNode(node, indent, imports) {
+  if (isComponentTag(node.tag)) throw new Error(`${node.tag} es un componente: la guía no lo escribe como HTML`)
   const pad = ' '.repeat(indent)
   const attrs = node.attrs.map((attr) => htmlAttribute(attr, imports)).filter(Boolean)
   const open = attrs.length === 0 ? node.tag : `${node.tag} ${attrs.join(' ')}`
@@ -469,6 +569,18 @@ function readImports(source, file) {
     imports.set(match[1], repoPath(absolute))
   }
   return imports
+}
+
+function readPackageComponents(source) {
+  const components = new Set()
+  for (const match of source.matchAll(/import\s*\{([^}]*)\}\s*from\s*['"]([^'"]+)['"]/g)) {
+    if (match[2].startsWith('.')) continue
+    for (const name of match[1].split(',')) {
+      const local = name.trim().split(/\s+as\s+/).at(-1)
+      if (/^[A-Z]\w*$/.test(local)) components.add(local)
+    }
+  }
+  return components
 }
 
 function readStoryTitle(source) {
