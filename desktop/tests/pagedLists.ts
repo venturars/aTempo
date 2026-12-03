@@ -21,11 +21,13 @@ import { organizationExample } from '../src/renderer/src/organization/organizati
 import { JustificationList } from '../src/renderer/src/panel/JustificationAccess'
 import { SessionsTable } from '../src/renderer/src/panel/SessionsTable'
 import { StudentHistory } from '../src/renderer/src/panel/StudentHistory'
+import { StudentJustifications } from '../src/renderer/src/panel/StudentJustifications'
 import {
   classSessions,
   sessionDateLabel,
   type ClassSession,
   type HistoryEntry,
+  type JustificationEntry,
   type RosterRow
 } from '../src/renderer/src/panel/roster'
 import { FakeAdminServer, localSeed } from './adminApiFake'
@@ -62,6 +64,14 @@ const history: HistoryEntry[] = ids.map((id) => ({
   ...sampleRow,
   sessionId: id,
   sessionTime: sampleSession.time
+}))
+
+const studentJustificationRows: JustificationEntry[] = ids.map((id, index) => ({
+  name: 'Alumno demo',
+  sessionId: id,
+  sessionTime: sampleSession.time,
+  reason: `Motivo ${index + 1}`,
+  status: index % 2 === 0 ? 'ok' : 'pend'
 }))
 
 const documents = sessions.map((session) => ({
@@ -162,6 +172,14 @@ export const lists: PagedList[] = [
     range: '1–10 de 25 sesiones',
     navigation: 'Páginas del historial',
     item: (index) => sessionDateLabel(ids[index])
+  },
+  {
+    name: 'student-justifications',
+    app: 'desktop',
+    render: () => createElement(StudentJustifications, { entries: studentJustificationRows }),
+    range: '1–10 de 25 justificantes',
+    navigation: 'Páginas de justificantes del alumno',
+    item: (index) => `Motivo ${index + 1}`
   },
   {
     name: 'justifications',

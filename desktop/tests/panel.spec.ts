@@ -537,6 +537,7 @@ test('matches a student file on desktop with its snapshot', async () => {
     await expect(window.getByRole('heading', { level: 1, name: 'Meghan Martin' })).toBeVisible()
     await expect(window.getByText('Asistencia', { exact: true })).toBeVisible()
     await expect(window.getByRole('heading', { name: 'Historial de asistencia' })).toBeVisible()
+    await expect(window.getByRole('heading', { name: 'Justificantes', exact: true })).toBeVisible()
     const back = window.getByRole('button', { name: 'Volver a Hoy', exact: true })
     await expect(back).toBeVisible()
     await expect(back).toHaveText('Hoy')

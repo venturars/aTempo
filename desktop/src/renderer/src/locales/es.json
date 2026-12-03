@@ -394,7 +394,14 @@
       "approved": "Aprobado",
       "empty": "No hay justificantes.",
       "range": "{from}–{to} de {total} justificantes",
-      "pages": "Páginas de justificantes"
+      "pages": "Páginas de justificantes",
+      "student": {
+        "title": "Justificantes",
+        "empty": "Este alumno no tiene justificantes.",
+        "range": "{from}–{to} de {total} justificantes",
+        "pages": "Páginas de justificantes del alumno",
+        "reasonFallback": "Motivo no especificado"
+      }
     },
     "mobile": {
       "attendanceByStudent": "Asistencia por alumno",

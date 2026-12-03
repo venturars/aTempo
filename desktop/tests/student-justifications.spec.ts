@@ -1,0 +1,100 @@
+import { expect, test } from '@playwright/test'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { StudentJustifications } from '../src/renderer/src/panel/StudentJustifications'
+import { studentJustifications } from '../src/renderer/src/panel/roster'
+import { launchHiddenElectron } from './helpers/electron'
+import { lists, useSpanish } from './pagedLists'
+
+test('studentJustifications keeps pend and ok, newest session first', () => {
+  const entries = studentJustifications('Meghan Martin')
+  expect(entries.map((entry) => entry.sessionId)).toEqual(['2026-11-09', '2026-11-05'])
+  expect(entries[0].reason).toBe('Visita médica')
+  expect(entries[1].status).toBe('pend')
+})
+
+test.describe('student justifications list', () => {
+  test.beforeEach(useSpanish)
+
+  test('paginates like the other desktop lists', () => {
+    const list = lists.find((entry) => entry.name === 'student-justifications')
+    expect(list).toBeDefined()
+    const html = renderToStaticMarkup(list!.render())
+    expect(html).toContain(list!.item(9))
+    expect(html).not.toContain(list!.item(10))
+    expect(html).toContain(list!.range)
+    expect(html).toContain(`aria-label="${list!.navigation}"`)
+  })
+
+  test('shows the empty message without page controls', () => {
+    const html = renderToStaticMarkup(createElement(StudentJustifications, { entries: [] }))
+    expect(html).toContain('Este alumno no tiene justificantes.')
+    expect(html).not.toContain('aria-label="Páginas')
+  })
+})
+
+test.describe.configure({ timeout: 60_000 })
+
+async function openStudentProfile(window: import('@playwright/test').Page, name: string): Promise<void> {
+  await expect(window.getByRole('button', { name: 'Entrar' })).toBeVisible()
+  await window.evaluate(() => {
+    globalThis.location.hash = '#/teacher/panel'
+  })
+  await expect(window.getByRole('heading', { level: 1, name: 'Hoy' })).toBeVisible()
+  await window.getByRole('button', { name, exact: true }).click()
+  await expect(window.getByRole('heading', { level: 1, name: name })).toBeVisible()
+}
+
+test('shows justifications with reason and session on the student file', async () => {
+  test.skip(process.platform !== 'darwin', 'Electron oculto solo en macOS.')
+  const app = await launchHiddenElectron([])
+  try {
+    const window = await app.firstWindow()
+    await window.setViewportSize({ width: 1440, height: 900 })
+    await openStudentProfile(window, 'Meghan Martin')
+
+    const section = window.getByRole('region', { name: 'Justificantes' })
+    await expect(section.getByRole('heading', { name: 'Justificantes' })).toBeVisible()
+    await expect(section.getByText('Visita médica')).toBeVisible()
+    await expect(section.getByText('Cita familiar')).toBeVisible()
+    await expect(section.getByRole('navigation', { name: 'Páginas de justificantes del alumno' })).toHaveCount(
+      0
+    )
+  } finally {
+    await app.close()
+  }
+})
+
+test('downloads a sample file from a justification row', async () => {
+  test.skip(process.platform !== 'darwin', 'Electron oculto solo en macOS.')
+  const app = await launchHiddenElectron([])
+  try {
+    const window = await app.firstWindow()
+    await window.setViewportSize({ width: 1440, height: 900 })
+    await openStudentProfile(window, 'Meghan Martin')
+
+    const section = window.getByRole('region', { name: 'Justificantes' })
+    const downloadPromise = window.waitForEvent('download')
+    await section.getByRole('button', { name: 'Descargar' }).first().click()
+    const download = await downloadPromise
+    expect(download.suggestedFilename()).toMatch(/^justificante-.+\.txt$/)
+  } finally {
+    await app.close()
+  }
+})
+
+test('shows empty state when the student has no justifications', async () => {
+  test.skip(process.platform !== 'darwin', 'Electron oculto solo en macOS.')
+  const app = await launchHiddenElectron([])
+  try {
+    const window = await app.firstWindow()
+    await window.setViewportSize({ width: 1440, height: 900 })
+    await openStudentProfile(window, 'Diego Molero')
+
+    const section = window.getByRole('region', { name: 'Justificantes' })
+    await expect(section).toContainText('Este alumno no tiene justificantes.')
+    await expect(section.getByRole('navigation')).toHaveCount(0)
+  } finally {
+    await app.close()
+  }
+})
