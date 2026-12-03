@@ -42,7 +42,9 @@ export class PatchCourseDto {
   )
   end_at?: string
 
-  @ApiPropertyOptional({ example: '0x0000000000000000000000000000000000000001' })
+  @ApiPropertyOptional({
+    example: '0x0000000000000000000000000000000000000001',
+  })
   @ValidateIf((_, value) => value !== undefined)
   @IsString()
   @MinLength(1)

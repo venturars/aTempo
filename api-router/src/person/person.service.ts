@@ -40,7 +40,10 @@ export class PersonService {
     return toPersonJson(unwrapSdk(await this.sdk.getPerson({ personId })))
   }
 
-  async patch(personId: string, body: PatchPersonDto): Promise<PersonResponseDto> {
+  async patch(
+    personId: string,
+    body: PatchPersonDto,
+  ): Promise<PersonResponseDto> {
     return toPersonJson(
       unwrapSdk(
         await this.sdk.patchPerson({
