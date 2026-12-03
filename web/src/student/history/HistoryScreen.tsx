@@ -14,6 +14,7 @@ import { type ClassEntry } from '../studentExample'
 import { readNoticesFor, type NoticeKind, type StudentNotice } from '../notice/studentNotices'
 import { HistoryFiltersBar } from './HistoryFiltersBar'
 import {
+  attendancePercentValue,
   filterHistory,
   historyDateRangeInvalid,
   noHistoryFilters,
@@ -23,14 +24,6 @@ import {
 const noticeLabelKey: Record<NoticeKind, TextKey> = {
   retraso: 'history.noticeKind.late',
   ausencia: 'history.noticeKind.absent'
-}
-
-// Llegar tarde cuenta como asistencia; ausente y justificado no. Justificado no entra en el %.
-export function attendancePercentValue(history: ClassEntry[]): number | null {
-  const eligible = history.filter((entry) => entry.status !== 'justificado')
-  if (eligible.length === 0) return null
-  const attended = eligible.filter((entry) => countsAsAttendance(entry.status)).length
-  return Math.round((attended / eligible.length) * 100)
 }
 
 function attendancePercent(history: ClassEntry[]): string {

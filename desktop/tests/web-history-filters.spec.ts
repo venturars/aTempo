@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { exampleStudent } from '../../web/src/student/studentExample'
-import { attendancePercentValue } from '../../web/src/student/history/HistoryScreen'
 import {
+  attendancePercentValue,
   filterHistory,
   historyDateRangeInvalid,
   historyFiltersActive,

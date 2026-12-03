@@ -1,4 +1,4 @@
-import type { AttendanceStatus } from '../attendanceStatus'
+import { countsAsAttendance, type AttendanceStatus } from '../attendanceStatus'
 import type { ClassEntry } from '../studentExample'
 
 export type HistoryStatusFilter = '' | AttendanceStatus
@@ -27,4 +27,12 @@ export function filterHistory(entries: ClassEntry[], filters: HistoryFilters): C
     if (filters.to !== null && entry.date > filters.to) return false
     return true
   })
+}
+
+// Llegar tarde cuenta como asistencia; ausente y justificado no. Justificado no entra en el %.
+export function attendancePercentValue(history: ClassEntry[]): number | null {
+  const eligible = history.filter((entry) => entry.status !== 'justificado')
+  if (eligible.length === 0) return null
+  const attended = eligible.filter((entry) => countsAsAttendance(entry.status)).length
+  return Math.round((attended / eligible.length) * 100)
 }
