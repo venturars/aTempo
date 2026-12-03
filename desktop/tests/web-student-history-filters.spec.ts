@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { countsAsAttendance } from '../../web/src/student/attendanceStatus'
 import { exampleStudent } from '../../web/src/student/studentExample'
 import { pickHistoryCalendarDay } from './studentHistoryCalendar'
@@ -11,7 +11,7 @@ async function openHistory(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { level: 1, name: 'Tu asistencia' })).toBeVisible()
 }
 
-function totalsSection(page: Page) {
+function totalsSection(page: Page): Locator {
   return page.getByRole('region', { name: 'Totales' })
 }
 
@@ -50,7 +50,9 @@ test.describe('student history filters in the UI', () => {
     await openHistory(page)
     await pickHistoryCalendarDay(page, 'history-filter-from', 20)
     await pickHistoryCalendarDay(page, 'history-filter-to', 5)
-    await expect(page.getByText('La fecha inicial no puede ser posterior a la fecha final.')).toBeVisible()
+    await expect(
+      page.getByText('La fecha inicial no puede ser posterior a la fecha final.')
+    ).toBeVisible()
     await expect(page.locator('table.panel-table tbody tr')).toHaveCount(0)
   })
 
@@ -69,7 +71,9 @@ test.describe('student history filters in the UI', () => {
     await page.getByRole('button', { name: 'Quitar filtros', exact: true }).click()
     await expect(page.locator('table.panel-table tbody tr')).toHaveCount(10)
     await expect(
-      page.getByRole('navigation', { name: 'Páginas de tus clases' }).getByLabel('Página 2', { exact: true })
+      page
+        .getByRole('navigation', { name: 'Páginas de tus clases' })
+        .getByLabel('Página 2', { exact: true })
     ).toBeVisible()
   })
 
@@ -82,7 +86,9 @@ test.describe('student history filters in the UI', () => {
     await expect(await readTotals(page)).toEqual(before)
   })
 
-  test('paginates filtered results and returns to page one when the filter changes', async ({ page }) => {
+  test('paginates filtered results and returns to page one when the filter changes', async ({
+    page
+  }) => {
     await openHistory(page)
     await pickHistoryCalendarDay(page, 'history-filter-from', 1)
     const rows = page.locator('table.panel-table tbody tr')

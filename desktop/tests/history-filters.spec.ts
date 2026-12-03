@@ -33,9 +33,9 @@ test.describe('historyFilters', () => {
       from: '2026-11-05',
       to: '2026-11-09'
     })
-    expect(narrowed.every((entry) => entry.date >= '2026-11-05' && entry.date <= '2026-11-09')).toBe(
-      true
-    )
+    expect(
+      narrowed.every((entry) => entry.date >= '2026-11-05' && entry.date <= '2026-11-09')
+    ).toBe(true)
     expect(narrowed.length).toBeGreaterThan(0)
     expect(narrowed.length).toBeLessThan(history.length)
   })
@@ -71,6 +71,10 @@ test.describe('historyFilters', () => {
       to: '2026-11-10'
     })
     expect(narrowed.every((entry) => entry.status === 'presente')).toBe(true)
-    expect(narrowed.map((entry) => entry.date).sort()).toEqual(['2026-11-03', '2026-11-05', '2026-11-10'])
+    expect(narrowed.map((entry) => entry.date).sort()).toEqual([
+      '2026-11-03',
+      '2026-11-05',
+      '2026-11-10'
+    ])
   })
 })

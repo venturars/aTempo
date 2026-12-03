@@ -18,7 +18,10 @@ export async function goToMonthCaption(dialog: Locator, captionPattern: RegExp):
 }
 
 export async function pickDayInDialog(dialog: Locator, day: number): Promise<void> {
-  await dialog.getByRole('button', { name: new RegExp(`\\b${day}\\b`) }).first().click()
+  await dialog
+    .getByRole('button', { name: new RegExp(`\\b${day}\\b`) })
+    .first()
+    .click()
 }
 
 /** El reloj de las pruebas apunta a noviembre 2026; el historial de paginación está en octubre. */
