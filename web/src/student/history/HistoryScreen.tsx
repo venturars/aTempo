@@ -65,8 +65,14 @@ export function HistoryScreen({ fixture }: { fixture?: HistoryFixture }): React.
 function HistoryContent({ empty }: { empty: boolean }): React.JSX.Element {
   const t = useText()
   const student = useCurrentStudent()
-  const history = empty ? [] : student.history
-  const notices = empty ? [] : readNoticesFor(student.email)
+  const history = useMemo(
+    () => (empty ? [] : student.history),
+    [empty, student.history]
+  )
+  const notices = useMemo(
+    () => (empty ? [] : readNoticesFor(student.email)),
+    [empty, student.email]
+  )
   const [filters, setFilters] = useState<HistoryFilters>(noHistoryFilters)
   const dateRangeInvalid = historyDateRangeInvalid(filters)
   const filteredHistory = useMemo(() => filterHistory(history, filters), [history, filters])
