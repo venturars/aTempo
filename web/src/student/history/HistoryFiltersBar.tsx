@@ -8,7 +8,7 @@ import {
   noHistoryFilters,
   type HistoryFilters,
   type HistoryStatusFilter
-} from './historyFilters'
+} from './studentHistoryFilters'
 
 const statusOptions: { id: HistoryStatusFilter; labelKey: TextKey }[] = [
   { id: '', labelKey: 'history.filters.allStatuses' },

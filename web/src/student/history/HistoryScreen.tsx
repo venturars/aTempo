@@ -12,8 +12,8 @@ import { useCurrentStudent } from '../studentAccounts'
 import { dateFromKey, formatShortDate, weekdayName } from '../studentDate'
 import { type ClassEntry } from '../studentExample'
 import { readNoticesFor, type NoticeKind, type StudentNotice } from '../notice/studentNotices'
-import { HistoryFiltersBar } from './HistoryFilters'
-import { filterHistory, noHistoryFilters, type HistoryFilters } from './historyFilters'
+import { HistoryFiltersBar } from './HistoryFiltersBar'
+import { filterHistory, noHistoryFilters, type HistoryFilters } from './studentHistoryFilters'
 
 const noticeLabelKey: Record<NoticeKind, TextKey> = {
   retraso: 'history.noticeKind.late',

@@ -4,7 +4,7 @@ import {
   filterHistory,
   historyFiltersActive,
   noHistoryFilters
-} from '../../web/src/student/history/historyFilters'
+} from '../../web/src/student/history/studentHistoryFilters'
 
 test.describe('historyFilters', () => {
   const history = exampleStudent.history
