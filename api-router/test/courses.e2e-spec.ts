@@ -462,7 +462,9 @@ describe('Courses HTTP (e2e)', () => {
       .expect(201)
 
     const patched = await request(app.getHttpServer())
-      .patch(`/organizations/${organizationId}/courses/${foreignCourse.body.id}`)
+      .patch(
+        `/organizations/${organizationId}/courses/${foreignCourse.body.id}`,
+      )
       .set(auth)
       .send({ name: 'Francés A2' })
       .expect(404)
@@ -596,7 +598,9 @@ describe('Courses HTTP (e2e)', () => {
       .expect(201)
 
     const deleted = await request(app.getHttpServer())
-      .delete(`/organizations/${organizationId}/courses/${foreignCourse.body.id}`)
+      .delete(
+        `/organizations/${organizationId}/courses/${foreignCourse.body.id}`,
+      )
       .set(auth)
       .expect(404)
 

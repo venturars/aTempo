@@ -118,7 +118,10 @@ export class AuthController {
       clearAuthCookies(response, request)
       return { success: true }
     }
-    if (typeof body?.refreshToken === 'string' && body.refreshToken.length > 0) {
+    if (
+      typeof body?.refreshToken === 'string' &&
+      body.refreshToken.length > 0
+    ) {
       return this.authService.logout(body.refreshToken)
     }
     throw new UnauthorizedException({ code: 'INVALID_CREDENTIALS' })
@@ -172,7 +175,10 @@ export class AuthController {
         throw error
       }
     }
-    if (typeof body?.refreshToken === 'string' && body.refreshToken.length > 0) {
+    if (
+      typeof body?.refreshToken === 'string' &&
+      body.refreshToken.length > 0
+    ) {
       return this.authService.refreshToken(body.refreshToken)
     }
     throw new UnauthorizedException({ code: 'INVALID_CREDENTIALS' })
@@ -203,7 +209,10 @@ export class AuthController {
       response.setHeader('Cache-Control', 'no-store')
       const previousRefresh = readCookie(cookieHeader, refreshCookieName)
       await this.webSessionService.revoke(previousRefresh)
-      const result = await this.webSessionService.login(body.email, body.password)
+      const result = await this.webSessionService.login(
+        body.email,
+        body.password,
+      )
       setAuthCookies(response, request, {
         accessToken: result.tokens.accessToken,
         refreshToken: result.tokens.refreshToken,

@@ -1,4 +1,12 @@
-import { Body, Controller, Get, Param, Patch, Post, UseGuards } from '@nestjs/common'
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Patch,
+  Post,
+  UseGuards,
+} from '@nestjs/common'
 import {
   ApiBearerAuth,
   ApiCreatedResponse,
@@ -23,13 +31,17 @@ export class OrganizationController {
 
   @Post()
   @ApiCreatedResponse({ type: CreateOrganizationResponseDto })
-  create(@Body() body: CreateOrganizationDto): Promise<CreateOrganizationResponseDto> {
+  create(
+    @Body() body: CreateOrganizationDto,
+  ): Promise<CreateOrganizationResponseDto> {
     return this.organizations.create(body)
   }
 
   @Get(':organizationId')
   @ApiOkResponse({ type: OrganizationResponseDto })
-  get(@Param('organizationId') organizationId: string): Promise<OrganizationResponseDto> {
+  get(
+    @Param('organizationId') organizationId: string,
+  ): Promise<OrganizationResponseDto> {
     return this.organizations.get(organizationId)
   }
 

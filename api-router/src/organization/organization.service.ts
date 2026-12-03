@@ -15,7 +15,9 @@ import { PatchOrganizationDto } from './patch-organization.dto'
 export class OrganizationService {
   constructor(@Inject(ATEMPO_SDK) private readonly sdk: Sdk) {}
 
-  async create(body: CreateOrganizationDto): Promise<CreateOrganizationResponseDto> {
+  async create(
+    body: CreateOrganizationDto,
+  ): Promise<CreateOrganizationResponseDto> {
     const value = unwrapSdk(
       await this.sdk.createOrganization({
         name: body.name,

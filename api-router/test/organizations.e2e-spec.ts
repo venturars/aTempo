@@ -39,7 +39,10 @@ describe('Organizations HTTP (e2e)', () => {
   })
 
   it('rejects requests without Bearer', async () => {
-    await request(app.getHttpServer()).post('/organizations').send(adminBody).expect(401)
+    await request(app.getHttpServer())
+      .post('/organizations')
+      .send(adminBody)
+      .expect(401)
   })
 
   it('accepts the web access cookie', async () => {

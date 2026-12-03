@@ -399,7 +399,7 @@ El paquete escribe con `console.error` la línea `postgres: se ha roto una conex
 
 ## Verificación de fronteras
 
-La herramienta es dependency-cruiser, una por paquete, con la versión fijada y sin `^`, como el resto de `devDependencies`. Hoy la tiene `api-postgresql/`. [REVIEW_CHECKLIST.md](REVIEW_CHECKLIST.md) es la lista para revisar un proyecto contra estas reglas.
+La herramienta es dependency-cruiser, una por paquete, con la versión fijada y sin `^`, como el resto de `devDependencies`. Hoy la tienen `api-router/` y `api-postgresql/`. [REVIEW_CHECKLIST.md](REVIEW_CHECKLIST.md) es la lista para revisar un proyecto contra estas reglas.
 
 ### `sdk/`
 
@@ -411,7 +411,8 @@ La herramienta es dependency-cruiser, una por paquete, con la versión fijada y 
 
 - Herramienta: dependency-cruiser
 - Comando: `docker compose run --rm api-router pnpm exec depcruise --config .dependency-cruiser.cjs src`
-- Contrato: el paquete depende de `atempo-sdk` y no importa `api-postgresql`, `pg`, `api-sqlite` ni `api-rustfs`.
+- Contrato: no hay ciclos; `src/` no importa `api-postgresql`, `api-sqlite`, `api-rustfs`, `data-access` ni `pg`; fuera de `src/shared/atempo-sdk.module.ts` y `src/contract/map-app-error.ts`, `atempo-sdk` solo se importa como tipo; los services no importan controllers ni filtros; `contract/` y `shared/` no importan controllers ni services; y solo `src/app.module.ts` importa `src/mock-api/`. La configuración cuenta los imports de tipos, usa `tsconfig.json` y no sigue `node_modules`.
+- `src/mock-api/` se conserva porque implementa los ocho endpoints del contrato v1 que usa la pestaña Hoy; la regla del mock permite únicamente el import desde `src/app.module.ts`.
 
 ### `api-postgresql/`
 
@@ -425,4 +426,4 @@ La herramienta es dependency-cruiser, una por paquete, con la versión fijada y 
 | --- | --- | --- | --- |
 | 2026-11-27 | R-GEN-01 | `api-router` y `api-postgresql` no tienen carpeta de dominio | La constitución deja las reglas de negocio en la SDK |
 | 2026-11-27 | R-GEN-05 | Escritorio y web conservan el mapa ya escrito en este documento | Proceso principal, preload, renderer y el portal no siguen las cuatro carpetas de `sdk/` |
-| 2026-11-27 | R-EST-06 | dependency-cruiser queda por instalar en `sdk` y `api-router` | El repositorio no tiene herramienta de fronteras; eslint no declara contratos de capas |
+| 2026-11-27 | R-EST-06 | `sdk` todavía no tiene dependency-cruiser; `api-router` ya la tiene en `18.7.2` | `api-router` dispone de reglas propias; `sdk` conserva la excepción hasta que se incorpore su configuración |
