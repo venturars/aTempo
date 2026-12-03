@@ -33,6 +33,7 @@ import { SessionQr } from './sessionQr'
 import { SessionsListView } from './SessionsListView'
 import { StatsView } from './StatsView'
 import { StudentHistory } from './StudentHistory'
+import { StudentJustifications } from './StudentJustifications'
 import { RiskHint } from './riskHint'
 import {
   compareByName,
@@ -44,6 +45,7 @@ import {
   sessionsListDemo,
   sessionTitle,
   studentHistory,
+  studentJustifications,
   studentSummary,
   timeRangeLabel,
   type Attendance,
@@ -680,6 +682,7 @@ function StudentFile({ name }: { name: string }): React.JSX.Element {
   const sessionMarks = usePanelStore((state) => state.sessionMarks)
   const summary = studentSummary(name, sessionMarks)
   const history = studentHistory(name, sessionMarks)
+  const justifications = studentJustifications(name, sessionMarks)
 
   return (
     <section className="card overflow-hidden bg-base-100 shadow-sm">
@@ -696,6 +699,9 @@ function StudentFile({ name }: { name: string }): React.JSX.Element {
       </div>
       <div className="border-t border-base-content/4 px-5 py-2">
         <StudentHistory entries={history} />
+      </div>
+      <div className="border-t border-base-content/4 px-5 py-2">
+        <StudentJustifications entries={justifications} />
       </div>
     </section>
   )

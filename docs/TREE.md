@@ -903,6 +903,8 @@ desktop/
           StatsView.tsx
           StudentHistory.tsx
           TrendsView.tsx     # sección Tendencias de Estadísticas
+          StudentJustifications.tsx   # justificantes del alumno en su ficha, paginados
+          sampleJustificationFile.ts  # descarga de justificante de ejemplo
           apiValues.ts     # valores del contrato a los de la pantalla
           avatar.tsx
           classCode.ts       # código y enlace del QR de cada periodo de 30 s
