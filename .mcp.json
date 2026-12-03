@@ -7,22 +7,6 @@
         "-y",
         "@cyanheads/eur-lex-mcp-server@0.21.0"
       ]
-    },
-    "docs-rag": {
-      "type": "stdio",
-      "command": "uv",
-      "args": [
-        "run",
-        "--quiet",
-        "--project",
-        ".docs-rag/app",
-        "python",
-        "-m",
-        "docs_rag.server"
-      ],
-      "env": {
-        "UV_PROJECT_ENVIRONMENT": "../venv"
-      }
     }
   }
 }
