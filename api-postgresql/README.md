@@ -2,7 +2,7 @@
 
 Servicio de persistencia con NestJS y TypeScript. El flujo de producto es Frontend → `api-postgresql` → `data-access/postgres` → PostgreSQL. Este servicio transforma HTTP. El API-router no habla con la base. No escribe SQL.
 
-Expone `GET /health`, los listados `GET /person`, `GET /course`, `GET /organization`, `GET /person-role` y `GET /person-course`, `POST /person-role`, `GET /person/:id`, `POST /person`, `PATCH /person/:id`, `DELETE /person/:id`, `GET /course/:id`, `POST /course`, `PATCH /course/:id`, `DELETE /course/:id`, `POST /person-course` y `DELETE /person-course/:personId/:courseId`. Cada listado consulta su tabla del esquema core (#32), `GET /person/:id` devuelve una fila por UUID, las rutas de escritura de persona dan de alta, cambian y borran una persona, el POST de rol asigna un rol, el POST de matrícula inserta una fila de `person_course` y su DELETE la borra. El servicio necesita `DATABASE_URL`: sin ella arranca y sirve Swagger, pero las rutas de datos y `/health` responden **503** y el log dice que falta. El escritorio no llama a este servicio.
+Expone `GET /health`, los listados `GET /person`, `GET /course`, `GET /organization`, `GET /person-role` y `GET /person-course`, `POST /person-role`, `GET /organization/:id`, `POST /organization`, `PATCH /organization/:id`, `DELETE /organization/:id`, `GET /person/:id`, `POST /person`, `PATCH /person/:id`, `DELETE /person/:id`, `GET /course/:id`, `POST /course`, `PATCH /course/:id`, `DELETE /course/:id`, `POST /person-course` y `DELETE /person-course/:personId/:courseId`. Cada listado consulta su tabla del esquema core (#32), `GET /person/:id` devuelve una fila por UUID, `GET /organization/:id` devuelve una organización por UUID, las rutas de escritura de organización la dan de alta con su administrador, la cambian y la borran en cascada, las rutas de escritura de persona dan de alta, cambian y borran una persona, el POST de rol asigna un rol, el POST de matrícula inserta una fila de `person_course` y su DELETE la borra. El servicio necesita `DATABASE_URL`: sin ella arranca y sirve Swagger, pero las rutas de datos y `/health` responden **503** y el log dice que falta. El escritorio no llama a este servicio.
 
 ## Acceso a datos
 
@@ -25,13 +25,20 @@ Solo un `student` o un `teacher` se matricula en un curso: otra persona recibe *
 - `DELETE` borra el curso y sus matrículas.
 - Si la base falla, **503** y el log registra el tipo y el código de la causa, o `cierre inesperado` si la conexión se cerró sin aviso ([registro de fallos](../docs/ARCHITECTURE.md#registro-de-fallos)).
 
-Para dar de alta un curso hace falta una organización, y la API todavía no la crea. Con Compose en marcha, créala una vez y usa el `id` que devuelve como `organization_id`:
-
-```sh
-echo "INSERT INTO organization (name, tax_id) VALUES ('Academia de prueba', 'B00000000') RETURNING id;" | docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
-```
+Para dar de alta un curso hace falta una organización. Créala con `POST /organization` (ver [Organizaciones](#organizaciones)) y usa su `id` como `organization_id`.
 
 El servicio enlaza `data-access/postgres/` y `errors/node/`, que se leen desde su `dist/`. `pnpm install` los instala y compila con el script `prepare`. `pnpm dev` no los recompila: tras cambiarlos, ejecuta `docker compose run --rm api-postgresql pnpm install` y reinicia el servicio.
+
+## Organizaciones
+
+`GET /organization/:id`, `POST /organization`, `PATCH /organization/:id` y `DELETE /organization/:id` delegan en [`data-access/postgres`](../data-access/postgres/README.md), que aplica sus reglas. Los DTO (`create-organization.dto.ts` y `patch-organization.dto.ts`) validan solo la forma; el resto llega como **400**, **404**, **409** o **503** por `DomainErrorFilter`.
+
+- **Detalle:** `GET /organization/:id` responde **200** con `id`, `name` y `tax_id`, o **404** si no existe. Un `id` que no es UUID responde **400**.
+- **Alta:** `POST /organization` crea la organización y su administrador en una sola operación y responde **201** con `organization` (`id`, `name`, `tax_id`) y `admin` (las siete columnas de persona). El cuerpo trae `name`, `tax_id` y `admin`; `admin` trae `identification_document`, `email`, `first_name` y `last_name`, y puede traer `birth_date` y `phone` (texto o `null`; si faltan, se guardan como `null`). Un `admin` ausente, `null` o que no es un objeto, un obligatorio ausente o vacío, o un `birth_date` que no es `AAAA-MM-DD`, responde **400** y no crea nada. Es la única ruta que asigna el rol `organization_admin`.
+- **Cambio:** `PATCH /organization/:id` cambia solo `name` y `tax_id`, deja intacto el campo ausente y responde **200** con la organización. Un cuerpo vacío, con solo campos que el servicio ignora (como `id`), o con `name` o `tax_id` vacío o `null`, responde **400**, exista o no la organización. Con un cambio válido sobre una organización inexistente, **404**.
+- **Reglas del paquete:** el email del administrador se guarda recortado y en minúsculas. Un `tax_id`, un documento o un email repetido, aunque cambien las mayúsculas, responde **409** y no crea ni cambia nada: ni la organización, ni la persona, ni el rol. El `id` del cuerpo se descarta (whitelist), no se rechaza.
+- **Borrado:** `DELETE /organization/:id` responde **204** y borra, en una sola transacción, la organización, sus cursos y las matrículas de esos cursos. Si falla a medias, no borra nada. Las personas no se borran. El administrador queda en la base con el rol `organization_admin`, así que `DELETE /person/:id` de ese administrador responde **409**. Una organización que no existe responde **404**.
+- Si la base falla o falta `DATABASE_URL`, **503**. Ni los logs ni los cuerpos de error repiten datos de la organización ni del administrador.
 
 ## Personas
 
@@ -50,7 +57,7 @@ Una persona guardada con el nombre vacío, escribiendo directamente en la base, 
 
 ### Docker Compose
 
-Después de `docker compose run --rm setup`, desde la raíz del repositorio ejecuta `docker compose up api-postgresql` para iniciar esta API y PostgreSQL. Compose espera a que la base supere su healthcheck. La API queda en <http://localhost:3001>; PostgreSQL se publica en `localhost:5433` y la API se conecta por `postgres:5432` dentro de Compose. El volumen compartido `postgres-data` conserva los datos al recrear contenedores. PostgreSQL usa la versión 17.12; no montes directamente en ella un volumen de PostgreSQL 16. Haz una copia de seguridad y una migración explícita antes de cambiar de versión.
+Después de `docker compose run --rm setup`, desde la raíz del repositorio ejecuta `docker compose up api-postgresql` para iniciar esta API y PostgreSQL. Compose espera a que la base supere su healthcheck. La API queda en <http://localhost:3001> y solo se publica en `127.0.0.1`, porque sus rutas de escritura no piden autorización; PostgreSQL se publica en `localhost:5433` y la API se conecta por `postgres:5432` dentro de Compose. El volumen compartido `postgres-data` conserva los datos al recrear contenedores. PostgreSQL usa la versión 17.12; no montes directamente en ella un volumen de PostgreSQL 16. Haz una copia de seguridad y una migración explícita antes de cambiar de versión.
 
 La base usa el usuario `atempo` y requiere `ATEMPO_POSTGRES_PASSWORD` en el `.env` ignorado de la raíz; `POSTGRES_PASSWORD` sirve como alternativa. En Git Bash, genera una contraseña aleatoria hexadecimal de 64 caracteres y añádela con `printf 'ATEMPO_POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 32)" >> .env`; ese formato es seguro en la URL de `DATABASE_URL`. CI crea una contraseña efímera. Estas credenciales son solo para desarrollo local.
 
@@ -116,6 +123,10 @@ Con la base en marcha (`docker compose up api-postgresql`), abre `http://localho
    - `DELETE /person/{id}`: **204**; si la persona no existe → **404**; si es `organization_admin`, o `teacher` en un curso → **409**; un `id` que no es UUID → **400**.
 3. **course** → `GET /course`: **200** con las filas de `course`. El resto de rutas de curso sigue las reglas de [Cursos](#cursos).
 4. **organization** → `GET /organization`: **200** con las filas de `organization` (`id`, `name` y `tax_id`). Con la tabla vacía devuelve `[]`; si la consulta falla, **503**.
+   - `GET /organization/{id}`: con el `id` de una fila → **200**; otro UUID válido → **404**; un `id` que no es UUID → **400**; base caída → **503**.
+   - `POST /organization` con `name`, `tax_id` y `admin` (`identification_document`, `email`, `first_name`, `last_name` y, si quieres, `birth_date` y `phone`): **201** con `organization` y `admin`; `tax_id`, documento o email ya usados → **409**; un obligatorio ausente o vacío, `admin` ausente o un `birth_date` que no es `AAAA-MM-DD` → **400**; base caída → **503**.
+   - `PATCH /organization/{id}` con `name` o `tax_id`: **200**; cuerpo sin cambios → **400**; UUID que no existe → **404**; `tax_id` de otra organización → **409**; un `id` que no es UUID → **400**; base caída → **503**.
+   - `DELETE /organization/{id}`: **204**; si no existe → **404**; un `id` que no es UUID → **400**; base caída → **503**. Borra sus cursos y matrículas, no las personas.
 5. **person-role** → `GET /person-role`: **200** con las filas de `person_role`.
    - `POST /person-role` con `{ "person_id", "role" }` (`role`: `organization_admin`, `teacher` o `student`): persona existente y rol nuevo → **201** con `person_id` y `role`; `organization_admin`, un rol que la persona ya tiene o `student` mezclado con otro rol → **409**; persona inexistente con `teacher` o `student` → **404**; UUID mal formado, rol fuera de los tres valores o cuerpo incompleto → **400**; si la base no responde → **503**. Los campos de más del cuerpo se descartan.
 6. **person-course** → `GET /person-course`: **200** con las filas de `person_course` (`person_id` y `course_id`). Con la tabla vacía devuelve `[]`; si la consulta falla, **503**.
