@@ -9,6 +9,7 @@ targets:
   - codex
   - claude
   - opencode
+  - cursor
 dependencies:
   apm:
     - venturars/delivery-workflow#v3.1.0

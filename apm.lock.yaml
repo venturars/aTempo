@@ -3,6 +3,7 @@ apm_version: 0.39.2
 manifest_targets:
 - claude
 - codex
+- cursor
 - opencode
 dependencies:
 - repo_url: venturars/delivery-workflow
@@ -631,6 +632,15 @@ dependencies:
   - .codex/agents/pr-reviewer.toml
   - .codex/agents/pr-second-reviewer.toml
   - .codex/agents/repo-reader.toml
+  - .cursor/agents/code-developer.md
+  - .cursor/agents/code-tester.md
+  - .cursor/agents/concept-developer.md
+  - .cursor/agents/concept-tester.md
+  - .cursor/agents/legal-advisor.md
+  - .cursor/agents/pr-judge.md
+  - .cursor/agents/pr-reviewer.md
+  - .cursor/agents/pr-second-reviewer.md
+  - .cursor/agents/repo-reader.md
   - .opencode/agents/code-developer.md
   - .opencode/agents/code-tester.md
   - .opencode/agents/concept-developer.md
@@ -1181,6 +1191,15 @@ dependencies:
     .codex/agents/pr-reviewer.toml: sha256:84e2ef833f78840a137f1dd0eb362f518052ba2c413521c3d44040513e72f65f
     .codex/agents/pr-second-reviewer.toml: sha256:b751f37c368d4b0aac27c77464198b9446f524f5b0ca399d99ab6360252b55e6
     .codex/agents/repo-reader.toml: sha256:ae211e2ef3501c23aaac0c5cbb4448229c775d98eff39f78da96d8cad1ecc967
+    .cursor/agents/code-developer.md: sha256:918576232dc815b7ba1f45496193a60c5d5de2a887c069960ae686fa4e5512dd
+    .cursor/agents/code-tester.md: sha256:875c1e2b76c3600c2ac658078865a26e011449dc020990f0b7aae23e1b210bb5
+    .cursor/agents/concept-developer.md: sha256:a21a752d8a70fea1e7120c6ac580317924c1af586543567349ce8d6daa833fff
+    .cursor/agents/concept-tester.md: sha256:b90a9cb5afdaf46f334d5a5eb9030cd8e92263e6601998c0c74227bac695f14a
+    .cursor/agents/legal-advisor.md: sha256:03630dde47470f81085af45e6f8d0ccd3c8b6df8b746d6f057fd52298105348b
+    .cursor/agents/pr-judge.md: sha256:ae95baad8b6982e251b6c46902428658b8e32514e04925c874c960679d451e9a
+    .cursor/agents/pr-reviewer.md: sha256:50544fb53a3a835b686aed97cf4dc2591b7434567a1e86f7082cf2206004b89a
+    .cursor/agents/pr-second-reviewer.md: sha256:2722f4f6cd522e0ddcd559235f5e04bb151e1f37688d13837facd42ebccdd7d3
+    .cursor/agents/repo-reader.md: sha256:f2635133eb08bb2c45c5342784747fc614c06278ff22523965d936377800dea9
     .opencode/agents/code-developer.md: sha256:918576232dc815b7ba1f45496193a60c5d5de2a887c069960ae686fa4e5512dd
     .opencode/agents/code-tester.md: sha256:875c1e2b76c3600c2ac658078865a26e011449dc020990f0b7aae23e1b210bb5
     .opencode/agents/concept-developer.md: sha256:a21a752d8a70fea1e7120c6ac580317924c1af586543567349ce8d6daa833fff
@@ -1373,6 +1392,12 @@ dependencies:
   depth: 2
   resolved_by: venturars/delivery-workflow
   package_type: apm_package
+  deployed_files:
+  - .cursor/hooks/cycle-guard-cursor/package.json
+  - .cursor/hooks/cycle-guard-cursor/scripts/guard.mjs
+  deployed_file_hashes:
+    .cursor/hooks/cycle-guard-cursor/package.json: sha256:8005a3491db7d92f36ac66369861589f9c47123d3a7c71e643fc2c06168cd45a
+    .cursor/hooks/cycle-guard-cursor/scripts/guard.mjs: sha256:9d338d5cdfcc7640089f7f2c99dddc4e9b1d2dc4413b622e89afad1854cd9996
   content_hash: sha256:5f18df34711cf4f87f39be01dd41514ef93a045e2e36473966a3542950b41a5b
   package_targets:
   - cursor
@@ -7077,6 +7102,105 @@ deployments:
   - venturars/delivery-workflow/cycle-guard-codex
   active_owner: venturars/delivery-workflow/cycle-guard-codex
   content_hash: sha256:9d338d5cdfcc7640089f7f2c99dddc4e9b1d2dc4413b622e89afad1854cd9996
+- kind: project-relative
+  target: cursor
+  value: .cursor/agents/code-developer.md
+  runtime: null
+  scope: project
+  owners:
+  - venturars/delivery-workflow
+  active_owner: venturars/delivery-workflow
+  content_hash: sha256:918576232dc815b7ba1f45496193a60c5d5de2a887c069960ae686fa4e5512dd
+- kind: project-relative
+  target: cursor
+  value: .cursor/agents/code-tester.md
+  runtime: null
+  scope: project
+  owners:
+  - venturars/delivery-workflow
+  active_owner: venturars/delivery-workflow
+  content_hash: sha256:875c1e2b76c3600c2ac658078865a26e011449dc020990f0b7aae23e1b210bb5
+- kind: project-relative
+  target: cursor
+  value: .cursor/agents/concept-developer.md
+  runtime: null
+  scope: project
+  owners:
+  - venturars/delivery-workflow
+  active_owner: venturars/delivery-workflow
+  content_hash: sha256:a21a752d8a70fea1e7120c6ac580317924c1af586543567349ce8d6daa833fff
+- kind: project-relative
+  target: cursor
+  value: .cursor/agents/concept-tester.md
+  runtime: null
+  scope: project
+  owners:
+  - venturars/delivery-workflow
+  active_owner: venturars/delivery-workflow
+  content_hash: sha256:b90a9cb5afdaf46f334d5a5eb9030cd8e92263e6601998c0c74227bac695f14a
+- kind: project-relative
+  target: cursor
+  value: .cursor/agents/legal-advisor.md
+  runtime: null
+  scope: project
+  owners:
+  - venturars/delivery-workflow
+  active_owner: venturars/delivery-workflow
+  content_hash: sha256:03630dde47470f81085af45e6f8d0ccd3c8b6df8b746d6f057fd52298105348b
+- kind: project-relative
+  target: cursor
+  value: .cursor/agents/pr-judge.md
+  runtime: null
+  scope: project
+  owners:
+  - venturars/delivery-workflow
+  active_owner: venturars/delivery-workflow
+  content_hash: sha256:ae95baad8b6982e251b6c46902428658b8e32514e04925c874c960679d451e9a
+- kind: project-relative
+  target: cursor
+  value: .cursor/agents/pr-reviewer.md
+  runtime: null
+  scope: project
+  owners:
+  - venturars/delivery-workflow
+  active_owner: venturars/delivery-workflow
+  content_hash: sha256:50544fb53a3a835b686aed97cf4dc2591b7434567a1e86f7082cf2206004b89a
+- kind: project-relative
+  target: cursor
+  value: .cursor/agents/pr-second-reviewer.md
+  runtime: null
+  scope: project
+  owners:
+  - venturars/delivery-workflow
+  active_owner: venturars/delivery-workflow
+  content_hash: sha256:2722f4f6cd522e0ddcd559235f5e04bb151e1f37688d13837facd42ebccdd7d3
+- kind: project-relative
+  target: cursor
+  value: .cursor/agents/repo-reader.md
+  runtime: null
+  scope: project
+  owners:
+  - venturars/delivery-workflow
+  active_owner: venturars/delivery-workflow
+  content_hash: sha256:f2635133eb08bb2c45c5342784747fc614c06278ff22523965d936377800dea9
+- kind: project-relative
+  target: cursor
+  value: .cursor/hooks/cycle-guard-cursor/package.json
+  runtime: null
+  scope: project
+  owners:
+  - venturars/delivery-workflow/cycle-guard-cursor
+  active_owner: venturars/delivery-workflow/cycle-guard-cursor
+  content_hash: sha256:8005a3491db7d92f36ac66369861589f9c47123d3a7c71e643fc2c06168cd45a
+- kind: project-relative
+  target: cursor
+  value: .cursor/hooks/cycle-guard-cursor/scripts/guard.mjs
+  runtime: null
+  scope: project
+  owners:
+  - venturars/delivery-workflow/cycle-guard-cursor
+  active_owner: venturars/delivery-workflow/cycle-guard-cursor
+  content_hash: sha256:9d338d5cdfcc7640089f7f2c99dddc4e9b1d2dc4413b622e89afad1854cd9996
 - kind: uri
   target: mcp
   value: eur-lex
@@ -7095,6 +7219,15 @@ deployments:
   - .
   active_owner: .
   content_hash: sha256:f39fe97b21c2d74de4ce28bdb20e05eb744b7d86f1cc48bcf3b4f3d6a64847d8
+- kind: uri
+  target: mcp
+  value: eur-lex
+  runtime: cursor
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: sha256:36f5bfdf326a3dc13988339b1f9ed59feea3673b52120cbb1bc81dd5b318d3ae
 - kind: uri
   target: mcp
   value: eur-lex
@@ -7551,6 +7684,8 @@ mcp_target_servers:
   claude:
   - eur-lex
   codex:
+  - eur-lex
+  cursor:
   - eur-lex
   opencode:
   - eur-lex
