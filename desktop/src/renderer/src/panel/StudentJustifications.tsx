@@ -38,7 +38,18 @@ export function StudentJustifications({
               >
                 <div className="min-w-0">
                   <p className="text-sm font-medium">{sessionDateLabel(entry.sessionId)}</p>
-                  <p className="text-sm text-base-content/60">{entry.reason}</p>
+                  <p className="flex flex-wrap items-center gap-2 text-sm text-base-content/60">
+                    <span>{entry.reason}</span>
+                    <span
+                      className={`badge badge-sm badge-soft ${
+                        entry.status === 'pend' ? '' : 'badge-success'
+                      }`}
+                    >
+                      {entry.status === 'pend'
+                        ? t('history.justifications.pending')
+                        : t('history.justifications.approved')}
+                    </span>
+                  </p>
                   <p className="text-sm text-base-content/60">
                     {sessionWeekday(entry.sessionId)} · {timeRangeLabel(entry.sessionTime)}
                   </p>
@@ -46,6 +57,7 @@ export function StudentJustifications({
                 <button
                   type="button"
                   className="btn btn-xs btn-ghost w-fit shrink-0"
+                  aria-label={`${t('panel.marks.download')}: ${entry.reason}`}
                   onClick={() =>
                     downloadSampleJustification(entry.name, sessionTitle(entry.sessionId))
                   }

@@ -8,6 +8,10 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { StudentJustifications } from '../src/renderer/src/panel/StudentJustifications'
 import { studentJustifications } from '../src/renderer/src/panel/roster'
+import {
+  closeInteractiveStudentJustificationsServer,
+  interactiveStudentJustificationsUrl
+} from './helpers/interactiveStudentJustifications'
 import { lists, useSpanish } from './pagedLists'
 
 const appRoot = path.resolve(__dirname, '..')
@@ -30,6 +34,10 @@ async function openPanelStudent(window: Page, name: string): Promise<void> {
 }
 
 test.describe('PR evidence for #231', () => {
+  test.afterAll(async () => {
+    await closeInteractiveStudentJustificationsServer()
+  })
+
   test('writes desktop screenshots for the pull request', async () => {
     mkdirSync(snapshotsDir, { recursive: true })
     const executable = require('electron') as string
@@ -107,23 +115,31 @@ test.describe('PR evidence for #231', () => {
     if (css === undefined) {
       throw new Error('Build desktop before capturing pagination evidence')
     }
-    const html = renderToStaticMarkup(list.render())
     const file = path.join(scratchDir, 'pagination-student-justifications.html')
     writeFileSync(
       file,
       `<!doctype html><html lang="es" data-theme="atempo-oscuro"><head><meta charset="utf-8">` +
         `<link rel="stylesheet" href="${pathToFileURL(path.join(stylesDir, css)).href}"></head>` +
-        `<body><main class="w-[56rem] bg-base-200 p-6">${html}</main></body></html>`
+        `<body><main class="w-[56rem] bg-base-200 p-6">${renderToStaticMarkup(list.render())}</main></body></html>`
     )
-    await page.setViewportSize({ width: 1280, height: 900 })
     await page.goto(pathToFileURL(file).href)
     await page.evaluate(() => document.fonts.ready)
-    await page.screenshot({
+    await expect(page.getByText(list.item(9))).toBeVisible()
+    await page.locator('main').screenshot({
       path: path.join(snapshotsDir, 'pagination-student-justifications.png'),
       animations: 'disabled'
     })
-    await page.getByRole('button', { name: 'Página 2' }).click()
-    await page.screenshot({
+
+    await page.goto(await interactiveStudentJustificationsUrl())
+    await page.evaluate(() => document.fonts.ready)
+    const main = page.locator('main')
+    await main.getByRole('button', { name: 'Página 2' }).click()
+    await expect(main.getByText('11–20 de 25 justificantes')).toBeVisible()
+    await expect(main.getByText(list.item(10))).toBeVisible()
+    await expect(main.getByText(list.item(19))).toBeVisible()
+    await expect(main.getByText(list.item(9))).toHaveCount(0)
+    await expect(main.getByText(list.item(20))).toHaveCount(0)
+    await main.screenshot({
       path: path.join(snapshotsDir, 'pagination-student-justifications-pagina-2.png'),
       animations: 'disabled'
     })

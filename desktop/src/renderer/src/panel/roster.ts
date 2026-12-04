@@ -424,9 +424,6 @@ const justificationReasons: Record<string, Record<string, string>> = {
   },
   'Manuel Diaz': {
     '2026-10-27': 'Trámite administrativo'
-  },
-  'Raul Santamaria': {
-    '2026-10-30': 'Transporte'
   }
 }
 
