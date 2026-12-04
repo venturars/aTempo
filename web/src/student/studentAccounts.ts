@@ -61,7 +61,12 @@ function isStudentAccount(value: unknown): value is StudentAccount & { password?
 }
 
 function isStatus(value: unknown): value is ClassEntry['status'] {
-  return value === 'presente' || value === 'tarde' || value === 'ausente'
+  return (
+    value === 'presente' ||
+    value === 'tarde' ||
+    value === 'ausente' ||
+    value === 'justificado'
+  )
 }
 
 function readEntry(value: unknown): ClassEntry | null {

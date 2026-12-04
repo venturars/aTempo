@@ -32,6 +32,7 @@ export const exampleStudent: StudentAccount = {
   history: [
     { date: '2026-11-10', arrival: '08:57', status: 'presente' },
     { date: '2026-11-09', arrival: '09:16', status: 'tarde' },
+    { date: '2026-11-07', arrival: null, status: 'justificado' },
     { date: '2026-11-06', arrival: null, status: 'ausente' },
     { date: '2026-11-05', arrival: '09:02', status: 'presente' },
     { date: '2026-11-03', arrival: '08:59', status: 'presente' },
