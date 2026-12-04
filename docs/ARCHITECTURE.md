@@ -387,15 +387,31 @@ Funciones fábrica. `createCreateCourse` devuelve `createCourse`. El mismo patr�
 
 ## Registro de fallos
 
-Al registrar un fallo de la base, el paquete y el servicio escriben datos fijos: nunca el objeto del error, su mensaje libre ni datos de conexión (usuario, contraseña, servidor, base o cadena de conexión).
+`data-access/postgres`, `api-postgresql` y `api-router` registran la causa de un fallo con datos fijos: nunca el objeto del error, su mensaje libre ni datos de conexión (usuario, contraseña, servidor, base o cadena de conexión). En el paquete y en `api-postgresql` el fallo es de la base; en `api-router`, un 503 `POSTGRES_API_UNAVAILABLE` o un 500 `INTERNAL_ERROR`.
 
-| Caso | `data-access/postgres`, al romperse una conexión | `api-postgresql`, como causa de un fallo |
-| --- | --- | --- |
-| El error trae código | `código ECONNRESET` | Tipo y código: `Error ECONNRESET` |
-| No trae código y su mensaje es `Connection terminated unexpectedly` | `cierre inesperado` | `Error cierre inesperado` |
-| Cualquier otro caso | `sin código` | Solo el tipo: `Error` |
+| Caso | `data-access/postgres`, al romperse una conexión | `api-postgresql`, como causa de un fallo | `api-router`, como causa de un 503 o de un 500 |
+| --- | --- | --- | --- |
+| El error trae código | `código ECONNRESET` | Tipo y código: `Error ECONNRESET` | `código ECONNRESET` |
+| No trae código y su mensaje es `Connection terminated unexpectedly` | `cierre inesperado` | `Error cierre inesperado` | `cierre inesperado` |
+| Cualquier otro caso | `sin código` | Solo el tipo: `Error` | `sin código` |
 
 El paquete escribe con `console.error` la línea `postgres: se ha roto una conexión (…)`. `api-postgresql` escribe el `id` del error y la causa, con las líneas de la traza sin el mensaje, desde `DomainErrorFilter` en cada 503 que decide y desde `HealthService` cuando la base no responde. La función que describe la causa está en `api-postgresql/src/shared/describe-error.ts`.
+
+`api-router` escribe con el `Logger` de NestJS, y la función que describe la causa está en `api-router/src/contract/describe-failure.ts`.
+
+En cada 503 `POSTGRES_API_UNAVAILABLE`, `api-router` escribe el código del `AppError` (`CONFIGURATION` o `PERSISTENCE`), el servicio `api-postgresql` y la causa. Lo escribe `mapAppError` (`src/contract/map-app-error.ts`) en las rutas de administración y `AuthService` cuando `afterAuth` falla.
+
+Pasan por `afterAuth` estas rutas:
+
+- `POST /auth/login`.
+- `POST /auth/register`, que tras el alta en Auth0 abre la sesión con `login`, desde la app y desde la web.
+- `GET /auth/me`.
+- `POST /auth/refresh`, desde la web con una cuenta fuera de la demo.
+- `POST /check-ins` del mock.
+
+En un 500 `INTERNAL_ERROR`, `ContractExceptionFilter` escribe el tipo de la excepción y la causa, con las líneas de la traza sin el mensaje.
+
+Los 400, 404 y 409 que vienen de la SDK no dejan línea.
 
 ## Verificación de fronteras
 

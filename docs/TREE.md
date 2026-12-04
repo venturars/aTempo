@@ -575,6 +575,8 @@ api-router/
     contract/
       contract-exception.ts        # errores con el formato del contrato
       contract-exception.filter.ts # responde con ese formato
+      map-app-error.ts             # AppError de la SDK a error del contrato; registra los 503 que produce
+      describe-failure.ts          # texto del registro de un 503 o un 500, sin mensajes
     health/
       health.module.ts
       health.controller.ts
@@ -587,7 +589,7 @@ api-router/
     auth/
       auth.module.ts
       auth.controller.ts
-      auth.service.ts        # Auth0; afterAuth tras login, register y me; 503 solo CONFIGURATION/PERSISTENCE; VALIDATION → 400
+      auth.service.ts        # Auth0; afterAuth tras login, register y me; 503 solo CONFIGURATION/PERSISTENCE, y los registra; VALIDATION → 400
       web-session.dto.ts     # perfil web público
       web-session.service.ts # allowlist web y perfil; tokens en cookies HttpOnly
       login-request.dto.ts
@@ -630,6 +632,7 @@ api-router/
     auth-web.e2e-spec.ts
     organizations.e2e-spec.ts
     courses.e2e-spec.ts
+    failure-log.e2e-spec.ts
     jest-e2e.json
 ```
 

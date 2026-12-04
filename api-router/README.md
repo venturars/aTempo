@@ -6,6 +6,10 @@ Admin HTTP (mock en memoria, `Authorization: Bearer` no vacío o cookie web `ate
 
 Expone `GET /health`, `POST /auth/register`, `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout` y `GET /auth/me`. Electron y web usan los mismos paths. Electron intercambia tokens en JSON; la web, con origen `ATEMPO_WEB_ORIGIN`, guarda access y refresh en cookies HttpOnly. `POST /auth/register` desde la web es el alta de una organización: abre la sesión con perfil `admin` y la persona a `null`, porque la crea `POST /organizations` justo después. `GET /auth/me` con Bearer devuelve `{ "email", "person" }`; con cookie de access, `{ "email", "profile", "person" }`, con el perfil derivado del JWT verificado (no de `atempo_identity`): el de la demo para sus dos correos y, fuera de ella, `admin` si la persona es `organization_admin`. `person` es la persona de la SDK con ese correo, con la forma de `GET /people/:personId`, o `null`. `afterAuth` usa el claim `email`; si no hay persona, el resultado es ok y no crea. `CONFIGURATION` o `PERSISTENCE` → 503 `POSTGRES_API_UNAVAILABLE`. `VALIDATION` → 400, no 503. Logout y Auth0 ko no llaman a la SDK; refresh solo la llama con una cuenta fuera de la demo, para saber su perfil.
 
+## Registro de fallos
+
+Cada 503 `POSTGRES_API_UNAVAILABLE` deja una línea de error con el código del `AppError` (`CONFIGURATION` o `PERSISTENCE`), el servicio `api-postgresql` y la causa, con el formato común. Un 500 `INTERNAL_ERROR` deja el tipo de la excepción y la causa con ese mismo formato, más las líneas de la traza sin el mensaje. El registro no lleva el objeto del error, mensajes libres, datos de conexión ni datos de la petición. La tabla de causas y los puntos que escriben la línea están en [«Registro de fallos»](../docs/ARCHITECTURE.md#registro-de-fallos).
+
 ## Mock del contrato API v1
 
 Con `API_MOCK=true`, el router sirve con datos en memoria los ocho endpoints del [contrato API v1](https://github.com/venturars/aTempo/issues/90#issuecomment-6977966757) que usa la pestaña Hoy del panel del profesor:
@@ -74,6 +78,6 @@ pnpm build
 
 - `pnpm typecheck` — comprobación de tipos.
 - `pnpm lint` — ESLint sobre `src/` y `test/`.
-- `pnpm test` — pruebas e2e de `/health`, Swagger, auth, organizaciones, resumen y el mock del contrato (si `API_MOCK=true`).
+- `pnpm test` — pruebas e2e de `/health`, Swagger, auth, organizaciones, cursos, el registro de fallos y el mock del contrato.
 - `pnpm test:ci` — la suite e2e para CI, sin Docker ni servicios externos.
 - `pnpm build` — compilación a `dist/`.

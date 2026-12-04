@@ -8,10 +8,12 @@ import {
   ConflictException,
   Inject,
   Injectable,
+  Logger,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common'
 import type { Person, Sdk } from 'atempo-sdk'
+import { describeUnavailable } from '../contract/describe-failure'
 import { ATEMPO_SDK } from '../shared/atempo-sdk.token'
 import { LoginResponseDto } from './login-response.dto'
 import { LogoutResponseDto } from './logout-response.dto'
@@ -86,6 +88,7 @@ const jwksCacheDurationMs = 5 * 60_000
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name)
   private cachedKeys: Auth0RsaKey[] = []
   private cachedKeysUntil = 0
 
@@ -477,6 +480,7 @@ export class AuthService {
       result.error.code === 'CONFIGURATION' ||
       result.error.code === 'PERSISTENCE'
     ) {
+      this.logger.error(describeUnavailable(result.error))
       throw new ServiceUnavailableException({
         code: 'POSTGRES_API_UNAVAILABLE',
       })
