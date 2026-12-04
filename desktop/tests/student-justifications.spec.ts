@@ -17,6 +17,15 @@ test('studentJustifications keeps pend and ok, newest session first', () => {
   expect(entries[1].status).toBe('pend')
 })
 
+test('studentJustifications omits the unused Manuel Diaz reason', () => {
+  const manuel = studentJustifications('Manuel Diaz')
+  expect(manuel.map((entry) => entry.sessionId)).not.toContain('2026-10-27')
+  expect(manuel.map((entry) => entry.reason)).not.toContain('Trámite administrativo')
+
+  const meghan = studentJustifications('Meghan Martin')
+  expect(meghan.map((entry) => entry.reason)).toEqual(['Visita médica', 'Cita familiar'])
+})
+
 test.describe('student justifications list', () => {
   test.beforeEach(useSpanish)
 
@@ -61,7 +70,10 @@ test.describe('student justifications list', () => {
 
 test.describe.configure({ timeout: 60_000 })
 
-async function openStudentProfile(window: import('@playwright/test').Page, name: string): Promise<void> {
+async function openStudentProfile(
+  window: import('@playwright/test').Page,
+  name: string
+): Promise<void> {
   await expect(window.getByRole('button', { name: 'Entrar' })).toBeVisible()
   await window.evaluate(() => {
     globalThis.location.hash = '#/teacher/panel'
@@ -83,9 +95,9 @@ test('shows justifications with reason and session on the student file', async (
     await expect(section.getByRole('heading', { name: 'Justificantes' })).toBeVisible()
     await expect(section.getByText('Visita médica')).toBeVisible()
     await expect(section.getByText('Cita familiar')).toBeVisible()
-    await expect(section.getByRole('navigation', { name: 'Páginas de justificantes del alumno' })).toHaveCount(
-      0
-    )
+    await expect(
+      section.getByRole('navigation', { name: 'Páginas de justificantes del alumno' })
+    ).toHaveCount(0)
   } finally {
     await app.close()
   }

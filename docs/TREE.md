@@ -643,7 +643,7 @@ desktop/
   electron.vite.config.ts # alias @web a ../web/src y una sola copia de React, Zustand y TanStack Router
   electron-builder.yml
   playwright.config.ts
-  playwright.capture.config.ts # script de capturas de #231, ignorado en test:visual
+  playwright.capture.config.ts # script de capturas de justificantes de la ficha, ignorado en test:visual
   eslint.config.mjs
   tsconfig.json
   tsconfig.node.json
@@ -788,6 +788,7 @@ desktop/
     navigation.spec.ts  # rutas, flags de arranque y dashboard de cada perfil
     student.spec.ts     # acceso del alumno con la cuenta de ejemplo o una invitación, escaneo, historial y estado de asistencia; escaneo e historial en ambos temas a 390/1280 px (fuentes, espaciado y desbordamiento)
     visual-system.spec.ts  # paridad de Storybook y escritorio, temas y rutas
+    screenshots/        # evidencias del script de capturas de justificantes; no se versiona
     snapshots/
       login-empty.png
       login-errors.png
@@ -802,9 +803,6 @@ desktop/
       panel-estadisticas-movil.png
       panel-claro.png
       panel-ficha.png
-      panel-ficha-sin-justificantes.png
-      pagination-student-justifications.png
-      pagination-student-justifications-pagina-2.png
       dashboard-normal-atempo-oscuro-1280.png
       dashboard-normal-atempo-oscuro-390.png
       dashboard-normal-atempo-claro-1280.png
