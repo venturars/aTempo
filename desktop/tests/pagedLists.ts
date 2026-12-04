@@ -27,9 +27,9 @@ import {
   sessionDateLabel,
   type ClassSession,
   type HistoryEntry,
-  type JustificationEntry,
   type RosterRow
 } from '../src/renderer/src/panel/roster'
+import { studentJustificationRows } from './helpers/studentJustificationRows'
 import { FakeAdminServer, localSeed } from './adminApiFake'
 
 // Las listas paginadas con 25 elementos, para las pruebas de marcado y las capturas.
@@ -64,14 +64,6 @@ const history: HistoryEntry[] = ids.map((id) => ({
   ...sampleRow,
   sessionId: id,
   sessionTime: sampleSession.time
-}))
-
-const studentJustificationRows: JustificationEntry[] = ids.map((id, index) => ({
-  name: 'Alumno demo',
-  sessionId: id,
-  sessionTime: sampleSession.time,
-  reason: `Motivo ${index + 1}`,
-  status: index % 2 === 0 ? 'ok' : 'pend'
 }))
 
 const documents = sessions.map((session) => ({

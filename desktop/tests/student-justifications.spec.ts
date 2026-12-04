@@ -4,6 +4,10 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { StudentJustifications } from '../src/renderer/src/panel/StudentJustifications'
 import { studentJustifications } from '../src/renderer/src/panel/roster'
 import { launchHiddenElectron } from './helpers/electron'
+import {
+  closeInteractiveStudentJustificationsServer,
+  interactiveStudentJustificationsUrl
+} from './helpers/interactiveStudentJustifications'
 import { lists, useSpanish } from './pagedLists'
 
 test('studentJustifications keeps pend and ok, newest session first', () => {
@@ -16,6 +20,10 @@ test('studentJustifications keeps pend and ok, newest session first', () => {
 test.describe('student justifications list', () => {
   test.beforeEach(useSpanish)
 
+  test.afterAll(async () => {
+    await closeInteractiveStudentJustificationsServer()
+  })
+
   test('paginates like the other desktop lists', () => {
     const list = lists.find((entry) => entry.name === 'student-justifications')
     expect(list).toBeDefined()
@@ -24,6 +32,24 @@ test.describe('student justifications list', () => {
     expect(html).not.toContain(list!.item(10))
     expect(html).toContain(list!.range)
     expect(html).toContain(`aria-label="${list!.navigation}"`)
+    expect(html).toContain('aria-label="Descargar: Motivo 1"')
+    expect(html).toContain('Aprobado')
+    expect(html).toContain('Pendiente')
+  })
+
+  test('moves to page 2 and shows rows 11–20 of 25', async ({ page }) => {
+    const list = lists.find((entry) => entry.name === 'student-justifications')
+    expect(list).toBeDefined()
+    await page.goto(await interactiveStudentJustificationsUrl())
+    await page.evaluate(() => document.fonts.ready)
+    const main = page.locator('main')
+
+    await main.getByRole('button', { name: 'Página 2' }).click()
+    await expect(main.getByText('11–20 de 25 justificantes')).toBeVisible()
+    await expect(main.getByText(list!.item(10))).toBeVisible()
+    await expect(main.getByText(list!.item(19))).toBeVisible()
+    await expect(main.getByText(list!.item(9))).toHaveCount(0)
+    await expect(main.getByText(list!.item(20))).toHaveCount(0)
   })
 
   test('shows the empty message without page controls', () => {
@@ -75,7 +101,7 @@ test('downloads a sample file from a justification row', async () => {
 
     const section = window.getByRole('region', { name: 'Justificantes' })
     const downloadPromise = window.waitForEvent('download')
-    await section.getByRole('button', { name: 'Descargar' }).first().click()
+    await section.getByRole('button', { name: 'Descargar: Visita médica' }).click()
     const download = await downloadPromise
     expect(download.suggestedFilename()).toMatch(/^justificante-.+\.txt$/)
   } finally {

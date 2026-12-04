@@ -643,6 +643,7 @@ desktop/
   electron.vite.config.ts # alias @web a ../web/src y una sola copia de React, Zustand y TanStack Router
   electron-builder.yml
   playwright.config.ts
+  playwright.capture.config.ts # script de capturas de #231, ignorado en test:visual
   eslint.config.mjs
   tsconfig.json
   tsconfig.node.json
@@ -770,6 +771,10 @@ desktop/
       hidden-electron.cjs  # guardas antes de cargar el main construido
       hidden-preflight.cjs # comprobación de ventanas en fuente y build
       hidden-watchdog.cjs  # observador de primer plano y procesos propios
+      studentJustificationRows.ts # 25 justificantes de ejemplo para paginar
+      interactiveStudentJustifications.ts # Vite para montar la lista con React
+      interactive-student-justifications.html
+      interactive-student-justifications-main.tsx
     hidden-electron.spec.ts # smoke del build real: entrada, navegación y captura
     login.spec.ts
     teacher-login.spec.ts # acceso con la cuenta pública del profesor
