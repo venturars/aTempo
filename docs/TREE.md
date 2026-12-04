@@ -388,10 +388,21 @@ ui/
   eslint.config.mjs
   .prettierrc.yaml
   .prettierignore
+  eslint/
+    daisyClasses.mjs     # regla que desktop/ y web/ añaden a su ESLint: clases con componente
   src/
     index.ts             # lo que importan las apps
+    classNames.ts        # une clases sin las vacías
+    polymorphic.ts       # tipo de las props con `as`
+    alert/Alert.tsx      # aviso: variant y tone; el role lo pone quien lo usa
+    badge/Badge.tsx      # etiqueta: variant, tone y size
+    button/
+      Button.tsx         # botón: variant, tone, size y shape; buttonClassName para el Link del router
+      ButtonGroup.tsx    # botones pegados (join); ButtonGroupItem para otra pieza
+    link/TextLink.tsx    # enlace de texto; textLinkClassName para el Link del router
+    spinner/Spinner.tsx  # spinner con label o decorativo
     pagination/
-      Pagination.tsx     # nav con join y btn; textos y tamaño por props
+      Pagination.tsx     # nav con ButtonGroup y Button; textos y tamaño por props
       ListPages.tsx      # rango y Pagination debajo de una lista; nada con una página
       pageItems.ts       # botones de página con huecos; clampPage
       usePagination.ts   # corta una lista en el cliente
@@ -400,9 +411,14 @@ ui/
       components.css     # ajustes de daisyUI y clases propias
       fonts/             # Geist e Inter, woff2 con licencia OFL
   test/
+    Alert.test.tsx
+    Badge.test.tsx
+    Button.test.tsx
     ListPages.test.tsx
-    Pagination.test.tsx
     pageItems.test.ts
+    Pagination.test.tsx
+    Spinner.test.tsx
+    TextLink.test.tsx
     usePagination.test.tsx
 ```
 

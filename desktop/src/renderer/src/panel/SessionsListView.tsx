@@ -1,3 +1,4 @@
+import { Button } from 'atempo-ui'
 import { useMemo, useState } from 'react'
 import { useText } from '../lang/useText'
 import { SessionsFilters } from './SessionsFilters'
@@ -23,13 +24,15 @@ export function SessionsListView(): React.JSX.Element {
         <div className="card bg-base-100 px-5 py-4 shadow-sm">
           <p className="text-sm text-base-content/60">{t('panel.sessions.filters.noMatch')}</p>
           {sessionFiltersActive(filters) ? (
-            <button
+            <Button
               type="button"
-              className="btn btn-ghost btn-sm mt-3"
+              variant="ghost"
+              size="sm"
+              className="mt-3"
               onClick={() => setFilters(noSessionFilters)}
             >
               {t('panel.sessions.filters.clear')}
-            </button>
+            </Button>
           ) : null}
         </div>
       ) : (

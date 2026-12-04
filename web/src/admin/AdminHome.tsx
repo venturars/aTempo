@@ -2,6 +2,7 @@ import { Link } from '@tanstack/react-router'
 import { useAdminStore } from './adminStore'
 import { useAdminText } from './adminText'
 import { PageHeading } from './adminUi'
+import { buttonClassName } from 'atempo-ui'
 
 export function AdminHome(): React.JSX.Element {
   const { organization, people, courses, sessions, currentPersonId } = useAdminStore()
@@ -40,10 +41,10 @@ export function AdminHome(): React.JSX.Element {
           <p className="mt-2 text-base-content/60">{t('home.prepareText')}</p>
         </div>
         <div className="flex flex-wrap gap-3">
-          <Link className="btn btn-primary" to="/admin/people">
+          <Link className={buttonClassName({ tone: 'primary' })} to="/admin/people">
             {t('home.managePeople')}
           </Link>
-          <Link className="btn" to="/admin/courses">
+          <Link className={buttonClassName()} to="/admin/courses">
             {t('home.seeCourses')}
           </Link>
         </div>

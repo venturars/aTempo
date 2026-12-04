@@ -1,13 +1,15 @@
 import { useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { Badge, type BadgeLook } from 'atempo-ui'
 import { useText } from '../lang/useText'
 import { usePanelStore } from './panelStore'
 import { studentRisk } from './roster'
 
-const riskClass = {
-  warning: 'badge badge-sm badge-soft badge-warning shrink-0 cursor-pointer whitespace-nowrap',
-  info: 'badge badge-sm badge-soft badge-info shrink-0 cursor-pointer whitespace-nowrap'
-} as const
+// Las props del Badge de cada riesgo: se pasan con `<Badge {...riskBadge[tone]}>`.
+const riskBadge = {
+  warning: { variant: 'soft', size: 'sm', tone: 'warning' },
+  info: { variant: 'soft', size: 'sm', tone: 'info' }
+} as const satisfies Record<string, BadgeLook>
 
 export function RiskHint({ name }: { name: string }): React.JSX.Element | null {
   useText()
@@ -52,7 +54,9 @@ export function RiskHint({ name }: { name: string }): React.JSX.Element | null {
         setBox(null)
       }}
     >
-      <span className={riskClass[risk.tone]}>{risk.label}</span>
+      <Badge {...riskBadge[risk.tone]} className="shrink-0 cursor-pointer whitespace-nowrap">
+        {risk.label}
+      </Badge>
       {box !== null
         ? createPortal(
             <span

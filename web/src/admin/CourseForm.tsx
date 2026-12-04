@@ -3,6 +3,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { useAdminStore, type Course } from './adminStore'
 import { useAdminText, type AdminError } from './adminText'
 import { FormError } from './adminUi'
+import { Button } from 'atempo-ui'
 
 export function CourseForm({
   course,
@@ -116,12 +117,12 @@ export function CourseForm({
       </fieldset>
       <FormError message={error} />
       <div className="flex flex-wrap gap-3">
-        <button className="btn btn-primary" type="submit">
+        <Button tone="primary" type="submit">
           {course ? t('common.saveChanges') : t('courseForm.save')}
-        </button>
-        <button className="btn btn-ghost" type="button" onClick={onCancel}>
+        </Button>
+        <Button variant="ghost" type="button" onClick={onCancel}>
           {t('common.cancel')}
-        </button>
+        </Button>
       </div>
     </form>
   )

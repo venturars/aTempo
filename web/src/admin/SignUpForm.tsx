@@ -1,5 +1,5 @@
 import { useEffect, type ChangeEvent, type FormEvent } from 'react'
-import { PasswordInput } from 'atempo-ui'
+import { Alert, Button, PasswordInput, TextLink } from 'atempo-ui'
 import { useText } from '../lang/useText'
 import { useAdminErrorText, useAdminText, type AdminTextKey } from './adminText'
 import { useSignUpStore, type SignUpField } from './signUpStore'
@@ -93,24 +93,26 @@ export function SignUpForm({
           </div>
         )
       })}
-      <button className="btn btn-primary" type="submit" disabled={isSubmitting}>
+      <Button tone="primary" type="submit" disabled={isSubmitting}>
         {isSubmitting ? t('signUp.submitting') : t('signUp.submit')}
-      </button>
+      </Button>
       {formError ? (
-        <div className="alert alert-soft alert-error" role="alert">
+        <Alert variant="soft" tone="error" role="alert">
           <span>{errorText(formError)}</span>
-        </div>
+        </Alert>
       ) : null}
       <p className="text-sm text-base-content/60">
         {t('signUp.haveAccount')}{' '}
-        <button
+        <TextLink
+          as="button"
+          tone="primary"
           type="button"
-          className="link link-primary font-medium"
+          className="font-medium"
           disabled={isSubmitting}
           onClick={onCancel}
         >
           {t('signUp.signIn')}
-        </button>
+        </TextLink>
       </p>
     </form>
   )

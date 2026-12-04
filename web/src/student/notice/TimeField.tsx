@@ -1,6 +1,7 @@
 import { useId, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { useText } from '../../lang/useText'
+import { Button } from 'atempo-ui'
 
 const hours = Array.from({ length: 24 }, (_, index) => String(index).padStart(2, '0'))
 const minutes = Array.from({ length: 60 }, (_, index) => String(index).padStart(2, '0'))
@@ -69,8 +70,11 @@ export function TimeField({
           aria-invalid={invalid}
           onChange={(event) => onChange(event.target.value)}
         />
-        <button
-          className="btn btn-ghost btn-square btn-xs -mr-1 text-base-content/45"
+        <Button
+          variant="ghost"
+          shape="square"
+          size="xs"
+          className="-mr-1 text-base-content/45"
           type="button"
           popoverTarget={popoverId}
           aria-haspopup="dialog"
@@ -88,7 +92,7 @@ export function TimeField({
             <circle cx="12" cy="12" r="9" />
             <path d="M12 7v5l3 2" />
           </svg>
-        </button>
+        </Button>
       </div>
       {createPortal(
         <div

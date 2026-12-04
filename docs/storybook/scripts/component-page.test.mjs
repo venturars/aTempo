@@ -128,6 +128,59 @@ export const A = { name: 'Uno', args: { page: 1 } }`)
   })
 })
 
+describe('children', () => {
+  it('prints text children inside the tag', () => {
+    const result = story(
+      "const meta = { title: 'A/B', component: Pagination } satisfies Meta\nexport const A = { name: 'Uno', args: { children: 'Guardar', size: 'sm' } }"
+    )
+    assert.equal(result.examples[0].jsx, '<Pagination size="sm">Guardar</Pagination>')
+  })
+
+  it('prints JSX children as written, one per line', () => {
+    const result = story(`const meta = { title: 'A/B', component: Pagination } satisfies Meta
+export const A = {
+  name: 'Uno',
+  args: {
+    'aria-label': 'Idioma',
+    children: (
+      <>
+        <Button>Español</Button>
+        <Button tone="primary">English</Button>
+      </>
+    )
+  }
+}`)
+    assert.equal(
+      result.examples[0].jsx,
+      ['<Pagination aria-label="Idioma">', '  <Button>Español</Button>', '  <Button tone="primary">English</Button>', '</Pagination>'].join('\n')
+    )
+  })
+
+  it('keeps an empty fragment as {…}', () => {
+    const result = story(
+      "const meta = { title: 'A/B', component: Pagination } satisfies Meta\nexport const A = { name: 'Uno', args: { children: <> </> } }"
+    )
+    assert.equal(result.examples[0].jsx, '<Pagination children={…} />')
+  })
+
+  it('splits a self-closing tag that only fits without its closing', () => {
+    const value = 'x'.repeat(78)
+    const result = story(
+      `const meta = { title: 'A/B', component: Pagination } satisfies Meta\nexport const A = { name: 'Uno', args: { label: '${value}' } }`
+    )
+    const oneLine = `<Pagination label="${value}" />`
+    assert.equal(oneLine.length, 101)
+    assert.equal(result.examples[0].jsx, ['<Pagination', `  label="${value}"`, '/>'].join('\n'))
+  })
+
+  it('keeps other children as {…}', () => {
+    const result = story(
+      "const meta = { title: 'A/B', component: Pagination } satisfies Meta\nexport const A = { name: 'Uno', args: { children: items } }"
+    )
+    assert.equal(result.examples[0].jsx, '<Pagination children={…} />')
+  })
+})
+
 describe('readComponentProps', () => {
   const pagination = `
 export type PaginationSize = 'xs' | 'sm' | 'md'
@@ -167,6 +220,22 @@ export function Pagination({ size = 'md', className = baseClass, page }: Paginat
         ]
       }
     ])
+  })
+
+  it('reads own props from a local object type and names the element of as', () => {
+    const files = uiSource({
+      'Button.tsx': `
+export type ButtonSize = 'sm' | 'md'
+export type ButtonLook = { variant?: 'solid' | 'soft'; size?: ButtonSize }
+export type ButtonProps<T extends ElementType = 'button'> = ButtonLook & AsProps<T, ButtonLook>
+export function Button({ variant = 'solid', size = 'md' }: ButtonProps) {}`
+    })
+    const result = readComponentProps(files, 'Button')
+    assert.deepEqual(result.props, [
+      { name: 'variant', type: "'solid' | 'soft'", required: false, fallback: "'solid'" },
+      { name: 'size', type: "'sm' | 'md'", required: false, fallback: "'md'" }
+    ])
+    assert.deepEqual(result.otherParts, ["AsProps<'button', ButtonLook>"])
   })
 
   it('fails when ui/src does not define the props type', () => {

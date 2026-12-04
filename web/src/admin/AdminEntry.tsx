@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { PasswordInput } from 'atempo-ui'
+import { Alert, Button, PasswordInput, TextLink, textLinkClassName } from 'atempo-ui'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { LanguagePicker } from '../lang/LanguagePicker'
 import { useText } from '../lang/useText'
@@ -65,7 +65,11 @@ export function AdminEntry({
               <h1 className="text-2xl font-semibold tracking-tight">{t('entry.title')}</h1>
               <p className="text-base-content/65">{t('entry.intro')}</p>
             </div>
-            <form className="flex flex-col gap-5" noValidate onSubmit={(event) => void onSubmit(event)}>
+            <form
+              className="flex flex-col gap-5"
+              noValidate
+              onSubmit={(event) => void onSubmit(event)}
+            >
               <div className="field">
                 <label htmlFor="admin-email">{t('entry.email')}</label>
                 <input
@@ -94,28 +98,30 @@ export function AdminEntry({
                 />
                 {passwordError ? <p className="text-sm text-error">{text(passwordError)}</p> : null}
               </div>
-              <button className="btn btn-primary" type="submit" disabled={isSubmitting}>
+              <Button tone="primary" type="submit" disabled={isSubmitting}>
                 {isSubmitting ? t('entry.signingIn') : t('entry.signIn')}
-              </button>
+              </Button>
               {loginError ? (
-                <div className="alert alert-soft alert-error" role="alert">
+                <Alert variant="soft" tone="error" role="alert">
                   <span>{text(loginError)}</span>
-                </div>
+                </Alert>
               ) : null}
             </form>
             <p className="text-sm text-base-content/60">
               {t('entry.noAccount')}{' '}
-              <button
+              <TextLink
+                as="button"
+                tone="primary"
                 type="button"
-                className="link link-primary font-medium"
+                className="font-medium"
                 onClick={() => setSigningUp(true)}
               >
                 {t('entry.signUp')}
-              </button>
+              </TextLink>
             </p>
           </>
         )}
-        <Link className="link w-fit text-sm" to="/">
+        <Link className={textLinkClassName({}, 'w-fit text-sm')} to="/">
           {t('entry.backToStudent')}
         </Link>
       </section>

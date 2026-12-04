@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { usePagination } from 'atempo-ui'
+import { Button, textLinkClassName, usePagination } from 'atempo-ui'
 import { pageSize } from '../shared/pageSize'
 import { useAdminStore, type ClassSession, type Person } from './adminStore'
 import { CourseForm } from './CourseForm'
@@ -47,7 +47,10 @@ export function CourseDetails({
 
   return (
     <>
-      <Link className="link w-fit text-sm" to={readOnly ? '/admin/my-classes' : '/admin/courses'}>
+      <Link
+        className={textLinkClassName({}, 'w-fit text-sm')}
+        to={readOnly ? '/admin/my-classes' : '/admin/courses'}
+      >
         {readOnly ? t('common.backToMyClasses') : t('common.backToCourses')}
       </Link>
       <PageHeading
@@ -61,8 +64,8 @@ export function CourseDetails({
       >
         {!readOnly && !creating && !editing ? (
           <div className="flex flex-wrap gap-2">
-            <button
-              className="btn btn-primary"
+            <Button
+              tone="primary"
               type="button"
               onClick={() => {
                 setSessionNotice([])
@@ -70,17 +73,18 @@ export function CourseDetails({
               }}
             >
               {t('course.scheduleSession')}
-            </button>
-            <button className="btn" type="button" onClick={() => setEditing(true)}>
+            </Button>
+            <Button type="button" onClick={() => setEditing(true)}>
               {t('course.edit')}
-            </button>
-            <button
-              className="btn btn-ghost text-error"
+            </Button>
+            <Button
+              variant="ghost"
+              className="text-error"
               type="button"
               onClick={() => setDeleting(true)}
             >
               {t('course.delete')}
-            </button>
+            </Button>
           </div>
         ) : null}
       </PageHeading>
@@ -171,7 +175,7 @@ export function CourseSessionsTable({
                 <td className="font-medium">
                   {readOnly ? (
                     <Link
-                      className="link link-hover"
+                      className={textLinkClassName({ hover: true })}
                       to="/admin/my-classes/$courseId/$sessionId"
                       params={{
                         courseId,
@@ -182,7 +186,7 @@ export function CourseSessionsTable({
                     </Link>
                   ) : (
                     <Link
-                      className="link link-hover"
+                      className={textLinkClassName({ hover: true })}
                       to="/admin/sessions/$sessionId"
                       params={{ sessionId: session.id }}
                     >
@@ -237,7 +241,10 @@ function UnavailableCourse({ readOnly }: { readOnly: boolean }): React.JSX.Eleme
   return (
     <>
       <PageHeading title={t('course.unavailable')} description={t('course.unavailableText')} />
-      <Link className="link w-fit" to={readOnly ? '/admin/my-classes' : '/admin/courses'}>
+      <Link
+        className={textLinkClassName({}, 'w-fit')}
+        to={readOnly ? '/admin/my-classes' : '/admin/courses'}
+      >
         {readOnly ? t('common.backToMyClasses') : t('common.backToCourses')}
       </Link>
     </>

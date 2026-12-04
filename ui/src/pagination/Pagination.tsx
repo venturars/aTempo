@@ -1,3 +1,5 @@
+import { Button } from '../button/Button'
+import { ButtonGroup } from '../button/ButtonGroup'
 import { clampPage, pageItems } from './pageItems'
 
 export type PaginationLabels = {
@@ -8,12 +10,6 @@ export type PaginationLabels = {
 }
 
 export type PaginationSize = 'xs' | 'sm' | 'md'
-
-const buttonSize: Record<PaginationSize, string> = {
-  xs: 'btn-xs',
-  sm: 'btn-sm',
-  md: ''
-}
 
 export type PaginationProps = {
   page: number
@@ -38,52 +34,54 @@ export function Pagination({
     return null
   }
   const current = clampPage(page, pageCount)
-  const button = ['join-item btn', buttonSize[size]].filter(Boolean).join(' ')
 
   return (
     <nav aria-label={labels.navigation} className={className}>
-      <div className="join">
-        <button
+      <ButtonGroup>
+        <Button
           type="button"
-          className={button}
+          size={size}
           aria-label={labels.previous}
           disabled={current === 1}
           onClick={() => onPageChange(current - 1)}
         >
           «
-        </button>
+        </Button>
         {pageItems(current, pageCount, siblings).map((item, index) =>
           item === 'gap' ? (
-            <span
+            <Button
+              as="span"
               key={`gap-${index}`}
-              className={`${button} pointer-events-none text-base-content/50`}
+              size={size}
+              className="pointer-events-none text-base-content/50"
               aria-hidden="true"
             >
               …
-            </span>
+            </Button>
           ) : (
-            <button
+            <Button
               key={item}
               type="button"
-              className={item === current ? `${button} btn-primary` : button}
+              size={size}
+              tone={item === current ? 'primary' : undefined}
               aria-label={labels.page(item)}
               aria-current={item === current ? 'page' : undefined}
               onClick={() => onPageChange(item)}
             >
               {item}
-            </button>
+            </Button>
           )
         )}
-        <button
+        <Button
           type="button"
-          className={button}
+          size={size}
           aria-label={labels.next}
           disabled={current === pageCount}
           onClick={() => onPageChange(current + 1)}
         >
           »
-        </button>
-      </div>
+        </Button>
+      </ButtonGroup>
     </nav>
   )
 }

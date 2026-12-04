@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from 'react'
+import { Alert, Button, ButtonGroup, ButtonGroupItem } from 'atempo-ui'
 import { useSettingsStore } from './settingsStore'
 import { rosterNames, todayEntry } from './roster'
 import { saveTheme } from '../theme'
@@ -110,17 +111,18 @@ export function SettingsView(): React.JSX.Element {
               <label htmlFor="late-minutes" className="text-sm font-medium">
                 {t('settings.attendance.lateMargin')}
               </label>
-              <div className="join">
-                <button
+              <ButtonGroup>
+                <Button
                   type="button"
-                  className="btn btn-sm btn-square join-item"
+                  size="sm"
+                  shape="square"
                   aria-label={t('settings.attendance.decreaseMargin')}
                   disabled
                   onClick={() => preferences.update({ lateMinutes: preferences.lateMinutes - 1 })}
                 >
                   −
-                </button>
-                <label className="input input-sm join-item minute-stepper">
+                </Button>
+                <ButtonGroupItem as="label" className="input input-sm minute-stepper">
                   <input
                     id="late-minutes"
                     aria-describedby="late-help"
@@ -140,17 +142,18 @@ export function SettingsView(): React.JSX.Element {
                   <span className="text-sm text-base-content/60">
                     {t('settings.attendance.minutes')}
                   </span>
-                </label>
-                <button
+                </ButtonGroupItem>
+                <Button
                   type="button"
-                  className="btn btn-sm btn-square join-item"
+                  size="sm"
+                  shape="square"
                   aria-label={t('settings.attendance.increaseMargin')}
                   disabled
                   onClick={() => preferences.update({ lateMinutes: preferences.lateMinutes + 1 })}
                 >
                   +
-                </button>
-              </div>
+                </Button>
+              </ButtonGroup>
             </div>
             <p id="late-help" className="mt-2 text-sm text-base-content/60">
               {t('settings.attendance.lateHelp')}
@@ -164,9 +167,9 @@ export function SettingsView(): React.JSX.Element {
             <h2 id="notification-settings" className="text-lg font-medium">
               {t('settings.notifications.title')}
             </h2>
-            <button
+            <Button
               type="button"
-              className="btn btn-sm"
+              size="sm"
               onClick={() => {
                 setPaused(false)
                 setNotice((value) => value + 1)
@@ -174,7 +177,7 @@ export function SettingsView(): React.JSX.Element {
             >
               <Bell />
               {t('settings.notifications.test')}
-            </button>
+            </Button>
           </div>
           <div>
             {notifications.map((item) => (
@@ -196,22 +199,24 @@ export function SettingsView(): React.JSX.Element {
           </h2>
           <div className="flex items-center justify-between gap-4">
             <span className="text-sm font-medium">{t('settings.theme.appearance')}</span>
-            <div className="join">
+            <ButtonGroup>
               {[
                 { value: 'atempo-oscuro', label: t('settings.theme.dark') },
                 { value: 'atempo-claro', label: t('settings.theme.light') }
               ].map((option) => (
-                <button
+                <Button
                   type="button"
                   key={option.value}
                   aria-pressed={theme === option.value}
-                  className={`btn btn-sm join-item min-w-24 ${theme === option.value ? 'btn-primary' : ''}`}
+                  size="sm"
+                  tone={theme === option.value ? 'primary' : undefined}
+                  className="min-w-24"
                   onClick={() => setTheme(option.value)}
                 >
                   {option.label}
-                </button>
+                </Button>
               ))}
-            </div>
+            </ButtonGroup>
           </div>
         </div>
       </section>
@@ -228,9 +233,9 @@ export function SettingsView(): React.JSX.Element {
       </section>
       <div role="status" aria-live="polite" className="toast toast-end toast-bottom z-50">
         {notice > 0 ? (
-          <div
+          <Alert
             key={notice}
-            className="alert w-[min(380px,calc(100vw-32px))] bg-base-100 p-4 text-base-content shadow-sm"
+            className="w-[min(380px,calc(100vw-32px))] bg-base-100 p-4 text-base-content shadow-sm"
             onMouseEnter={() => setPaused(true)}
             onMouseLeave={() => setPaused(false)}
             onFocusCapture={() => setPaused(true)}
@@ -246,18 +251,19 @@ export function SettingsView(): React.JSX.Element {
                 })}
               </p>
             </div>
-            <button
+            <Button
               type="button"
               aria-label={t('settings.notice.close')}
-              className="btn btn-xs btn-square"
+              size="xs"
+              shape="square"
               onClick={() => {
                 setNotice(0)
                 setPaused(false)
               }}
             >
               ×
-            </button>
-          </div>
+            </Button>
+          </Alert>
         ) : null}
       </div>
     </div>

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Button, Spinner } from 'atempo-ui'
 import { Link, Navigate, Outlet, useNavigate } from '@tanstack/react-router'
 import { setAdminApi, useAdminStore } from '@web/admin/adminStore'
 import { adminText, AdminLocaleProvider, type AdminTextKey } from '@web/admin/adminText'
@@ -44,7 +45,7 @@ export function AdminDesktopLayout(): React.JSX.Element {
   if (loadState !== 'ready' || currentPerson === undefined) {
     return (
       <main className="flex min-h-screen items-center justify-center" role="status">
-        <span className="loading loading-spinner loading-lg" aria-label={t('layout.opening')} />
+        <Spinner size="lg" label={t('layout.opening')} />
       </main>
     )
   }
@@ -84,9 +85,9 @@ export function AdminDesktopLayout(): React.JSX.Element {
                 label={t('layout.darkTheme')}
                 onToggle={onTheme}
               />
-              <button className="btn btn-ghost btn-sm" type="button" onClick={onExit}>
+              <Button variant="ghost" size="sm" type="button" onClick={onExit}>
                 {t('layout.logOut')}
-              </button>
+              </Button>
             </div>
           </div>
           <nav

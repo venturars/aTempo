@@ -1,16 +1,18 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { Badge, Button, type ButtonLook } from 'atempo-ui'
 import { formatDateTime } from '../lang/format'
 import { text, useText } from '../lang/useText'
 import { markBadge, markLabel } from './marks'
 import type { MarkChange } from './panelStore'
 import { course, type Attendance, type JustKey } from './roster'
 
-const markButton: Record<Attendance, string> = {
-  presente: 'btn btn-xs btn-soft btn-success',
-  retraso: 'btn btn-xs btn-soft btn-warning',
-  ausente: 'btn btn-xs btn-soft btn-error',
-  pendiente: 'btn btn-xs btn-soft'
+// Las props del Button de cada estado: se pasan con `<Button {...markButton[status]}>`.
+const markButton: Record<Attendance, ButtonLook> = {
+  presente: { size: 'xs', variant: 'soft', tone: 'success' },
+  retraso: { size: 'xs', variant: 'soft', tone: 'warning' },
+  ausente: { size: 'xs', variant: 'soft', tone: 'error' },
+  pendiente: { size: 'xs', variant: 'soft' }
 }
 
 export function MarkControl({
@@ -118,10 +120,11 @@ export function MarkControl({
         excuse={status === 'ausente' ? excuse : null}
         changes={changes}
       >
-        <button
+        <Button
           ref={buttonRef}
           type="button"
-          className={`${markButton[status]} gap-1`}
+          {...markButton[status]}
+          className="gap-1"
           aria-haspopup="menu"
           aria-expanded={menu !== null}
           aria-describedby={changes.length > 0 ? noteId : undefined}
@@ -137,7 +140,7 @@ export function MarkControl({
               strokeLinejoin="round"
             />
           </svg>
-        </button>
+        </Button>
       </MarkNote>
       {menu !== null
         ? createPortal(
@@ -161,7 +164,7 @@ export function MarkControl({
                         onPick(mark)
                       }}
                     >
-                      <span className={markBadge[mark]}>{markLabel(mark)}</span>
+                      <Badge {...markBadge[mark]}>{markLabel(mark)}</Badge>
                     </button>
                   </li>
                 ))}

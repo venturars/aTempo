@@ -9,6 +9,7 @@ import { useFlashStore } from './flashStore'
 import { flowTopBelowHeader } from './flowLayout'
 import { useCurrentStudent } from './studentAccounts'
 import { messageText } from './studentMessage'
+import { Alert, Button } from 'atempo-ui'
 
 function initials(name: string): string {
   const parts = name
@@ -103,9 +104,9 @@ export function StudentLayout({
         </header>
         {logoutError !== '' ? (
           <div className={`${pageWidth} mt-4`}>
-            <p className="alert alert-soft alert-error" role="alert">
+            <Alert as="p" variant="soft" tone="error" role="alert">
               {t(logoutError)}
-            </p>
+            </Alert>
           </div>
         ) : null}
         <main
@@ -195,8 +196,10 @@ function FlashToast(): React.JSX.Element | null {
           </svg>
         </span>
         <span className="toast-message-text">{messageText(message)}</span>
-        <button
-          className="btn btn-ghost btn-xs btn-square"
+        <Button
+          variant="ghost"
+          size="xs"
+          shape="square"
           type="button"
           aria-label={t('common.close')}
           onClick={clearFlash}
@@ -213,7 +216,7 @@ function FlashToast(): React.JSX.Element | null {
           >
             <path d="M6 6l12 12M18 6L6 18" />
           </svg>
-        </button>
+        </Button>
       </div>
     </div>
   )
