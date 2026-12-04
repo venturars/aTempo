@@ -389,11 +389,19 @@ Funciones fábrica. `createCreateCourse` devuelve `createCourse`. El mismo patr�
 
 `data-access/postgres`, `api-postgresql` y `api-router` registran la causa de un fallo con datos fijos: nunca el objeto del error, su mensaje libre ni datos de conexión (usuario, contraseña, servidor, base o cadena de conexión). En el paquete y en `api-postgresql` el fallo es de la base; en `api-router`, un 503 `POSTGRES_API_UNAVAILABLE` o un 500 `INTERNAL_ERROR`.
 
+Se aplica la primera fila que encaja. Las filas con «—» solo las distingue `api-router`; en las otras dos columnas ese caso cae en la fila de abajo que le corresponda.
+
 | Caso | `data-access/postgres`, al romperse una conexión | `api-postgresql`, como causa de un fallo | `api-router`, como causa de un 503 o de un 500 |
 | --- | --- | --- | --- |
+| La causa es un número: el estado HTTP que guarda la SDK cuando `/health` no responde ok | — | — | `código 503` |
+| La causa es un error con nombre `TimeoutError` (el tiempo agotado de `AbortSignal.timeout`) | — | — | `tiempo agotado` |
+| La causa no es un `Error` | No se da: el paquete siempre recibe un `Error` | `desconocida` | `sin código` |
 | El error trae código | `código ECONNRESET` | Tipo y código: `Error ECONNRESET` | `código ECONNRESET` |
+| No trae código y su causa es un error con código (el `TypeError` de `fetch` con `api-postgresql` apagado) | — | — | El código de esa causa: `código ECONNREFUSED` |
 | No trae código y su mensaje es `Connection terminated unexpectedly` | `cierre inesperado` | `Error cierre inesperado` | `cierre inesperado` |
 | Cualquier otro caso | `sin código` | Solo el tipo: `Error` | `sin código` |
+
+`api-router` baja un solo nivel a la causa de la causa y de ella solo lee el código, nunca su mensaje.
 
 El paquete escribe con `console.error` la línea `postgres: se ha roto una conexión (…)`. `api-postgresql` escribe el `id` del error y la causa, con las líneas de la traza sin el mensaje, desde `DomainErrorFilter` en cada 503 que decide y desde `HealthService` cuando la base no responde. La función que describe la causa está en `api-postgresql/src/shared/describe-error.ts`.
 
@@ -409,7 +417,7 @@ Pasan por `afterAuth` estas rutas:
 - `POST /auth/refresh`, desde la web con una cuenta fuera de la demo.
 - `POST /check-ins` del mock.
 
-En un 500 `INTERNAL_ERROR`, `ContractExceptionFilter` escribe el tipo de la excepción y la causa, con las líneas de la traza sin el mensaje.
+En un 500 `INTERNAL_ERROR`, `ContractExceptionFilter` escribe el tipo de la excepción y la causa, con las líneas `at …` de la traza. Antes de quedarse con ellas quita el nombre y el mensaje del error, aunque el mensaje ocupe varias líneas; si no encuentra el mensaje en la traza, no escribe líneas de traza. Si lo lanzado no es un `Error`, escribe solo `sin código`, sin su contenido ni traza: la fila del número vale solo para la causa de un `AppError`.
 
 Los 400, 404 y 409 que vienen de la SDK no dejan línea.
 

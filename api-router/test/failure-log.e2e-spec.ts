@@ -15,6 +15,7 @@ const appErrorMessage = `No se pudo leer la organización de ${databaseUrl}`
 const causeMessage = `connect ECONNREFUSED ${databaseUrl}`
 const email = 'profesor@atempo.test'
 const password = 'test-password'
+const serviceUrl = 'http://servidor.interno:3001'
 
 function auth0Response(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -30,6 +31,13 @@ function unavailableBody(message: string) {
     code: 'POSTGRES_API_UNAVAILABLE',
     message,
   }
+}
+
+const internalErrorBody = {
+  statusCode: 500,
+  error: 'Internal Server Error',
+  code: 'INTERNAL_ERROR',
+  message: 'Error inesperado.',
 }
 
 describe('Failure log (e2e)', () => {
@@ -173,12 +181,7 @@ describe('Failure log (e2e)', () => {
     }
     await startApp(sdk)
 
-    await getOrganization().expect(500).expect({
-      statusCode: 500,
-      error: 'Internal Server Error',
-      code: 'INTERNAL_ERROR',
-      message: 'Error inesperado.',
-    })
+    await getOrganization().expect(500).expect(internalErrorBody)
 
     const line = loggedLine()
     expect(line).toContain('TypeError')
@@ -210,5 +213,96 @@ describe('Failure log (e2e)', () => {
     expect(line).toContain('sin código')
     expect(line).not.toContain(databaseUrl)
     expect(line).not.toContain('[object Object]')
+  })
+
+  it('logs the nested cause code when api-postgresql is down', async () => {
+    const networkError = Object.assign(
+      new Error(`connect ECONNREFUSED ${serviceUrl}`),
+      { code: 'ECONNREFUSED' },
+    )
+    const cause = new TypeError(`fetch failed: ${serviceUrl}`, {
+      cause: networkError,
+    })
+    await startAppWithFailure(
+      new AppError('PERSISTENCE', appErrorMessage, cause),
+    )
+
+    await getOrganization().expect(503).expect(unavailableBody(appErrorMessage))
+
+    const line = loggedLine()
+    expect(line).toContain('PERSISTENCE')
+    expect(line).toContain('api-postgresql')
+    expect(line).toContain('código ECONNREFUSED')
+    expect(line).not.toContain(cause.message)
+    expect(line).not.toContain(networkError.message)
+    expect(line).not.toContain(serviceUrl)
+  })
+
+  it('logs the health status when the cause is a number', async () => {
+    await startAppWithFailure(new AppError('PERSISTENCE', appErrorMessage, 503))
+
+    await getOrganization().expect(503)
+
+    expect(loggedLine()).toContain('código 503')
+  })
+
+  it('logs tiempo agotado for a TimeoutError cause', async () => {
+    const cause = new DOMException(`timeout ${serviceUrl}`, 'TimeoutError')
+    await startAppWithFailure(
+      new AppError('PERSISTENCE', appErrorMessage, cause),
+    )
+
+    await getOrganization().expect(503)
+
+    const line = loggedLine()
+    expect(line).toContain('tiempo agotado')
+    expect(line).not.toContain('código 23')
+    expect(line).not.toContain(cause.message)
+  })
+
+  it('logs a numeric cause code as text', async () => {
+    const cause = Object.assign(new Error(causeMessage), { code: 42 })
+    await startAppWithFailure(
+      new AppError('PERSISTENCE', appErrorMessage, cause),
+    )
+
+    await getOrganization().expect(503)
+
+    const line = loggedLine()
+    expect(line).toContain('código 42')
+    expect(line).not.toContain(causeMessage)
+  })
+
+  it('logs sin código for a thrown value that is not an Error', async () => {
+    const thrownText = `No se pudo conectar a ${databaseUrl}`
+    const sdk = createSdk()
+    sdk.getOrganization = async () => {
+      throw thrownText
+    }
+    await startApp(sdk)
+
+    await getOrganization().expect(500).expect(internalErrorBody)
+
+    const line = loggedLine()
+    expect(line).toContain('sin código')
+    expect(line).not.toContain(thrownText)
+    expect(line).not.toContain(databaseUrl)
+    expect(line).not.toMatch(/^\s*at /m)
+  })
+
+  it('drops the message from the stack before keeping the at lines', async () => {
+    const message = `No se pudo conectar\n    at ${databaseUrl}\nfin`
+    const sdk = createSdk()
+    sdk.getOrganization = async () => {
+      throw new Error(message)
+    }
+    await startApp(sdk)
+
+    await getOrganization().expect(500).expect(internalErrorBody)
+
+    const line = loggedLine()
+    expect(line).toMatch(/^\s*at /m)
+    expect(line).not.toContain(databaseUrl)
+    expect(line).not.toContain('No se pudo conectar')
   })
 })
