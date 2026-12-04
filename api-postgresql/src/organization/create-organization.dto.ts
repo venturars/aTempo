@@ -1,7 +1,8 @@
-import { ApiProperty } from '@nestjs/swagger'
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
 import { Transform, Type } from 'class-transformer'
 import {
   IsDefined,
+  IsObject,
   IsOptional,
   IsString,
   MinLength,
@@ -36,8 +37,7 @@ export class CreateOrganizationAdminDto {
   @MinLength(1)
   last_name!: string
 
-  @ApiProperty({
-    required: false,
+  @ApiPropertyOptional({
     type: String,
     nullable: true,
     example: '1990-12-09',
@@ -47,7 +47,7 @@ export class CreateOrganizationAdminDto {
   @IsString()
   birth_date?: string | null
 
-  @ApiProperty({ required: false, type: String, nullable: true })
+  @ApiPropertyOptional({ type: String, nullable: true })
   @IsOptional()
   @IsString()
   phone?: string | null
@@ -68,6 +68,7 @@ export class CreateOrganizationDto {
 
   @ApiProperty({ type: () => CreateOrganizationAdminDto })
   @IsDefined()
+  @IsObject()
   @ValidateNested()
   @Type(() => CreateOrganizationAdminDto)
   admin!: CreateOrganizationAdminDto

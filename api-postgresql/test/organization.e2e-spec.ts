@@ -15,7 +15,7 @@ const UNKNOWN_UUID = '22222222-2222-4222-8222-222222222222'
 describe('Organization (e2e)', () => {
   let app: INestApplication<App>
   async function initApp(
-    organizations: Partial<OrganizationRepository> = {},
+    organizations: Partial<OrganizationRepository>,
   ): Promise<void> {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
@@ -185,6 +185,7 @@ describe('Organization (e2e)', () => {
           'with an admin that is not an object',
           { ...newOrganizationBody, admin: 'Ada' },
         ],
+        ['with an array as admin', { ...newOrganizationBody, admin: [] }],
         ['without name', withoutKey(newOrganizationBody, 'name')],
         ['with an empty name', { ...newOrganizationBody, name: '' }],
         ['with a blank tax_id', { ...newOrganizationBody, tax_id: '   ' }],
