@@ -277,7 +277,7 @@ const coreClassSessions: ClassSession[] = [
     { 'Luis Duque': 'no' }
   ),
   buildSession('2026-11-05', { 'Sergio Cortes': '09:19' }, ['Meghan Martin'], {
-    'Meghan Martin': 'no'
+    'Meghan Martin': 'pend'
   }),
   markCancelled(buildSession('2026-11-04', { 'Manuel Diaz': '09:15' }, [], {})),
   buildSession('2026-11-03', {}, [], {}),
@@ -404,6 +404,45 @@ export function lateRisk(name: string, book: SessionMarkBook = {}): RiskNotice |
 
 export function studentRisk(name: string, book: SessionMarkBook = {}): RiskNotice | null {
   return absenceRisk(name, book) ?? lateRisk(name, book)
+}
+
+export type JustificationEntry = {
+  sessionId: string
+  sessionTime: string
+  reason: string
+  status: 'pend' | 'ok'
+  name: string
+}
+
+const justificationReasons: Record<string, Record<string, string>> = {
+  'Meghan Martin': {
+    '2026-11-09': 'Visita médica',
+    '2026-11-05': 'Cita familiar'
+  },
+  'Diego Torres': {
+    '2026-11-10': 'Enfermedad'
+  }
+}
+
+function justificationReason(name: string, sessionId: string): string {
+  return (
+    justificationReasons[name]?.[sessionId] ?? text('history.justifications.student.reasonFallback')
+  )
+}
+
+export function studentJustifications(
+  name: string,
+  book: SessionMarkBook = {}
+): JustificationEntry[] {
+  return studentHistory(name, book)
+    .filter((entry) => entry.just === 'pend' || entry.just === 'ok')
+    .map((entry) => ({
+      sessionId: entry.sessionId,
+      sessionTime: entry.sessionTime,
+      reason: justificationReason(name, entry.sessionId),
+      status: entry.just === 'ok' ? 'ok' : 'pend',
+      name
+    }))
 }
 
 export function studentHistory(name: string, book: SessionMarkBook = {}): HistoryEntry[] {
