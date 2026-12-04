@@ -421,16 +421,12 @@ const justificationReasons: Record<string, Record<string, string>> = {
   },
   'Diego Torres': {
     '2026-11-10': 'Enfermedad'
-  },
-  'Manuel Diaz': {
-    '2026-10-27': 'Trámite administrativo'
   }
 }
 
 function justificationReason(name: string, sessionId: string): string {
   return (
-    justificationReasons[name]?.[sessionId] ??
-    text('history.justifications.student.reasonFallback')
+    justificationReasons[name]?.[sessionId] ?? text('history.justifications.student.reasonFallback')
   )
 }
 

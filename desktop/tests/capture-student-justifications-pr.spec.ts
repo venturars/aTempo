@@ -16,7 +16,7 @@ import { lists, useSpanish } from './pagedLists'
 
 const appRoot = path.resolve(__dirname, '..')
 const require = createRequire(path.join(appRoot, 'package.json'))
-const snapshotsDir = path.join(__dirname, 'snapshots')
+const evidenceDir = path.join(__dirname, 'screenshots')
 const scratchDir = path.join(tmpdir(), 'atempo-capture-231')
 
 function ensureScratchDir(): void {
@@ -28,7 +28,9 @@ async function openPanelStudent(window: Page, name: string): Promise<void> {
   await window.evaluate(() => {
     globalThis.location.hash = '#/teacher/panel'
   })
-  await expect(window.getByRole('heading', { level: 1, name: 'Hoy' })).toBeVisible({ timeout: 30_000 })
+  await expect(window.getByRole('heading', { level: 1, name: 'Hoy' })).toBeVisible({
+    timeout: 30_000
+  })
   await window.getByRole('button', { name, exact: true }).click()
   await expect(window.getByRole('heading', { level: 1, name: name })).toBeVisible()
 }
@@ -39,16 +41,13 @@ test.describe('PR evidence for #231', () => {
   })
 
   test('writes desktop screenshots for the pull request', async () => {
-    mkdirSync(snapshotsDir, { recursive: true })
+    mkdirSync(evidenceDir, { recursive: true })
     const executable = require('electron') as string
     const auditDir = mkdtempSync(path.join(tmpdir(), 'atempo-pr-capture-'))
     const auditFile = path.join(auditDir, 'native.jsonl')
     const app = await electron.launch({
       executablePath: executable,
-      args: [
-        '--force-device-scale-factor=1',
-        path.join(__dirname, 'helpers/hidden-electron.cjs')
-      ],
+      args: ['--force-device-scale-factor=1', path.join(__dirname, 'helpers/hidden-electron.cjs')],
       env: {
         ...process.env,
         TZ: 'Europe/Madrid',
@@ -67,7 +66,7 @@ test.describe('PR evidence for #231', () => {
       const justifications = window.getByRole('region', { name: 'Justificantes' })
       await expect(justifications.getByText('Visita médica')).toBeVisible()
       await window.screenshot({
-        path: path.join(snapshotsDir, 'panel-ficha.png'),
+        path: path.join(evidenceDir, 'panel-ficha.png'),
         animations: 'disabled',
         timeout: 120_000
       })
@@ -98,7 +97,7 @@ test.describe('PR evidence for #231', () => {
     await page.goto(pathToFileURL(file).href)
     await page.evaluate(() => document.fonts.ready)
     await page.locator('main').screenshot({
-      path: path.join(snapshotsDir, 'panel-ficha-sin-justificantes.png'),
+      path: path.join(evidenceDir, 'panel-ficha-sin-justificantes.png'),
       animations: 'disabled'
     })
   })
@@ -126,7 +125,7 @@ test.describe('PR evidence for #231', () => {
     await page.evaluate(() => document.fonts.ready)
     await expect(page.getByText(list.item(9))).toBeVisible()
     await page.locator('main').screenshot({
-      path: path.join(snapshotsDir, 'pagination-student-justifications.png'),
+      path: path.join(evidenceDir, 'pagination-student-justifications.png'),
       animations: 'disabled'
     })
 
@@ -140,7 +139,7 @@ test.describe('PR evidence for #231', () => {
     await expect(main.getByText(list.item(9))).toHaveCount(0)
     await expect(main.getByText(list.item(20))).toHaveCount(0)
     await main.screenshot({
-      path: path.join(snapshotsDir, 'pagination-student-justifications-pagina-2.png'),
+      path: path.join(evidenceDir, 'pagination-student-justifications-pagina-2.png'),
       animations: 'disabled'
     })
   })
