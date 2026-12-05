@@ -1,5 +1,10 @@
 export type AppErrorCode =
-  'VALIDATION' | 'CONFIGURATION' | 'PERSISTENCE' | 'CONFLICT' | 'NOT_FOUND'
+  | 'VALIDATION'
+  | 'CONFIGURATION'
+  | 'PERSISTENCE'
+  | 'CONFLICT'
+  | 'NOT_FOUND'
+  | 'AI_UNAVAILABLE'
 
 export class AppError {
   constructor(

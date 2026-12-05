@@ -29,5 +29,19 @@ export function parseDateOnly(value: string): Result<DateOnly> {
   if (!DATE_ONLY_PATTERN.test(trimmed)) {
     return err(new AppError('VALIDATION', 'La fecha debe ser YYYY-MM-DD.'))
   }
+  if (!existsInCalendar(trimmed)) {
+    return err(new AppError('VALIDATION', 'La fecha no existe en el calendario.'))
+  }
   return ok(trimmed as DateOnly)
+}
+
+function existsInCalendar(isoDate: string): boolean {
+  const [year, month, day] = isoDate.split('-').map(Number)
+  const date = new Date(Date.UTC(year, month - 1, day))
+  date.setUTCFullYear(year)
+  return (
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day
+  )
 }

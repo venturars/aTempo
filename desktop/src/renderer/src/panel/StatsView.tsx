@@ -8,7 +8,8 @@ import { Avatar } from './avatar'
 import { DateFilter } from './DateFilter'
 import { markBadge, markLabel } from './marks'
 import { RecognitionAward } from './RecognitionAward'
-import { usePanelStore } from './panelStore'
+import { usePanelStore, type StatsSection } from './panelStore'
+import { TrendsView } from './TrendsView'
 import {
   classSessions,
   compareByName,
@@ -24,7 +25,7 @@ import {
 
 type Selection = { name: string; session: ClassSession; row: RosterRow | undefined }
 
-export function StatsView(): React.JSX.Element {
+function AttendanceTableView(): React.JSX.Element {
   const t = useText()
   const sessionMarks = usePanelStore((state) => state.sessionMarks)
   const sessions = [...classSessions].reverse().map((session) => {
@@ -371,6 +372,32 @@ export function StatsView(): React.JSX.Element {
             document.body
           )
         : null}
+    </div>
+  )
+}
+
+export function StatsView(): React.JSX.Element {
+  const t = useText()
+  const section = usePanelStore((state) => state.statsSection)
+  const setSection = usePanelStore((state) => state.setStatsSection)
+  const sections: StatsSection[] = ['table', 'trends']
+  return (
+    <div className="flex flex-col gap-5">
+      <div role="tablist" aria-label={t('trends.sections.label')} className="tabs tabs-box w-fit">
+        {sections.map((option) => (
+          <button
+            key={option}
+            type="button"
+            role="tab"
+            aria-selected={section === option}
+            className={`tab ${section === option ? 'tab-active' : ''}`}
+            onClick={() => setSection(option)}
+          >
+            {t(`trends.sections.${option}`)}
+          </button>
+        ))}
+      </div>
+      {section === 'table' ? <AttendanceTableView /> : <TrendsView />}
     </div>
   )
 }

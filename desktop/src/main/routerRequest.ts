@@ -9,7 +9,11 @@ const contractRoutes: Record<RouterRequest['method'], RegExp[]> = {
     RegExp(`^/sessions/${segment}/check-in-code$`),
     RegExp(`^/courses/${segment}/students$`)
   ],
-  POST: [RegExp(`^/sessions/${segment}/open$`), RegExp(`^/sessions/${segment}/close$`)],
+  POST: [
+    RegExp(`^/sessions/${segment}/open$`),
+    RegExp(`^/sessions/${segment}/close$`),
+    /^\/trends$/
+  ],
   PUT: [RegExp(`^/sessions/${segment}/attendances/${segment}$`)]
 }
 
