@@ -464,5 +464,26 @@
       },
       "close": "Close notification"
     }
+  },
+  "trends": {
+    "title": "Trends",
+    "sections": {
+      "label": "Statistics sections",
+      "table": "Table",
+      "trends": "Trends"
+    },
+    "scope": {
+      "label": "View",
+      "class": "Class",
+      "student": "Student"
+    },
+    "student": "Student",
+    "loading": "Analysing attendance…",
+    "insufficient": "There is not enough information to detect trends. At least {min} records are needed.",
+    "insufficientClass": "There is not enough information to detect trends. At least {min} held sessions are needed.",
+    "error": "The trends could not be detected.",
+    "retry": "Retry",
+    "period": "Period analysed: {from} – {to}",
+    "noPatterns": "No patterns detected."
   }
 }

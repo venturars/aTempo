@@ -16,9 +16,11 @@ import { text } from '../lang/useText'
 import { teacherDemoAccount } from '../login/teacherDemoAccount'
 import { useSessionStore } from '../session/sessionStore'
 import { correctedStatusOf, isEditablePhase, markOf, phaseOf } from './apiValues'
+import type { TrendScope } from './trends'
 import { sessionsListDemo, type Attendance, type Phase, type SessionMarkBook } from './roster'
 
 export type PanelTab = 0 | 1 | 2 | 3
+export type StatsSection = 'table' | 'trends'
 export type TodayLoad = 'loading' | 'ready' | 'empty' | 'denied' | 'failed' | 'signedOut'
 
 export type TodayStudent = {
@@ -80,6 +82,12 @@ type PanelState = {
   statsDateMode: 'range' | 'days'
   statsDates: string[] | null
   statsScroll: number
+  statsSection: StatsSection
+  trendsScope: TrendScope
+  trendsStudent: string | null
+  setStatsSection: (section: StatsSection) => void
+  setTrendsScope: (scope: TrendScope) => void
+  setTrendsStudent: (student: string) => void
   setStatsDateMode: (mode: 'range' | 'days') => void
   setStatsDates: (dates: string[]) => void
   setStatsScroll: (scroll: number) => void
@@ -318,6 +326,12 @@ export const usePanelStore = create<PanelState>((set, get) => {
     statsDateMode: 'range',
     statsDates: null,
     statsScroll: 0,
+    statsSection: 'table',
+    trendsScope: 'class',
+    trendsStudent: null,
+    setStatsSection: (section) => set({ statsSection: section }),
+    setTrendsScope: (scope) => set({ trendsScope: scope }),
+    setTrendsStudent: (student) => set({ trendsStudent: student }),
     setStatsDateMode: (mode) => set({ statsDateMode: mode }),
     setStatsDates: (dates) => set({ statsDates: dates, statsScroll: 0 }),
     setStatsScroll: (scroll) => set({ statsScroll: scroll }),

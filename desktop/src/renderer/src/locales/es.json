@@ -464,5 +464,26 @@
       },
       "close": "Cerrar notificación"
     }
+  },
+  "trends": {
+    "title": "Tendencias",
+    "sections": {
+      "label": "Secciones de estadísticas",
+      "table": "Tabla",
+      "trends": "Tendencias"
+    },
+    "scope": {
+      "label": "Vista",
+      "class": "Clase",
+      "student": "Alumno"
+    },
+    "student": "Alumno",
+    "loading": "Analizando la asistencia…",
+    "insufficient": "No hay suficiente información para detectar tendencias. Hacen falta al menos {min} registros.",
+    "insufficientClass": "No hay suficiente información para detectar tendencias. Hacen falta al menos {min} sesiones celebradas.",
+    "error": "No se han podido detectar las tendencias.",
+    "retry": "Reintentar",
+    "period": "Periodo analizado: {from} – {to}",
+    "noPatterns": "No se han detectado patrones."
   }
 }
