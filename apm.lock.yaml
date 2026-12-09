@@ -8,9 +8,9 @@ dependencies:
 - repo_url: venturars/delivery-workflow
   name: delivery-workflow
   host: github.com
-  resolved_commit: b656459070476004c7a067fbc8f284cc696ab9a9
-  resolved_ref: v3.3.0
-  version: 3.2.0
+  resolved_commit: 00c674ca8b967af834e914de75faac68adfda50f
+  resolved_ref: v3.3.1
+  version: 3.3.0
   package_type: apm_package
   deployed_files:
   - .agents/skills/assign-author
@@ -708,7 +708,7 @@ dependencies:
     .agents/skills/data-protection-guideline/assets/rgpd/articulo-9.md: sha256:7319856caa4c7c44bb7d05a87ca9ad61a3ce2f67d1336a10cc9366535af44bcf
     .agents/skills/data-protection-guideline/assets/sources.json: sha256:81e2e32189db9193b793c21456202155fb8990812c2886f798478f467b43341d
     .agents/skills/delivery-workflow/LICENSE: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
-    .agents/skills/delivery-workflow/SKILL.md: sha256:aece200eea599f74d0b75e87dd3316929b115e800e8e3fb7f83b99c83d5112e6
+    .agents/skills/delivery-workflow/SKILL.md: sha256:4dc78faf5a807d25e561ea9f5dff5716886df7ec1b31c701ffbf8a44b7c90adb
     .agents/skills/delivery-workflow/references/flows.md: sha256:fadee87086ec4e9a25fc0c89d3f7ee3a7fb082ab20e06d1f965945d0e8dbdb0a
     .agents/skills/docker-best-practices/LICENSE: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
     .agents/skills/docker-best-practices/SKILL.md: sha256:47dd96ed69a2db8d53fe4ae10dc6dab8aa293b3965c08d0adff35c7fd12e6c4d
@@ -978,7 +978,7 @@ dependencies:
     .claude/skills/data-protection-guideline/assets/rgpd/articulo-9.md: sha256:7319856caa4c7c44bb7d05a87ca9ad61a3ce2f67d1336a10cc9366535af44bcf
     .claude/skills/data-protection-guideline/assets/sources.json: sha256:81e2e32189db9193b793c21456202155fb8990812c2886f798478f467b43341d
     .claude/skills/delivery-workflow/LICENSE: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
-    .claude/skills/delivery-workflow/SKILL.md: sha256:aece200eea599f74d0b75e87dd3316929b115e800e8e3fb7f83b99c83d5112e6
+    .claude/skills/delivery-workflow/SKILL.md: sha256:4dc78faf5a807d25e561ea9f5dff5716886df7ec1b31c701ffbf8a44b7c90adb
     .claude/skills/delivery-workflow/references/flows.md: sha256:fadee87086ec4e9a25fc0c89d3f7ee3a7fb082ab20e06d1f965945d0e8dbdb0a
     .claude/skills/docker-best-practices/LICENSE: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
     .claude/skills/docker-best-practices/SKILL.md: sha256:47dd96ed69a2db8d53fe4ae10dc6dab8aa293b3965c08d0adff35c7fd12e6c4d
@@ -1190,7 +1190,7 @@ dependencies:
     .opencode/agents/pr-reviewer.md: sha256:50544fb53a3a835b686aed97cf4dc2591b7434567a1e86f7082cf2206004b89a
     .opencode/agents/pr-second-reviewer.md: sha256:2722f4f6cd522e0ddcd559235f5e04bb151e1f37688d13837facd42ebccdd7d3
     .opencode/agents/repo-reader.md: sha256:f2635133eb08bb2c45c5342784747fc614c06278ff22523965d936377800dea9
-  content_hash: sha256:5df2c320505e14285f42231455411c3a47cef54ff98218d6324035be43a0498a
+  content_hash: sha256:314495702af098efd1ee12d88d1cb493842f14537d8d0eb1961cc8653b0941b1
   package_targets:
   - claude
   - codex
@@ -1317,8 +1317,8 @@ dependencies:
 - repo_url: venturars/delivery-workflow
   name: delivery-workflow-cycle-guard-claude
   host: github.com
-  resolved_commit: b656459070476004c7a067fbc8f284cc696ab9a9
-  resolved_ref: b656459070476004c7a067fbc8f284cc696ab9a9
+  resolved_commit: 00c674ca8b967af834e914de75faac68adfda50f
+  resolved_ref: 00c674ca8b967af834e914de75faac68adfda50f
   version: 0.0.0
   virtual_path: cycle-guard-claude
   is_virtual: true
@@ -1341,8 +1341,8 @@ dependencies:
 - repo_url: venturars/delivery-workflow
   name: delivery-workflow-cycle-guard-codex
   host: github.com
-  resolved_commit: b656459070476004c7a067fbc8f284cc696ab9a9
-  resolved_ref: b656459070476004c7a067fbc8f284cc696ab9a9
+  resolved_commit: 00c674ca8b967af834e914de75faac68adfda50f
+  resolved_ref: 00c674ca8b967af834e914de75faac68adfda50f
   version: 0.0.0
   virtual_path: cycle-guard-codex
   is_virtual: true
@@ -1365,8 +1365,8 @@ dependencies:
 - repo_url: venturars/delivery-workflow
   name: delivery-workflow-cycle-guard-cursor
   host: github.com
-  resolved_commit: b656459070476004c7a067fbc8f284cc696ab9a9
-  resolved_ref: b656459070476004c7a067fbc8f284cc696ab9a9
+  resolved_commit: 00c674ca8b967af834e914de75faac68adfda50f
+  resolved_ref: 00c674ca8b967af834e914de75faac68adfda50f
   version: 0.0.0
   virtual_path: cycle-guard-cursor
   is_virtual: true
@@ -1383,8 +1383,8 @@ dependencies:
 - repo_url: venturars/delivery-workflow
   name: delivery-workflow-opencode-commands
   host: github.com
-  resolved_commit: b656459070476004c7a067fbc8f284cc696ab9a9
-  resolved_ref: b656459070476004c7a067fbc8f284cc696ab9a9
+  resolved_commit: 00c674ca8b967af834e914de75faac68adfda50f
+  resolved_ref: 00c674ca8b967af834e914de75faac68adfda50f
   version: 0.0.0
   virtual_path: opencode-commands
   is_virtual: true
@@ -2270,7 +2270,7 @@ deployments:
   owners:
   - venturars/delivery-workflow
   active_owner: venturars/delivery-workflow
-  content_hash: sha256:aece200eea599f74d0b75e87dd3316929b115e800e8e3fb7f83b99c83d5112e6
+  content_hash: sha256:4dc78faf5a807d25e561ea9f5dff5716886df7ec1b31c701ffbf8a44b7c90adb
 - kind: project-relative
   target: claude
   value: .claude/skills/delivery-workflow/references/flows.md
@@ -4970,7 +4970,7 @@ deployments:
   owners:
   - venturars/delivery-workflow
   active_owner: venturars/delivery-workflow
-  content_hash: sha256:aece200eea599f74d0b75e87dd3316929b115e800e8e3fb7f83b99c83d5112e6
+  content_hash: sha256:4dc78faf5a807d25e561ea9f5dff5716886df7ec1b31c701ffbf8a44b7c90adb
 - kind: project-relative
   target: codex
   value: .agents/skills/delivery-workflow/references/flows.md
