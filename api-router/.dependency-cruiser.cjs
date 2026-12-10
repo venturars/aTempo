@@ -58,6 +58,23 @@ module.exports = {
       },
       to: { path: '^src/mock-api/' },
     },
+    {
+      name: 'auth0-solo-desde-su-modulo',
+      comment:
+        'La infraestructura de Auth0 se usa a través de IdentityProvider; solo auth.module.ts la importa.',
+      severity: 'error',
+      from: {
+        path: '^src/',
+        pathNot: ['^src/auth/auth\\.module\\.ts$', '^src/auth/auth0-'],
+      },
+      to: { path: '^src/auth/auth0-' },
+    },
+    {
+      name: 'auth0-sin-controllers-services-ni-dtos',
+      severity: 'error',
+      from: { path: '^src/auth/auth0-' },
+      to: { path: '\\.(controller|service|dto)\\.ts$' },
+    },
   ],
   options: {
     // Incluye los import que solo traen tipos.
