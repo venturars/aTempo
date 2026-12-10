@@ -319,7 +319,7 @@ El relato de arriba fija el flujo y las rutas. Estas tablas solo nombran el rol 
 
 El service Nest de `organization/`, `person/` y `course/` es adaptador de presentación: un método llama a un caso de uso. Los services de `auth/` son de aplicación: orquestan Auth0 y `afterAuth`. `auth.service.ts` y `web-session.service.ts` importan DTOs de presentación; la excepción está anotada en «Excepciones y decisiones».
 
-El router decide hoy cuatro reglas que pueden pasar a `sdk/`, todas en `WebSessionService`: el perfil `admin` por rol `organization_admin`, el perfil `admin` de quien se da de alta desde la web (`register`), la lista de correos de la demo y la normalización del correo antes de llamar a Auth0, que el router aplica solo en el login y el alta web; con Electron, el router pasa a Auth0 el correo sin normalizar. Auth0, la verificación del JWT, las cookies, el origen web y la sesión web se quedan en el router.
+El router decide hoy cuatro reglas que pueden pasar a `sdk/`, todas en `WebSessionService`: el perfil `admin` por rol `organization_admin`, el perfil `admin` de quien se da de alta desde la web (`register`), la lista de correos de la demo, cada uno con su perfil fijo, y la normalización del correo antes de llamar a Auth0, que el router aplica solo en el login y el alta web; con Electron, el router pasa a Auth0 el correo sin normalizar. Fuera de la demo, una cuenta sin rol `organization_admin` no abre sesión web. Auth0, la verificación del JWT, las cookies, el origen web y la sesión web se quedan en el router.
 
 ### `api-postgresql/`
 

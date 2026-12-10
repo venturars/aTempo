@@ -357,7 +357,7 @@ sdk/
       organization-repository.ts
       person-fields.ts           # normalizePersonFields: campos de una persona
       roles.ts                   # combinaciones de roles válidas y comprobación de cada rol
-      uniqueness.ts              # unicidad del TaxId de la organización y del correo y el documento de la persona
+      uniqueness.ts              # unicidad del TaxId de la organización y de las claves de la persona (correo y documento)
       attendance-errors.ts       # códigos de sesión y asistencia y fábrica attendanceError
       attendance-record.ts       # registro de asistencia y registro pendiente
       class-session.ts           # abrir y cerrar la sesión
