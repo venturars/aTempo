@@ -1,5 +1,7 @@
 import { createPublicKey, verify } from 'node:crypto'
-import { Injectable, UnauthorizedException } from '@nestjs/common'
+import { Inject, Injectable, UnauthorizedException } from '@nestjs/common'
+import type { Sdk } from 'atempo-sdk'
+import { ATEMPO_SDK } from '../shared/atempo-sdk.token'
 import type { Auth0Config } from './auth0-config'
 import {
   Auth0RsaKey,
@@ -20,7 +22,10 @@ type DecodedToken = {
 // Comprueba que un access token es de Auth0 y sigue vigente.
 @Injectable()
 export class Auth0TokenVerifier {
-  constructor(private readonly signingKeys: Auth0SigningKeys) {}
+  constructor(
+    private readonly signingKeys: Auth0SigningKeys,
+    @Inject(ATEMPO_SDK) private readonly sdk: Sdk,
+  ) {}
 
   async verify(
     accessToken: string,
@@ -38,7 +43,7 @@ export class Auth0TokenVerifier {
       throw this.invalidToken()
     }
 
-    return { email: token.payload.email.trim().toLowerCase() }
+    return { email: this.sdk.normalizeEmail(token.payload.email) }
   }
 
   private decode(accessToken: string): DecodedToken {

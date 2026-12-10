@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common'
+import { AtempoSdkModule } from '../shared/atempo-sdk.module'
 import { AuthController } from './auth.controller'
 import { AuthService } from './auth.service'
 import { Auth0IdentityProvider } from './auth0-identity-provider'
@@ -8,6 +9,7 @@ import { IdentityProvider } from './identity-provider'
 import { WebSessionService } from './web-session.service'
 
 @Module({
+  imports: [AtempoSdkModule],
   controllers: [AuthController],
   providers: [
     AuthService,

@@ -338,7 +338,10 @@ sdk/
       result.ts          # Result ok | err
       app-error.ts       # VALIDATION, CONFIGURATION, PERSISTENCE, CONFLICT, NOT_FOUND
     domain/
-      email.ts             # Email
+      email.ts             # Email, normalizeEmail
+      email.spec.ts
+      web-profile.ts       # WebProfile: perfil de la demo, admin por rol, alta web
+      web-profile.spec.ts
       identifier.ts        # TaxId, IdentificationDocument
       text.ts              # NonEmptyText, Phone
       invitation-status.ts

@@ -21,8 +21,14 @@ import {
   type AssignedCourseCount,
 } from '../domain/assigned-course-count'
 import type { CourseRepository } from '../domain/course-repository'
+import { normalizeEmail } from '../domain/email'
 import type { EnrollmentRepository } from '../domain/enrollment-repository'
 import { OrganizationRepository } from '../domain/organization-repository'
+import {
+  findDemoWebProfile,
+  findWebProfile,
+  getNewAccountWebProfile,
+} from '../domain/web-profile'
 import { InMemoryCourseRepository } from '../infrastructure/in-memory-course-repository'
 import { InMemoryPersonRepository } from '../infrastructure/in-memory-person-repository'
 import {
@@ -64,6 +70,10 @@ export function createSdk(input: CreateSdkInput = {}) {
   return {
     afterAuth,
     persons,
+    normalizeEmail,
+    findDemoWebProfile,
+    findWebProfile,
+    getNewAccountWebProfile,
     createOrganization: createCreateOrganization(directory),
     getOrganization: createGetOrganization({ organizations }),
     patchOrganization: createPatchOrganization({ organizations }),

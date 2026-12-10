@@ -1,8 +1,9 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common'
+import { Inject, Injectable, UnauthorizedException } from '@nestjs/common'
+import type { Sdk } from 'atempo-sdk'
+import { ATEMPO_SDK } from '../shared/atempo-sdk.token'
 import { AuthService } from './auth.service'
 import { WebSessionDto } from './web-session.dto'
 
-type WebProfile = WebSessionDto['profile']
 type WebIdentity = Pick<WebSessionDto, 'email' | 'profile'>
 // Los valores de las tres cookies web; identity es el de atempo_identity.
 type WebCookies = {
@@ -12,24 +13,15 @@ type WebCookies = {
 }
 type OpenedWebSession = { cookies: WebCookies; user: WebSessionDto }
 
-const allowedProfiles: Record<string, WebProfile> = {
-  'profesor@atempo.test': 'admin',
-  'ada.lopez@clase.test': 'student',
-}
-
-// Fuera de la demo, entra en la administración web quien administra una organización.
-function profileFromPerson(
-  person: WebSessionDto['person'],
-): WebProfile | undefined {
-  return person?.roles.includes('organization_admin') ? 'admin' : undefined
-}
-
 @Injectable()
 export class WebSessionService {
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    @Inject(ATEMPO_SDK) private readonly sdk: Sdk,
+  ) {}
 
   async login(emailInput: string, password: string): Promise<OpenedWebSession> {
-    const email = emailInput.trim().toLowerCase()
+    const email = this.sdk.normalizeEmail(emailInput)
     const tokens = await this.authService.login(email, password)
 
     try {
@@ -71,8 +63,11 @@ export class WebSessionService {
     email: string,
     person: WebSessionDto['person'],
   ): WebIdentity {
-    const normalized = email.trim().toLowerCase()
-    const profile = allowedProfiles[normalized] ?? profileFromPerson(person)
+    const normalized = this.sdk.normalizeEmail(email)
+    const profile = this.sdk.findWebProfile({
+      email: normalized,
+      person,
+    })
     if (profile === undefined) {
       throw this.invalidCredentials()
     }
@@ -85,7 +80,7 @@ export class WebSessionService {
   ): Promise<WebIdentity> {
     const authorization = `Bearer ${accessToken}`
     const { email } = await this.authService.verifyAccessToken(authorization)
-    if (allowedProfiles[email.trim().toLowerCase()] !== undefined) {
+    if (this.sdk.findDemoWebProfile(email) !== undefined) {
       return this.sessionFromVerifiedEmail(email, null)
     }
     const verified = await this.authService.getAuthenticatedUser(authorization)
@@ -98,9 +93,13 @@ export class WebSessionService {
     emailInput: string,
     password: string,
   ): Promise<OpenedWebSession> {
-    const email = emailInput.trim().toLowerCase()
+    const email = this.sdk.normalizeEmail(emailInput)
     const registered = await this.authService.register(email, password)
-    const user: WebSessionDto = { email, profile: 'admin', person: null }
+    const user: WebSessionDto = {
+      email,
+      profile: this.sdk.getNewAccountWebProfile(),
+      person: null,
+    }
     const cookies = {
       accessToken: registered.token,
       refreshToken: registered.refreshToken,
