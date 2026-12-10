@@ -1,5 +1,9 @@
+import { Logger } from '@nestjs/common'
 import { AppError, Result } from 'atempo-sdk'
 import { conflict, ContractException, notFound } from './contract-exception'
+import { describeUnavailable } from './describe-failure'
+
+const logger = new Logger('mapAppError')
 
 export function mapAppError(error: AppError): ContractException {
   if (error.code === 'VALIDATION') {
@@ -16,6 +20,7 @@ export function mapAppError(error: AppError): ContractException {
   if (error.code === 'NOT_FOUND') {
     return notFound('NOT_FOUND', error.message)
   }
+  logger.error(describeUnavailable(error))
   return new ContractException(
     503,
     'Service Unavailable',
