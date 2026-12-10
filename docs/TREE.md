@@ -336,7 +336,7 @@ sdk/
     index.ts
     shared/
       result.ts          # Result ok | err
-      app-error.ts       # VALIDATION, CONFIGURATION, PERSISTENCE, CONFLICT, NOT_FOUND
+      app-error.ts       # VALIDATION, CONFIGURATION, PERSISTENCE, CONFLICT, NOT_FOUND; reason opcional
     domain/
       email.ts             # Email
       identifier.ts        # TaxId, IdentificationDocument
@@ -352,6 +352,22 @@ sdk/
       course-repository.ts
       enrollment-repository.ts
       contract-address.ts
+      assigned-course-count.ts   # puerto AssignedCourseCount: cursos asignados a una persona
+      instant.ts                 # parseInstant: fecha ISO 8601
+      organization-repository.ts
+      person-fields.ts           # normalizePersonFields: campos de una persona
+      roles.ts                   # combinaciones de roles válidas y comprobación de cada rol
+      uniqueness.ts              # unicidad del TaxId de la organización y del correo y el documento de la persona
+      attendance-errors.ts       # códigos de sesión y asistencia y fábrica attendanceError
+      attendance-record.ts       # registro de asistencia y registro pendiente
+      class-session.ts           # abrir y cerrar la sesión
+      class-session.spec.ts
+      check-in-code.ts           # código del QR: periodos de 30 s y FNV-1a
+      check-in-code.spec.ts
+      arrival.ts                 # llegada de un alumno: presente o tarde
+      arrival.spec.ts
+      attendance-correction.ts   # corrección desde el panel
+      attendance-correction.spec.ts
     application/
       after-auth.ts
       create-organization.ts
@@ -634,12 +650,14 @@ api-router/
       sessions.controller.ts # /sessions del contrato API v1
       courses.controller.ts  # /courses/:courseId/students
       check-ins.controller.ts # POST /check-ins, valida el token contra Auth0
-      mock-api.service.ts    # estado en memoria y reglas del contrato
+      mock-api.service.ts    # estado en memoria; las reglas las pide a la SDK
+      map-attendance-error.ts # errores de sesión y asistencia de la SDK a la respuesta del contrato
       dto.ts
-      sample-data.ts         # clase y alumnos de ejemplo
+      sample-data.ts         # clase y alumnos de ejemplo; reexporta el código del QR de la SDK
   test/
     health.e2e-spec.ts
     mock-api.e2e-spec.ts
+    mock-api-errors.e2e-spec.ts # errores del mock y límites de la llegada y la corrección
     swagger.e2e-spec.ts
     auth.e2e-spec.ts
     auth-web.e2e-spec.ts

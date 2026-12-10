@@ -1,10 +1,7 @@
-import { Injectable } from '@nestjs/common'
-import {
-  ContractException,
-  conflict,
-  notFound,
-  validationFailed,
-} from '../contract/contract-exception'
+import { Inject, Injectable } from '@nestjs/common'
+import type { Result, Sdk } from 'atempo-sdk'
+import { internalError, notFound } from '../contract/contract-exception'
+import { ATEMPO_SDK } from '../shared/atempo-sdk.token'
 import type {
   AttendanceCorrectionDto,
   AttendanceRecordDto,
@@ -12,10 +9,8 @@ import type {
   CourseStudentDto,
   SessionDto,
 } from './dto'
+import { mapAttendanceError } from './map-attendance-error'
 import {
-  codeForPeriod,
-  codePeriodMilliseconds,
-  codePeriodOf,
   dayOf,
   sampleDay,
   sampleSession,
@@ -23,16 +18,13 @@ import {
   sampleTeacherId,
 } from './sample-data'
 
-function pendingRecord(student: CourseStudentDto): AttendanceRecordDto {
-  return {
-    studentId: student.studentId,
-    name: student.name,
-    status: 'pending',
-    checkedInAt: null,
-    updatedBy: null,
-    updatedAt: null,
-    reason: null,
+// Las reglas de sesión y asistencia las decide la SDK. Este servicio guarda el estado en memoria,
+// le pasa los datos y la hora, y guarda lo que devuelve.
+function unwrapAttendance<T>(result: Result<T>): T {
+  if (result.ok) {
+    return result.value
   }
+  throw mapAttendanceError(result.error)
 }
 
 @Injectable()
@@ -44,6 +36,8 @@ export class MockApiService {
     Record<string, AttendanceRecordDto>
   > = {}
   private readonly openedAt: Record<string, number> = {}
+
+  constructor(@Inject(ATEMPO_SDK) private readonly sdk: Sdk) {}
 
   private today(): string {
     const day = sampleDay()
@@ -74,6 +68,24 @@ export class MockApiService {
     return this.records[sessionId] ?? {}
   }
 
+  private saveSession(session: SessionDto): void {
+    const index = this.sessions.findIndex((item) => item.id === session.id)
+    this.sessions[index] = session
+  }
+
+  private saveRecords(sessionId: string, records: AttendanceRecordDto[]): void {
+    this.records[sessionId] = Object.fromEntries(
+      records.map((record) => [record.studentId, record]),
+    )
+  }
+
+  private saveRecord(sessionId: string, record: AttendanceRecordDto): void {
+    this.records[sessionId] = {
+      ...this.recordsOf(sessionId),
+      [record.studentId]: record,
+    }
+  }
+
   listSessions(date: string): SessionDto[] {
     this.today()
     return this.sessions
@@ -89,63 +101,48 @@ export class MockApiService {
     this.findSession(sessionId)
     const records = this.recordsOf(sessionId)
     return this.students.map((student) => ({
-      ...(records[student.studentId] ?? pendingRecord(student)),
+      ...(records[student.studentId] ?? this.sdk.createPendingRecord(student)),
     }))
   }
 
   openSession(sessionId: string): SessionDto {
-    const session = this.findSession(sessionId)
-    if (session.state !== 'scheduled') {
-      throw conflict('SESSION_NOT_SCHEDULED', 'La sesión no está programada.')
-    }
-    if (dayOf(session.startsAt) !== this.today()) {
-      throw conflict(
-        'SESSION_NOT_TODAY',
-        'La sesión solo se puede abrir el día de la clase.',
-      )
-    }
-    session.state = 'open'
-    this.openedAt[session.id] = Date.now()
-    this.records[session.id] = Object.fromEntries(
-      this.students.map((student) => [
-        student.studentId,
-        pendingRecord(student),
-      ]),
+    const opened = unwrapAttendance(
+      this.sdk.openSession({
+        session: this.findSession(sessionId),
+        today: this.today(),
+        students: this.students,
+      }),
     )
-    return { ...session }
+    this.saveSession(opened.session)
+    this.saveRecords(sessionId, opened.records)
+    this.openedAt[sessionId] = Date.now()
+    return { ...opened.session }
   }
 
   closeSession(sessionId: string): SessionDto {
-    const session = this.findSession(sessionId)
-    if (session.state !== 'open') {
-      throw conflict('SESSION_NOT_OPEN', 'La sesión no está abierta.')
-    }
-    const closedAt = new Date().toISOString()
-    for (const record of Object.values(this.recordsOf(sessionId))) {
-      if (record.status === 'pending') {
-        record.status = 'absent'
-        record.updatedAt = closedAt
-      }
-    }
-    session.state = 'closed'
+    const closed = unwrapAttendance(
+      this.sdk.closeSession({
+        session: this.findSession(sessionId),
+        records: Object.values(this.recordsOf(sessionId)),
+        closedAt: new Date().toISOString(),
+      }),
+    )
+    this.saveSession(closed.session)
+    this.saveRecords(sessionId, closed.records)
     delete this.openedAt[sessionId]
-    return { ...session }
+    return { ...closed.session }
   }
 
   checkInCode(sessionId: string): CheckInCodeDto {
-    const session = this.findSession(sessionId)
-    if (session.state !== 'open') {
-      throw conflict('SESSION_NOT_OPEN', 'La sesión no está abierta.')
-    }
-    const period = codePeriodOf(Date.now())
-    return {
-      code: codeForPeriod(period),
-      expiresAt: new Date((period + 1) * codePeriodMilliseconds).toISOString(),
-    }
+    return unwrapAttendance(
+      this.sdk.getCheckInCode({
+        session: this.findSession(sessionId),
+        now: Date.now(),
+      }),
+    )
   }
 
-  // POST /check-ins: el código identifica la sesión abierta. Vale el del periodo actual y el
-  // anterior, por si el alumno escanea justo al cambiar. Uno anterior de esa apertura ya caducó.
+  // POST /check-ins: el código identifica la sesión abierta.
   checkIn(
     email: string,
     code: string,
@@ -153,97 +150,68 @@ export class MockApiService {
     this.today()
     const now = Date.now()
     const session = this.sessions.find((item) => item.state === 'open')
-    const current = codePeriodOf(now)
-    const openedPeriod =
-      session === undefined
-        ? current
-        : codePeriodOf(this.openedAt[session.id] ?? now)
-    if (
-      session === undefined ||
-      ![current, current - 1].some((period) => codeForPeriod(period) === code)
-    ) {
-      for (let period = current - 2; period >= openedPeriod - 1; period -= 1) {
-        if (session !== undefined && codeForPeriod(period) === code) {
-          throw new ContractException(
-            400,
-            'Bad Request',
-            'CHECK_IN_CODE_EXPIRED',
-            'El código ha caducado. Escanea el QR otra vez.',
-          )
-        }
-      }
-      throw new ContractException(
-        400,
-        'Bad Request',
-        'CHECK_IN_CODE_INVALID',
-        'El código no corresponde a ninguna clase abierta.',
-      )
+    // Sin hora de apertura guardada, la apertura es ahora.
+    const openedAt =
+      session === undefined ? null : (this.openedAt[session.id] ?? now)
+    unwrapAttendance(this.sdk.validateCheckInCode({ code, now, openedAt }))
+    if (session === undefined) {
+      // No ocurre: sin sesión abierta, la SDK no da ningún código por válido.
+      throw internalError()
     }
-    const student = this.students.find(
-      (item) => item.email === email.trim().toLowerCase(),
+    return this.registerArrival(session, email, now)
+  }
+
+  // La SDK busca al alumno por su correo. La primera llamada lo identifica y la segunda le pasa
+  // su registro guardado, para que la SDK decida si la llegada es nueva o repetida.
+  private registerArrival(
+    session: SessionDto,
+    email: string,
+    now: number,
+  ): { record: AttendanceRecordDto; created: boolean } {
+    const arrivalInput = { session, students: this.students, email, now }
+    const firstArrival = unwrapAttendance(
+      this.sdk.registerArrival({ ...arrivalInput, existing: undefined }),
     )
-    if (student === undefined) {
-      throw notFound(
-        'STUDENT_NOT_ENROLLED',
-        'No estás matriculado en esta clase.',
-      )
+    const existing = this.recordsOf(session.id)[firstArrival.record.studentId]
+    const arrival = unwrapAttendance(
+      this.sdk.registerArrival({ ...arrivalInput, existing }),
+    )
+    if (arrival.created) {
+      this.saveRecord(session.id, arrival.record)
     }
-    const records = (this.records[session.id] ??= {})
-    const existing = records[student.studentId]
-    if (existing !== undefined && existing.status !== 'pending') {
-      return { record: { ...existing }, created: false }
-    }
-    // Presente hasta el inicio programado más lateMinutes; después, tarde.
-    const limit = Date.parse(session.startsAt) + session.lateMinutes * 60_000
-    const checkedInAt = new Date(now).toISOString()
-    const record: AttendanceRecordDto = {
-      ...pendingRecord(student),
-      status: now <= limit ? 'present' : 'late',
-      checkedInAt,
-      // updatedBy es el propio alumno: así el panel sabe que la llegada es suya.
-      updatedBy: student.studentId,
-      updatedAt: checkedInAt,
-    }
-    records[student.studentId] = record
-    return { record: { ...record }, created: true }
+    return { record: { ...arrival.record }, created: arrival.created }
   }
 
   correctAttendance(
     sessionId: string,
     studentId: string,
-    correction: AttendanceCorrectionDto,
+    correctionDto: AttendanceCorrectionDto,
   ): AttendanceRecordDto {
-    if (
-      correction.status === 'absent' &&
-      correction.checkedInAt !== undefined
-    ) {
-      throw validationFailed([
-        {
-          field: 'checkedInAt',
-          message: 'Un alumno ausente no tiene hora de entrada.',
-        },
-      ])
+    const correction = {
+      status: correctionDto.status,
+      // Tal como llega: la SDK distingue la hora que falta de la hora null.
+      checkedInAt: correctionDto.checkedInAt,
+      reason: correctionDto.reason ?? undefined,
     }
+    // La corrección se valida antes de buscar la sesión y el alumno: un ausente con hora
+    // responde 400 aunque la sesión no exista.
+    unwrapAttendance(this.sdk.validateAttendanceCorrection(correction))
     const session = this.findSession(sessionId)
     const student = this.findStudent(studentId)
-    if (session.state !== 'open' && session.state !== 'closed') {
-      throw conflict(
-        'SESSION_NOT_EDITABLE',
-        'La sesión no está abierta ni cerrada.',
-      )
-    }
-    const records = (this.records[sessionId] ??= {})
-    const record = (records[studentId] ??= pendingRecord(student))
-    record.status = correction.status
-    if (correction.status === 'absent') {
-      record.checkedInAt = null
-    } else if (correction.checkedInAt !== undefined) {
-      record.checkedInAt = correction.checkedInAt
-    }
-    record.updatedBy = sampleTeacherId
-    record.updatedAt = new Date().toISOString()
-    record.reason = correction.reason?.trim() || null
-    return { ...record }
+    const record =
+      this.recordsOf(sessionId)[studentId] ??
+      this.sdk.createPendingRecord(student)
+    const corrected = unwrapAttendance(
+      this.sdk.correctAttendance({
+        session,
+        record,
+        correction,
+        correctedBy: sampleTeacherId,
+        correctedAt: new Date().toISOString(),
+      }),
+    )
+    this.saveRecord(sessionId, corrected)
+    return { ...corrected }
   }
 
   listCourseStudents(courseId: string): CourseStudentDto[] {
