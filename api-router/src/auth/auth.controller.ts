@@ -1,7 +1,6 @@
 import {
   Body,
   Controller,
-  ForbiddenException,
   Get,
   Headers,
   HttpCode,
@@ -23,6 +22,7 @@ import {
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger'
+import * as apiDocs from './auth-api-docs'
 import { AuthService } from './auth.service'
 import { LoginRequestDto } from './login-request.dto'
 import { LoginResponseDto } from './login-response.dto'
@@ -38,11 +38,11 @@ import { WebSessionService } from './web-session.service'
 import {
   accessCookieName,
   clearAuthCookies,
-  configuredWebOrigin,
   refreshCookieName,
   readCookie,
   setAuthCookies,
 } from '../shared/cookies'
+import { isWebOrigin, rejectForeignOrigin } from './web-origin'
 
 @ApiTags('auth')
 @Controller('auth')
@@ -54,18 +54,12 @@ export class AuthController {
 
   @Post('register')
   @HttpCode(HttpStatus.CREATED)
-  @ApiOperation({
-    summary:
-      'Crea un usuario Auth0 y devuelve tokens, o abre la sesión con cookies HttpOnly en la web',
-  })
+  @ApiOperation(apiDocs.registerOperation)
   @ApiBody({ type: RegisterRequestDto })
   @ApiCreatedResponse({ type: RegisterResponseDto })
   @ApiConflictResponse({ description: 'El email ya existe' })
   @ApiResponse({ status: 400, description: 'Email o contraseña no válidos' })
-  @ApiResponse({
-    status: 503,
-    description: 'Auth0 no está configurado o no responde',
-  })
+  @ApiResponse(apiDocs.auth0UnavailableResponse)
   async register(
     @Body() body: RegisterRequestDto,
     @Headers('origin') origin: string | undefined,
@@ -73,8 +67,8 @@ export class AuthController {
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ): Promise<RegisterResponseDto | WebSessionDto> {
-    this.rejectForeignOrigin(origin)
-    if (this.isWebOrigin(origin)) {
+    rejectForeignOrigin(origin)
+    if (isWebOrigin(origin)) {
       response.setHeader('Cache-Control', 'no-store')
       const previousRefresh = readCookie(cookieHeader, refreshCookieName)
       await this.webSessionService.revoke(previousRefresh)
@@ -82,14 +76,7 @@ export class AuthController {
         body.email,
         body.password,
       )
-      setAuthCookies(response, request, {
-        accessToken: result.tokens.accessToken,
-        refreshToken: result.tokens.refreshToken,
-        identity: this.webSessionService.serializeIdentity(
-          result.user.email,
-          result.user.profile,
-        ),
-      })
+      setAuthCookies(response, request, result.cookies)
       return result.user
     }
     return this.authService.register(body.email, body.password)
@@ -97,9 +84,7 @@ export class AuthController {
 
   @Post('logout')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({
-    summary: 'Revoca el refresh token (cuerpo Electron o cookie web)',
-  })
+  @ApiOperation(apiDocs.logoutOperation)
   @ApiBody({ type: LogoutRequestDto, required: false })
   @ApiOkResponse({ type: LogoutResponseDto })
   @ApiUnauthorizedResponse({ description: 'Refresh Token ausente o no válido' })
@@ -110,35 +95,24 @@ export class AuthController {
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ): Promise<LogoutResponseDto> {
-    this.rejectForeignOrigin(origin)
-    if (this.isWebOrigin(origin)) {
+    rejectForeignOrigin(origin)
+    if (isWebOrigin(origin)) {
       response.setHeader('Cache-Control', 'no-store')
       const refreshToken = readCookie(cookieHeader, refreshCookieName)
       await this.webSessionService.revoke(refreshToken)
       clearAuthCookies(response, request)
       return { success: true }
     }
-    if (
-      typeof body?.refreshToken === 'string' &&
-      body.refreshToken.length > 0
-    ) {
-      return this.authService.logout(body.refreshToken)
-    }
-    throw new UnauthorizedException({ code: 'INVALID_CREDENTIALS' })
+    return this.authService.logout(this.readBodyRefreshToken(body))
   }
 
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({
-    summary: 'Renueva el Access Token con el Refresh Token o la cookie web',
-  })
+  @ApiOperation(apiDocs.refreshOperation)
   @ApiBody({ type: RefreshRequestDto, required: false })
   @ApiOkResponse({ type: RefreshResponseDto })
   @ApiUnauthorizedResponse({ description: 'Refresh Token inválido o expirado' })
-  @ApiResponse({
-    status: 503,
-    description: 'Auth0 no está configurado o no responde',
-  })
+  @ApiResponse(apiDocs.auth0UnavailableResponse)
   async refresh(
     @Body() body: RefreshRequestDto,
     @Headers('origin') origin: string | undefined,
@@ -146,8 +120,8 @@ export class AuthController {
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ): Promise<RefreshResponseDto | Record<string, never>> {
-    this.rejectForeignOrigin(origin)
-    if (this.isWebOrigin(origin)) {
+    rejectForeignOrigin(origin)
+    if (isWebOrigin(origin)) {
       response.setHeader('Cache-Control', 'no-store')
       const refreshToken = readCookie(cookieHeader, refreshCookieName)
       if (refreshToken === undefined) {
@@ -155,18 +129,8 @@ export class AuthController {
         throw new UnauthorizedException({ code: 'INVALID_CREDENTIALS' })
       }
       try {
-        const tokens = await this.authService.refreshToken(refreshToken)
-        const session = await this.webSessionService.sessionFromAccessToken(
-          tokens.token,
-        )
-        setAuthCookies(response, request, {
-          accessToken: tokens.token,
-          refreshToken: tokens.refreshToken,
-          identity: this.webSessionService.serializeIdentity(
-            session.email,
-            session.profile,
-          ),
-        })
+        const cookies = await this.webSessionService.refresh(refreshToken)
+        setAuthCookies(response, request, cookies)
         return {}
       } catch (error) {
         if (error instanceof UnauthorizedException) {
@@ -175,28 +139,16 @@ export class AuthController {
         throw error
       }
     }
-    if (
-      typeof body?.refreshToken === 'string' &&
-      body.refreshToken.length > 0
-    ) {
-      return this.authService.refreshToken(body.refreshToken)
-    }
-    throw new UnauthorizedException({ code: 'INVALID_CREDENTIALS' })
+    return this.authService.refreshToken(this.readBodyRefreshToken(body))
   }
 
   @Post('login')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({
-    summary:
-      'Intercambia credenciales por tokens Auth0 o por cookies HttpOnly en la web',
-  })
+  @ApiOperation(apiDocs.loginOperation)
   @ApiBody({ type: LoginRequestDto })
   @ApiOkResponse({ type: LoginResponseDto })
   @ApiUnauthorizedResponse({ description: 'Credenciales no válidas' })
-  @ApiResponse({
-    status: 503,
-    description: 'Auth0 no está configurado o no responde',
-  })
+  @ApiResponse(apiDocs.auth0UnavailableResponse)
   async login(
     @Body() body: LoginRequestDto,
     @Headers('origin') origin: string | undefined,
@@ -204,8 +156,8 @@ export class AuthController {
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ): Promise<LoginResponseDto | WebSessionDto> {
-    this.rejectForeignOrigin(origin)
-    if (this.isWebOrigin(origin)) {
+    rejectForeignOrigin(origin)
+    if (isWebOrigin(origin)) {
       response.setHeader('Cache-Control', 'no-store')
       const previousRefresh = readCookie(cookieHeader, refreshCookieName)
       await this.webSessionService.revoke(previousRefresh)
@@ -213,28 +165,15 @@ export class AuthController {
         body.email,
         body.password,
       )
-      setAuthCookies(response, request, {
-        accessToken: result.tokens.accessToken,
-        refreshToken: result.tokens.refreshToken,
-        identity: this.webSessionService.serializeIdentity(
-          result.user.email,
-          result.user.profile,
-        ),
-      })
+      setAuthCookies(response, request, result.cookies)
       return result.user
     }
     return this.authService.login(body.email, body.password)
   }
 
   @Get('me')
-  @ApiOperation({
-    summary: 'Comprueba el Access Token Bearer o la cookie web',
-  })
-  @ApiHeader({
-    name: 'Authorization',
-    description: 'Bearer <accessToken>',
-    required: false,
-  })
+  @ApiOperation(apiDocs.meOperation)
+  @ApiHeader(apiDocs.authorizationHeader)
   @ApiOkResponse({ type: MeResponseDto })
   @ApiUnauthorizedResponse({ description: 'Access Token ausente o no válido' })
   async me(
@@ -243,32 +182,18 @@ export class AuthController {
     @Res({ passthrough: true }) response: Response,
   ): Promise<MeResponseDto | WebSessionDto> {
     const accessToken = readCookie(cookieHeader, accessCookieName)
-    if (authorization !== undefined && authorization.length > 0) {
-      return this.authService.getAuthenticatedUser(authorization)
-    }
-    if (accessToken === undefined) {
+    // La cabecera manda sobre la cookie; sin ninguna, el servicio responde 401.
+    if (authorization || accessToken === undefined) {
       return this.authService.getAuthenticatedUser(authorization)
     }
     response.setHeader('Cache-Control', 'no-store')
-    const user = await this.authService.getAuthenticatedUser(
-      `Bearer ${accessToken}`,
-    )
-    return {
-      ...this.webSessionService.sessionFromVerifiedEmail(
-        user.email,
-        user.person,
-      ),
-      person: user.person,
-    }
+    return this.webSessionService.getWebSession(accessToken)
   }
 
-  private isWebOrigin(origin: string | undefined): boolean {
-    return origin === configuredWebOrigin()
-  }
-
-  private rejectForeignOrigin(origin: string | undefined): void {
-    if (origin !== undefined && origin !== configuredWebOrigin()) {
-      throw new ForbiddenException({ code: 'WEB_ORIGIN_NOT_ALLOWED' })
+  private readBodyRefreshToken(body?: { refreshToken?: string }): string {
+    if (typeof body?.refreshToken === 'string' && body.refreshToken) {
+      return body.refreshToken
     }
+    throw new UnauthorizedException({ code: 'INVALID_CREDENTIALS' })
   }
 }

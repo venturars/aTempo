@@ -585,13 +585,22 @@ api-router/
       cookies.ts             # lectura, atributos y borrado de cookies Auth0
       atempo-sdk.token.ts
       atempo-sdk.module.ts   # createSdk() global; ATEMPO_SDK
-      bearer.guard.ts        # Bearer no vacío (admin y mock-api)
+      bearer.guard.ts        # Bearer no vacío o cookie atempo_access del origen web (admin y mock-api)
     auth/
-      auth.module.ts
-      auth.controller.ts
-      auth.service.ts        # Auth0; afterAuth tras login, register y me; 503 solo CONFIGURATION/PERSISTENCE, y los registra; VALIDATION → 400
-      web-session.dto.ts     # perfil web público
-      web-session.service.ts # allowlist web y perfil; tokens en cookies HttpOnly
+      auth.module.ts               # conecta IdentityProvider con Auth0IdentityProvider
+      auth.controller.ts           # elige web o Electron, escribe cookies y responde
+      auth-api-docs.ts             # textos de OpenAPI de /auth
+      web-origin.ts                # isWebOrigin y rejectForeignOrigin
+      auth.service.ts              # casos de uso de Auth0; afterAuth tras login, register y me
+      after-auth-result.ts         # resultado de afterAuth: persona o null; 503 solo CONFIGURATION/PERSISTENCE, y lo registra; VALIDATION → 400
+      identity-provider.ts         # puerto IdentityProvider
+      auth0-identity-provider.ts   # alta, tokens, renovación y revocación en Auth0
+      auth0-config.ts              # variables AUTH0_* y tiempo máximo de 10 s
+      auth0-token-verifier.ts      # firma, emisor, audiencia, exp, nbf y correo del access token
+      auth0-signing-keys.ts        # claves del JWKS, guardadas 5 minutos
+      auth0-shapes.ts              # comprobación de la forma de JWT y JWKS
+      web-session.dto.ts           # perfil web público
+      web-session.service.ts       # allowlist web y perfil; login, alta, refresh y me de la web
       login-request.dto.ts
       login-response.dto.ts
       register-request.dto.ts
@@ -621,6 +630,7 @@ api-router/
       mock-api.module.ts
       sessions.controller.ts # /sessions del contrato API v1
       courses.controller.ts  # /courses/:courseId/students
+      check-ins.controller.ts # POST /check-ins, valida el token contra Auth0
       mock-api.service.ts    # estado en memoria y reglas del contrato
       dto.ts
       sample-data.ts         # clase y alumnos de ejemplo
@@ -630,6 +640,7 @@ api-router/
     swagger.e2e-spec.ts
     auth.e2e-spec.ts
     auth-web.e2e-spec.ts
+    auth-provider.e2e-spec.ts   # caché de claves del JWKS y 503 de Auth0
     organizations.e2e-spec.ts
     courses.e2e-spec.ts
     failure-log.e2e-spec.ts
