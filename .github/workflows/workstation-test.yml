@@ -94,6 +94,12 @@ jobs:
           curl --fail --silent http://127.0.0.1:3002/health | jq -e '.status == "ok"' >/dev/null
           curl --fail --silent http://127.0.0.1:3003/health | jq -e '.status == "ok"' >/dev/null
 
+      - name: Check api-postgresql is only published on loopback
+        run: |
+          set -euo pipefail
+          address=$(docker compose port api-postgresql 3001)
+          [[ "$address" == "127.0.0.1:3001" ]]
+
       - name: Check PostgreSQL and RustFS connections and write probe data
         run: |
           docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U atempo -d atempo \
