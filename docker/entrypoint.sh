@@ -16,6 +16,7 @@ if [ "$(id -u)" -eq 0 ]; then
     /work/data-access/postgres/node_modules \
     /work/errors/node/node_modules \
     /work/api-rustfs/node_modules \
+    /work/data-access/rustfs/node_modules \
     /work/api-sqlite/.venv \
     /work/blockend/node_modules \
     /work/postgres/node_modules \

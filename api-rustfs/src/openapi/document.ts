@@ -1,28 +1,41 @@
+const healthBodySchema = {
+  type: 'object',
+  properties: {
+    status: { type: 'string', enum: ['ok', 'error'] },
+  },
+  required: ['status'],
+} as const
+
 export const openApiDocument = {
   openapi: '3.0.0',
   info: {
     title: 'aTempo api-rustfs',
     description:
-      'Persistencia de objetos en RustFS para la SDK (futura carpeta sdk/).',
+      'Servicio HTTP de objetos en RustFS. Abre RustFS a través de data-access/rustfs. Hoy solo expone el health.',
     version: '1.0.0',
   },
   paths: {
     '/health': {
       get: {
         tags: ['health'],
-        summary: 'Comprueba que el servicio responde',
+        summary: 'Comprueba que RustFS responde y que el bucket existe',
         responses: {
           '200': {
-            description: 'Servicio en marcha',
+            description: 'RustFS responde y el bucket existe',
             content: {
               'application/json': {
-                schema: {
-                  type: 'object',
-                  properties: {
-                    status: { type: 'string', example: 'ok' },
-                  },
-                  required: ['status'],
-                },
+                schema: healthBodySchema,
+                example: { status: 'ok' },
+              },
+            },
+          },
+          '503': {
+            description:
+              'RustFS no responde, falta el bucket o falta configuración',
+            content: {
+              'application/json': {
+                schema: healthBodySchema,
+                example: { status: 'error' },
               },
             },
           },

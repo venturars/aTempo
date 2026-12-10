@@ -66,12 +66,12 @@ El flujo de producto previsto es Frontend → `api-postgresql` → `data-access/
 ## 6. Stack de `api-rustfs/`
 
 - **Express 5** expone REST de persistencia de objetos en RustFS.
-- **Cliente npm `minio` (API S3)** habla con RustFS.
+- **`@atempo/data-access-rustfs`** (`data-access/rustfs/`) habla con RustFS. Se enlaza con `link:../data-access/rustfs`.
 - **swagger-ui-express** documenta la API y sirve Swagger UI en `/docs` para pruebas manuales.
 - **TypeScript** escribe el servicio.
 - **pnpm** es el gestor de paquetes de `api-rustfs/`. Las versiones van fijas, sin `^`.
 
-El flujo de producto es Frontend → `api-rustfs` → `data-access/rustfs` → RustFS. `api-rustfs` aún no importa ese paquete; Express sigue con `minio`. El API-router no accede a RustFS.
+El flujo de producto es Frontend → `api-rustfs` → `data-access/rustfs` → RustFS. `api-rustfs` importa ese paquete, y su `GET /health` llama a `check()`. El API-router no accede a RustFS.
 
 ## 7. Stack de `data-access/rustfs/`
 
@@ -81,7 +81,7 @@ El flujo de producto es Frontend → `api-rustfs` → `data-access/rustfs` → R
 - **`@aws-sdk/client-s3` 3.943.0** habla con RustFS (`forcePathStyle: true`, `region: "us-east-1"`). El paquete npm `minio` no entra en este SDK.
 - **pnpm** 10.33.0. Las versiones van fijas, sin `^`.
 
-El flujo de producto es Frontend → `api-rustfs` → `data-access/rustfs` → RustFS. El paquete abre el almacén. `api-rustfs` aún no lo importa.
+El flujo de producto es Frontend → `api-rustfs` → `data-access/rustfs` → RustFS. El paquete abre el almacén. `api-rustfs` lo importa para su `GET /health`.
 
 ## 8. Stack de `api-sqlite/`
 

@@ -14,7 +14,7 @@ Necesitas Node 24, pnpm 10.33.0, Docker disponible y un `.env` local con la conf
 pnpm run atempo
 ```
 
-El comando instala automáticamente las dependencias de `web/` y `desktop/` si faltan, prepara los volúmenes Docker de las APIs y arranca en el único proyecto Compose `atempo` el router, las APIs PostgreSQL, SQLite y RustFS, PostgreSQL, RustFS y Datasette. `init-db` prepara SQLite y termina con código 0. El router escucha en el puerto 3000, la web en <http://localhost:5191> y Electron usa ese mismo router. Puedes cambiar el puerto del router con `pnpm run atempo --port 3005`; la web y Electron usarán ese puerto. En un worktree dentro de `.worktrees/`, el script usa el `.env` de la copia principal si no hay uno en el worktree. Los servicios Docker quedan arrancados al cerrar Electron. `pnpm run atempo --router-only` arranca solo el router. Usa las cuentas y contraseñas configuradas en Auth0 para este modo.
+El comando instala automáticamente las dependencias de `web/` y `desktop/` si faltan, prepara los volúmenes Docker de las APIs y arranca en el único proyecto Compose `atempo` el router, `api-postgresql`, `api-sqlite`, `api-rustfs` y Datasette, con sus dependencias: los almacenes PostgreSQL y RustFS, `create-bucket` e `init-db`. `create-bucket` crea el bucket de justificantes e `init-db` prepara SQLite; los dos terminan con código 0. El router escucha en el puerto 3000, la web en <http://localhost:5191> y Electron usa ese mismo router. Puedes cambiar el puerto del router con `pnpm run atempo --port 3005`; la web y Electron usarán ese puerto. En un worktree dentro de `.worktrees/`, el script usa el `.env` de la copia principal si no hay uno en el worktree. Los servicios Docker quedan arrancados al cerrar Electron. `pnpm run atempo --router-only` arranca solo el router. Usa las cuentas y contraseñas configuradas en Auth0 para este modo.
 
 ## Desarrollo aislado de Electron
 
@@ -119,10 +119,10 @@ Abre <http://localhost:5191/> para el alumno o <http://localhost:5191/admin> par
 | `api-router/` | API REST con NestJS entre los frontends y `atempo-sdk`. Auth0 vive en `src/auth/`, orquestado por `AuthService`; tras login, register y `me` llama a `afterAuth`. |
 | `sdk/` | Paquete `atempo-sdk`: capas shared, dominio, aplicación, infraestructura mock y composición. Expone `afterAuth({ email })`. No es un servicio HTTP. El CRUD HTTP y el GET del Resumen aún no están. |
 | `ui/` | Paquete `atempo-ui`: componentes de interfaz compartidos por `desktop/`, `web/` y Storybook. Tiene los estilos compartidos (tokens, temas y fuentes) y la paginación. |
-| `data-access/` | Acceso a datos. `postgres/` (TypeScript, `@atempo/data-access-postgres`) es la SDK de PostgreSQL, `sqlite/` (Python, `atempo-data-access-sqlite`) la de SQLite de fichaje y `rustfs/` (TypeScript, `@atempo/data-access-rustfs`) la de justificantes en RustFS. No es un servicio HTTP. `api-postgresql/` usa `postgres/`. Ningún servicio importa `rustfs/` todavía. |
-| `errors/` | `node/` es el paquete local `@atempo/errors` (clases de error y fábrica `createErrorFactory`); lo enlazan `data-access/postgres/` y `data-access/rustfs/` con `link:../../errors/node`, y `api-postgresql/` con `link:../errors/node`, y no se publica en npm. `python/` es el paquete local `atempo-errors` (clases de error y fábrica `create_error_factory`); lo enlaza `data-access/sqlite/` con uv (`[tool.uv.sources]`) y no se publica en PyPI. |
+| `data-access/` | Acceso a datos. `postgres/` (TypeScript, `@atempo/data-access-postgres`) es la SDK de PostgreSQL, `sqlite/` (Python, `atempo-data-access-sqlite`) la de SQLite de fichaje y `rustfs/` (TypeScript, `@atempo/data-access-rustfs`) la de justificantes en RustFS. No es un servicio HTTP. `api-postgresql/` usa `postgres/` y `api-rustfs/` usa `rustfs/`. |
+| `errors/` | `node/` es el paquete local `@atempo/errors` (clases de error y fábrica `createErrorFactory`); lo enlazan `data-access/postgres/` y `data-access/rustfs/` con `link:../../errors/node`, y `api-postgresql/` y `api-rustfs/` con `link:../errors/node`, y no se publica en npm. `python/` es el paquete local `atempo-errors` (clases de error y fábrica `create_error_factory`); lo enlaza `data-access/sqlite/` con uv (`[tool.uv.sources]`) y no se publica en PyPI. |
 | `api-postgresql/` | API REST con NestJS entre la SDK y PostgreSQL. El flujo es Frontend → `api-postgresql` → `data-access/postgres` → PostgreSQL. |
-| `api-rustfs/` | API REST con Express entre la SDK y RustFS (persistencia de objetos). Aún no importa `data-access/rustfs/`. |
+| `api-rustfs/` | API REST con Express entre la SDK y RustFS (persistencia de objetos). Abre RustFS a través de `data-access/rustfs/`. |
 | `api-sqlite/` | Servicio Flask con Pydantic y SQLAlchemy Core entre la SDK y SQLite. Delegará en `data-access/sqlite/` el acceso a SQLite. Aún no hay integración. |
 | `postgres/` | Core PostgreSQL y Drizzle Studio para ver sus tablas. No se abre desde el escritorio ni desde el API-router. |
 | `sqlite/` | SQLite operativo de fichaje y Datasette. Distinto del `atempo.sqlite` del escritorio. |
@@ -133,7 +133,7 @@ Abre <http://localhost:5191/> para el alumno o <http://localhost:5191/admin> par
 | `docs/` | Cómo se construye: constitución, arquitectura, estilo, árbol y modelo de cada almacén. |
 | `permanent-data.md` | Enlaces entre las cuatro bases. No es un quinto almacén. |
 
-Cada servicio tiene sus dependencias propias y no hay workspace en la raíz. Los paquetes JavaScript usan pnpm 10.33.0 y versiones fijas. `api-sqlite/`, `data-access/sqlite/` y `errors/python/` usan Python y dependencias fijadas en su `pyproject.toml`; `data-access/sqlite/` y `errors/python/` se instalan con uv 0.12.15 y su `uv.lock`. `data-access/rustfs/` se instala y se prueba en el ordenador. `postgres/`, `sqlite/`, `blockend/` y `rustfs/` se instalan y arrancan en el ordenador. Compose de la raíz orquesta los mismos procesos, cada uno con su perfil (`db`, `sqlite`, `blockend` y `rustfs`); no es requisito. Ninguno entra en el compose de instalación. El modelo de cada una está en `docs/` (nombres en MAYÚSCULAS) y el arranque nativo en su `README.md`.
+Cada servicio tiene sus dependencias propias y no hay workspace en la raíz. Los paquetes JavaScript usan pnpm 10.33.0 y versiones fijas. `api-sqlite/`, `data-access/sqlite/` y `errors/python/` usan Python y dependencias fijadas en su `pyproject.toml`; `data-access/sqlite/` y `errors/python/` se instalan con uv 0.12.15 y su `uv.lock`. `data-access/rustfs/` se instala y se prueba en el ordenador. `postgres/`, `sqlite/`, `blockend/` y `rustfs/` se instalan y arrancan en el ordenador. Compose de la raíz orquesta los mismos procesos; no es requisito. PostgreSQL operativo, SQLite operativo y blockend van en los perfiles `db`, `sqlite` y `blockend`. RustFS y `create-bucket` no tienen perfil, porque `api-rustfs` depende de ellos. Ninguno entra en el compose de instalación. El modelo de cada una está en `docs/` (nombres en MAYÚSCULAS) y el arranque nativo en su `README.md`.
 
 | Almacén | Visor | URL |
 | --- | --- | --- |
@@ -169,7 +169,7 @@ docker compose run --rm setup
 
 La primera vez, `setup` construye la imagen de Docker: tarda unos minutos. Las siguientes, unos segundos.
 
-`setup` instala delivery-workflow para OpenCode, Codex y Claude Code en la raíz del proyecto, las dependencias Node de `ui/`, `desktop/`, `docs/storybook/`, `sdk/`, `api-router/`, `api-postgresql/`, `api-rustfs/`, `blockend/` y `postgres/` en volúmenes Docker (con `api-postgresql/` también las de `data-access/postgres/` y `errors/node/`), y `api-sqlite/` en un entorno virtual Linux. `data-access/rustfs/` se instala en el ordenador. Los paquetes Node, el entorno Python y los datos de las APIs viven en volúmenes; las dependencias Linux no llegan a tu carpeta.
+`setup` instala delivery-workflow para OpenCode, Codex y Claude Code en la raíz del proyecto, las dependencias Node de `ui/`, `desktop/`, `docs/storybook/`, `sdk/`, `api-router/`, `api-postgresql/`, `api-rustfs/`, `blockend/` y `postgres/` en volúmenes Docker (con `api-postgresql/` también las de `data-access/postgres/` y `errors/node/`, y con `api-rustfs/` las de `data-access/rustfs/` y `errors/node/`), y `api-sqlite/` en un entorno virtual Linux. Si ya tenías los volúmenes de antes de que `api-rustfs/` enlazara `data-access/rustfs/`, vuelve a lanzar `docker compose run --rm setup`. Los paquetes Node, el entorno Python y los datos de las APIs viven en volúmenes; las dependencias Linux no llegan a tu carpeta.
 
 Desde entonces, git lanza `setup` después de `git pull`, de cambiar de rama o de un rebase si cambió `apm.yml`, `apm.lock.yaml`, un lockfile de pnpm, `api-sqlite/pyproject.toml`, el script de setup, el entrypoint o el `Dockerfile`. Si cambió el `Dockerfile` o el entrypoint, reconstruye la imagen antes de instalar:
 
@@ -299,10 +299,10 @@ Desde la raíz del repositorio:
 1. Arranca RustFS y el servicio que crea el bucket `justifications`:
 
    ```sh
-   docker compose --profile rustfs up -d rustfs create-bucket
+   docker compose up -d rustfs create-bucket
    ```
 
-   `create-bucket` espera a que la API responda, crea el bucket si no existe y sale. Para ver su resultado: `docker compose --profile rustfs logs create-bucket`.
+   `create-bucket` espera a que RustFS esté sano, crea el bucket si no existe y sale. `docker compose up api-rustfs` también lo lanza antes de arrancar la API. Para ver su resultado: `docker compose logs create-bucket`.
 
 2. Comprueba que la API responde:
 
@@ -314,7 +314,7 @@ Desde la raíz del repositorio:
 
 Para cambiar las credenciales, copia `RUSTFS_ACCESS_KEY` y `RUSTFS_SECRET_KEY` de [rustfs/.env.example](rustfs/.env.example) a tu `.env` de la raíz. Son para desarrollo: cámbialas antes de exponer el puerto 9000 a una red.
 
-Para parar, `docker compose --profile rustfs stop` conserva los datos. Con `down` se quitan los contenedores, y los objetos siguen en el volumen `rustfs-data`. Para borrarlos, tras `down`, lanza `docker volume rm atempo_rustfs-data`.
+Para parar, `docker compose stop rustfs` conserva los datos. Con `down` se quitan los contenedores, y los objetos siguen en el volumen `rustfs-data`. Para borrarlos, tras `down`, lanza `docker volume rm atempo_rustfs-data`.
 
 El modelo de los objetos está en [docs/RUSTFS.md](docs/RUSTFS.md). El README de la carpeta, en [rustfs/README.md](rustfs/README.md).
 
@@ -504,17 +504,17 @@ Más detalle en [api-sqlite/README.md](api-sqlite/README.md).
 
 ## API-rustfs
 
-Desde la raíz, inicia Express y RustFS:
+Desde la raíz, inicia Express, RustFS y `create-bucket`:
 
 ```sh
 docker compose up api-rustfs
 ```
 
-La API queda en <http://localhost:3003>; RustFS está disponible en los puertos S3 `9000` y consola `9001` desde el ordenador, y la API se conecta a `rustfs:9000` dentro de Compose. El volumen compartido `rustfs-data` conserva los objetos. `/health` sigue comprobando solo que responde la API HTTP; la conexión S3 se verifica por separado en el workflow `.github/workflows/workstation-test.yml`. Swagger está en `/docs/`. Las pruebas se ejecutan en Docker con `docker compose run --rm api-rustfs pnpm test`; typecheck, lint y build usan el mismo patrón. Más detalle en [api-rustfs/README.md](api-rustfs/README.md).
+La API queda en <http://localhost:3003>; RustFS está disponible en los puertos S3 `9000` y consola `9001` desde el ordenador, y la API se conecta a `rustfs:9000` dentro de Compose. Compose arranca la API cuando `create-bucket` ha creado el bucket `justifications`; si `create-bucket` falla, la API no arranca. El volumen compartido `rustfs-data` conserva los objetos. `/health` comprueba RustFS y el bucket con `check()` de `data-access/rustfs/`: responde 200 si están bien y 503 si fallan. Swagger está en `/docs/`. Las pruebas se ejecutan en Docker con `docker compose run --rm api-rustfs pnpm test`; typecheck, lint y build usan el mismo patrón. Más detalle en [api-rustfs/README.md](api-rustfs/README.md).
 
 ## Dominio RustFS
 
-`data-access/rustfs/` es el SDK TypeScript de justificantes (`@atempo/data-access-rustfs`). Se instala y se prueba en el ordenador. No entra en Compose ni en `setup`.
+`data-access/rustfs/` es el SDK TypeScript de justificantes (`@atempo/data-access-rustfs`). `api-rustfs/` lo enlaza, así que `setup` y el servicio `api-rustfs` lo instalan en el volumen `data-access-rustfs-node-modules`. Para probarlo, se instala en el ordenador:
 
 ```sh
 cd data-access/rustfs
@@ -526,7 +526,7 @@ pnpm test
 
 `pnpm test` sustituye el driver S3: RustFS no tiene que estar en marcha. Más detalle en [data-access/README.md](data-access/README.md) y [data-access/rustfs/README.md](data-access/rustfs/README.md).
 
-Las cuatro APIs pueden iniciarse juntas con `docker compose up api-router api-postgresql api-sqlite api-rustfs`; Compose inicia PostgreSQL y RustFS como dependencias. El workflow `.github/workflows/workstation-test.yml` valida setup, pruebas, HTTP y persistencia en un runner Ubuntu al abrir o actualizar una pull request hacia `staging`, sin secretos y con permisos de solo lectura. También ejecuta el paso «Check blockend» (`docker compose run --rm blockend pnpm test`), entre «Check Node APIs» y «Check SQLite API». Esos tests usan la red interna de Hardhat, así que el workflow no arranca Anvil.
+Las cuatro APIs pueden iniciarse juntas con `docker compose up api-router api-postgresql api-sqlite api-rustfs`; Compose inicia PostgreSQL, RustFS y `create-bucket` como dependencias. `docker compose up` sin nombres de servicio también arranca `rustfs` y `create-bucket`. El workflow `.github/workflows/workstation-test.yml` valida setup, pruebas, HTTP y persistencia en un runner Ubuntu al abrir o actualizar una pull request hacia `staging`, sin secretos y con permisos de solo lectura. También ejecuta el paso «Check blockend» (`docker compose run --rm blockend pnpm test`), entre «Check Node APIs» y «Check SQLite API». Esos tests usan la red interna de Hardhat, así que el workflow no arranca Anvil.
 
 ## Avisos opcionales de PR en Discord
 

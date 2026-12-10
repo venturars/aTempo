@@ -547,13 +547,15 @@ api-rustfs/
     health/
       health-router.ts
       health-response.ts
-    rustfs/
-      rustfs-config.ts
-      check-rustfs.ts
+      storage-check.ts
+    shared/
+      describe-error.ts
     openapi/
       document.ts
   test/
+    describe-error.e2e-spec.ts
     health.e2e-spec.ts
+    structure.e2e-spec.ts
     swagger.e2e-spec.ts
     jest-e2e.json
 ```
