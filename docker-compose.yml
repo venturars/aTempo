@@ -76,6 +76,8 @@ services:
       AUTH0_AUDIENCE: ${AUTH0_AUDIENCE:-}
       ATEMPO_WEB_ORIGIN: ${ATEMPO_WEB_ORIGIN:-http://localhost:5191}
       API_POSTGRESQL_URL: http://api-postgresql:3001
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_MODEL: ${GROQ_MODEL:-}
     volumes:
       - ./api-router:/work/api-router
       - ./sdk:/work/sdk

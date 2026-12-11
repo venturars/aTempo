@@ -336,7 +336,7 @@ sdk/
     index.ts
     shared/
       result.ts          # Result ok | err
-      app-error.ts       # VALIDATION, CONFIGURATION, PERSISTENCE, CONFLICT, NOT_FOUND; reason opcional
+      app-error.ts       # VALIDATION, CONFIGURATION, PERSISTENCE, CONFLICT, NOT_FOUND, AI_UNAVAILABLE; reason opcional
     domain/
       email.ts             # Email, normalizeEmail
       email.spec.ts
@@ -346,6 +346,7 @@ sdk/
       text.ts              # NonEmptyText, Phone
       invitation-status.ts
       scalars.ts           # Uuid, DateOnly
+      scalars.spec.ts      # parseDateOnly con fechas inexistentes y bisiestas
       person-record.ts     # tabla person
       person-role.ts       # tabla person_role
       person.ts            # OrganizationPerson = record + roles
@@ -371,6 +372,8 @@ sdk/
       arrival.spec.ts
       attendance-correction.ts   # corrección desde el panel
       attendance-correction.spec.ts
+      attendance-trends.ts   # TrendInput, TrendPattern, AttendanceTrends y su validación
+      trends-detector.ts     # puerto TrendsDetector
     application/
       after-auth.ts
       create-organization.ts
@@ -383,14 +386,17 @@ sdk/
       unenroll-person-from-course.ts
       list-course-people.ts
       list-course-students.ts
+      detect-attendance-trends.ts
       invite-person.ts
       directory.spec.ts
       after-auth.spec.ts
       enrollments.spec.ts
+      detect-attendance-trends.spec.ts
     infrastructure/
       postgres-health-client.ts
       in-memory-person-repository.ts
       in-memory-course-repository.ts
+      groq-trends-client.ts  # TrendsDetector con la API de Groq
     composition/
       create-sdk.ts
 ```
@@ -592,6 +598,7 @@ api-router/
   tsconfig.build.json
   eslint.config.mjs
   README.md
+  .env.example           # nombres GROQ_API_KEY y GROQ_MODEL, sin valores
   src/
     main.ts
     configure-app.ts   # CORS, ValidationPipe, filtro de errores del contrato, Swagger /docs
@@ -650,6 +657,14 @@ api-router/
       organization-course-students.controller.ts
       course.service.ts
       patch-course.dto.ts
+    config/
+      groq.config.ts         # única lectura de GROQ_API_KEY y GROQ_MODEL
+    trends/
+      trends.module.ts
+      trends.controller.ts   # POST /trends
+      trends.service.ts
+      trend-request.dto.ts
+      trend-response.dto.ts
     mock-api/
       mock-api.module.ts
       sessions.controller.ts # /sessions del contrato API v1
@@ -663,6 +678,7 @@ api-router/
     health.e2e-spec.ts
     mock-api.e2e-spec.ts
     mock-api-errors.e2e-spec.ts # errores del mock y límites de la llegada y la corrección
+    trends.e2e-spec.ts
     swagger.e2e-spec.ts
     auth.e2e-spec.ts
     auth-web.e2e-spec.ts
@@ -772,6 +788,7 @@ desktop/
           SettingsView.tsx
           StatsView.tsx
           StudentHistory.tsx
+          TrendsView.tsx     # sección Tendencias de Estadísticas
           apiValues.ts     # valores del contrato a los de la pantalla
           avatar.tsx
           classCode.ts       # código y enlace del QR de cada periodo de 30 s
@@ -784,6 +801,7 @@ desktop/
           sessionQr.tsx      # QR real y código de 6 cifras
           settingsStore.ts
           studentSite.ts     # dirección del sitio del alumno que abre el QR
+          trends.ts          # registros para POST /trends, alias «alumno N» (pseudonymizeInput, revealAliases) y validación de la respuesta
         organization/
           OrganizationDashboardScreen.tsx
           organizationExample.ts
@@ -821,6 +839,7 @@ desktop/
     navigation.spec.ts  # rutas, flags de arranque y dashboard de cada perfil
     student.spec.ts     # acceso del alumno con la cuenta de ejemplo o una invitación, escaneo, historial y estado de asistencia; escaneo e historial en ambos temas a 390/1280 px (fuentes, espaciado y desbordamiento)
     visual-system.spec.ts  # paridad de Storybook y escritorio, temas y rutas
+    trends.spec.ts      # seudonimización, parseTrends (CB-05), datos suficientes, buildTrendInput, detectTrends y la sección Tendencias con Electron oculto
     snapshots/
       login-empty.png
       login-errors.png

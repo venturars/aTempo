@@ -447,7 +447,7 @@ docker compose run --rm ui pnpm test
 docker compose up api-router
 ```
 
-El servicio queda en <http://localhost:3000>. `GET /health` debe devolver `{ "status": "ok" }`. Compose lo arranca con `API_MOCK=true`: sirve además, con datos en memoria, los ocho endpoints del contrato API v1 que usa la pestaña Hoy del panel. La documentación interactiva está en <http://localhost:3000/docs>. El servicio `api-router` del proyecto `atempo` monta `./api-router` y `./sdk`, usa `file:../sdk` y recibe `API_POSTGRESQL_URL`; el `.env` de la raíz no queda disponible dentro del servicio. Para pararlo, `Ctrl+C` o `docker compose stop api-router`.
+El servicio queda en <http://localhost:3000>. `GET /health` debe devolver `{ "status": "ok" }`. Compose lo arranca con `API_MOCK=true`: sirve además, con datos en memoria, los ocho endpoints del contrato API v1 que usa la pestaña Hoy del panel. La documentación interactiva está en <http://localhost:3000/docs>. El servicio `api-router` del proyecto `atempo` monta `./api-router` y `./sdk`, usa `file:../sdk` y recibe `API_POSTGRESQL_URL`, `GROQ_API_KEY` y `GROQ_MODEL`; el `.env` de la raíz no queda disponible dentro del servicio. `GROQ_API_KEY` es la clave de Groq que usa `POST /trends` para detectar tendencias de asistencia; sin ella el endpoint responde 502 `AI_UNAVAILABLE`. `GROQ_MODEL` es opcional: vacío, el router usa el modelo por defecto de `api-router/src/config/groq.config.ts`. Los nombres están en `api-router/.env.example`, sin valores; la clave solo vive en el servidor. Para pararlo, `Ctrl+C` o `docker compose stop api-router`.
 
 Las comprobaciones se lanzan en Docker:
 

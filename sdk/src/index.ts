@@ -37,6 +37,11 @@ export type {
   ListCourseStudentsDeps,
   ListCourseStudentsInput,
 } from './application/list-course-students'
+export { createDetectAttendanceTrends } from './application/detect-attendance-trends'
+export type {
+  DetectAttendanceTrendsDeps,
+  DetectAttendanceTrendsInput,
+} from './application/detect-attendance-trends'
 export { createDeletePerson } from './application/delete-person'
 export { createEnrollPersonInCourse } from './application/enroll-person-in-course'
 export type {
@@ -133,6 +138,23 @@ export type {
   FetchLike,
   PostgresHealthClientInput,
 } from './infrastructure/postgres-health-client'
+export type {
+  AttendanceTrends,
+  TrendInput,
+  TrendPattern,
+  TrendRecord,
+  TrendScope,
+} from './domain/attendance-trends'
+export {
+  createGroqTrendsClient,
+  GROQ_CHAT_COMPLETIONS_URL,
+  TRENDS_SYSTEM_PROMPT,
+} from './infrastructure/groq-trends-client'
+export type {
+  GroqConfig,
+  GroqFetch,
+  GroqTrendsClientInput,
+} from './infrastructure/groq-trends-client'
 export type { Arrival, RegisterArrivalInput } from './domain/arrival'
 export type {
   AttendanceCorrection,

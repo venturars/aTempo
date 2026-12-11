@@ -1,6 +1,7 @@
 import { createAfterAuth } from '../application/after-auth'
 import { createCreateCourse } from '../application/create-course'
 import { createCreateOrganization } from '../application/create-organization'
+import { createDetectAttendanceTrends } from '../application/detect-attendance-trends'
 import { createDeletePerson } from '../application/delete-person'
 import { createEnrollPersonInCourse } from '../application/enroll-person-in-course'
 import { createGetCourse } from '../application/get-course'
@@ -24,6 +25,11 @@ import type { CourseRepository } from '../domain/course-repository'
 import { normalizeEmail } from '../domain/email'
 import type { EnrollmentRepository } from '../domain/enrollment-repository'
 import { OrganizationRepository } from '../domain/organization-repository'
+import {
+  createGroqTrendsClient,
+  GroqConfig,
+  GroqFetch,
+} from '../infrastructure/groq-trends-client'
 import { registerArrival } from '../domain/arrival'
 import {
   correctAttendance,
@@ -51,6 +57,9 @@ export type CreateSdkInput = {
   healthTimeoutMs?: number
   courses?: CourseRepository & EnrollmentRepository
   assignedCourseCount?: AssignedCourseCount
+  groqFetch?: GroqFetch
+  readGroqConfig?: () => GroqConfig
+  groqTimeoutMs?: number
 }
 
 export function createSdk(input: CreateSdkInput = {}) {
@@ -73,10 +82,20 @@ export function createSdk(input: CreateSdkInput = {}) {
     checkHealth,
     persons,
   })
+  const detectAttendanceTrends = createDetectAttendanceTrends({
+    detector: createGroqTrendsClient({
+      fetch: input.groqFetch ?? globalThis.fetch.bind(globalThis),
+      readConfig:
+        input.readGroqConfig ??
+        (() => ({ apiKey: undefined, model: undefined })),
+      timeoutMs: input.groqTimeoutMs,
+    }),
+  })
   const directory = { organizations, persons, courses }
 
   return {
     afterAuth,
+    detectAttendanceTrends,
     persons,
     normalizeEmail,
     findDemoWebProfile,

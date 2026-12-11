@@ -20,6 +20,14 @@ export function mapAppError(error: AppError): ContractException {
   if (error.code === 'NOT_FOUND') {
     return notFound('NOT_FOUND', error.message)
   }
+  if (error.code === 'AI_UNAVAILABLE') {
+    return new ContractException(
+      502,
+      'Bad Gateway',
+      'AI_UNAVAILABLE',
+      error.message,
+    )
+  }
   logger.error(describeUnavailable(error))
   return new ContractException(
     503,
