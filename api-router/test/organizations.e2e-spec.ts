@@ -1,13 +1,17 @@
 import { INestApplication } from '@nestjs/common'
 import { Test, TestingModule } from '@nestjs/testing'
-import { createSdk } from 'atempo-sdk'
 import request from 'supertest'
 import { App } from 'supertest/types'
 import { AppModule } from '../src/app.module'
+import { IdentityProvider } from '../src/auth/identity-provider'
 import { ATEMPO_SDK } from '../src/shared/atempo-sdk.token'
 import { configureApp } from '../src/configure-app'
 
-const auth = { Authorization: 'Bearer test-token' }
+import {
+  adminAuthorization as auth,
+  createDirectoryTestingSdk,
+  directoryTestIdentity,
+} from './directory-test-identity'
 
 const adminBody = {
   name: 'Neoland',
@@ -26,7 +30,9 @@ describe('Organizations HTTP (e2e)', () => {
       imports: [AppModule],
     })
       .overrideProvider(ATEMPO_SDK)
-      .useValue(createSdk())
+      .useValue(createDirectoryTestingSdk())
+      .overrideProvider(IdentityProvider)
+      .useValue(directoryTestIdentity)
       .compile()
 
     app = moduleFixture.createNestApplication()
@@ -73,10 +79,16 @@ describe('Organizations HTTP (e2e)', () => {
   })
 
   it('accepts a same-origin cookie read without Origin', async () => {
+    const created = await request(app.getHttpServer())
+      .post('/organizations')
+      .set(auth)
+      .send(adminBody)
+      .expect(201)
+
     await request(app.getHttpServer())
-      .get('/organizations/00000000-0000-4000-8000-000000000000')
+      .get(`/organizations/${created.body.organization.id}`)
       .set('Cookie', 'atempo_access=web-token')
-      .expect(404)
+      .expect(200)
   })
 
   it('rejects requests without credentials', async () => {
@@ -133,6 +145,52 @@ describe('Organizations HTTP (e2e)', () => {
       .expect(200)
 
     expect(list.body).toHaveLength(2)
+  })
+
+  it('requires a verified administrator of the organization for directory access', async () => {
+    const server = request(app.getHttpServer())
+    const own = await server
+      .post('/organizations')
+      .set(auth)
+      .send(adminBody)
+      .expect(201)
+    const other = await server
+      .post('/organizations')
+      .set(auth)
+      .send({
+        ...adminBody,
+        name: 'Otra organización',
+        tax_id: 'B12345678',
+        identification_document: '11111111C',
+        email: 'otra@atempo.test',
+      })
+      .expect(201)
+
+    const ownPeople = `/organizations/${own.body.organization.id}/people`
+    const otherPeople = `/organizations/${other.body.organization.id}/people`
+    await server
+      .get(ownPeople)
+      .set('Authorization', 'Bearer expired-test-token')
+      .expect(401)
+    await server.get(otherPeople).set(auth).expect(403)
+    await server.get(`/people/${other.body.person.id}`).set(auth).expect(403)
+
+    const student = await server
+      .post(ownPeople)
+      .set(auth)
+      .send({
+        first_name: 'Ada',
+        last_name: 'López',
+        identification_document: '11223344C',
+        email: 'ada.lopez@clase.test',
+        role: 'student',
+      })
+      .expect(201)
+    await server
+      .get(ownPeople)
+      .set('Authorization', 'Bearer student-token')
+      .expect(403)
+    await server.get(`/people/${student.body.id}`).set(auth).expect(200)
   })
 
   it('rejects duplicate tax_id on second organization', async () => {

@@ -4,6 +4,7 @@ import { AppError, createSdk, err, type Sdk } from 'atempo-sdk'
 import request from 'supertest'
 import { App } from 'supertest/types'
 import { AppModule } from '../src/app.module'
+import { AuthService } from '../src/auth/auth.service'
 import { configureApp } from '../src/configure-app'
 import { ATEMPO_SDK } from '../src/shared/atempo-sdk.token'
 
@@ -67,6 +68,21 @@ describe('Failure log (e2e)', () => {
   }
 
   function getOrganization() {
+    jest.spyOn(app.get(AuthService), 'getAuthenticatedUser').mockResolvedValue({
+      email,
+      person: {
+        id: 'person-1',
+        organization_id: 'organization-1',
+        first_name: 'Admin',
+        last_name: 'Example',
+        identification_document: '12345678A',
+        email,
+        birth_date: null,
+        phone: null,
+        invitation_status: 'active',
+        roles: ['organization_admin'],
+      },
+    })
     return request(app.getHttpServer())
       .get('/organizations/organization-1')
       .set(auth)

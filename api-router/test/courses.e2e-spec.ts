@@ -1,13 +1,18 @@
 import { INestApplication } from '@nestjs/common'
 import { Test, TestingModule } from '@nestjs/testing'
-import { createSdk } from 'atempo-sdk'
 import request from 'supertest'
 import { App } from 'supertest/types'
 import { AppModule } from '../src/app.module'
+import { IdentityProvider } from '../src/auth/identity-provider'
 import { ATEMPO_SDK } from '../src/shared/atempo-sdk.token'
 import { configureApp } from '../src/configure-app'
 
-const auth = { Authorization: 'Bearer test-token' }
+import {
+  adminAuthorization as auth,
+  createDirectoryTestingSdk,
+  directoryTestIdentity,
+  otherAdminAuthorization,
+} from './directory-test-identity'
 
 const adminBody = {
   name: 'Neoland',
@@ -34,7 +39,9 @@ describe('Courses HTTP (e2e)', () => {
       imports: [AppModule],
     })
       .overrideProvider(ATEMPO_SDK)
-      .useValue(createSdk())
+      .useValue(createDirectoryTestingSdk())
+      .overrideProvider(IdentityProvider)
+      .useValue(directoryTestIdentity)
       .compile()
 
     app = moduleFixture.createNestApplication()
@@ -88,6 +95,59 @@ describe('Courses HTTP (e2e)', () => {
 
     expect(list.body).toHaveLength(1)
     expect(list.body[0].id).toBe(invited.body.id)
+  })
+
+  it('saves a course and its complete enrolment set together', async () => {
+    const server = request(app.getHttpServer())
+    const organization = await server
+      .post('/organizations')
+      .set(auth)
+      .send(adminBody)
+      .expect(201)
+    const organizationId = organization.body.organization.id
+    const courses = `/organizations/${organizationId}/courses`
+    const student = await server
+      .post(`/organizations/${organizationId}/people`)
+      .set(auth)
+      .send({
+        first_name: 'Ada',
+        last_name: 'López',
+        identification_document: '11223344C',
+        email: 'ada.lopez@clase.test',
+        role: 'student',
+      })
+      .expect(201)
+
+    const input = { ...courseBody, person_ids: [student.body.id] }
+    const created = await server.post(courses).set(auth).send(input).expect(201)
+    await server
+      .post(courses)
+      .set(auth)
+      .send(input)
+      .expect(201)
+      .expect(created.body)
+
+    const course = `${courses}/${created.body.id}`
+    await server
+      .patch(course)
+      .set(auth)
+      .send({
+        name: 'Pending change',
+        person_ids: [organization.body.person.id],
+      })
+      .expect(400)
+    await server.get(course).set(auth).expect(200).expect(created.body)
+    await server
+      .get(`${course}/people`)
+      .set(auth)
+      .expect(200)
+      .expect([student.body])
+    await server
+      .patch(course)
+      .set(auth)
+      .send({ name: 'Edited', person_ids: [] })
+      .expect(200)
+    await server.get(`${course}/people`).set(auth).expect(200).expect([])
   })
 
   it('rejects course routes without Bearer', async () => {
@@ -184,7 +244,7 @@ describe('Courses HTTP (e2e)', () => {
 
     const foreignCourse = await request(app.getHttpServer())
       .post(`/organizations/${other.body.organization.id}/courses`)
-      .set(auth)
+      .set(otherAdminAuthorization)
       .send({
         ...courseBody,
         contract_address: '0x0000000000000000000000000000000000000003',
@@ -457,7 +517,7 @@ describe('Courses HTTP (e2e)', () => {
 
     const foreignCourse = await request(app.getHttpServer())
       .post(`/organizations/${other.body.organization.id}/courses`)
-      .set(auth)
+      .set(otherAdminAuthorization)
       .send(courseBody)
       .expect(201)
 
@@ -593,7 +653,7 @@ describe('Courses HTTP (e2e)', () => {
 
     const foreignCourse = await request(app.getHttpServer())
       .post(`/organizations/${other.body.organization.id}/courses`)
-      .set(auth)
+      .set(otherAdminAuthorization)
       .send(courseBody)
       .expect(201)
 

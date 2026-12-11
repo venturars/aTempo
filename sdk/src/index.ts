@@ -105,6 +105,11 @@ export {
 export type { IdentificationDocument, TaxId } from './domain/identifier'
 export type { InvitationStatus } from './domain/invitation-status'
 export type { Course } from './domain/course'
+export type {
+  ScheduledSession,
+  ScheduledSessionBatch,
+} from './domain/scheduled-session'
+export type { ScheduledSessionRepository } from './domain/scheduled-session-repository'
 export type { CourseRepository } from './domain/course-repository'
 export {
   asContractAddress,

@@ -10,9 +10,10 @@ type SessionState = {
   email: string | null
   // Nombre que se enseña en el panel y que firma las correcciones. Solo lo tiene el profesor.
   name: string | null
+  canOpenAdministration: boolean
   startSession: (profile: Profile, email: string) => void
   startStudentSession: (email: string) => void
-  startTeacherSession: (email: string, name: string) => void
+  startTeacherSession: (email: string, name: string, canOpenAdministration?: boolean) => void
   // Salir desde la app: cierra la sesión y borra el token de Auth0 si lo hay.
   endSession: () => void
   // Remove the renderer profile when Auth0 authentication expires.
@@ -31,6 +32,7 @@ export function dashboardPathForProfile(profile: Profile): DashboardPath {
 }
 
 let pendingLogout: Promise<unknown> = Promise.resolve()
+const signedOutSession = { profile: null, email: null, name: null, canOpenAdministration: false }
 
 // Un login de Auth0 espera a que termine el logout anterior: si no, ese logout borraría el token nuevo.
 export function afterPendingLogout(): Promise<unknown> {
@@ -38,25 +40,23 @@ export function afterPendingLogout(): Promise<unknown> {
 }
 
 export const useSessionStore = create<SessionState>((set) => ({
-  profile: null,
-  email: null,
-  name: null,
+  ...signedOutSession,
   startSession: (profile, email) => {
-    set({ profile, email, name: null })
+    set({ profile, email, name: null, canOpenAdministration: profile === 'admin' })
   },
   startStudentSession: (email) => {
-    set({ profile: 'student', email, name: null })
+    set({ ...signedOutSession, profile: 'student', email })
   },
-  startTeacherSession: (email, name) => {
-    set({ profile: 'teacher', email, name })
+  startTeacherSession: (email, name, canOpenAdministration = false) => {
+    set({ profile: 'teacher', email, name, canOpenAdministration })
   },
   endSession: () => {
     // En modo demo no hay token y el puente no hace nada; si falla, la sesión de la pantalla se cierra igual.
     pendingLogout =
       globalThis.window?.api?.auth.logout().catch(() => undefined) ?? Promise.resolve()
-    set({ profile: null, email: null, name: null })
+    set(signedOutSession)
   },
   clearSession: () => {
-    set({ profile: null, email: null, name: null })
+    set(signedOutSession)
   }
 }))

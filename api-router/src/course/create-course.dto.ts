@@ -1,5 +1,12 @@
-import { ApiProperty } from '@nestjs/swagger'
-import { IsISO8601, IsString, Matches, MinLength } from 'class-validator'
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
+import {
+  IsArray,
+  IsISO8601,
+  IsString,
+  Matches,
+  MinLength,
+  ValidateIf,
+} from 'class-validator'
 
 const CONTRACT_ADDRESS_PATTERN = /^0x[0-9a-fA-F]{40}$/
 
@@ -40,4 +47,13 @@ export class CreateCourseDto {
       'La dirección del contrato debe ser 0x seguido de 40 dígitos hexadecimales.',
   })
   contract_address!: string
+
+  @ApiPropertyOptional({
+    type: [String],
+    description: 'Personas matriculadas en el curso.',
+  })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsArray()
+  @IsString({ each: true })
+  person_ids?: string[]
 }

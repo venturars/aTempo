@@ -214,6 +214,8 @@
     },
     "account": {
       "role": "Teacher",
+      "administration": "Administration",
+      "backToToday": "Back to Today",
       "changePassword": "Change password"
     },
     "password": {

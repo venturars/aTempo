@@ -1,4 +1,4 @@
-export type RouterMethod = 'GET' | 'POST' | 'PUT'
+export type RouterMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
 export type RouterRequest = {
   method: RouterMethod

@@ -87,6 +87,9 @@ export function PanelScreen(): React.JSX.Element {
   const back = backLabel(tab, selected, studentName)
   const teacherName = useTeacherName()
   const signedIn = useSessionStore((state) => state.profile === 'teacher')
+  const canOpenAdministration = useSessionStore(
+    (state) => state.profile === 'teacher' && state.canOpenAdministration
+  )
   // Con Auth0 la contraseña vive en Auth0: la de la demo no sirve para entrar.
   const [authConfigured, setAuthConfigured] = useState(true)
   useEffect(() => {
@@ -100,6 +103,11 @@ export function PanelScreen(): React.JSX.Element {
     useSessionStore.getState().endSession()
     setTab(0)
     void navigate({ to: '/', replace: true })
+  }
+
+  function openAdministration(): void {
+    setTab(0)
+    void navigate({ to: '/admin' })
   }
 
   return (
@@ -135,6 +143,7 @@ export function PanelScreen(): React.JSX.Element {
         <AccountMenu
           name={teacherName}
           onOpenSettings={() => setTab(3)}
+          onOpenAdministration={canOpenAdministration ? openAdministration : undefined}
           onChangePassword={
             signedIn && !authConfigured
               ? () => {
@@ -246,6 +255,7 @@ function TodayView(): React.JSX.Element {
 
   useEffect(() => {
     if (todayLoad === 'signedOut') {
+      useSessionStore.getState().clearSession()
       resetToday()
       void navigate({ to: '/' })
     }

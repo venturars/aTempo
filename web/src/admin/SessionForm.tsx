@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import {
   useAdminStore,
@@ -41,6 +41,8 @@ export function SessionForm({
   const [endsAt, setEndsAt] = useState(session?.endsAt ?? '10:00')
   const [room, setRoom] = useState(session?.room ?? '')
   const [error, setError] = useState<AdminError | ''>('')
+  const submitting = useRef(false)
+  const [isSubmitting, setIsSubmitting] = useState(false)
   const t = useAdminText()
   const messages = useAdminMessages()
   const formatDate = useAdminDate()
@@ -49,12 +51,24 @@ export function SessionForm({
   const recurrenceInput = { courseId, startDate: date, endDate, weekdays, startsAt, endsAt, room }
   const preview = weekly ? previewRecurringSessions(state, recurrenceInput) : null
 
-  function onSubmit(event: FormEvent<HTMLFormElement>): void {
+  async function onSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
+    if (submitting.current) return
+    submitting.current = true
+    setIsSubmitting(true)
+    try {
+      await saveSession()
+    } finally {
+      submitting.current = false
+      setIsSubmitting(false)
+    }
+  }
+
+  async function saveSession(): Promise<void> {
     setError('')
     setNotice([])
     if (weekly && !session) {
-      const result = state.createRecurringSessions(recurrenceInput)
+      const result = await state.createRecurringSessions(recurrenceInput)
       if (!result.ok) {
         setError(result.error)
         return
@@ -70,7 +84,7 @@ export function SessionForm({
       return
     }
     const input = { courseId, date, startsAt, endsAt, room }
-    const result = session ? updateSession(session.id, input) : createSession(input)
+    const result = await (session ? updateSession(session.id, input) : createSession(input))
     if (!result.ok) {
       setError(result.error)
       return
@@ -89,7 +103,7 @@ export function SessionForm({
     <form
       noValidate
       className="flex max-w-lg flex-col gap-5"
-      onSubmit={onSubmit}
+      onSubmit={(event) => void onSubmit(event)}
       onChange={() => {
         setError('')
         setNotice([])
@@ -234,14 +248,16 @@ export function SessionForm({
       <FormError message={error} />
       {notice.length > 0 ? <p role="status">{messages(notice)}</p> : null}
       <div className="flex flex-wrap gap-3">
-        <button className="btn btn-primary" type="submit">
-          {session
-            ? t('common.saveChanges')
-            : weekly
-              ? t('sessionForm.saveAll')
-              : t('sessionForm.saveOne')}
+        <button className="btn btn-primary" type="submit" disabled={isSubmitting}>
+          {isSubmitting
+            ? t('common.saving')
+            : session
+              ? t('common.saveChanges')
+              : weekly
+                ? t('sessionForm.saveAll')
+                : t('sessionForm.saveOne')}
         </button>
-        <button className="btn btn-ghost" type="button" onClick={onCancel}>
+        <button className="btn btn-ghost" type="button" onClick={onCancel} disabled={isSubmitting}>
           {t('common.cancel')}
         </button>
       </div>

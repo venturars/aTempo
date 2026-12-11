@@ -2,7 +2,13 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net'
 import { expect, test } from '@playwright/test'
 import { launchHiddenElectron } from './helpers/electron'
-import { isContractRequest, sendRouterRequest, sendWithRefresh } from '../src/main/routerRequest'
+import {
+  belongsToAdminOrganization,
+  isAdminRequest,
+  isContractRequest,
+  sendRouterRequest,
+  sendWithRefresh
+} from '../src/main/routerRequest'
 import { createHttpTransport, type SendToRouter } from '../src/renderer/src/api/httpTransport'
 import { localDay } from '../src/renderer/src/api/isoTime'
 import { sampleSession, sampleStudents } from '../src/renderer/src/api/fixtures'
@@ -51,6 +57,21 @@ async function startStub(handle: Handler): Promise<Stub> {
 function throughMain(url: string, token: string | null = null, timeout = 10_000): SendToRouter {
   return (request) => sendRouterRequest(url, token, request, timeout)
 }
+
+test('allows only the declared desktop admin operations for the selected organization', () => {
+  const path = '/organizations/org-demo/courses/course-1/scheduled-sessions'
+  expect(isContractRequest({ method: 'GET', path })).toBe(true)
+  expect(isContractRequest({ method: 'POST', path: `${path}/batch` })).toBe(true)
+  expect(isContractRequest({ method: 'DELETE', path: `${path}/session-1` })).toBe(true)
+  expect(isContractRequest({ method: 'PATCH', path: '/people/person-1' })).toBe(true)
+  expect(isContractRequest({ method: 'POST', path: '/organizations' })).toBe(false)
+  expect(isContractRequest({ method: 'DELETE', path: '/organizations/org-demo' })).toBe(false)
+  expect(isContractRequest({ method: 'POST', path: `${path}/session-1` })).toBe(false)
+  expect(isAdminRequest({ method: 'GET', path })).toBe(true)
+  expect(isAdminRequest({ method: 'GET', path: '/sessions?date=2026-12-11' })).toBe(false)
+  expect(belongsToAdminOrganization({ method: 'GET', path }, 'org-demo')).toBe(true)
+  expect(belongsToAdminOrganization({ method: 'GET', path }, 'org-elsewhere')).toBe(false)
+})
 
 test('sends each operation to its contract route with the access token', async () => {
   const stub = await startStub(() => ({ status: 200, body: {} }))

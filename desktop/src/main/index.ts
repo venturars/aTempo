@@ -3,14 +3,22 @@ import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { closeDatabase, openDatabase } from './database'
-import { isContractRequest, sendWithRefresh } from './routerRequest'
+import {
+  belongsToAdminOrganization,
+  isAdminRequest,
+  isContractRequest,
+  sendWithRefresh
+} from './routerRequest'
+import type { AuthPerson, AuthUser } from '../preload/auth'
 import type { RouterResponse } from '../preload/router'
 
 type LoginCredentials = { email: string; password: string }
-type AuthUser = { email: string }
 
 let encryptedAccessToken: Buffer | null = null
 let encryptedRefreshToken: Buffer | null = null
+let adminOrganizationId: string | null = null
+let authGeneration = 0
+let pendingRefresh: Promise<string | null> | null = null
 
 const apiRouterUrl = process.env.ATEMPO_API_ROUTER_URL?.replace(/\/$/, '') ?? ''
 const requestTimeout = 10_000
@@ -19,6 +27,9 @@ const routerBudget = 9_500
 function clearAuthSession(): void {
   encryptedAccessToken = null
   encryptedRefreshToken = null
+  adminOrganizationId = null
+  pendingRefresh = null
+  authGeneration += 1
 }
 
 function normalizeAuthEmail(email: string): string {
@@ -90,8 +101,23 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
 
-async function refreshAccessToken(timeout = requestTimeout): Promise<string | null> {
+function replacementAccessToken(
+  previous: string,
+  timeout = requestTimeout
+): Promise<string | null> {
+  const current = readAccessToken()
+  if (current !== previous) return Promise.resolve(current)
+  if (pendingRefresh !== null) return pendingRefresh
+  const request = refreshAccessToken(timeout).finally(() => {
+    if (pendingRefresh === request) pendingRefresh = null
+  })
+  pendingRefresh = request
+  return request
+}
+
+async function refreshAccessToken(timeout: number): Promise<string | null> {
   const refreshToken = readRefreshToken()
+  const generation = authGeneration
   if (refreshToken === null) return null
 
   let response: Response
@@ -108,7 +134,13 @@ async function refreshAccessToken(timeout = requestTimeout): Promise<string | nu
 
   if (!response.ok) return null
   const body: unknown = await response.json().catch(() => null)
-  if (!isRecord(body) || typeof body.token !== 'string' || body.token === '') return null
+  if (
+    generation !== authGeneration ||
+    !isRecord(body) ||
+    typeof body.token !== 'string' ||
+    body.token === ''
+  )
+    return null
 
   const nextRefresh =
     typeof body.refreshToken === 'string' && body.refreshToken !== ''
@@ -118,21 +150,45 @@ async function refreshAccessToken(timeout = requestTimeout): Promise<string | nu
   return body.token
 }
 
+function readPerson(value: unknown): AuthPerson | undefined {
+  if (!isRecord(value)) return undefined
+  const { id, organization_id, roles, invitation_status } = value
+  if (
+    typeof id !== 'string' ||
+    !id ||
+    typeof organization_id !== 'string' ||
+    !organization_id ||
+    !Array.isArray(roles) ||
+    (invitation_status !== 'active' && invitation_status !== 'pending')
+  )
+    return undefined
+  return {
+    id,
+    organization_id,
+    roles: roles.filter(
+      (role) => role === 'organization_admin' || role === 'teacher' || role === 'student'
+    ),
+    invitation_status
+  }
+}
+
 async function requestCurrentUser(
   accessToken: string,
   allowRefresh = true
-): Promise<{ email: string } | null> {
+): Promise<AuthUser | null> {
+  const generation = authGeneration
   const response = await fetch(`${resolveApiRouterUrl()}/auth/me`, {
     headers: { Authorization: `Bearer ${accessToken}` },
     signal: AbortSignal.timeout(requestTimeout)
   })
 
+  if (generation !== authGeneration) return null
   if (response.status === 401) {
     if (allowRefresh) {
-      const nextAccessToken = await refreshAccessToken()
+      const nextAccessToken = await replacementAccessToken(accessToken)
       if (nextAccessToken !== null) return requestCurrentUser(nextAccessToken, false)
     }
-    clearAuthSession()
+    if (generation === authGeneration) clearAuthSession()
     return null
   }
   if (!response.ok) throw authError('AUTH_SERVICE_UNAVAILABLE')
@@ -142,21 +198,30 @@ async function requestCurrentUser(
     throw authError('AUTH_RESPONSE_INVALID')
   }
 
-  return { email: normalizeAuthEmail(body.email) }
+  if (generation !== authGeneration) return null
+  const email = normalizeAuthEmail(body.email)
+  const person = readPerson(body.person)
+  adminOrganizationId =
+    person?.invitation_status === 'active' && person.roles.includes('organization_admin')
+      ? person.organization_id
+      : null
+  return person ? { email, person } : { email }
 }
 
 async function completeAuthenticatedSession(
   accessToken: string,
   email: string,
+  generation: number,
   refreshToken?: string
 ): Promise<AuthUser> {
+  if (generation !== authGeneration) throw authError('INVALID_CREDENTIALS')
   storeTokens(accessToken, refreshToken)
 
-  let user: { email: string } | null
+  let user: AuthUser | null
   try {
     user = await requestCurrentUser(accessToken)
   } catch {
-    clearAuthSession()
+    if (generation === authGeneration) clearAuthSession()
     throw authError('AUTH_SERVICE_UNAVAILABLE')
   }
   if (user === null) throw authError('INVALID_CREDENTIALS')
@@ -182,6 +247,7 @@ function registerAuthHandlers(): void {
       throw authError('INVALID_CREDENTIALS')
     }
     clearAuthSession()
+    const generation = authGeneration
 
     let response: Response
     try {
@@ -210,6 +276,7 @@ function registerAuthHandlers(): void {
     return completeAuthenticatedSession(
       body.accessToken,
       credentials.email.trim().toLowerCase(),
+      generation,
       refreshToken
     )
   })
@@ -228,6 +295,7 @@ function registerAuthHandlers(): void {
         throw authError('INVALID_CREDENTIALS')
       }
       clearAuthSession()
+      const generation = authGeneration
 
       let response: Response
       try {
@@ -259,6 +327,7 @@ function registerAuthHandlers(): void {
       return completeAuthenticatedSession(
         body.token,
         credentials.email.trim().toLowerCase(),
+        generation,
         body.refreshToken
       )
     }
@@ -274,6 +343,7 @@ function registerAuthHandlers(): void {
 
   ipcMain.handle('auth:logout', async () => {
     const refreshToken = readRefreshToken()
+    clearAuthSession()
     if (refreshToken !== null) {
       try {
         await fetch(`${resolveApiRouterUrl()}/auth/logout`, {
@@ -286,13 +356,26 @@ function registerAuthHandlers(): void {
         // Local session still has to disappear if Auth0 cannot be reached.
       }
     }
-    clearAuthSession()
   })
 }
 
 function registerRouterHandlers(): void {
   ipcMain.handle('api:request', async (_event, request: unknown): Promise<RouterResponse> => {
     if (!isContractRequest(request)) throw authError('API_REQUEST_INVALID')
+    const accessToken = readAccessToken()
+    if (isAdminRequest(request)) {
+      if (accessToken === null) {
+        return { kind: 'response', status: 401, statusText: 'Unauthorized', body: null }
+      }
+      if (
+        flagValue('api-transport') !== 'http' ||
+        adminOrganizationId === null ||
+        !belongsToAdminOrganization(request, adminOrganizationId)
+      ) {
+        return { kind: 'response', status: 403, statusText: 'Forbidden', body: null }
+      }
+    }
+    const generation = authGeneration
     let routerUrl: string
     try {
       routerUrl = resolveApiRouterUrl()
@@ -300,10 +383,15 @@ function registerRouterHandlers(): void {
       return { kind: 'no-response', reason: 'network' }
     }
     return sendWithRefresh(routerUrl, request, {
-      accessToken: readAccessToken(),
+      accessToken,
       budget: routerBudget,
-      refresh: refreshAccessToken,
-      signOut: clearAuthSession
+      refresh: (timeout) =>
+        generation === authGeneration && accessToken !== null
+          ? replacementAccessToken(accessToken, timeout)
+          : Promise.resolve(null),
+      signOut: () => {
+        if (generation === authGeneration) clearAuthSession()
+      }
     })
   })
 }

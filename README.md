@@ -4,7 +4,7 @@ aTempo registra la asistencia de los alumnos de una clase. Este repositorio tien
 
 La visión, los perfiles y las decisiones de producto están en [principles.md](principles.md).
 
-La demo local de Electron puede funcionar con datos de ejemplo sin Auth0. La web del alumno y la administración requieren Auth0 y `api-router`. Para arrancar web y Electron juntos, ejecuta `pnpm run atempo` desde la raíz.
+La demo local de Electron se ejecuta con datos de ejemplo. La web y el modo HTTP de Electron usan Auth0 y `api-router`. Para arrancar web y Electron juntos, ejecuta `pnpm run atempo` desde la raíz.
 
 ## Arranque rápido con Auth0
 
@@ -42,7 +42,15 @@ Desde un arranque nuevo, usa el formulario **Entrar** con una de estas cuentas p
 
 La pestaña Hoy usa un cliente de la API con datos simulados. Para depurar otro escenario con Electron aislado, arranca desde la raíz con `pnpm run demo:desktop -- --api-fixture=<nombre>`: `empty` (sin clases hoy), `denied` (sin acceso), `unauthenticated` (sesión caducada: vuelve al login), `network` (las escrituras no llegan), `timeout` (las escrituras no responden en 10 segundos), `server-error` (las escrituras responden 500), `conflict` (la clase se abrió desde otro sitio), `expired-code` (el primer código del QR llega caducado) o `code-unavailable` (las dos primeras peticiones del código fallan).
 
-Para que la pestaña Hoy hable HTTP con `api-router`, arráncalo con `docker compose up api-router` y la app, desde `desktop/`, con `ATEMPO_API_ROUTER_URL=http://localhost:3000 pnpm exec electron-vite dev -- --api-transport=http`. Las peticiones pasan por el proceso principal, que añade el Access Token del login. El mock del router pide ese token: sin login contra el router responde `401` y la pestaña vuelve al login. El router responde con datos en memoria; para empezar de cero, reinícialo. Con el transporte HTTP, «Simular llegada» y «Volver a abrir» quedan desactivados: no están en el contrato.
+Para probar el transporte HTTP del escritorio, arranca `docker compose up api-router api-postgresql` desde la raíz y ejecuta `ATEMPO_API_ROUTER_URL=http://localhost:3000 pnpm exec electron-vite dev -- --api-transport=http` desde `desktop/`. La sesión de Auth0 pasa por el proceso principal, que añade el Access Token a las peticiones de **Hoy** y **Administración**. Cuando el router devuelve un `401` definitivo, Electron vuelve al login. El router responde con datos en memoria. Con el transporte HTTP, «Simular llegada» y «Volver a abrir» quedan desactivados.
+
+### Probar la administración de Electron por HTTP
+
+Si el router acaba de arrancar, prepara una organización mediante **Crear cuenta** en la administración web o con la [organización de prueba](web/README.md#probar-administración).
+
+1. Arranca con `pnpm run atempo` o con el transporte HTTP descrito arriba. Entra en Electron con la cuenta de Auth0 de una persona activa con el rol de administrador de su organización. Si usas `profesor@atempo.test` con ese permiso, abre **Administración** desde el menú de cuenta de **Hoy**. **Volver a Hoy** usa la misma sesión.
+2. Invita a una persona, guárdala en un curso y programa una sesión desde el curso.
+3. Cierra Electron y vuelve a entrar con la misma cuenta. Las personas, los cursos, las matrículas y las sesiones programadas se conservan mientras siga arrancado el mismo `api-router`. Al reiniciar el router, se reinician los datos de su memoria.
 
 ### Probar la invitación de profesor
 

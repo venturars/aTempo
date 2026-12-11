@@ -2,9 +2,8 @@ import { create } from 'zustand'
 import type { TextKey } from '../lang/messages'
 import { afterPendingLogout, useSessionStore } from '../session/sessionStore'
 import { normalizeEmail, useStudentAccountsStore } from '../student/studentAccounts'
-import { exampleStudent } from '../student/studentExample'
 import { adminDemoAccount } from './adminDemoAccount'
-import { teacherDemoAccount } from './teacherDemoAccount'
+import { startAuthenticatedSession } from './authenticatedSession'
 import { useTeacherAccountsStore } from './teacherAccounts'
 import { validateLogin } from './validateLogin'
 
@@ -115,20 +114,19 @@ export const useLoginStore = create<LoginState>((set, get) => ({
     }
 
     const normalizedEmail = normalizeEmail(email)
-    const isTeacher = normalizedEmail === teacherDemoAccount.email
-    if (!isTeacher && normalizedEmail !== exampleStudent.email) {
-      set({ emailError: '', passwordError: '', loginError: authLoginErrorKey })
-      return false
-    }
-
     set({ isSubmitting: true, loginError: '' })
     try {
       await afterPendingLogout()
-      await window.api.auth.login({ email: normalizedEmail, password })
-      if (isTeacher) {
-        useSessionStore.getState().startTeacherSession(normalizedEmail, teacherDemoAccount.name)
-      } else {
-        useSessionStore.getState().startStudentSession(normalizedEmail)
+      const user = await window.api.auth.login({ email: normalizedEmail, password })
+      if (startAuthenticatedSession(user) === null) {
+        useSessionStore.getState().endSession()
+        set({
+          emailError: '',
+          passwordError: '',
+          loginError: authLoginErrorKey,
+          isSubmitting: false
+        })
+        return false
       }
       set({ ...emptyLoginForm, isSubmitting: false })
       return true
