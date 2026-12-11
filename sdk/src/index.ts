@@ -122,6 +122,7 @@ export {
 } from './domain/text'
 export type { NonEmptyText, Phone } from './domain/text'
 export type { PersonRepository } from './domain/person-repository'
+export type { WebProfile } from './domain/web-profile'
 export { InMemoryCourseRepository } from './infrastructure/in-memory-course-repository'
 export { InMemoryPersonRepository } from './infrastructure/in-memory-person-repository'
 export {
