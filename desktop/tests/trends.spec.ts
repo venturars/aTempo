@@ -14,6 +14,8 @@ import {
 } from '../src/renderer/src/panel/trends'
 
 const firstStudent = rosterNames[0]
+const secondStudent = rosterNames[1]
+const thirdStudent = rosterNames[2]
 const tenthStudent = rosterNames[9]
 
 function inputWith(students: string[]): TrendInput {
@@ -63,7 +65,12 @@ test.describe('pseudonymizeInput', () => {
 
 test.describe('revealAliases', () => {
   const period = { from: '2026-11-02', to: '2026-11-03' }
-  const aliasMap = { 'alumno 1': firstStudent, 'alumno 10': tenthStudent }
+  const aliasMap = {
+    'alumno 1': firstStudent,
+    'alumno 2': secondStudent,
+    'alumno 3': thirdStudent,
+    'alumno 10': tenthStudent
+  }
 
   test('«alumno 1» no toca «alumno 10»', () => {
     const trends: Trends = {
@@ -73,6 +80,46 @@ test.describe('revealAliases', () => {
     const revealed = revealAliases(trends, aliasMap)
     expect(revealed.patterns[0].title).toBe(`${tenthStudent} llega tarde`)
     expect(revealed.patterns[0].explanation).toBe(`${firstStudent} y ${tenthStudent} faltan.`)
+  })
+
+  test('restituye una lista compacta plural como la devuelta por la IA', () => {
+    const trends: Trends = {
+      period,
+      patterns: [
+        {
+          title: 'Alta asistencia general',
+          explanation: 'Los alumnos 1,2,3 estuvieron presentes.'
+        }
+      ]
+    }
+    const revealed = revealAliases(trends, aliasMap)
+    expect(revealed.patterns[0].explanation).toBe(
+      `Los ${firstStudent}, ${secondStudent} y ${thirdStudent} estuvieron presentes.`
+    )
+  })
+
+  test('restituye listas con espacios y conjunción sin confundir 1 con 10', () => {
+    const trends: Trends = {
+      period,
+      patterns: [
+        {
+          title: 'alumnos 1, 2 y 10',
+          explanation: 'alumno 1 y alumno 10 faltan.'
+        }
+      ]
+    }
+    const revealed = revealAliases(trends, aliasMap)
+    expect(revealed.patterns[0].title).toBe(`${firstStudent}, ${secondStudent} y ${tenthStudent}`)
+    expect(revealed.patterns[0].explanation).toBe(`${firstStudent} y ${tenthStudent} faltan.`)
+  })
+
+  test('deja intacta toda la lista compacta si un alias no está en el mapa', () => {
+    const trends: Trends = {
+      period,
+      patterns: [{ title: 'alumnos 1,2,99', explanation: 'Sin cambios.' }]
+    }
+    const revealed = revealAliases(trends, aliasMap)
+    expect(revealed.patterns[0].title).toBe('alumnos 1,2,99')
   })
 
   test('deja intacto un alias que no está en el mapa y conserva el periodo', () => {
