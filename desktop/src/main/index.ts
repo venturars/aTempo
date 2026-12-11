@@ -4,6 +4,7 @@ import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { closeDatabase, openDatabase } from './database'
 import { isContractRequest, sendWithRefresh } from './routerRequest'
+import type { AuthLogoutResult } from '../preload/auth'
 import type { RouterResponse } from '../preload/router'
 
 type LoginCredentials = { email: string; password: string }
@@ -272,9 +273,14 @@ function registerAuthHandlers(): void {
     return requestCurrentUser(accessToken)
   })
 
-  ipcMain.handle('auth:logout', async () => {
+  ipcMain.handle('auth:logout', async (): Promise<AuthLogoutResult> => {
     try {
-      const refreshToken = readRefreshToken()
+      let refreshToken: string | null
+      try {
+        refreshToken = readRefreshToken()
+      } catch {
+        return 'refresh-token-read-failed'
+      }
       if (refreshToken === null) return
 
       const url = `${resolveApiRouterUrl()}/auth/logout`
