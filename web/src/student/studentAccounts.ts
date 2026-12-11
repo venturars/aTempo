@@ -185,8 +185,11 @@ export const useStudentAccountsStore = create<StudentAccountsState>((set, get) =
   },
   recordEntry: (email, entry) => {
     const state = get()
-    const pendingArrivals = [...state.pendingArrivals, { email: normalizeEmail(email), entry }]
-    set(loadAccounts(pendingArrivals, state))
+    const wanted = normalizeEmail(email)
+    const otherPendingArrivals = state.pendingArrivals.filter(
+      (pending) => pending.email !== wanted || pending.entry.date !== entry.date
+    )
+    set(loadAccounts([...otherPendingArrivals, { email: wanted, entry }], state))
   }
 }))
 
@@ -221,11 +224,24 @@ export function recordConfirmedArrival(
     message: { key: 'checkIn.errors.signInFirst' }
   }
   if (email === null || session.profile !== 'student' || session.email !== email) return signInFirst
-  const { findByEmail, findEntry, historyLoadStatus, recordEntry } = useStudentAccountsStore.getState()
+  const { findByEmail, findEntry, historyLoadStatus, pendingArrivals, recordEntry } =
+    useStudentAccountsStore.getState()
   if (historyLoadStatus !== 'readError' && findByEmail(email) === undefined) return signInFirst
   const today = dateKey(at)
-  const previous = findEntry(email, today)
-  if (previous && (historyLoadStatus !== 'readError' || previous.arrival !== null)) {
+  const arrival = clockTime(at)
+  const arrivalStatus = status === 'late' ? 'tarde' : 'presente'
+  const wanted = normalizeEmail(email)
+  const pending = pendingArrivals.find(
+    (item) => item.email === wanted && item.entry.date === today
+  )?.entry
+  const correctsPending =
+    pending !== undefined && (pending.arrival !== arrival || pending.status !== arrivalStatus)
+  const previous = pending ?? findEntry(email, today)
+  if (
+    previous &&
+    !correctsPending &&
+    (historyLoadStatus !== 'readError' || previous.arrival !== null)
+  ) {
     return {
       registered: false,
       message:
@@ -238,11 +254,6 @@ export function recordConfirmedArrival(
     }
   }
 
-  const arrival = clockTime(at)
-  recordEntry(email, {
-    date: today,
-    arrival,
-    status: status === 'late' ? 'tarde' : 'presente'
-  })
+  recordEntry(email, { date: today, arrival, status: arrivalStatus })
   return { registered: true, arrival }
 }

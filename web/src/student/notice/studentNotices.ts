@@ -36,6 +36,7 @@ function readNotice(value: unknown): StudentNotice | null {
     (notice.kind !== 'retraso' && notice.kind !== 'ausencia') ||
     typeof notice.arrival !== 'string' ||
     (notice.kind === 'retraso' && !noticeTimePattern.test(notice.arrival)) ||
+    (notice.kind === 'ausencia' && notice.arrival !== '') ||
     typeof notice.reason !== 'string' ||
     typeof notice.attachmentName !== 'string'
   ) {
