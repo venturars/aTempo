@@ -64,7 +64,7 @@ grep -rnE "${TS[@]}" "from '(\.\./)+rustfs" "$SRC/health"
 grep -rnE "${PY[@]}" '^(from|import) .*(sqlalchemy|sqlite3|data_access_sqlite)' "$SRC"
 ```
 
-En `api-sqlite`, el import de `ConfigurationError`, `PersistenceError` y `check` desde `data_access_sqlite` en `health.py` es el uso previsto (excepción R-PRE-04 de [ARCHITECTURE.md](ARCHITECTURE.md#excepciones-y-decisiones)): se descarta por escrito. Un import de `sqlalchemy` o `sqlite3` es un hallazgo.
+En `api-sqlite`, se descarta por escrito el import de `ConfigurationError`, `PersistenceError` y `check` desde el módulo público `data_access_sqlite` en `health.py`. Los imports de cualquier submódulo del paquete, de `sqlalchemy` o de `sqlite3` son hallazgos, también en `health.py`. Los demás imports del módulo público desde la API también son hallazgos. [Excepción R-PRE-04](ARCHITECTURE.md#excepciones-y-decisiones).
 
 ### 3. Dependencias de services
 
@@ -91,13 +91,15 @@ grep -rnE "${PY[@]}" 'SQLAlchemyError|IntegrityError|OperationalError|sqlite3|sq
 
 Hoy no hay comando: ningún servicio del alcance tiene repositorio ni cliente de almacén propio. Los tests de `data-access/rustfs/` y `data-access/sqlite/` se revisan en su paquete.
 
-### 7. Configuración de depcruise
+### 7. Configuración de fronteras
 
-Define `PACKAGE` con el nombre del paquete que revisas. Si `grep` no encuentra la configuración, el punto falla.
+Para TypeScript, cambia `PACKAGE` por el paquete que revisas. Para SQLite, comprueba los contratos en `pyproject.toml`. Ejecuta también el comando del proyecto indicado en [Verificación de fronteras](ARCHITECTURE.md#verificación-de-fronteras).
 
 ```sh
 PACKAGE=api-router
-ls -a "$PACKAGE" | grep dependency-cruiser
+test -f "$PACKAGE/.dependency-cruiser.cjs"
+
+grep -F '[tool.importlinter]' api-sqlite/pyproject.toml
 ```
 
 ### 8. SQL fuera de data-access
@@ -131,11 +133,13 @@ grep -rniE "${TS[@]}" 'sample-data|seed|fixture|faker|demo' "$SRC"
 grep -rniE "${PY[@]}" 'sample|seed|fixture|faker|demo' "$SRC"
 ```
 
-## Estado de depcruise por proyecto
+## Estado de la comprobación de fronteras por proyecto
 
 | Proyecto | Comando en [ARCHITECTURE.md](ARCHITECTURE.md#verificación-de-fronteras) |
 | --- | --- |
 | `sdk` | Disponible con dependency-cruiser `18.7.2` |
 | `api-router` | Declarado; configuración instalada (`dependency-cruiser` 18.7.2): disponible |
-| `api-rustfs`, `api-sqlite` | Sin apartado: no disponible |
+| `api-postgresql` | Disponible con dependency-cruiser `18.7.2` |
+| `api-rustfs` | Disponible con dependency-cruiser `18.7.2` |
+| `api-sqlite` | Disponible con Import Linter `2.17` |
 | `desktop`, `web` | No aplica |

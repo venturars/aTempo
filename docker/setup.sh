@@ -29,7 +29,7 @@ fi
 # editables, para que pip resuelva sus dependencias con las carpetas del repositorio.
 echo "Python: instalando errors/python, data-access/sqlite y api-sqlite desde sus pyproject.toml."
 "${python_venv}/bin/python" -m pip install --disable-pip-version-check --no-cache-dir \
-  -e /work/errors/python -e /work/data-access/sqlite /work/api-sqlite
+  -e /work/errors/python -e /work/data-access/sqlite '/work/api-sqlite[dev]'
 
 
 echo "Listo."

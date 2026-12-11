@@ -343,10 +343,10 @@ La SDK decide el perfil web y normaliza el correo; el router recibe la SDK inyec
 
 | Rol | Ruta o glob | Notas |
 | --- | --- | --- |
-| Presentación | `api-sqlite/api_sqlite/`, `api-rustfs/src/health/` | Hoy solo `GET /health` |
-| Infraestructura | `data-access/sqlite/` (paquete importado); en `api-rustfs/`, `data-access/rustfs/` | SQLite del servicio y RustFS, cada uno a través de su paquete |
+| Presentación | `api-sqlite/api_sqlite/health.py`, `api-rustfs/src/health/` | El health de SQLite usa `check()` y sus errores del paquete de datos (R-PRE-04). El de RustFS recibe un `StorageCheck` |
+| Infraestructura | `data-access/sqlite/`, `data-access/rustfs/` | Los paquetes abren SQLite y RustFS, respectivamente |
 | Shared | `api-rustfs/src/shared/` | Descripción de un fallo para el log |
-| Raíz de composición | `api-rustfs/src/main.ts`, `api-rustfs/src/create-app.ts` | `create-app.ts` es el único fichero que importa `@atempo/data-access-rustfs`; inyecta `check()` en el router |
+| Raíz de composición | `api-sqlite/api_sqlite/{app,__main__}.py`, `api-rustfs/src/{main,create-app}.ts` | Flask registra el blueprint de health. En RustFS, `create-app.ts` importa el paquete de datos e inyecta la comprobación en el router |
 | Pruebas | `api-sqlite/tests/`, `api-rustfs/test/` | Health; en `api-sqlite`, también la estructura del paquete (`test_structure.py`); en `api-rustfs`, también `describeFailure` y que no vuelva un cliente S3 propio |
 
 ### Escritorio y web
@@ -465,14 +465,14 @@ Los 400, 404 y 409 que vienen de la SDK no dejan línea.
 
 ## Verificación de fronteras
 
-Cada paquete que usa dependency-cruiser fija su versión sin `^`, como el resto de `devDependencies`. [REVIEW_CHECKLIST.md](REVIEW_CHECKLIST.md) recoge los controles disponibles por proyecto.
+`sdk/`, `api-router/`, `api-postgresql/` y `api-rustfs/` usan dependency-cruiser con versión fija. `api-sqlite/` usa Import Linter con versión fija. [REVIEW_CHECKLIST.md](REVIEW_CHECKLIST.md) recoge los controles disponibles por proyecto.
 
 ### `sdk/`
 
 - **Herramienta** dependency-cruiser `18.7.2`, con reglas en `sdk/.dependency-cruiser.cjs`.
 - **Comando** `docker compose run --rm sdk pnpm exec depcruise --config .dependency-cruiser.cjs src`.
 - **Contrato** Dentro de `src/`, cada capa puede importar sus propios módulos. Aplicación e infraestructura pueden importar dominio y shared. Dominio puede importar shared. Shared solo importa sus propios módulos. La composición conecta las capas y `src/index.ts` reexporta la API pública.
-- **Alcance** Se comprueban los ciclos y los imports de producción, incluidos los de tipo. Los `*.spec.ts` quedan fuera del grafo. `Code: check` aplica el control al SDK (R-EST-06).
+- **Alcance** Se comprueban los ciclos y los imports de producción, incluidos los de tipo. Los `*.spec.ts` quedan fuera del grafo.
 
 ### `api-router/`
 
@@ -487,6 +487,20 @@ Cada paquete que usa dependency-cruiser fija su versión sin `^`, como el resto 
 - Comando: `docker compose run --rm api-postgresql pnpm exec depcruise --config .dependency-cruiser.cjs src`
 - Contrato: no importa `atempo-sdk` ni `api-router`; `src/` no importa `pg`; solo `src/postgres/` importa `@atempo/data-access-postgres`; solo los `*.module.ts` importan `src/postgres/`; `postgres/` no importa controllers, DTOs, filtros ni services; services y contratos no importan la presentación; `shared/` no importa capas; no hay ciclos.
 
+### `api-rustfs/`
+
+- **Herramienta** dependency-cruiser `18.7.2`.
+- **Comando** `docker compose run --rm --no-deps api-rustfs pnpm exec depcruise --config .dependency-cruiser.cjs src`
+- **Contrato** `src/create-app.ts` es el único módulo que puede importar `@atempo/data-access-rustfs`. `src/health/` recibe `StorageCheck` y tiene prohibido importar la raíz de composición. `src/` tiene prohibido importar `@aws-sdk/client-s3` y `minio`. Dentro de `src/`, `shared/` solo depende de sus propios módulos. El control incluye ciclos e imports de tipos.
+
+### `api-sqlite/`
+
+- **Herramienta** Import Linter `2.17`, instalado con el extra `dev`.
+- **Comando** `docker compose run --rm --no-deps api-sqlite .venv/bin/lint-imports --no-cache`
+- **Contratos** Import Linter detecta ciclos entre módulos hermanos de `api_sqlite`. El contrato de imports prohíbe que la API importe `sqlite3`, `sqlalchemy` y `data_access_sqlite`. El grafo incluye `api_sqlite` y `data_access_sqlite` como raíces y distingue el módulo público de cada submódulo del paquete de datos. El único import permitido al paquete de datos es `api_sqlite.health -> data_access_sqlite` (R-PRE-04). En la revisión de código se confirma que ese import toma `check`, `ConfigurationError` y `PersistenceError` del módulo público.
+
+`Code: check` ejecuta los controles del SDK, RustFS y SQLite según los archivos que cambian en las pull requests a `staging` que están listas para revisión (R-EST-06). Los comandos locales de RustFS y SQLite se ejecutan sin iniciar sus almacenes.
+
 ## Excepciones y decisiones
 
 | Fecha | Regla | Decisión | Motivo |
@@ -496,4 +510,4 @@ Cada paquete que usa dependency-cruiser fija su versión sin `^`, como el resto 
 | 2026-12-04 | R-ERR-01, R-INF-03 | Las piezas `auth0-*`, `auth.service.ts`, `web-session.service.ts` y `after-auth-result.ts` de `api-router` lanzan excepciones de NestJS con los códigos del contrato (`AUTH_PROVIDER_UNAVAILABLE`, `INVALID_TOKEN`…), no errores del catálogo de dominio | Es la forma de entregar errores que el router declara en «Errores de dominio», y Auth0 no forma parte del dominio de la SDK |
 | 2026-12-04 | R-GEN-06 | `WebSessionService` llama a `AuthService`, dos unidades de la aplicación; en la infraestructura, `Auth0IdentityProvider` llama a `Auth0TokenVerifier` y este a `Auth0SigningKeys` | La sesión web se construye sobre los casos de uso de autenticación; la verificación del token y la caché de claves son piezas separadas del cliente de Auth0 para que cada fichero haga una cosa |
 | 2026-12-04 | R-FLU-02 | `auth.service.ts` devuelve los DTOs de respuesta de `/auth` y usa `toPersonJson` de `person/person-response.dto.ts`; `web-session.service.ts` devuelve `WebSessionDto`; `after-auth-result.ts` importa `describeUnavailable` de `contract/describe-failure.ts` para su línea de log | `AuthService` conserva sus métodos públicos y sus firmas, que devuelven esos DTOs |
-| 2026-12-11 | R-PRE-04 | `api-sqlite/api_sqlite/health.py` llama directamente a `check()` de `data-access/sqlite`, sin un servicio de aplicación entre medias | `api-sqlite` es ligera y solo tiene health; la excepción se revisa cuando el servicio tenga rutas de datos o control de fronteras |
+| 2026-12-11 | R-PRE-04 | `api-sqlite/api_sqlite/health.py` llama a `check()` de `data-access/sqlite` y traduce sus dos errores previstos | Import Linter distingue el módulo público `data_access_sqlite` de sus submódulos. La excepción solo permite el import directo de `api_sqlite.health` a ese módulo público. Se revisa la excepción cuando el servicio tenga rutas de datos |
