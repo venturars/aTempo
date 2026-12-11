@@ -1,11 +1,15 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import childProcess from 'node:child_process'
 import { EventEmitter } from 'node:events'
+import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import { createServer } from 'node:net'
 import {
   apiSqliteInstallScript,
   ensureWebPortAvailable,
   installDependencies,
+  main,
   prepareDependencies,
   startBackend,
   startProcess,
@@ -271,30 +275,60 @@ test('la preparación de api-sqlite instala errors/python, data-access/sqlite y 
   assert.match(apiSqliteInstallScript, /--disable-pip-version-check --no-cache-dir/)
 })
 
-test('router-only prepara y arranca el router y la API PostgreSQL', () => {
-  const composeArgs = ['compose', '--env-file', '/proyecto/.env', '-p', 'atempo']
-  const environment = { ATEMPO_API_ROUTER_PORT: '3005', ATEMPO_ADMIN_STATE_TOKEN: 'token-de-prueba' }
-  const commands = []
-  startBackend(composeArgs, environment, true, (args, env) => {
-    assert.deepEqual(args.slice(0, composeArgs.length), composeArgs)
-    assert.equal(env, environment)
-    commands.push(args.slice(composeArgs.length))
-  })
-
-  assert.equal(commands.length, 3)
-  assert.deepEqual(commands[0].slice(0, 4), ['run', '--rm', '--no-deps', 'api-router'])
-  assert.deepEqual(commands[1], ['run', '--rm', '--no-deps', 'api-postgresql', 'pnpm', 'install', '--frozen-lockfile'])
-  assert.deepEqual(commands[2], ['up', '-d', '--wait', 'api-router', 'api-postgresql'])
-})
-
 test('el arranque completo mantiene las APIs y Datasette', () => {
   const commands = []
   startBackend(['compose'], {}, false, (args) => commands.push(args.slice(1)))
 
   assert.deepEqual(commands.slice(0, -1).map((args) => args[3]), [
-    'api-router', 'api-postgresql', 'api-rustfs', 'api-sqlite'
+    'sdk', 'api-router', 'api-postgresql', 'api-sqlite', 'api-rustfs'
   ])
   assert.deepEqual(commands.at(-1), [
     'up', '-d', '--wait', 'api-router', 'api-postgresql', 'api-sqlite', 'api-rustfs', 'datasette'
   ])
+})
+
+test('prepara y arranca el router, PostgreSQL y SQLite con --router-only', async (t) => {
+  const originalArgs = process.argv
+  const originalExists = fs.existsSync
+  const originalToken = process.env.ATEMPO_ADMIN_STATE_TOKEN
+  const docker = t.mock.method(childProcess, 'spawnSync', () => ({ status: 0 }))
+  t.mock.method(fs, 'existsSync', (path) => path.endsWith('.env') || originalExists(path))
+  const health = t.mock.method(globalThis, 'fetch', async () => ({
+    ok: true,
+    json: async () => ({ status: 'ok' })
+  }))
+  t.mock.method(console, 'log', () => {})
+  syncBuiltinESMExports()
+  process.argv = [...originalArgs.slice(0, 2), '--router-only', '--port', '3005']
+  process.env.ATEMPO_ADMIN_STATE_TOKEN = 'token-de-prueba'
+  try {
+    await main()
+  } finally {
+    process.argv = originalArgs
+    if (originalToken === undefined) delete process.env.ATEMPO_ADMIN_STATE_TOKEN
+    else process.env.ATEMPO_ADMIN_STATE_TOKEN = originalToken
+    t.mock.restoreAll()
+    syncBuiltinESMExports()
+  }
+
+  const [info, ...compose] = docker.mock.calls.map(({ arguments: [command, args, options] }) => {
+    assert.equal(command, 'docker')
+    if (args[0] !== 'compose') return args
+
+    assert.equal(args[1], '--env-file')
+    assert.match(args[2], /\.env$/)
+    assert.deepEqual(args.slice(3, 5), ['-p', 'atempo'])
+    assert.equal(options.env.ATEMPO_API_ROUTER_PORT, '3005')
+    assert.equal(options.env.ATEMPO_ADMIN_STATE_TOKEN, 'token-de-prueba')
+    return args.slice(5)
+  })
+  assert.deepEqual(info, ['info', '--format', '{{.ServerVersion}}'])
+  assert.deepEqual(compose, [
+    ['run', '--rm', '--no-deps', 'sdk', 'sh', '-ec', 'pnpm install --frozen-lockfile && pnpm build'],
+    ['run', '--rm', '--no-deps', 'api-router', 'pnpm', 'install', '--frozen-lockfile', '--force'],
+    ['run', '--rm', '--no-deps', 'api-postgresql', 'pnpm', 'install', '--frozen-lockfile'],
+    ['run', '--rm', '--no-deps', 'api-sqlite', 'sh', '-c', apiSqliteInstallScript],
+    ['up', '-d', '--wait', 'api-router', 'api-postgresql', 'api-sqlite']
+  ])
+  assert.equal(health.mock.calls[0].arguments[0], 'http://localhost:3005/health')
 })

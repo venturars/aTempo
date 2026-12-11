@@ -1,10 +1,13 @@
 import { INestApplication, UnauthorizedException } from '@nestjs/common'
 import { Test, TestingModule } from '@nestjs/testing'
+import { createSdk } from 'atempo-sdk'
 import request from 'supertest'
 import { App } from 'supertest/types'
 import { configureApp } from '../src/configure-app'
 import { MockApiModule } from '../src/mock-api/mock-api.module'
 import { AuthService } from '../src/auth/auth.service'
+import { ATEMPO_SDK } from '../src/shared/atempo-sdk.token'
+import { createTestTeacherSessionRepository } from './support/teacher-session-repository'
 import {
   codeForPeriod,
   codePeriodOf,
@@ -28,6 +31,12 @@ describe('Mock API v1 (e2e)', () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [MockApiModule],
     })
+      .overrideProvider(ATEMPO_SDK)
+      .useValue(
+        createSdk({
+          teacherSessionRepository: createTestTeacherSessionRepository(),
+        }),
+      )
       .overrideProvider(AuthService)
       .useValue({
         getCheckInEmail: async (authorization?: string) => {

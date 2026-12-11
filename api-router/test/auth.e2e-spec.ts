@@ -1,7 +1,13 @@
 import { generateKeyPairSync, sign } from 'node:crypto'
 import { INestApplication } from '@nestjs/common'
 import { Test, TestingModule } from '@nestjs/testing'
-import { AppError, err, type Sdk } from 'atempo-sdk'
+import {
+  AppError,
+  createPostgresAdminDirectoryStore,
+  createSdk,
+  err,
+  type Sdk,
+} from 'atempo-sdk'
 import request from 'supertest'
 import { App } from 'supertest/types'
 import { AppModule } from '../src/app.module'
@@ -9,6 +15,7 @@ import { ATEMPO_SDK } from '../src/shared/atempo-sdk.token'
 import { configureApp } from '../src/configure-app'
 import { MockApiModule } from '../src/mock-api/mock-api.module'
 import { codeForPeriod, codePeriodOf } from '../src/mock-api/sample-data'
+import { createTestTeacherSessionRepository } from './support/teacher-session-repository'
 
 const auth0Config = {
   AUTH0_DOMAIN: 'tenant.example.test',
@@ -60,10 +67,12 @@ describe('Authentication (e2e)', () => {
   let fetchMock: jest.Mock
   let originalEnvironment: NodeJS.ProcessEnv
 
-  async function startApp(rootModule = AppModule) {
-    const moduleFixture: TestingModule = await Test.createTestingModule({
+  async function startApp(rootModule = AppModule, sdk?: Sdk) {
+    const builder = Test.createTestingModule({
       imports: [rootModule],
-    }).compile()
+    })
+    if (sdk !== undefined) builder.overrideProvider(ATEMPO_SDK).useValue(sdk)
+    const moduleFixture: TestingModule = await builder.compile()
     const instance =
       moduleFixture.createNestApplication<INestApplication<App>>()
     configureApp(instance)
@@ -134,7 +143,21 @@ describe('Authentication (e2e)', () => {
       throw new Error(`Unexpected fetch: ${url}`)
     })
     try {
-      app = await startApp(MockApiModule)
+      const teacherSessionRepository = createTestTeacherSessionRepository()
+      const findOpenSession = jest.spyOn(
+        teacherSessionRepository,
+        'findFirstOpen',
+      )
+      app = await startApp(
+        MockApiModule,
+        createSdk({
+          adminState: createPostgresAdminDirectoryStore({
+            readApiUrl: () => process.env.API_POSTGRESQL_URL,
+            readToken: () => process.env.ATEMPO_ADMIN_STATE_TOKEN,
+          }),
+          teacherSessionRepository,
+        }),
+      )
       const claims = {
         iss: 'https://tenant.example.test/',
         aud: auth0Config.AUTH0_AUDIENCE,
@@ -192,7 +215,17 @@ describe('Authentication (e2e)', () => {
         .expect(({ body }) =>
           expect(body.code).toBe('POSTGRES_API_UNAVAILABLE'),
         )
+      expect(findOpenSession).not.toHaveBeenCalled()
       postgresAvailable = true
+      findOpenSession.mockResolvedValueOnce(
+        err(new AppError('PERSISTENCE', 'Attendance is unavailable')),
+      )
+      await api
+        .post('/check-ins')
+        .set('Authorization', `Bearer ${token}`)
+        .send(code)
+        .expect(503)
+        .expect(({ body }) => expect(body.code).toBe('SERVICE_UNAVAILABLE'))
 
       const first = await api
         .post('/check-ins')

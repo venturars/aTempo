@@ -1,9 +1,11 @@
 import { createCheckAuthenticatedEmail } from '../application/after-auth'
 import { createDetectAttendanceTrends } from '../application/detect-attendance-trends'
+import { createTeacherSessions } from '../application/teacher-sessions'
 import type { AssignedCourseCount } from '../domain/assigned-course-count'
 import type { CourseRepository } from '../domain/course-repository'
 import { normalizeEmail } from '../domain/email'
 import type { EnrollmentRepository } from '../domain/enrollment-repository'
+import type { TeacherSessionRepository } from '../domain/teacher-session-repository'
 import {
   createGroqTrendsClient,
   GroqConfig,
@@ -28,6 +30,10 @@ import {
   createPostgresHealthClient,
   type FetchLike,
 } from '../infrastructure/postgres-health-client'
+import {
+  createSqliteTeacherSessionClient,
+  type TeacherSessionFetch,
+} from '../infrastructure/sqlite-teacher-session-client'
 import type {
   AdminDirectoryState,
   AdminDirectoryStore,
@@ -47,6 +53,9 @@ export type CreateSdkInput = {
   readGroqConfig?: () => GroqConfig
   groqTimeoutMs?: number
   adminState?: AdminDirectoryStore
+  teacherSessionRepository?: TeacherSessionRepository
+  sqliteFetch?: TeacherSessionFetch
+  readSqliteApiUrl?: () => string | undefined
 }
 
 export function createSdk(input: CreateSdkInput = {}) {
@@ -68,6 +77,15 @@ export function createSdk(input: CreateSdkInput = {}) {
       timeoutMs: input.groqTimeoutMs,
     }),
   })
+  const teacherSessions = createTeacherSessions(
+    input.teacherSessionRepository ??
+      createSqliteTeacherSessionClient({
+        fetch: input.sqliteFetch ?? globalThis.fetch.bind(globalThis),
+        readApiUrl:
+          input.readSqliteApiUrl ?? (() => process.env.API_SQLITE_URL),
+      }),
+  )
+
   return {
     ...directory,
     getAuthenticatedEmail: createCheckAuthenticatedEmail({
@@ -80,6 +98,7 @@ export function createSdk(input: CreateSdkInput = {}) {
     }),
     usesPersistentDirectory: input.adminState !== undefined,
     detectAttendanceTrends,
+    teacherSessions,
     persons,
     normalizeEmail,
     findDemoWebProfile,

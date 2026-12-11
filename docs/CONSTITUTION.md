@@ -54,7 +54,7 @@ El paquete `atempo-sdk` en `sdk/` concentra la lógica de negocio. Sus capas son
 
 Auth0 vive en el módulo `auth/`. `AuthService` orquesta los casos de uso de identidad y llama a `afterAuth({ email })` tras el login, el alta o una consulta `me` correctos. `GET /auth/me` devuelve `{ email, person }` con Bearer y `{ email, profile, person }` con la cookie de acceso. La SDK resuelve la persona por el correo verificado y usa `null` cuando el directorio no la conoce. El router traduce `CONFIGURATION` y `PERSISTENCE` a 503 `POSTGRES_API_UNAVAILABLE` y `VALIDATION` a 400.
 
-La SDK también decide el perfil web y las reglas de la pestaña Hoy. El módulo `src/mock-api/` conserva en memoria el estado de abrir y cerrar lista, el código del QR, las llegadas y las correcciones.
+La SDK decide el perfil web a partir del correo verificado y aplica las reglas de la pestaña Hoy. El módulo `src/mock-api/` adapta las peticiones de apertura y cierre de lista, código del QR, fichajes y correcciones. Para el transporte HTTP, la SDK guarda las sesiones y sus asistencias en SQLite a través de `api-sqlite/`.
 
 ## 5. Stack de `api-postgresql/`
 
@@ -95,10 +95,10 @@ El flujo de producto es Frontend → `api-rustfs` → `data-access/rustfs` → R
 - **Flasgger** sirve Swagger UI y OpenAPI para comprobar el servicio.
 - **Python** ejecuta el paquete, que tiene sus dependencias fijadas en `api-sqlite/pyproject.toml`.
 
-`api-sqlite/` ya usa `data-access/sqlite/` para comprobar la base en su health, y delegará en él las lecturas y escrituras. La SQLite de este servicio es independiente de `desktop/atempo.sqlite`.
+`api-sqlite/` delega el health y las operaciones internas de sesión del panel en `data-access/sqlite/`. Una tabla propia conserva una revisión y el estado de cada sesión del contrato HTTP. La base del servicio es independiente de `desktop/atempo.sqlite` y del fichero operativo de `sqlite/`.
 
 ## 9. Dónde seguir
 
 - [STYLE.md](STYLE.md): los dos temas y el enlace a la guía visual.
-- [ARCHITECTURE.md](ARCHITECTURE.md): capas del escritorio, flujo de `api-router/` y `sdk/`, flujos previstos Frontend → `api-postgresql` → `data-access/postgres` → PostgreSQL y Frontend → `api-sqlite` → `data-access/sqlite` → SQLite, las APIs de persistencia y los almacenes.
+- [ARCHITECTURE.md](ARCHITECTURE.md): capas del escritorio, flujo de `api-router/` y `sdk/`, la conexión de la SDK con `api-sqlite/`, las APIs de persistencia y los almacenes.
 - [TREE.md](TREE.md): árboles de `desktop/`, `api-router/`, `sdk/`, `data-access/postgres/`, `data-access/sqlite/`, `data-access/rustfs/`, `errors/node/`, `errors/python/`, `api-postgresql/`, `api-rustfs/`, `api-sqlite/` y los almacenes.

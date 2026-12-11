@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common'
 import type { AppError } from 'atempo-sdk'
 import {
   ContractException,
@@ -7,9 +8,22 @@ import {
 } from '../contract/contract-exception'
 import { mapAppError } from '../contract/map-app-error'
 
+const logger = new Logger('mapAttendanceError')
+
 // Traduce un error de las reglas de sesión y asistencia de la SDK a la respuesta del contrato v1.
 // El código de la respuesta es el `reason` del error, que es el que el mock ya respondía.
 export function mapAttendanceError(error: AppError): ContractException {
+  if (error.code === 'PERSISTENCE' || error.code === 'CONFIGURATION') {
+    logger.error(
+      `${error.code} en api-sqlite (${error.reason ?? 'sin código'})`,
+    )
+    return new ContractException(
+      503,
+      'Service Unavailable',
+      'SERVICE_UNAVAILABLE',
+      error.message,
+    )
+  }
   if (error.reason === undefined) {
     return mapAppError(error)
   }

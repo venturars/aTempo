@@ -218,22 +218,25 @@ export const apiSqliteInstallScript =
 export function startBackend(composeArgs, composeEnvironment, routerOnly, run = runDocker) {
   // Incorpora la versión actual del SDK antes de instalar su copia local en el router.
   run([
-    ...composeArgs, 'run', '--rm', '--no-deps', 'api-router', 'sh', '-ec',
-    'pnpm --dir ../sdk install --frozen-lockfile && pnpm --dir ../sdk build && pnpm install --frozen-lockfile --force'
+    ...composeArgs, 'run', '--rm', '--no-deps', 'sdk', 'sh', '-ec',
+    'pnpm install --frozen-lockfile && pnpm build'
   ], composeEnvironment)
-  // La web aislada también necesita la API PostgreSQL para la administración.
+  run([
+    ...composeArgs, 'run', '--rm', '--no-deps', 'api-router', 'pnpm', 'install', '--frozen-lockfile', '--force'
+  ], composeEnvironment)
+  // El router usa PostgreSQL para la administración y SQLite para los fichajes.
   run([
     ...composeArgs, 'run', '--rm', '--no-deps', 'api-postgresql', 'pnpm', 'install', '--frozen-lockfile'
   ], composeEnvironment)
-  const services = ['api-router', 'api-postgresql']
+  run([
+    ...composeArgs, 'run', '--rm', '--no-deps', 'api-sqlite', 'sh', '-c', apiSqliteInstallScript
+  ], composeEnvironment)
+  const services = ['api-router', 'api-postgresql', 'api-sqlite']
   if (!routerOnly) {
     run([
       ...composeArgs, 'run', '--rm', '--no-deps', 'api-rustfs', 'pnpm', 'install', '--frozen-lockfile'
     ], composeEnvironment)
-    run([
-      ...composeArgs, 'run', '--rm', '--no-deps', 'api-sqlite', 'sh', '-c', apiSqliteInstallScript
-    ], composeEnvironment)
-    services.push('api-sqlite', 'api-rustfs', 'datasette')
+    services.push('api-rustfs', 'datasette')
   }
   run([...composeArgs, 'up', '-d', '--wait', ...services], composeEnvironment)
 }
