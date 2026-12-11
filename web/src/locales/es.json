@@ -101,7 +101,8 @@
       "noClassThatDay": "Ese día no tienes clase.",
       "arrivalMissing": "¿A qué hora llegarás? Escríbela o elígela.",
       "beforeStart": "La clase empieza a las {time}. Avisa solo si llegas después.",
-      "afterEnd": "A esa hora la clase ya terminó. Si no vas a llegar, elige «No puedo ir»."
+      "afterEnd": "A esa hora la clase ya terminó. Si no vas a llegar, elige «No puedo ir».",
+      "saveFailed": "No se pudo guardar el aviso. Puedes volver a intentarlo."
     }
   },
   "scan": {

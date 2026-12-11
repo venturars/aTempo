@@ -1,4 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
+import { storageKeys } from '../../web/src/storageKeys'
+import type { StudentNotice } from '../../web/src/student/notice/studentNotices'
 import { classMorning, mockStudentSession, signIn } from './studentSession'
 
 // Las pantallas del alumno en el móvil, en los dos temas.
@@ -143,3 +145,155 @@ for (const theme of themes) {
     })
   })
 }
+
+const previousNotice: StudentNotice = {
+  email: 'ada.lopez@clase.test',
+  kind: 'ausencia',
+  date: '2026-11-09',
+  arrival: '',
+  reason: 'Aviso anterior de prueba',
+  attachmentName: ''
+}
+
+const noticeReason = 'Motivo del aviso de prueba'
+
+async function submitNotice(page: Page, kind: StudentNotice['kind']): Promise<void> {
+  await page.getByRole('link', { name: 'Avisar' }).click()
+  if (kind === 'ausencia') {
+    await page.getByRole('button', { name: 'No puedo ir' }).click()
+  } else {
+    await page.locator('#hora-llegada').fill('09:30')
+  }
+  await page.getByRole('textbox', { name: /Quieres contar por qué/ }).fill(noticeReason)
+  await page.getByRole('button', { name: 'Enviar', exact: true }).click()
+}
+
+async function seedNotices(
+  page: Page,
+  previous: string,
+  failure?: 'read' | 'write'
+): Promise<void> {
+  await page.evaluate(
+    ({ key, previous, failure }) => {
+      localStorage.setItem(key, previous)
+      if (failure === 'read') {
+        const getItem = Storage.prototype.getItem
+        Storage.prototype.getItem = function (this: Storage, itemKey: string): string | null {
+          if (this === localStorage && itemKey === key) throw new DOMException('Fallo de lectura')
+          return getItem.call(this, itemKey)
+        }
+      }
+      if (failure === 'write') {
+        const setItem = Storage.prototype.setItem
+        Storage.prototype.setItem = function (this: Storage, itemKey: string, value: string): void {
+          if (this === localStorage && itemKey === key) throw new DOMException('Fallo de escritura')
+          setItem.call(this, itemKey, value)
+        }
+      }
+    },
+    { key: storageKeys.notices, previous, failure }
+  )
+}
+
+async function expectNoticeSaveFailure(
+  page: Page,
+  kind: StudentNotice['kind'],
+  previous: string
+): Promise<void> {
+  await expect(page.getByRole('alert')).toContainText(/no se pudo guardar el aviso/i)
+  await expect(page).toHaveURL(/\/student\/notice$/)
+  await expect(page.getByRole('textbox', { name: /Quieres contar por qué/ })).toHaveValue(
+    noticeReason
+  )
+  if (kind === 'ausencia') {
+    await expect(page.getByRole('button', { name: 'No puedo ir' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+  } else {
+    await expect(page.locator('#hora-llegada')).toHaveValue('09:30')
+  }
+  await expect(page.getByText(/Gracias por avisar/)).toBeHidden()
+  const saved = await page.evaluate((key) => localStorage[key], storageKeys.notices)
+  expect(saved).toBe(previous)
+}
+
+test.describe('student notice storage', () => {
+  test.beforeEach(async ({ context, page }) => {
+    await mockStudentSession(context)
+    await page.clock.setFixedTime(classMorning)
+    await page.goto('/')
+    await signIn(page, 'Entrar')
+    await expect(page.getByRole('link', { name: 'Avisar' })).toBeVisible()
+  })
+
+  test('keeps the absence form and saved notices when reading fails', async ({ page }) => {
+    const previous = JSON.stringify([previousNotice])
+    await seedNotices(page, previous, 'read')
+    await submitNotice(page, 'ausencia')
+    await expectNoticeSaveFailure(page, 'ausencia', previous)
+  })
+
+  test('keeps the late notice form and malformed saved data', async ({ page }) => {
+    const previous = '[{"kind":"ausencia"'
+    await seedNotices(page, previous)
+    await submitNotice(page, 'retraso')
+    await expectNoticeSaveFailure(page, 'retraso', previous)
+  })
+
+  test('shows readable notices in order and preserves a partly unreadable list', async ({
+    page
+  }) => {
+    const recent = { ...previousNotice, date: '2026-11-10', reason: 'Aviso reciente de prueba' }
+    const previous = JSON.stringify([previousNotice, { kind: 'ilegible' }, recent])
+    await seedNotices(page, previous)
+    await page.getByRole('link', { name: 'Resumen' }).click()
+    const reasons = page.getByRole('cell', { name: /Aviso (anterior|reciente) de prueba/ })
+    await expect(reasons).toHaveText([recent.reason, previousNotice.reason])
+    await submitNotice(page, 'ausencia')
+    await expectNoticeSaveFailure(page, 'ausencia', previous)
+  })
+
+  test('keeps the late notice form and saved notices when writing fails', async ({ page }) => {
+    const previous = JSON.stringify([previousNotice])
+    await seedNotices(page, previous, 'write')
+    await submitNotice(page, 'retraso')
+    await expectNoticeSaveFailure(page, 'retraso', previous)
+  })
+
+  const successfulCases = [
+    { kind: 'ausencia', original: [], arrival: '', name: 'creates the first notice' },
+    {
+      kind: 'retraso',
+      original: [previousNotice],
+      arrival: '09:30',
+      name: 'appends to existing notices'
+    }
+  ] as const
+
+  for (const { kind, original, arrival, name } of successfulCases) {
+    test(name, async ({ page }) => {
+      if (original.length > 0) await seedNotices(page, JSON.stringify(original))
+      await page.clock.install({ time: classMorning })
+      await page.clock.pauseAt(classMorning)
+      await submitNotice(page, kind)
+      await expect(page).toHaveURL(/\/student\/dashboard$/)
+      await expect(page.getByRole('status')).toContainText(/Gracias por avisar/)
+      const saved = await page.evaluate((key) => {
+        const value = localStorage.getItem(key)
+        return value === null ? null : JSON.parse(value)
+      }, storageKeys.notices)
+      expect(saved).toEqual([
+        ...original,
+        {
+          email: previousNotice.email,
+          date: '2026-11-11',
+          kind,
+          reason: noticeReason,
+          arrival,
+          attachmentName: ''
+        }
+      ])
+    })
+  }
+})

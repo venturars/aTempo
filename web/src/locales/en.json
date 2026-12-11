@@ -101,7 +101,8 @@
       "noClassThatDay": "You don't have class that day.",
       "arrivalMissing": "What time will you arrive? Type it or choose it.",
       "beforeStart": "Class starts at {time}. Only send a notice if you arrive later.",
-      "afterEnd": "Class is over by then. If you can't make it, choose “I can't come”."
+      "afterEnd": "Class is over by then. If you can't make it, choose “I can't come”.",
+      "saveFailed": "The notice couldn't be saved. You can try again."
     }
   },
   "scan": {

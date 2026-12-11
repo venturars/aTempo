@@ -46,25 +46,37 @@ function readNotice(value: unknown): StudentNotice | null {
   }
 }
 
-function readAllNotices(): StudentNotice[] {
+function readAllNotices(): { notices: StudentNotice[]; complete: boolean } {
   try {
     const stored = localStorage.getItem(noticesKey)
-    const parsed = stored === null ? [] : (JSON.parse(stored) as unknown)
-    return Array.isArray(parsed) ? parsed.map(readNotice).filter((notice) => notice !== null) : []
+    if (stored === null) return { notices: [], complete: true }
+
+    const parsed: unknown = JSON.parse(stored)
+    if (!Array.isArray(parsed)) return { notices: [], complete: false }
+
+    const notices = parsed.map(readNotice).filter((notice) => notice !== null)
+    return { notices, complete: notices.length === parsed.length }
   } catch {
-    return []
+    return { notices: [], complete: false }
   }
 }
 
-export function saveNotice(notice: StudentNotice): void {
-  const notices = [...readAllNotices(), { ...notice, email: normalizeEmail(notice.email) }]
-  localStorage.setItem(noticesKey, JSON.stringify(notices))
+export function saveNotice(notice: StudentNotice): boolean {
+  const { notices, complete } = readAllNotices()
+  if (!complete) return false
+
+  const updated = [...notices, { ...notice, email: normalizeEmail(notice.email) }]
+  try {
+    localStorage.setItem(noticesKey, JSON.stringify(updated))
+    return true
+  } catch {
+    return false
+  }
 }
 
 // El aviso más reciente va primero.
 export function readNoticesFor(email: string): StudentNotice[] {
   const wanted = normalizeEmail(email)
-  return readAllNotices()
-    .filter((notice) => notice.email === wanted)
-    .reverse()
+  const { notices } = readAllNotices()
+  return notices.filter((notice) => notice.email === wanted).reverse()
 }
