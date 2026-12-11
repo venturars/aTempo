@@ -12,12 +12,29 @@ import { dateKey, dateKeyFromOldLabel } from './studentDate'
 import type { StudentMessage } from './studentMessage'
 
 const accountsKey = storageKeys.accounts
+// Se conserva la versión aunque Reintentar ya haya guardado el fichaje.
+const confirmedArrivalVersions = new Map<string, number>()
 
-type StudentAccountsState = {
+type HistoryLoadStatus = 'empty' | 'ready' | 'readError' | 'migrationError'
+
+type PendingArrival = { email: string; entry: ClassEntry }
+
+type LoadedAccounts = {
   accounts: StudentAccount[]
+  historyLoadStatus: HistoryLoadStatus
+  pendingArrivals: PendingArrival[]
+}
+
+type StudentAccountsState = LoadedAccounts & {
+  reloadAccounts: () => void
   findByEmail: (email: string) => StudentAccount | undefined
+  findEntry: (email: string, date: string) => ClassEntry | undefined
   recordEntry: (email: string, entry: ClassEntry) => void
 }
+
+type StoredAccounts =
+  | { status: 'empty' | 'readError' }
+  | { status: 'ready'; accounts: StudentAccount[]; needsMigration: boolean }
 
 function copyExample(): StudentAccount {
   return {
@@ -26,24 +43,87 @@ function copyExample(): StudentAccount {
   }
 }
 
-function readAccounts(): StudentAccount[] {
-  if (typeof localStorage === 'undefined') return [copyExample()]
-  const raw = localStorage.getItem(accountsKey)
-  if (raw === null) return [copyExample()]
+function readStoredAccounts(): StoredAccounts {
   try {
+    const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(accountsKey)
+    if (raw === null) return { status: 'empty' }
+
     const parsed: unknown = JSON.parse(raw)
-    if (!Array.isArray(parsed) || parsed.length === 0) return [copyExample()]
+    if (!Array.isArray(parsed)) return { status: 'readError' }
+    if (parsed.length === 0) return { status: 'empty' }
+
     // Descarta contraseñas que dejaron las versiones locales anteriores de la demo.
     const accounts = parsed.filter(isStudentAccount).map((account) => {
       const safeAccount = { ...account, history: readHistory(account.history) }
       delete safeAccount.password
       return safeAccount
     })
-    if (accounts.length === 0) return [copyExample()]
-    saveAccounts(accounts)
-    return accounts
+    if (accounts.length === 0) return { status: 'readError' }
+
+    return {
+      status: 'ready',
+      accounts,
+      needsMigration: JSON.stringify(parsed) !== JSON.stringify(accounts)
+    }
   } catch {
-    return [copyExample()]
+    return { status: 'readError' }
+  }
+}
+
+function addPendingArrivals(
+  accounts: StudentAccount[],
+  pendingArrivals: PendingArrival[]
+): StudentAccount[] {
+  return accounts.map((account) => {
+    const email = normalizeEmail(account.email)
+    let history = account.history
+    for (const pending of pendingArrivals) {
+      if (pending.email !== email) continue
+      const { date, arrival, status } = pending.entry
+      const previous = history.find((entry) => entry.date === date)
+      if (previous === undefined) {
+        history = [pending.entry, ...history]
+      } else if (previous.arrival !== arrival || previous.status !== status) {
+        history = history.map((entry) =>
+          entry === previous ? { ...entry, arrival, status } : entry
+        )
+      }
+    }
+    return history === account.history ? account : { ...account, history }
+  })
+}
+
+function loadAccounts(
+  pendingArrivals: PendingArrival[] = [],
+  previous?: LoadedAccounts
+): LoadedAccounts {
+  const stored = readStoredAccounts()
+  if (stored.status === 'readError') {
+    const accounts =
+      previous && previous.historyLoadStatus !== 'empty'
+        ? previous.accounts
+        : [{ ...exampleStudent, history: [] }]
+    return {
+      accounts: addPendingArrivals(accounts, pendingArrivals),
+      historyLoadStatus: 'readError',
+      pendingArrivals
+    }
+  }
+
+  const accounts = stored.status === 'ready' ? stored.accounts : [copyExample()]
+  const updated = addPendingArrivals(accounts, pendingArrivals)
+  const hasNewArrivals = updated.some((account, index) => account !== accounts[index])
+  try {
+    if (hasNewArrivals || (stored.status === 'ready' && stored.needsMigration)) saveAccounts(updated)
+    return {
+      accounts: updated,
+      historyLoadStatus: hasNewArrivals ? 'ready' : stored.status,
+      pendingArrivals: pendingArrivals.filter(
+        ({ email }) => !accounts.some((account) => normalizeEmail(account.email) === email)
+      )
+    }
+  } catch {
+    return { accounts: updated, historyLoadStatus: 'migrationError', pendingArrivals }
   }
 }
 
@@ -88,20 +168,30 @@ function saveAccounts(accounts: StudentAccount[]): void {
 }
 
 export const useStudentAccountsStore = create<StudentAccountsState>((set, get) => ({
-  accounts: readAccounts(),
+  ...loadAccounts(),
+  reloadAccounts: () => {
+    const state = get()
+    set(loadAccounts(state.pendingArrivals, state))
+  },
   findByEmail: (email) => {
     const wanted = normalizeEmail(email)
     return get().accounts.find((account) => normalizeEmail(account.email) === wanted)
   },
-  recordEntry: (email, entry) => {
+  findEntry: (email, date) => {
     const wanted = normalizeEmail(email)
-    const accounts = get().accounts.map((account) => {
-      if (normalizeEmail(account.email) !== wanted) return account
-      if (account.history.some((item) => item.date === entry.date)) return account
-      return { ...account, history: [entry, ...account.history] }
-    })
-    saveAccounts(accounts)
-    set({ accounts })
+    const { findByEmail, pendingArrivals } = get()
+    return (
+      findByEmail(wanted)?.history.find((entry) => entry.date === date) ??
+      pendingArrivals.find((item) => item.email === wanted && item.entry.date === date)?.entry
+    )
+  },
+  recordEntry: (email, entry) => {
+    const state = get()
+    const wanted = normalizeEmail(email)
+    const otherPendingArrivals = state.pendingArrivals.filter(
+      (pending) => pending.email !== wanted || pending.entry.date !== entry.date
+    )
+    set(loadAccounts([...otherPendingArrivals, { email: wanted, entry }], state))
   }
 }))
 
@@ -125,23 +215,50 @@ export type CheckInResult =
 // Apunta en el historial la llegada que ya aceptó el servidor (POST /check-ins), con su hora y
 // su estado: el servidor comprueba el código, la sesión abierta y la matrícula, y decide si es
 // presente o tarde. Quien ya entró hoy no se apunta dos veces.
-export function recordConfirmedArrival(at: Date, status: 'present' | 'late'): CheckInResult {
-  // Sin sesión no se apunta nada: la entrada siempre es de quien ha entrado.
-  const email = useSessionStore.getState().email
+export function recordConfirmedArrival(
+  at: Date,
+  status: 'present' | 'late',
+  email: string | null,
+  updatedAt: number | null
+): CheckInResult {
+  const session = useSessionStore.getState()
   const signInFirst: CheckInResult = {
     registered: false,
     message: { key: 'checkIn.errors.signInFirst' }
   }
-  if (email === null) return signInFirst
-  const account = useStudentAccountsStore.getState().findByEmail(email)
-  if (account === undefined) return signInFirst
+  if (email === null || session.profile !== 'student' || session.email !== email) return signInFirst
+  const { findByEmail, findEntry, historyLoadStatus, pendingArrivals, recordEntry } =
+    useStudentAccountsStore.getState()
+  if (historyLoadStatus !== 'readError' && findByEmail(email) === undefined) return signInFirst
   const today = dateKey(at)
-  const previous = account.history.find((entry) => entry.date === today)
-  if (previous) {
+  const arrival = clockTime(at)
+  const arrivalStatus = status === 'late' ? 'tarde' : 'presente'
+  const wanted = normalizeEmail(email)
+  const pending = pendingArrivals.find(
+    (item) => item.email === wanted && item.entry.date === today
+  )?.entry
+  const previous = pending ?? findEntry(email, today)
+  const arrivalKey = `${wanted}:${today}`
+  const previousVersion = confirmedArrivalVersions.get(arrivalKey)
+  const hasNewerVersion =
+    updatedAt !== null && (previousVersion === undefined || updatedAt > previousVersion)
+  const hasStaleVersion = previousVersion !== undefined && !hasNewerVersion
+  const matchesPrevious = previous?.arrival === arrival && previous.status === arrivalStatus
+  const correctsArrival =
+    !matchesPrevious && (pending !== undefined || previousVersion !== undefined)
+  const alreadyRecorded =
+    previous !== undefined &&
+    !correctsArrival &&
+    (historyLoadStatus !== 'readError' || previous.arrival !== null)
+  const keepPrevious = hasStaleVersion || alreadyRecorded
+  if (hasNewerVersion && (!keepPrevious || matchesPrevious)) {
+    confirmedArrivalVersions.set(arrivalKey, updatedAt)
+  }
+  if (keepPrevious) {
     return {
       registered: false,
       message:
-        previous.arrival === null
+        previous === undefined || previous.arrival === null
           ? { key: 'checkIn.errors.alreadyInside' }
           : {
               key: 'checkIn.errors.alreadyInsideSince',
@@ -150,11 +267,6 @@ export function recordConfirmedArrival(at: Date, status: 'present' | 'late'): Ch
     }
   }
 
-  const arrival = clockTime(at)
-  useStudentAccountsStore.getState().recordEntry(email, {
-    date: today,
-    arrival,
-    status: status === 'late' ? 'tarde' : 'presente'
-  })
+  recordEntry(email, { date: today, arrival, status: arrivalStatus })
   return { registered: true, arrival }
 }

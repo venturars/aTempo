@@ -1,3 +1,4 @@
+import { useSessionStore } from '../../session/sessionStore'
 import { readClassCode } from '../classCode'
 import { todayClass } from '../studentExample'
 import { recordConfirmedArrival, type CheckInResult } from '../studentAccounts'
@@ -13,11 +14,15 @@ export type CheckInProblem =
 
 export type CheckInOutcome = { result: CheckInResult } | { problem: CheckInProblem }
 
+type ConfirmedCheckIn = {
+  checkedInAt: Date
+  status: 'present' | 'late'
+  updatedAt: number | null
+}
+
 // POST /check-ins (contrato v1): el servidor comprueba el código, la sesión abierta y la
 // matrícula, y decide si es presente o tarde. La cookie de la sesión web identifica al alumno.
-async function sendCheckIn(
-  code: string
-): Promise<{ checkedInAt: string; status: 'present' | 'late' } | CheckInProblem> {
+async function sendCheckIn(code: string): Promise<ConfirmedCheckIn | CheckInProblem> {
   let response: Response
   try {
     response = await fetch('/api/check-ins', {
@@ -34,11 +39,19 @@ async function sendCheckIn(
     code?: unknown
     status?: unknown
     checkedInAt?: unknown
+    updatedAt?: unknown
   } | null
   if (response.ok) {
     // 200 con la marca que puso el profesor (por ejemplo, ausente): no hay llegada que apuntar.
     if (typeof body?.checkedInAt !== 'string') return 'already-marked'
-    return { checkedInAt: body.checkedInAt, status: body.status === 'late' ? 'late' : 'present' }
+    const checkedInAt = new Date(body.checkedInAt)
+    if (Number.isNaN(checkedInAt.getTime())) return 'unavailable'
+    const updatedAt = typeof body.updatedAt === 'string' ? Date.parse(body.updatedAt) : NaN
+    return {
+      checkedInAt,
+      status: body.status === 'late' ? 'late' : 'present',
+      updatedAt: Number.isNaN(updatedAt) ? null : updatedAt
+    }
   }
   if (response.status === 404 && body?.code === 'STUDENT_NOT_ENROLLED') return 'not-enrolled'
   if (response.status === 400 && body?.code === 'CHECK_IN_CODE_EXPIRED') return 'expired'
@@ -50,7 +63,8 @@ async function sendCheckIn(
 export async function checkInWithCode(payload: string): Promise<CheckInOutcome> {
   const code = readClassCode(payload, todayClass.id)
   if (code === null) return { problem: 'wrong-class' }
+  const email = useSessionStore.getState().email
   const sent = await sendCheckIn(code)
   if (typeof sent === 'string') return { problem: sent }
-  return { result: recordConfirmedArrival(new Date(sent.checkedInAt), sent.status) }
+  return { result: recordConfirmedArrival(sent.checkedInAt, sent.status, email, sent.updatedAt) }
 }

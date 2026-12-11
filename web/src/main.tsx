@@ -4,10 +4,10 @@ import './styles/app.css'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createRouter, RouterProvider } from '@tanstack/react-router'
-import { applyTheme, readTheme } from './session/sessionStore'
+import { readTheme } from './session/sessionStore'
 import { routeTree } from './routeTree.gen'
 
-applyTheme(readTheme())
+document.documentElement.setAttribute('data-theme', readTheme())
 
 const router = createRouter({ routeTree, caseSensitive: true })
 
