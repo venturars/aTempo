@@ -1,6 +1,7 @@
 import { createSdk } from '../composition/create-sdk'
 import {
   GROQ_CHAT_COMPLETIONS_URL,
+  GroqConfig,
   GroqFetch,
 } from '../infrastructure/groq-trends-client'
 
@@ -33,7 +34,10 @@ function groqAnswering(content: string) {
   }))
 }
 
-function sdkWith(groqFetch: GroqFetch, readGroqConfig = () => config) {
+function sdkWith(
+  groqFetch: GroqFetch,
+  readGroqConfig: () => GroqConfig = () => config,
+) {
   return createSdk({ groqFetch, readGroqConfig })
 }
 
