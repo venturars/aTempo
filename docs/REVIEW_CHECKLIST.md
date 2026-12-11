@@ -32,11 +32,11 @@ Lista única para revisar un proyecto de aTempo contra la guía de capas y la co
 | 1 | Un `catch` vacío o un `except` con `pass` descarta el error sin traducirlo ni relanzarlo | R-ERR-03, R-ERR-09 | Comandos 1, después de la tabla | `sdk`, `api-router`, `api-rustfs`, `api-sqlite`, `desktop`, `web` |
 | 2 | La presentación importa infraestructura o el dominio | R-PRE-04, R-FLU-02 | Comandos 2, además del [comando de fronteras](ARCHITECTURE.md#verificación-de-fronteras) | `api-router`, `api-rustfs`, `api-sqlite` |
 | 3 | Un service o caso de uso depende de una clase concreta de infraestructura y no de una interfaz inyectada | R-APL-03, R-FLU-01 | Comandos 3 y el [comando de fronteras](ARCHITECTURE.md#verificación-de-fronteras) cuando esté disponible | `sdk`, `api-router` |
-| 4 | La infraestructura importa DTOs, controllers o filtros de la presentación | R-FLU-02, R-INF-02 | Comandos 4 y el [comando de fronteras](ARCHITECTURE.md#verificación-de-fronteras) cuando esté disponible | `sdk`, `api-rustfs`, `api-sqlite` |
+| 4 | La infraestructura importa DTOs, controllers o filtros de la presentación | R-FLU-02, R-INF-02 | Comandos 4 y el [comando de fronteras](ARCHITECTURE.md#verificación-de-fronteras) cuando esté disponible. `api-sqlite` no tiene infraestructura propia: la base la abre `data-access/sqlite` | `sdk`, `api-rustfs` |
 | 5 | Un código de error SQL (`SQLSTATE`, `errno`, excepción del driver) se interpreta fuera de infraestructura | R-INF-03 | Comandos 5 | `sdk`, `api-router`, `api-sqlite` |
-| 6 | La capa de datos no tiene tests contra el almacén real, ni de la traducción de errores | R-TST-03 | Comandos 6. Cada repositorio o cliente de almacén debe tener un test contra el almacén real; sin coincidencias, el punto falla | `api-sqlite` |
+| 6 | La capa de datos no tiene tests contra el almacén real, ni de la traducción de errores | R-TST-03 | Comandos 6. Cada repositorio o cliente de almacén debe tener un test contra el almacén real; sin coincidencias, el punto falla. `api-rustfs` y `api-sqlite` no tienen repositorio ni cliente propio: RustFS lo abre `data-access/rustfs` y la base, `data-access/sqlite`, que tienen sus propios tests | Ninguno hoy |
 | 7 | Las fronteras entre capas no se comprueban de forma automática | R-EST-06 | [Comando de fronteras](ARCHITECTURE.md#verificación-de-fronteras) y comandos 7. Sin comando ni configuración, el punto falla; la lista no instala nada | `sdk`, `api-router`, `api-rustfs`, `api-sqlite` |
-| 8 | Hay SQL fuera de `data-access` | Constitución [§3, §5 y §8](CONSTITUTION.md) (lecturas y escrituras de datos pasan por `data-access`; sin regla `R-`) | Comandos 8. Cada coincidencia se anota; decide quien revisa si es la consulta de health del propio servicio. En `api-sqlite`, la consulta `SELECT 1` de `database.py` es el health check esperado. `desktop` queda fuera aunque tenga `desktop/src/main/database.ts`: no sigue las capas (CB-03) | `sdk`, `api-router`, `api-sqlite` |
+| 8 | Hay SQL fuera de `data-access` | Constitución [§3, §5 y §8](CONSTITUTION.md) (lecturas y escrituras de datos pasan por `data-access`; sin regla `R-`) | Comandos 8. Cada coincidencia se anota; decide quien revisa si es la consulta de health del propio servicio. En `api-sqlite` no debe salir ninguna: la consulta `SELECT 1` del health vive en `check()` de `data-access/sqlite`. `desktop` queda fuera aunque tenga `desktop/src/main/database.ts`: no sigue las capas (CB-03) | `sdk`, `api-router`, `api-sqlite` |
 | 9 | Un registro lleva el objeto del error, su mensaje libre o datos de conexión, o no sigue el formato común (código del error, `desconocida`, `cierre inesperado` o `sin código`; en `api-router`, también `tiempo agotado`) | R-ERR-04, R-ERR-16. El formato de cada paquete y servicio está en la tabla de [«Registro de fallos»](ARCHITECTURE.md#registro-de-fallos); el de `data-access/postgres`, también en su [README](../data-access/postgres/README.md) | Comandos 9; leer también las llamadas de log de varias líneas. En cada coincidencia, solo debe salir un nombre, un código o uno de los textos fijos del formato | `api-router`, `api-rustfs`, `api-sqlite`, `desktop`, `web` |
 | 10 | Un servicio de persistencia devuelve datos de prueba, o valores que simulan el almacén, cuando falta su conexión, en vez de fallar | [Errores de dominio](ARCHITECTURE.md#errores-de-dominio) de docs/ARCHITECTURE.md: CONFIGURATION y PERSISTENCE salen como 503 (sin regla R-) | Comandos 10 en el código de producción. Prueba, solo si el servicio tiene rutas de datos: arranca sin la variable de conexión de su almacén y pide cada una; responde 503 y no devuelve filas. Hoy api-rustfs y api-sqlite solo exponen /health: no hay rutas de datos y cuenta solo el patrón | api-rustfs, api-sqlite |
 
@@ -61,10 +61,10 @@ En `api-router`, `api-rustfs` y `api-sqlite`, define `$SRC` con la carpeta de c�
 ```sh
 grep -rnE --exclude-dir=node_modules --include='*.controller.ts' --include='*.dto.ts' "from '(pg\b|minio|@atempo/data-access|@aws-sdk/)" "$SRC"
 grep -rnE "${TS[@]}" "from '(\.\./)+rustfs" "$SRC/health"
-grep -rnE "${PY[@]}" '^(from|import) .*(sqlalchemy|database)' "$SRC"
+grep -rnE "${PY[@]}" '^(from|import) .*(sqlalchemy|sqlite3|data_access_sqlite)' "$SRC"
 ```
 
-En `api-sqlite`, los imports de `sqlalchemy.exc` (tipos de excepción) y de `check_database` desde `api_sqlite.database` en `health.py` son el uso previsto: se descartan por escrito.
+En `api-sqlite`, el import de `ConfigurationError`, `PersistenceError` y `check` desde `data_access_sqlite` en `health.py` es el uso previsto (excepción R-PRE-04 de [ARCHITECTURE.md](ARCHITECTURE.md#excepciones-y-decisiones)): se descarta por escrito. Un import de `sqlalchemy` o `sqlite3` es un hallazgo.
 
 ### 3. Dependencias de services
 
@@ -78,21 +78,18 @@ grep -rnE --exclude-dir=node_modules --include='*.service.ts' "from '.*(/infrast
 ```sh
 grep -rnE "${TS[@]}" "from '.*\.(controller|dto|filter|service)" "$SRC/infrastructure"
 grep -rnE "${TS[@]}" "from '(\.\./)+health" "$SRC/rustfs"
-grep -nE '^(from|import) .*(health|app)' "$SRC/database.py"
 ```
 
 ### 5. Códigos de error SQL
 
 ```sh
 grep -rniE "${TS[@]}" --exclude-dir=infrastructure '\b(23505|23503|23502|23514|40001)\b|sqlstate|pgcode' "$SRC"
-grep -rnE "${PY[@]}" --exclude=database.py 'IntegrityError|OperationalError|sqlstate|errno' "$SRC"
+grep -rnE "${PY[@]}" 'SQLAlchemyError|IntegrityError|OperationalError|sqlite3|sqlstate|errno' "$SRC"
 ```
 
 ### 6. Tests de la capa de datos
 
-```sh
-grep -rlE 'create_engine|SQLITE_DATABASE_URL' api-sqlite/tests
-```
+Hoy no hay comando: ningún servicio del alcance tiene repositorio ni cliente de almacén propio. Los tests de `data-access/rustfs/` y `data-access/sqlite/` se revisan en su paquete.
 
 ### 7. Configuración de depcruise
 
