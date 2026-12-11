@@ -1,3 +1,4 @@
+import { useSessionStore } from '../../session/sessionStore'
 import { readClassCode } from '../classCode'
 import { todayClass } from '../studentExample'
 import { recordConfirmedArrival, type CheckInResult } from '../studentAccounts'
@@ -50,7 +51,8 @@ async function sendCheckIn(
 export async function checkInWithCode(payload: string): Promise<CheckInOutcome> {
   const code = readClassCode(payload, todayClass.id)
   if (code === null) return { problem: 'wrong-class' }
+  const email = useSessionStore.getState().email
   const sent = await sendCheckIn(code)
   if (typeof sent === 'string') return { problem: sent }
-  return { result: recordConfirmedArrival(new Date(sent.checkedInAt), sent.status) }
+  return { result: recordConfirmedArrival(new Date(sent.checkedInAt), sent.status, email) }
 }

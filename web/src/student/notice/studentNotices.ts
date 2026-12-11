@@ -1,5 +1,5 @@
 import { storageKeys } from '../../storageKeys'
-import { dateKeyFromOldLabel } from '../studentDate'
+import { dateFromKey, dateKey, dateKeyFromOldLabel } from '../studentDate'
 import { normalizeEmail } from '../studentExample'
 
 const noticesKey = storageKeys.notices
@@ -18,7 +18,10 @@ export type StudentNotice = {
 }
 
 function noticeDate(notice: Record<string, unknown>): string | null {
-  if (typeof notice.date === 'string') return notice.date
+  if (typeof notice.date === 'string') {
+    const date = notice.date
+    return /^\d{4}-\d{2}-\d{2}$/.test(date) && dateKey(dateFromKey(date)) === date ? date : null
+  }
   return typeof notice.day === 'string' ? dateKeyFromOldLabel(notice.day) : null
 }
 

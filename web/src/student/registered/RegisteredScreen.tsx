@@ -3,27 +3,29 @@ import { Link, Navigate } from '@tanstack/react-router'
 import { formatTime } from '../../lang/format'
 import { useText } from '../../lang/useText'
 import { RequireStudent } from '../../session/RequireStudent'
+import { useSessionStore } from '../../session/sessionStore'
 import { flowTopWithoutHeader } from '../flowLayout'
 import { Tempito } from '../mascot/Tempito'
-import { useCurrentStudent } from '../studentAccounts'
+import { useStudentAccountsStore } from '../studentAccounts'
 import { dateKey } from '../studentDate'
 import { fireSideCannons } from './celebrate'
 
 // Primero se comprueba la sesión: sin ella, se va al login sin lanzar el confeti.
 export function RegisteredScreen(): React.JSX.Element {
+  const email = useSessionStore((state) => state.email)
+  const todayDate = dateKey(new Date())
+  const arrival = useStudentAccountsStore((state) =>
+    email === null ? null : (state.findEntry(email, todayDate)?.arrival ?? null)
+  )
   return (
-    <RequireStudent>
-      <RegisteredView />
+    <RequireStudent allowUnloadedAccount={arrival !== null}>
+      <RegisteredView arrival={arrival} />
     </RequireStudent>
   )
 }
 
-function RegisteredView(): React.JSX.Element {
+function RegisteredView({ arrival }: { arrival: string | null }): React.JSX.Element {
   const t = useText()
-  const student = useCurrentStudent()
-  const todayDate = dateKey(new Date())
-  const today = student.history.find((entry) => entry.date === todayDate)
-  const arrival = today?.arrival ?? null
 
   // Al llegar a esta pantalla con la entrada de hoy, confeti. Al salir, se para.
   useEffect(() => {

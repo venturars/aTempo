@@ -255,6 +255,21 @@ test.describe('student notice storage', () => {
     await expectNoticeSaveFailure(page, 'ausencia', previous)
   })
 
+  test('shows valid notices without rewriting a list with an impossible date', async ({ page }) => {
+    const legacy = { ...previousNotice, date: undefined, day: 'Lun 9 nov' }
+    const recent = { ...previousNotice, date: '2026-11-10', reason: 'Aviso reciente de prueba' }
+    const invalid = { ...previousNotice, date: '2026-02-31', reason: 'Aviso con fecha imposible' }
+    const previous = JSON.stringify([legacy, invalid, recent])
+    await seedNotices(page, previous)
+    await page.getByRole('link', { name: 'Resumen' }).click()
+
+    const reasons = page.getByRole('cell', { name: /Aviso (anterior|reciente) de prueba/ })
+    await expect(reasons).toHaveText([recent.reason, previousNotice.reason])
+    await expect(page.getByRole('cell', { name: invalid.reason, exact: true })).toHaveCount(0)
+    await submitNotice(page, 'ausencia')
+    await expectNoticeSaveFailure(page, 'ausencia', previous)
+  })
+
   test('keeps the late notice form and saved notices when writing fails', async ({ page }) => {
     const previous = JSON.stringify([previousNotice])
     await seedNotices(page, previous, 'write')
@@ -362,6 +377,13 @@ async function signInAndOpenHistory(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { name: 'Tu asistencia' })).toBeVisible()
 }
 
+async function retryHistoryRead(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    document.dispatchEvent(new Event('restore-student-storage'))
+  })
+  await page.getByRole('button', { name: 'Reintentar' }).click()
+}
+
 test.describe('student history storage', () => {
   test.beforeEach(async ({ page }) => {
     await page.clock.setFixedTime(classMorning)
@@ -409,12 +431,14 @@ test.describe('student history storage', () => {
     expect(await page.evaluate((key) => localStorage.getItem(key), storageKeys.accounts)).toBeNull()
   })
 
-  test('recovers the signed-in student’s own history after a read failure', async ({ page }) => {
+  test('recovers the signed-in student’s own history from the home page after a read failure', async ({
+    page
+  }) => {
     await page.route(/\/api\/auth\/me$/, async (route) => {
       await route.fulfill({ json: { email: otherStudent.email, profile: 'student' } })
     })
     await seedHistory(page, storedAccounts, 'read')
-    await page.goto('/student/history')
+    await page.goto('/')
 
     await expect(page.getByRole('alert')).toContainText(/no hemos podido cargar.*asistencia/i)
     await expect(page.getByRole('table')).toHaveCount(0)
@@ -424,15 +448,52 @@ test.describe('student history storage', () => {
       storedAccounts
     )
 
-    await page.evaluate(() => {
-      document.dispatchEvent(new Event('restore-student-storage'))
-    })
-    await page.getByRole('button', { name: 'Reintentar' }).click()
+    await retryHistoryRead(page)
 
     await expect(page.getByRole('alert')).toHaveCount(0)
     await expect(page.getByRole('cell', { name: '18:47', exact: true })).toBeVisible()
     await expect(page.getByRole('cell', { name: '08:42', exact: true })).toHaveCount(0)
     await expect(page.getByRole('cell', { name: '08:57', exact: true })).toHaveCount(0)
+  })
+
+  test('keeps a confirmed check-in until the saved history can be read', async ({ page }) => {
+    await mockStudentSession(page.context())
+    await mockArrival(page)
+    await seedHistory(page, storedAccounts, 'read')
+    await page.goto('/')
+    await signIn(page, 'Entrar')
+    const register = page.getByRole('link', { name: 'Registrar asistencia' })
+    await expect(register).toBeVisible()
+
+    await page.goto('/student/check-in?code=ATEMPO-CLASE-1109-123456')
+    await expect(page.getByRole('heading', { name: 'Disfruta la clase' })).toBeVisible()
+    await expect(page.getByText(/has entrado a las 0?8:40/i)).toBeVisible()
+    expect(await page.evaluate((key) => localStorage[key], storageKeys.accounts)).toBe(
+      storedAccounts
+    )
+
+    await page.getByRole('link', { name: 'Volver al inicio' }).click()
+    await expect(page.getByText(/en clase desde las 0?8:40/i)).toBeVisible()
+    await expect(register).toHaveCount(0)
+    await page.getByRole('link', { name: 'Resumen' }).click()
+    await expect(page.getByRole('alert')).toContainText(/no hemos podido cargar.*asistencia/i)
+    await retryHistoryRead(page)
+
+    await expect(page.getByRole('alert')).toHaveCount(0)
+    await expect(page.getByRole('cell', { name: '08:40', exact: true })).toHaveCount(1)
+    await expect(page.getByRole('cell', { name: '08:42', exact: true })).toBeVisible()
+    await expect(page.getByRole('cell', { name: '18:47', exact: true })).toHaveCount(0)
+    const saved = await page.evaluate((key) => JSON.parse(localStorage[key]), storageKeys.accounts)
+    expect(saved).toEqual([
+      {
+        ...storedStudent,
+        history: [
+          { date: '2026-11-11', arrival: '08:40', status: 'presente' },
+          ...storedStudent.history
+        ]
+      },
+      otherStudent
+    ])
   })
 
   test('requires a student session even if loading the local accounts fails', async ({ page }) => {

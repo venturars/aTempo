@@ -45,6 +45,9 @@ export function HistoryScreen({ fixture }: { fixture?: HistoryFixture }): React.
   const hasLocalAccount = useStudentAccountsStore(
     (state) => studentEmail !== null && state.findByEmail(studentEmail) !== undefined
   )
+  const hasPendingArrivals = useStudentAccountsStore((state) =>
+    state.pendingArrivals.some(({ email }) => email === studentEmail)
+  )
   const readFailed = fixture === undefined && historyLoadStatus === 'readError'
   const migrationFailed = fixture === undefined && historyLoadStatus === 'migrationError'
   const content = (
@@ -73,9 +76,16 @@ export function HistoryScreen({ fixture }: { fixture?: HistoryFixture }): React.
       ) : (
         <>
           {migrationFailed && (
-            <p className="alert alert-soft alert-warning" role="alert">
-              {t('history.migrationError')}
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="alert alert-soft alert-warning min-w-0 flex-1" role="alert">
+                {t('history.migrationError')}
+              </p>
+              {hasPendingArrivals && (
+                <button type="button" className="btn btn-ghost" onClick={reloadAccounts}>
+                  {t('history.retry')}
+                </button>
+              )}
+            </div>
           )}
           <HistoryContent empty={fixture === 'vacio'} />
         </>
