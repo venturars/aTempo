@@ -209,6 +209,7 @@ export const usePanelStore = create<PanelState>((set, get) => {
   let todayRequest: Promise<void> | null = null
   let attendanceRequest: AbortController | null = null
   let todayReads = new AbortController()
+  let codeRequest = 0
 
   function invalidateTodayReads(): AbortSignal {
     attendanceRequest?.abort()
@@ -250,6 +251,26 @@ export const usePanelStore = create<PanelState>((set, get) => {
     }
   }
 
+  async function refreshSessionCode(session: Session, recovering = false): Promise<void> {
+    const signal = todayReads.signal
+    const request = ++codeRequest
+    const result = await fetchCode(session.id, signal)
+    if (
+      signal.aborted ||
+      request !== codeRequest ||
+      get().session !== session ||
+      get().todayLoad !== 'ready'
+    ) {
+      return
+    }
+    if (result.code !== null) {
+      set({ checkInCode: result.code })
+    }
+    if (!recovering || hasCode(result.error, 'UNAUTHENTICATED')) {
+      showCodeError(result.error)
+    }
+  }
+
   async function showSession(
     session: Session,
     isCurrent: () => boolean,
@@ -275,17 +296,30 @@ export const usePanelStore = create<PanelState>((set, get) => {
     const noCode: CodeResult = { code: null, error: null }
     const [records, codeResult] = await Promise.all([
       client.listAttendances(session.id, { signal }),
-      session.state === 'open' ? fetchCode(session.id, signal) : Promise.resolve(noCode)
+      session.state === 'open' && !recovering
+        ? fetchCode(session.id, signal)
+        : Promise.resolve(noCode)
     ])
     if (!isCurrent()) return
+
+    const { session: previousSession, checkInCode } = get()
+    const keepsCode =
+      recovering &&
+      session.state === 'open' &&
+      previousSession?.id === session.id &&
+      previousSession.state === 'open' &&
+      checkInCode !== null &&
+      Date.parse(checkInCode.expiresAt) > Date.now()
     set({
       session,
       ...attendanceData(records),
-      checkInCode: codeResult.code,
+      checkInCode: keepsCode ? checkInCode : codeResult.code,
       todayLoad: 'ready',
       attendanceRefreshPending: null
     })
-    if (!recovering || hasCode(codeResult.error, 'UNAUTHENTICATED')) {
+    if (recovering && session.state === 'open') {
+      void refreshSessionCode(session, true)
+    } else {
       showCodeError(codeResult.error)
     }
     updateDemo()
@@ -463,15 +497,7 @@ export const usePanelStore = create<PanelState>((set, get) => {
       if (session === null || session.state !== 'open' || get().busy) {
         return false
       }
-      const signal = todayReads.signal
-      const result = await fetchCode(session.id, signal)
-      if (signal.aborted || get().busy || get().session !== session) {
-        return true
-      }
-      if (result.code !== null) {
-        set({ checkInCode: result.code })
-      }
-      showCodeError(result.error)
+      await refreshSessionCode(session)
       return true
     },
     // Con la lista abierta, las llegadas de los alumnos (POST /check-ins desde la web) entran en el

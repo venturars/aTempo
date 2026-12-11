@@ -103,9 +103,10 @@ export function PanelScreen(): React.JSX.Element {
     if (todayLoad === 'signedOut' && !leavingPanelRef.current) {
       leavingPanelRef.current = true
       usePanelStore.getState().resetToday()
+      setTab(0)
       void navigate({ to: '/' })
     }
-  }, [todayLoad, navigate])
+  }, [todayLoad, navigate, setTab])
 
   function logOut(): void {
     leavingPanelRef.current = true

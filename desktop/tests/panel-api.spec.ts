@@ -7,7 +7,7 @@ import {
   withRequestRules,
   type ApiClient
 } from '../src/renderer/src/api/client'
-import { ApiError, type AttendanceRecord } from '../src/renderer/src/api/contract'
+import { ApiError, type AttendanceRecord, type CheckInCode } from '../src/renderer/src/api/contract'
 import { localDay } from '../src/renderer/src/api/isoTime'
 import type { SendToRouter } from '../src/renderer/src/api/httpTransport'
 import { sampleSession, studentIdOf, type FixtureName } from '../src/renderer/src/api/fixtures'
@@ -249,15 +249,160 @@ test('recovers a scheduled session only after both session and attendance reads 
   expect(store().students).toBe(students)
   expect(store().attendanceRefreshPending).toBe('session')
 
+  const qr = Promise.withResolvers<CheckInCode>()
+  const code = { code: '123456', expiresAt: new Date(Date.now() + 60_000).toISOString() }
+  let finished = false
   client.listAttendances = async () => [record]
-  client.getCheckInCode = async () => {
-    throw new Error('Unexpected QR rejection')
+  client.getCheckInCode = () => qr.promise
+  const refresh = store()
+    .refreshAttendances()
+    .then(() => {
+      finished = true
+    })
+
+  try {
+    await expect.poll(() => finished).toBe(true)
+    expect(store().session).toEqual(open)
+    expect(store().records[diegoMolero]).toEqual(record)
+    expect(store().attendanceRefreshPending).toBeNull()
+    expect(store().todayError).toBe('panel.errors.sessionNotScheduled')
+    expect(store().checkInCode).toBeNull()
+
+    const nextRecord = { ...record, status: 'late' as const }
+    client.listAttendances = async () => [nextRecord]
+    await store().refreshAttendances()
+    expect(store().records[diegoMolero]).toEqual(nextRecord)
+  } finally {
+    qr.resolve(code)
+    await refresh
   }
-  await store().refreshAttendances()
-  expect(store().session).toEqual(open)
-  expect(store().records[diegoMolero]).toEqual(record)
-  expect(store().attendanceRefreshPending).toBeNull()
-  expect(store().todayError).toBe('panel.errors.sessionNotScheduled')
+  await expect.poll(() => store().checkInCode).toEqual(code)
+})
+
+async function openSessionWithPendingReread(): Promise<{ client: ApiClient; code: CheckInCode }> {
+  await freshToday()
+  const client = getApiClient()
+  const code = { code: '123456', expiresAt: new Date(Date.now() + 60_000).toISOString() }
+  client.getCheckInCode = async () => code
+  await store().openSession()
+
+  const getSession = client.getSession
+  client.correctAttendance = async () => {
+    throw noResponse()
+  }
+  client.getSession = async () => {
+    throw noResponse()
+  }
+  store().requestMark(diegoMolero, 'ausente')
+  await store().saveCorrection('Corrección en clase')
+  expect(store().attendanceRefreshPending).toBe('session')
+  client.getSession = getSession
+  return { client, code }
+}
+
+test('keeps a valid QR and the original error when the renewal after recovery fails', async () => {
+  const { client, code } = await openSessionWithPendingReread()
+  const qr = Promise.withResolvers<CheckInCode>()
+  client.getCheckInCode = () => qr.promise
+
+  try {
+    const refresh = store().refreshAttendances()
+    await expect.poll(() => store().attendanceRefreshPending).toBeNull()
+    expect(store().checkInCode).toEqual(code)
+    qr.reject(new ApiError(503, 'Unavailable', 'SERVICE_UNAVAILABLE', 'No disponible.'))
+    await refresh
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    expect(store().checkInCode).toEqual(code)
+    expect(store().correctionError).toEqual({ key: 'panel.errors.network' })
+    expect(store().todayError).toBeNull()
+  } finally {
+    qr.resolve(code)
+  }
+})
+
+test('signs out if the current QR renewal returns a 401 after recovery', async () => {
+  const { client, code } = await openSessionWithPendingReread()
+  const qr = Promise.withResolvers<CheckInCode>()
+  client.getCheckInCode = () => qr.promise
+  const refresh = store().refreshAttendances()
+
+  try {
+    await expect.poll(() => store().attendanceRefreshPending).toBeNull()
+    expect(store().todayLoad).toBe('ready')
+    qr.reject(new ApiError(401, 'Unauthorized', 'UNAUTHENTICATED', 'La sesión ha caducado.'))
+    await expect.poll(() => store().todayLoad).toBe('signedOut')
+  } finally {
+    qr.resolve(code)
+    await refresh
+  }
+})
+
+test('ignores a recovery QR when a newer renewal has supplied a code', async () => {
+  const { client, code } = await openSessionWithPendingReread()
+  const older = Promise.withResolvers<CheckInCode>()
+  client.getCheckInCode = () => older.promise
+  const refresh = store().refreshAttendances()
+
+  try {
+    await expect.poll(() => store().attendanceRefreshPending).toBeNull()
+    const currentCode = { ...code, code: '456789' }
+    client.getCheckInCode = async () => currentCode
+    await store().refreshCheckInCode()
+    expect(store().checkInCode).toEqual(currentCode)
+    older.resolve({ ...code, code: '987654' })
+    await refresh
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    expect(store().checkInCode).toEqual(currentCode)
+  } finally {
+    older.resolve(code)
+    await refresh
+  }
+})
+
+test('ignores a late recovery QR after closing the roll or loading another class', async () => {
+  const { client, code } = await openSessionWithPendingReread()
+  const closingQr = Promise.withResolvers<CheckInCode>()
+  client.getCheckInCode = () => closingQr.promise
+  const beforeClosing = store().refreshAttendances()
+
+  try {
+    await expect.poll(() => store().attendanceRefreshPending).toBeNull()
+    await store().closeSession()
+    closingQr.resolve(code)
+    await beforeClosing
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    expect(store().session?.state).toBe('closed')
+    expect(store().checkInCode).toBeNull()
+    expect(store().todayError).toBeNull()
+  } finally {
+    closingQr.resolve(code)
+    await beforeClosing
+  }
+
+  const restored = await openSessionWithPendingReread()
+  const previousQr = Promise.withResolvers<CheckInCode>()
+  restored.client.getCheckInCode = () => previousQr.promise
+  const beforeReset = store().refreshAttendances()
+
+  try {
+    await expect.poll(() => store().attendanceRefreshPending).toBeNull()
+    const anotherClass = { ...store().session!, id: 'another-class', state: 'open' as const }
+    const anotherCode = { ...restored.code, code: '789123' }
+    store().resetToday()
+    restored.client.listSessions = async () => [anotherClass]
+    restored.client.listAttendances = async () => []
+    restored.client.getCheckInCode = async () => anotherCode
+    await store().loadToday()
+    previousQr.resolve(restored.code)
+    await beforeReset
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    expect(store().session?.id).toBe(anotherClass.id)
+    expect(store().checkInCode).toEqual(anotherCode)
+    expect(store().todayError).toBeNull()
+  } finally {
+    previousQr.resolve(restored.code)
+    await beforeReset
+  }
 })
 
 test('keeps the correction and its error when its follow-up session read fails', async () => {
