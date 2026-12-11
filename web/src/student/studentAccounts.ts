@@ -13,11 +13,19 @@ import type { StudentMessage } from './studentMessage'
 
 const accountsKey = storageKeys.accounts
 
+type HistoryLoadStatus = 'empty' | 'ready' | 'readError' | 'migrationError'
+
 type StudentAccountsState = {
   accounts: StudentAccount[]
+  historyLoadStatus: HistoryLoadStatus
+  reloadAccounts: () => void
   findByEmail: (email: string) => StudentAccount | undefined
   recordEntry: (email: string, entry: ClassEntry) => void
 }
+
+type StoredAccounts =
+  | { status: 'empty' | 'readError' }
+  | { status: 'ready'; accounts: StudentAccount[]; needsMigration: boolean }
 
 function copyExample(): StudentAccount {
   return {
@@ -26,24 +34,45 @@ function copyExample(): StudentAccount {
   }
 }
 
-function readAccounts(): StudentAccount[] {
-  if (typeof localStorage === 'undefined') return [copyExample()]
-  const raw = localStorage.getItem(accountsKey)
-  if (raw === null) return [copyExample()]
+function readStoredAccounts(): StoredAccounts {
   try {
+    const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(accountsKey)
+    if (raw === null) return { status: 'empty' }
+
     const parsed: unknown = JSON.parse(raw)
-    if (!Array.isArray(parsed) || parsed.length === 0) return [copyExample()]
+    if (!Array.isArray(parsed)) return { status: 'readError' }
+    if (parsed.length === 0) return { status: 'empty' }
+
     // Descarta contraseñas que dejaron las versiones locales anteriores de la demo.
     const accounts = parsed.filter(isStudentAccount).map((account) => {
       const safeAccount = { ...account, history: readHistory(account.history) }
       delete safeAccount.password
       return safeAccount
     })
-    if (accounts.length === 0) return [copyExample()]
-    saveAccounts(accounts)
-    return accounts
+    if (accounts.length === 0) return { status: 'readError' }
+
+    return {
+      status: 'ready',
+      accounts,
+      needsMigration: JSON.stringify(parsed) !== JSON.stringify(accounts)
+    }
   } catch {
-    return [copyExample()]
+    return { status: 'readError' }
+  }
+}
+
+function loadAccounts(): Pick<StudentAccountsState, 'accounts' | 'historyLoadStatus'> {
+  const stored = readStoredAccounts()
+  if (stored.status !== 'ready') {
+    return { accounts: [copyExample()], historyLoadStatus: stored.status }
+  }
+
+  const { accounts, needsMigration } = stored
+  try {
+    if (needsMigration) saveAccounts(accounts)
+    return { accounts, historyLoadStatus: 'ready' }
+  } catch {
+    return { accounts, historyLoadStatus: 'migrationError' }
   }
 }
 
@@ -88,12 +117,15 @@ function saveAccounts(accounts: StudentAccount[]): void {
 }
 
 export const useStudentAccountsStore = create<StudentAccountsState>((set, get) => ({
-  accounts: readAccounts(),
+  ...loadAccounts(),
+  reloadAccounts: () => set(loadAccounts()),
   findByEmail: (email) => {
     const wanted = normalizeEmail(email)
     return get().accounts.find((account) => normalizeEmail(account.email) === wanted)
   },
   recordEntry: (email, entry) => {
+    if (get().historyLoadStatus === 'readError') return
+
     const wanted = normalizeEmail(email)
     const accounts = get().accounts.map((account) => {
       if (normalizeEmail(account.email) !== wanted) return account
@@ -101,7 +133,7 @@ export const useStudentAccountsStore = create<StudentAccountsState>((set, get) =
       return { ...account, history: [entry, ...account.history] }
     })
     saveAccounts(accounts)
-    set({ accounts })
+    set({ accounts, historyLoadStatus: 'ready' })
   }
 }))
 

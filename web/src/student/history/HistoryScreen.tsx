@@ -4,11 +4,12 @@ import { usePagination } from 'atempo-ui'
 import { formatNumber, formatTime } from '../../lang/format'
 import type { TextKey } from '../../lang/messages'
 import { text, useText } from '../../lang/useText'
+import { useSessionStore } from '../../session/sessionStore'
 import { PagedListFooter } from '../../shared/PagedListFooter'
 import { pageSize } from '../../shared/pageSize'
 import { statusBadgeClass, statusLabelKey } from '../attendanceStatus'
 import { StudentLayout } from '../StudentLayout'
-import { useCurrentStudent } from '../studentAccounts'
+import { useCurrentStudent, useStudentAccountsStore } from '../studentAccounts'
 import { dateFromKey, formatShortDate, weekdayName } from '../studentDate'
 import { type ClassEntry } from '../studentExample'
 import { readNoticesFor, type NoticeKind, type StudentNotice } from '../notice/studentNotices'
@@ -38,28 +39,59 @@ export type HistoryFixture = 'carga' | 'vacio' | 'error'
 
 export function HistoryScreen({ fixture }: { fixture?: HistoryFixture }): React.JSX.Element {
   const t = useText()
-  return (
-    <StudentLayout>
+  const historyLoadStatus = useStudentAccountsStore((state) => state.historyLoadStatus)
+  const reloadAccounts = useStudentAccountsStore((state) => state.reloadAccounts)
+  const studentEmail = useSessionStore((state) => (state.profile === 'student' ? state.email : null))
+  const hasLocalAccount = useStudentAccountsStore(
+    (state) => studentEmail !== null && state.findByEmail(studentEmail) !== undefined
+  )
+  const readFailed = fixture === undefined && historyLoadStatus === 'readError'
+  const migrationFailed = fixture === undefined && historyLoadStatus === 'migrationError'
+  const content = (
+    <>
       <h1 className="text-2xl font-semibold tracking-tight">{t('history.title')}</h1>
       {fixture === 'carga' ? (
         <p className="panel-card rounded-box flex items-center gap-3 p-5" role="status">
           <span className="loading loading-spinner motion-reduce:animate-none" aria-hidden="true" />
           {t('history.loading')}
         </p>
-      ) : fixture === 'error' ? (
+      ) : fixture === 'error' || readFailed ? (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="alert alert-soft alert-error min-w-0 flex-1" role="alert">
             {t('history.loadError')}
           </p>
-          <Link className="btn btn-ghost" to="/student/history" search={{}}>
-            {t('history.retry')}
-          </Link>
+          {readFailed ? (
+            <button type="button" className="btn btn-ghost" onClick={reloadAccounts}>
+              {t('history.retry')}
+            </button>
+          ) : (
+            <Link className="btn btn-ghost" to="/student/history" search={{}}>
+              {t('history.retry')}
+            </Link>
+          )}
         </div>
       ) : (
-        <HistoryContent empty={fixture === 'vacio'} />
+        <>
+          {migrationFailed && (
+            <p className="alert alert-soft alert-warning" role="alert">
+              {t('history.migrationError')}
+            </p>
+          )}
+          <HistoryContent empty={fixture === 'vacio'} />
+        </>
       )}
-    </StudentLayout>
+    </>
   )
+
+  if (readFailed && studentEmail !== null && !hasLocalAccount) {
+    return (
+      <main className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-8 sm:px-6 sm:py-10">
+        {content}
+      </main>
+    )
+  }
+
+  return <StudentLayout>{content}</StudentLayout>
 }
 
 function HistoryContent({ empty }: { empty: boolean }): React.JSX.Element {

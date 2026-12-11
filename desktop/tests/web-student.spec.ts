@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { storageKeys } from '../../web/src/storageKeys'
 import type { StudentNotice } from '../../web/src/student/notice/studentNotices'
+import { exampleStudent, type StudentAccount } from '../../web/src/student/studentExample'
 import { classMorning, mockStudentSession, signIn } from './studentSession'
 
 // Las pantallas del alumno en el móvil, en los dos temas.
@@ -296,4 +297,151 @@ test.describe('student notice storage', () => {
       ])
     })
   }
+})
+
+const storedStudent: StudentAccount = {
+  name: exampleStudent.name,
+  email: exampleStudent.email,
+  history: [{ date: '2026-11-10', arrival: '08:42', status: 'tarde' }]
+}
+
+const otherStudent: StudentAccount = {
+  name: 'Bea Prueba',
+  email: 'bea.prueba@clase.test',
+  history: [{ date: '2026-11-09', arrival: '18:47', status: 'presente' }]
+}
+
+const storedAccounts = JSON.stringify([storedStudent, otherStudent])
+const legacyAccounts = JSON.stringify([
+  {
+    ...storedStudent,
+    history: [{ label: 'Mar 10 nov', arrival: '08:42', status: 'tarde' }]
+  },
+  otherStudent
+])
+
+async function seedHistory(
+  page: Page,
+  accounts: string,
+  failure?: 'read' | 'write'
+): Promise<void> {
+  await page.addInitScript(
+    ({ key, accounts, failure }) => {
+      localStorage.setItem(key, accounts)
+      if (failure === 'read') {
+        const getItem = Storage.prototype.getItem
+        Storage.prototype.getItem = function (this: Storage, itemKey: string): string | null {
+          if (this === localStorage && itemKey === key) throw new DOMException('Fallo de lectura')
+          return getItem.call(this, itemKey)
+        }
+        document.addEventListener(
+          'restore-student-storage',
+          () => {
+            Storage.prototype.getItem = getItem
+          },
+          { once: true }
+        )
+      }
+      if (failure === 'write') {
+        const setItem = Storage.prototype.setItem
+        Storage.prototype.setItem = function (this: Storage, itemKey: string, value: string): void {
+          if (this === localStorage && itemKey === key) throw new DOMException('Fallo de escritura')
+          setItem.call(this, itemKey, value)
+        }
+      }
+    },
+    { key: storageKeys.accounts, accounts, failure }
+  )
+}
+
+async function signInAndOpenHistory(page: Page): Promise<void> {
+  await mockStudentSession(page.context())
+  await page.goto('/')
+  await signIn(page, 'Entrar')
+  await page.getByRole('link', { name: 'Resumen' }).click()
+  await expect(page.getByRole('heading', { name: 'Tu asistencia' })).toBeVisible()
+}
+
+test.describe('student history storage', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.clock.setFixedTime(classMorning)
+  })
+
+  test('keeps the loaded history and stored value when migration cannot write', async ({
+    page
+  }) => {
+    await seedHistory(page, legacyAccounts, 'write')
+    await signInAndOpenHistory(page)
+
+    await expect(page.getByRole('alert')).toContainText(/no se pudo guardar.*historial/i)
+    await expect(page.getByRole('row').filter({ hasText: '08:42' })).toContainText(/tarde/i)
+    await expect(page.getByRole('region', { name: 'Totales' })).toBeVisible()
+    await expect(page.getByRole('cell', { name: '18:47', exact: true })).toHaveCount(0)
+    expect(await page.evaluate((key) => localStorage[key], storageKeys.accounts)).toBe(
+      legacyAccounts
+    )
+  })
+
+  test('saves the migrated dates and retains the other account', async ({ page }) => {
+    await seedHistory(page, legacyAccounts)
+    await signInAndOpenHistory(page)
+
+    await expect(page.getByRole('cell', { name: '08:42', exact: true })).toBeVisible()
+    await expect(page.getByRole('alert')).toHaveCount(0)
+    expect(await page.evaluate((key) => localStorage[key], storageKeys.accounts)).toBe(
+      storedAccounts
+    )
+  })
+
+  test('opens a valid history without requiring a storage write', async ({ page }) => {
+    await seedHistory(page, storedAccounts, 'write')
+    await signInAndOpenHistory(page)
+
+    await expect(page.getByRole('cell', { name: '08:42', exact: true })).toBeVisible()
+    await expect(page.getByRole('alert')).toHaveCount(0)
+  })
+
+  test('keeps the normal demo history when the account key is absent', async ({ page }) => {
+    await signInAndOpenHistory(page)
+
+    await expect(page.getByRole('cell', { name: '08:57', exact: true })).toBeVisible()
+    await expect(page.getByRole('alert')).toHaveCount(0)
+    expect(await page.evaluate((key) => localStorage.getItem(key), storageKeys.accounts)).toBeNull()
+  })
+
+  test('recovers the signed-in student’s own history after a read failure', async ({ page }) => {
+    await page.route(/\/api\/auth\/me$/, async (route) => {
+      await route.fulfill({ json: { email: otherStudent.email, profile: 'student' } })
+    })
+    await seedHistory(page, storedAccounts, 'read')
+    await page.goto('/student/history')
+
+    await expect(page.getByRole('alert')).toContainText(/no hemos podido cargar.*asistencia/i)
+    await expect(page.getByRole('table')).toHaveCount(0)
+    await expect(page.getByText(/aún no tienes clases/i)).toHaveCount(0)
+    await expect(page).toHaveURL(/\/student\/history$/)
+    expect(await page.evaluate((key) => localStorage[key], storageKeys.accounts)).toBe(
+      storedAccounts
+    )
+
+    await page.evaluate(() => {
+      document.dispatchEvent(new Event('restore-student-storage'))
+    })
+    await page.getByRole('button', { name: 'Reintentar' }).click()
+
+    await expect(page.getByRole('alert')).toHaveCount(0)
+    await expect(page.getByRole('cell', { name: '18:47', exact: true })).toBeVisible()
+    await expect(page.getByRole('cell', { name: '08:42', exact: true })).toHaveCount(0)
+    await expect(page.getByRole('cell', { name: '08:57', exact: true })).toHaveCount(0)
+  })
+
+  test('requires a student session even if loading the local accounts fails', async ({ page }) => {
+    await mockStudentSession(page.context())
+    await seedHistory(page, storedAccounts, 'read')
+    await page.goto('/student/history')
+
+    await expect(page).toHaveURL(/\/$/)
+    await expect(page.getByRole('button', { name: 'Entrar', exact: true })).toBeVisible()
+    await expect(page.getByRole('table')).toHaveCount(0)
+  })
 })
