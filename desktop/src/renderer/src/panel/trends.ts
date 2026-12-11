@@ -92,21 +92,13 @@ export function pseudonymizeInput<Input extends TrendInput>(
   return { input: { ...input, records }, aliasMap }
 }
 
-// Pone los nombres reales en lugar de los alias. Admite un alias individual
-// y listas compactas que la IA puede devolver, como «alumnos 1,2 y 10».
+// Pone los nombres reales en lugar de los alias. Busca alias completos:
+// «alumno 1» no toca «alumno 10», y un número suelto («alumno 5 y 2 compañeros»)
+// no es un alias.
 export function revealAliases(trends: Trends, aliasMap: AliasMap): Trends {
-  const aliasList = new RegExp(`\\b${ALIAS_PREFIX}s?\\s+(\\d+(?:\\s*(?:,|y)\\s*\\d+)*)\\b`, 'gi')
+  const alias = new RegExp(`\\b${ALIAS_PREFIX} (\\d+)\\b`, 'gi')
   const reveal = (value: string): string =>
-    value.replace(aliasList, (found, numbers: string) => {
-      const names: string[] = []
-      for (const number of numbers.match(/\d+/g) ?? []) {
-        const name = aliasMap[`${ALIAS_PREFIX} ${number}`]
-        if (name === undefined) return found
-        names.push(name)
-      }
-      if (names.length < 2) return names[0] ?? found
-      return `${names.slice(0, -1).join(', ')} y ${names.at(-1)}`
-    })
+    value.replace(alias, (found, number: string) => aliasMap[`${ALIAS_PREFIX} ${number}`] ?? found)
   return {
     period: trends.period,
     patterns: trends.patterns.map((pattern) => ({

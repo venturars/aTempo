@@ -44,6 +44,7 @@ export const TRENDS_SYSTEM_PROMPT = [
   'Recibes registros con alumno (un alias como "alumno 1"), fecha (YYYY-MM-DD) y estado de asistencia.',
   'Devuelve solo patrones que los registros enviados sostengan con evidencia; si no hay ninguno claro, devuelve una lista vacía.',
   'Cita a los alumnos por su alias, tal cual, sin cambiarlo ni inventar nombres.',
+  'Escribe el alias completo de cada alumno, también en las listas: "alumno 1, alumno 2 y alumno 10", nunca "alumnos 1, 2 y 10".',
   'Escribe en español claro para un profesor: cada patrón tiene un título corto y una explicación breve.',
   'Responde solo con este JSON, sin texto alrededor: {"patterns":[{"title":"...","explanation":"..."}]}',
 ].join('\n')

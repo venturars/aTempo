@@ -1,5 +1,10 @@
 import { expect, test, type Page } from '@playwright/test'
-import { classSessions, rosterNames } from '../src/renderer/src/panel/roster'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { usePanelStore } from '../src/renderer/src/panel/panelStore'
+import { classSessions, rosterNames, type SessionMarkBook } from '../src/renderer/src/panel/roster'
+import { TrendsView } from '../src/renderer/src/panel/TrendsView'
+import { useSpanish } from './pagedLists'
 import { launchHiddenElectron } from './helpers/electron'
 import {
   buildTrendInput,
@@ -14,8 +19,8 @@ import {
 } from '../src/renderer/src/panel/trends'
 
 const firstStudent = rosterNames[0]
-const secondStudent = rosterNames[1]
-const thirdStudent = rosterNames[2]
+const fifthStudent = rosterNames[4]
+const seventhStudent = rosterNames[6]
 const tenthStudent = rosterNames[9]
 
 function inputWith(students: string[]): TrendInput {
@@ -67,8 +72,8 @@ test.describe('revealAliases', () => {
   const period = { from: '2026-11-02', to: '2026-11-03' }
   const aliasMap = {
     'alumno 1': firstStudent,
-    'alumno 2': secondStudent,
-    'alumno 3': thirdStudent,
+    'alumno 5': fifthStudent,
+    'alumno 7': seventhStudent,
     'alumno 10': tenthStudent
   }
 
@@ -82,44 +87,30 @@ test.describe('revealAliases', () => {
     expect(revealed.patterns[0].explanation).toBe(`${firstStudent} y ${tenthStudent} faltan.`)
   })
 
-  test('restituye una lista compacta plural como la devuelta por la IA', () => {
+  test('un número suelto después de un alias no es un alias', () => {
     const trends: Trends = {
       period,
       patterns: [
         {
-          title: 'Alta asistencia general',
-          explanation: 'Los alumnos 1,2,3 estuvieron presentes.'
+          title: 'alumno 5 y 2 compañeros llegan tarde',
+          explanation: 'alumno 7, 3 de 6 sesiones.'
         }
       ]
+    }
+    const revealed = revealAliases(trends, aliasMap)
+    expect(revealed.patterns[0].title).toBe(`${fifthStudent} y 2 compañeros llegan tarde`)
+    expect(revealed.patterns[0].explanation).toBe(`${seventhStudent}, 3 de 6 sesiones.`)
+  })
+
+  test('restituye cada alias de una lista con el alias completo', () => {
+    const trends: Trends = {
+      period,
+      patterns: [{ title: 'Faltas', explanation: 'alumno 1, alumno 5 y alumno 10 faltan.' }]
     }
     const revealed = revealAliases(trends, aliasMap)
     expect(revealed.patterns[0].explanation).toBe(
-      `Los ${firstStudent}, ${secondStudent} y ${thirdStudent} estuvieron presentes.`
+      `${firstStudent}, ${fifthStudent} y ${tenthStudent} faltan.`
     )
-  })
-
-  test('restituye listas con espacios y conjunción sin confundir 1 con 10', () => {
-    const trends: Trends = {
-      period,
-      patterns: [
-        {
-          title: 'alumnos 1, 2 y 10',
-          explanation: 'alumno 1 y alumno 10 faltan.'
-        }
-      ]
-    }
-    const revealed = revealAliases(trends, aliasMap)
-    expect(revealed.patterns[0].title).toBe(`${firstStudent}, ${secondStudent} y ${tenthStudent}`)
-    expect(revealed.patterns[0].explanation).toBe(`${firstStudent} y ${tenthStudent} faltan.`)
-  })
-
-  test('deja intacta toda la lista compacta si un alias no está en el mapa', () => {
-    const trends: Trends = {
-      period,
-      patterns: [{ title: 'alumnos 1,2,99', explanation: 'Sin cambios.' }]
-    }
-    const revealed = revealAliases(trends, aliasMap)
-    expect(revealed.patterns[0].title).toBe('alumnos 1,2,99')
   })
 
   test('deja intacto un alias que no está en el mapa y conserva el periodo', () => {
@@ -441,6 +432,49 @@ async function withTrends(run: (window: Page, app: HiddenApp) => Promise<void>):
 }
 
 const periodText = /Periodo analizado: .*2 nov 2026.*10 nov 2026/
+
+test.describe('Tendencias con datos insuficientes', () => {
+  const student = 'Diego Molero'
+  // renderToStaticMarkup lee el estado inicial del store, no el actual: se cambia ese objeto
+  // y se restaura al acabar.
+  const initialState = usePanelStore.getInitialState()
+  const original = {
+    sessionMarks: initialState.sessionMarks,
+    trendsScope: initialState.trendsScope,
+    trendsStudent: initialState.trendsStudent
+  }
+
+  test.beforeEach(useSpanish)
+  test.afterEach(() => Object.assign(initialState, original))
+
+  // Deja al alumno con 3 registros: las marcas pendientes no cuentan.
+  function pendingMarksLeavingThreeRecords(): SessionMarkBook {
+    const marks: SessionMarkBook = {}
+    const heldSessions = classSessions.filter(
+      (session) => !session.cancel && session.rows?.some((row) => row.name === student)
+    )
+    for (const session of heldSessions.slice(0, heldSessions.length - 3)) {
+      marks[session.id] = { [student]: 'pendiente' }
+    }
+    return marks
+  }
+
+  test('avisa de datos insuficientes', () => {
+    const sessionMarks = pendingMarksLeavingThreeRecords()
+    const input = buildTrendInput({ scope: 'student', student }, sessionMarks)
+    expect(input.records).toHaveLength(MIN_TREND_RECORDS - 1)
+
+    Object.assign(initialState, { sessionMarks, trendsScope: 'student', trendsStudent: student })
+    const html = renderToStaticMarkup(createElement(TrendsView))
+
+    expect(html).toContain(
+      'No hay suficiente información para detectar tendencias. Hacen falta al menos 4 registros.'
+    )
+    expect(html).not.toContain('<h3')
+    expect(html).not.toContain('role="alert"')
+    expect(html).not.toContain('Periodo analizado')
+  })
+})
 
 test.describe('Tendencias en Electron oculto', () => {
   test.describe.configure({ timeout: 60_000 })
