@@ -1,11 +1,15 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import childProcess from 'node:child_process'
 import { EventEmitter } from 'node:events'
+import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import { createServer } from 'node:net'
 import {
   apiSqliteInstallScript,
   ensureWebPortAvailable,
   installDependencies,
+  main,
   prepareDependencies,
   startProcess,
   superviseFrontends,
@@ -268,4 +272,41 @@ test('la preparación de api-sqlite instala errors/python, data-access/sqlite y 
   assert.match(apiSqliteInstallScript, /-e \/work\/errors\/python -e \/work\/data-access\/sqlite \.$/)
   assert.match(apiSqliteInstallScript, /test -x \.venv\/bin\/python \|\| python3\.13 -m venv \.venv/)
   assert.match(apiSqliteInstallScript, /--disable-pip-version-check --no-cache-dir/)
+})
+
+test('prepara SQLite antes de iniciar el router con --router-only', async (t) => {
+  const originalArgs = process.argv
+  const originalExists = fs.existsSync
+  const docker = t.mock.method(childProcess, 'spawnSync', () => ({ status: 0 }))
+  t.mock.method(fs, 'existsSync', (path) => path.endsWith('.env') || originalExists(path))
+  const health = t.mock.method(globalThis, 'fetch', async () => ({
+    ok: true,
+    json: async () => ({ status: 'ok' })
+  }))
+  t.mock.method(console, 'log', () => {})
+  syncBuiltinESMExports()
+  process.argv = [...originalArgs.slice(0, 2), '--router-only', '--port', '3005']
+  try {
+    await main()
+  } finally {
+    process.argv = originalArgs
+    t.mock.restoreAll()
+    syncBuiltinESMExports()
+  }
+
+  const compose = docker.mock.calls
+    .map(({ arguments: [command, args] }) => {
+      assert.equal(command, 'docker')
+      return args
+    })
+    .filter(([operation]) => operation === 'compose')
+    .map((args) => args.slice(5))
+  assert.deepEqual(compose.map((args) => args.slice(0, 4)), [
+    ['run', '--rm', '--no-deps', 'sdk'],
+    ['run', '--rm', '--no-deps', 'api-router'],
+    ['run', '--rm', '--no-deps', 'api-sqlite'],
+    ['up', '-d', '--wait', 'api-router']
+  ])
+  assert.equal(compose[2].at(-1), apiSqliteInstallScript)
+  assert.equal(health.mock.calls[0].arguments[0], 'http://localhost:3005/health')
 })

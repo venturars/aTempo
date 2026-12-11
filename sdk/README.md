@@ -23,6 +23,8 @@ El dominio tiene también las reglas de sesión y asistencia de la pestaña Hoy.
 
 Los errores salen de `attendanceError` (`attendance-errors.ts`) con un `reason` estable en `AppError`, como `SESSION_NOT_OPEN` o `CHECK_IN_CODE_EXPIRED`.
 
+`createSdk().teacherSessions` aplica las reglas del dominio sobre el estado leído mediante `TeacherSessionRepository`. Su adaptador HTTP en `src/infrastructure/sqlite-teacher-session-client.ts` usa `API_SQLITE_URL`. La escritura reúne la sesión, la hora de apertura y los registros. Si cambia la revisión durante una escritura, la SDK vuelve a leer el estado y aplica de nuevo la operación con un máximo de tres intentos.
+
 ## Comprobaciones locales
 
 Desde `sdk/`:

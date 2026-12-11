@@ -50,7 +50,10 @@ export class CheckInsController {
     const user = await this.authService.getAuthenticatedUser(
       this.bearerOf(authorization, cookieHeader, origin),
     )
-    const { record, created } = this.mockApi.checkIn(user.email, body.code)
+    const { record, created } = await this.mockApi.checkIn(
+      user.email,
+      body.code,
+    )
     response.status(created ? 201 : 200)
     return record
   }

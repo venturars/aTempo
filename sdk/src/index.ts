@@ -180,6 +180,13 @@ export type {
   SessionState,
   SessionWithRecords,
 } from './domain/class-session'
+export type {
+  StoredTeacherSession,
+  TeacherSessionRepository,
+  TeacherSessionSnapshot,
+  TeacherSessionWrite,
+} from './domain/teacher-session-repository'
+export type { TeacherSessionFetch } from './infrastructure/sqlite-teacher-session-client'
 export { AppError } from './shared/app-error'
 export type { AppErrorCode } from './shared/app-error'
 export { err, ok } from './shared/result'
