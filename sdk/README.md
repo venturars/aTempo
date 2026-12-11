@@ -44,3 +44,11 @@ docker compose run --rm sdk pnpm test
 ```
 
 Sustituye `test` por `typecheck`, `lint` o `build`. El servicio `sdk` monta el repositorio en `/work` y el volumen `sdk-node-modules` en `sdk/node_modules`. Si instalaste dependencias en el host, borra `sdk/node_modules/` local antes del primer `setup` en Docker para que el volumen no herede permisos de Windows.
+
+### Fronteras entre capas
+
+```sh
+docker compose run --rm sdk pnpm exec depcruise --config .dependency-cruiser.cjs src
+```
+
+El comando comprueba los ciclos y los imports de producción, incluidos los de tipo. Usa el [mapa de capas del SDK](../docs/ARCHITECTURE.md#verificación-de-fronteras) y se ejecuta en `Code: check` cuando la PR cambia el SDK.
