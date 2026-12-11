@@ -66,7 +66,7 @@ El flujo de producto previsto es Frontend → `api-postgresql` → `data-access/
 ## 6. Stack de `api-rustfs/`
 
 - **Express 5** expone REST de persistencia de objetos en RustFS.
-- **`@atempo/data-access-rustfs`** (`data-access/rustfs/`) habla con RustFS. Se enlaza con `link:../data-access/rustfs`.
+- **`@atempo/data-access-rustfs`** (`data-access/rustfs/`) habla con RustFS. Se enlaza con `link:../data-access/rustfs`, y `@atempo/errors` con `link:../errors/node`.
 - **swagger-ui-express** documenta la API y sirve Swagger UI en `/docs` para pruebas manuales.
 - **TypeScript** escribe el servicio.
 - **pnpm** es el gestor de paquetes de `api-rustfs/`. Las versiones van fijas, sin `^`.

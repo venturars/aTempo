@@ -40,7 +40,7 @@ describe('describeFailure', () => {
     )
   })
 
-  it('returns only the id when an AtempoError has no cause', () => {
+  it('returns the id and desconocida when an AtempoError has no cause', () => {
     const error = new ConfigurationError('Falta la variable', {
       id: 'rustfs.RUSTFS_PORT.invalid_env',
       field: 'RUSTFS_PORT',
