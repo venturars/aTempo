@@ -6,7 +6,7 @@ import { RequireStudent } from '../../session/RequireStudent'
 import { getSessionGeneration } from '../../session/sessionStore'
 import { flowTopBelowHeader } from '../flowLayout'
 import { checkInWithCode, type CheckInProblem } from '../checkIn/checkInApi'
-import { rememberCheckIn } from '../checkIn/pendingCheckIn'
+import { checkInScanTime, rememberCheckIn } from '../checkIn/pendingCheckIn'
 import type { CheckInResult } from '../studentAccounts'
 import { messageText, type StudentMessage } from '../studentMessage'
 
@@ -95,6 +95,7 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
     if (sendingRef.current) return
     sendingRef.current = true
     setSending(true)
+    const scannedAt = checkInScanTime(payload)
     const started = getSessionGeneration()
     const outcome = await checkInWithCode(payload)
     if (started !== getSessionGeneration()) return
@@ -106,7 +107,7 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
     }
     if (outcome.problem === 'signed-out') {
       // La sesión caducó: se entra otra vez y el código se manda al volver.
-      rememberCheckIn(payload, new Date())
+      rememberCheckIn(payload, scannedAt)
       void navigate({ to: '/', replace: true })
       return
     }

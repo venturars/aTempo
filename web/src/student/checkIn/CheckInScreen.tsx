@@ -6,7 +6,7 @@ import { getSessionGeneration, useSessionStore } from '../../session/sessionStor
 import { useFlashStore } from '../flashStore'
 import { flowTopWithoutHeader } from '../flowLayout'
 import { checkInWithCode, type CheckInProblem } from './checkInApi'
-import { rememberCheckIn } from './pendingCheckIn'
+import { checkInScanTime, rememberCheckIn } from './pendingCheckIn'
 
 // Aquí llega el alumno al escanear el QR de clase con la cámara del móvil:
 // /student/check-in?code=ATEMPO-CLASE-1109-123456
@@ -25,35 +25,41 @@ const problemText: Record<Exclude<CheckInProblem, 'signed-out'>, { title: TextKe
 export function CheckInScreen({ code }: { code: string }): React.JSX.Element | null {
   const t = useText()
   const navigate = useNavigate()
+  const profile = useSessionStore((state) => state.profile)
   const checkInUnavailable = useSessionStore((state) => state.checkInUnavailable)
-  // En desarrollo, React ejecuta los efectos dos veces: cada código se atiende una sola vez.
-  // Si llega otro enlace a la misma pantalla, el código cambia y se atiende de nuevo.
-  const handledCode = useRef<string | null>(null)
+  const attempt = useRef<{
+    code: string
+    scannedAt: Date
+    action: 'check-in' | 'sign-in'
+  } | null>(null)
   const [failure, setFailure] = useState<{
     code: string
     problem: Exclude<CheckInProblem, 'signed-out'>
   } | null>(null)
 
   useEffect(() => {
-    if (checkInUnavailable || handledCode.current === code) return
-    const { email, profile } = useSessionStore.getState()
-    if (profile === 'admin') return
-    handledCode.current = code
+    if (checkInUnavailable || profile === 'admin') return
 
-    function signInFirst(): void {
-      rememberCheckIn(code, new Date())
+    function signInFirst(scannedAt: Date): void {
+      if (attempt.current?.code === code && attempt.current.action === 'sign-in') return
+      attempt.current = { code, scannedAt, action: 'sign-in' }
+      rememberCheckIn(code, scannedAt)
       void navigate({ to: '/', replace: true })
     }
 
-    if (email === null) {
-      signInFirst()
+    if (profile === null) {
+      const current = attempt.current
+      signInFirst(current?.code === code ? current.scannedAt : checkInScanTime(code))
       return
     }
+    if (attempt.current?.code === code) return
+    const pending = { code, scannedAt: checkInScanTime(code), action: 'check-in' } as const
+    attempt.current = pending
     const started = getSessionGeneration()
     void checkInWithCode(code).then((outcome) => {
-      if (handledCode.current !== code || started !== getSessionGeneration()) return
+      if (attempt.current !== pending || started !== getSessionGeneration()) return
       if ('problem' in outcome) {
-        if (outcome.problem === 'signed-out') signInFirst()
+        if (outcome.problem === 'signed-out') signInFirst(pending.scannedAt)
         else setFailure({ code, problem: outcome.problem })
         return
       }
@@ -64,7 +70,7 @@ export function CheckInScreen({ code }: { code: string }): React.JSX.Element | n
       useFlashStore.getState().showFlash(outcome.result.message)
       void navigate({ to: '/student/dashboard', replace: true })
     })
-  }, [checkInUnavailable, code, navigate])
+  }, [checkInUnavailable, code, navigate, profile])
 
   const problem = failure?.code === code ? failure.problem : null
   const visibleProblem = checkInUnavailable ? 'unavailable' : problem

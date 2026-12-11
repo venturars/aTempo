@@ -10,6 +10,7 @@ type LanCookieServer = {
   origin: string
   refreshRequested: Promise<ServerResponse>
   refreshClosed: Promise<void>
+  logoutRequested: Promise<ServerResponse>
   refreshRequests: number
   writes: CookieWrite[]
   startRefreshResponse: (response: ServerResponse) => void
@@ -33,10 +34,12 @@ function send(
 
 export async function startLanCookieServer(
   webUrl: string,
-  adminPerson: unknown
+  adminPerson: unknown,
+  { holdLogoutBody = false }: { holdLogoutBody?: boolean } = {}
 ): Promise<LanCookieServer> {
   const heldRefresh = Promise.withResolvers<ServerResponse>()
   const closedRefresh = Promise.withResolvers<void>()
+  const heldLogout = Promise.withResolvers<ServerResponse>()
   let refreshRequests = 0
   const writes: CookieWrite[] = []
   const admin = { email: lanAdminEmail, profile: 'admin', person: adminPerson }
@@ -68,14 +71,22 @@ export async function startLanCookieServer(
           cookie('atempo_refresh', 'student-refresh')
         ])
         return
-      case '/api/auth/logout':
+      case '/api/auth/logout': {
         request.resume()
         writes.push({ operation: 'logout', access })
-        send(response, 200, { success: true }, [
-          cookie('atempo_access', ''),
-          cookie('atempo_refresh', '')
-        ])
+        const clearedCookies = [cookie('atempo_access', ''), cookie('atempo_refresh', '')]
+        if (holdLogoutBody) {
+          response.writeHead(200, {
+            'Content-Type': 'application/json',
+            'Set-Cookie': clearedCookies
+          })
+          response.write('{')
+          heldLogout.resolve(response)
+        } else {
+          send(response, 200, { success: true }, clearedCookies)
+        }
         return
+      }
     }
 
     const upstream = proxyRequest(
@@ -101,6 +112,7 @@ export async function startLanCookieServer(
     origin: `http://${lanAddress}:${(server.address() as AddressInfo).port}`,
     refreshRequested: heldRefresh.promise,
     refreshClosed: closedRefresh.promise,
+    logoutRequested: heldLogout.promise,
     get refreshRequests(): number {
       return refreshRequests
     },

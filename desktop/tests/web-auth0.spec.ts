@@ -77,10 +77,11 @@ async function mockWebSession(context: BrowserContext): Promise<MockSessionState
     if (pathname.endsWith('/refresh')) {
       const cookie = route.request().headers().cookie ?? ''
       const hasRefresh = /(?:^|;\s*)atempo_refresh=test-refresh(?:;|$)/.test(cookie)
+      const canRefresh = state.session !== null && hasRefresh
       await route.fulfill({
-        status: state.session === null || !hasRefresh ? 401 : 200,
-        json: state.session === null || !hasRefresh ? { code: 'INVALID_TOKEN' } : {},
-        headers: hasRefresh
+        status: canRefresh ? 200 : 401,
+        json: canRefresh ? {} : { code: 'INVALID_CREDENTIALS' },
+        headers: canRefresh
           ? { 'set-cookie': 'atempo_access=test-access; Path=/; HttpOnly; SameSite=Lax' }
           : undefined
       })
@@ -271,7 +272,8 @@ test('keeps a pending class QR check-in through Ada login', async ({ page }) => 
 
 test.describe('class QR check-in through the router', () => {
   const scannedAt = new Date('2026-11-25T09:04:00+01:00')
-  const qr = '/student/check-in?code=ATEMPO-CLASE-1109-123456'
+  const qrCode = 'ATEMPO-CLASE-1109-123456'
+  const qr = `/student/check-in?code=${qrCode}`
 
   test.beforeEach(async ({ page }) => {
     await page.clock.install({ time: scannedAt })
@@ -353,6 +355,47 @@ test.describe('class QR check-in through the router', () => {
     ])
     expect(received).toEqual(['123456'])
     expect(mockSessions.get(context)!.logoutRequests).toBe(0)
+  })
+
+  test('an expired refresh token preserves the QR for sign-in and check-in', async ({
+    context
+  }) => {
+    const received = await mockCheckIns(context, () => checkInRecord('present', scannedAt))
+    const qrTab = await context.newPage()
+    await qrTab.clock.setFixedTime(scannedAt)
+    const access = (await context.cookies()).find(({ name }) => name === 'atempo_access')!
+    await context.addCookies([
+      { ...access, value: 'expired-access' },
+      { ...access, name: 'atempo_refresh', value: 'expired-refresh' }
+    ])
+    await qrTab.route('**/api/auth/refresh', async (route) => {
+      expect(route.request().method()).toBe('POST')
+      expect(await route.request().headerValue('cookie')).toContain(
+        'atempo_refresh=expired-refresh'
+      )
+      await route.fulfill({
+        ...checkInError(401, 'INVALID_REFRESH_TOKEN'),
+        headers: {
+          'set-cookie': [
+            'atempo_access=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0',
+            'atempo_refresh=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0'
+          ].join('\n')
+        }
+      })
+    })
+
+    const rejected = qrTab.waitForResponse('**/api/auth/refresh')
+    await qrTab.goto(qr)
+    const response = await rejected
+    expect(response.status()).toBe(401)
+    expect(await response.json()).toMatchObject({ code: 'INVALID_REFRESH_TOKEN' })
+    await expect(qrTab.getByText('Entra para registrar tu asistencia.')).toBeVisible()
+    expect(await context.cookies(qrTab.url())).toEqual([])
+    expect(received).toEqual([])
+
+    await signIn(qrTab, studentEmail)
+    await expect(qrTab.getByRole('heading', { level: 1, name: 'Disfruta la clase' })).toBeVisible()
+    expect(received).toEqual(['123456'])
   })
 
   test('a 503 during QR restoration reports an outage and keeps the existing login', async ({
@@ -446,6 +489,65 @@ test.describe('class QR check-in through the router', () => {
     expect(await (await response).finished()).toBeNull()
     await expect(qrTab).toHaveURL(/\/admin/)
     expect(await localArrivals(qrTab)).toEqual([])
+  })
+
+  test('focus opens sign-in when the session expires while a QR check-in is pending', async ({
+    context,
+    page
+  }) => {
+    await page.clock.setFixedTime(scannedAt)
+    const requested = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const received: unknown[] = []
+    await page.route('**/api/check-ins', async (route) => {
+      received.push(route.request().postDataJSON())
+      const record = checkInRecord('present', scannedAt)
+      if (received.length === 1) {
+        requested.resolve()
+        await release.promise
+        await route.fulfill(record)
+      } else {
+        await route.fulfill({ ...record, status: 200 })
+      }
+    })
+
+    const original = page.waitForResponse('**/api/check-ins')
+    const checkInRequest = { code: '123456', expected_email: studentEmail }
+    try {
+      await page.goto(qr)
+      await requested.promise
+      await page.clock.setFixedTime(new Date(scannedAt.getTime() + 4 * 60_000))
+      await context.clearCookies({ name: 'atempo_access' })
+      const sessionCheck = page.waitForResponse('**/api/auth/check-in-session')
+      const rejectedRefresh = page.waitForResponse('**/api/auth/refresh')
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+      expect((await sessionCheck).status()).toBe(401)
+      const response = await rejectedRefresh
+      expect(response.status()).toBe(401)
+      expect(await response.json()).toMatchObject({ code: 'INVALID_CREDENTIALS' })
+      await expect(page.getByText('Entra para registrar tu asistencia.')).toBeVisible()
+      expect(
+        await page.evaluate(
+          (key) => JSON.parse(localStorage.getItem(key) ?? 'null'),
+          storageKeys.pendingCheckIn
+        )
+      ).toEqual({ code: qrCode, scannedAt: scannedAt.getTime() })
+      expect(received).toEqual([checkInRequest])
+    } finally {
+      release.resolve()
+    }
+
+    expect(await (await original).finished()).toBeNull()
+    await expect(page.getByText('Entra para registrar tu asistencia.')).toBeVisible()
+    expect(await localArrivals(page)).toEqual([])
+    expect(received).toEqual([checkInRequest])
+
+    await signIn(page, studentEmail)
+    await expect(page.getByRole('heading', { level: 1, name: 'Disfruta la clase' })).toBeVisible()
+    expect(received).toEqual([checkInRequest, checkInRequest])
+    expect(await localArrivals(page)).toEqual([
+      { date: '2026-11-25', arrival: '09:04', status: 'presente' }
+    ])
   })
 
   for (const [code, status, heading] of [

@@ -111,8 +111,16 @@ function refreshSessionIfNeeded(
     })
     if (renewed === null) return null
     if (checkIn && renewed.status === 401) {
-      await allowsSessionRefresh(renewed, true)
-      return null
+      const code = await errorCode(renewed)
+      // El router borra las cookies si falla la renovación o si el acceso renovado no vale.
+      if (
+        code === 'INVALID_REFRESH_TOKEN' ||
+        code === 'INVALID_CREDENTIALS' ||
+        code === 'INVALID_TOKEN'
+      ) {
+        return null
+      }
+      throw sessionCheckError()
     }
     await consumeResponse(renewed)
     if (checkIn && !renewed.ok) throw sessionCheckError()
@@ -151,7 +159,8 @@ export async function readWebSession(
 export function logoutWebSession(): Promise<void> {
   return withSessionCookieLock(async (signal) => {
     const response = await jsonRequest('/api/auth/logout', 'POST', {}, signal)
-    await consumeResponse(response)
+    // Las cabeceras confirman el borrado de las cookies. Cancela el cuerpo antes de soltar la exclusión.
+    await response.body?.cancel().catch(() => undefined)
     if (!response.ok) throw new Error('WEB_LOGOUT_FAILED')
   })
 }

@@ -61,6 +61,53 @@ test.describe('session cookies on HTTP LAN without Web Locks', () => {
     }
   })
 
+  test('logout updates both tabs on HTTP 200 while the body is still pending', async ({
+    page,
+    context,
+    baseURL
+  }) => {
+    const api = new FakeAdminServer()
+    await routeAdminApi(context, api)
+    const server = await startLanCookieServer(baseURL!, api.sessionPerson(lanAdminEmail), {
+      holdLogoutBody: true
+    })
+    try {
+      await context.addCookies([
+        { url: server.origin, name: 'atempo_access', value: 'admin-access', httpOnly: true },
+        { url: server.origin, name: 'atempo_refresh', value: 'admin-refresh', httpOnly: true }
+      ])
+      const otherTab = await context.newPage()
+      await otherTab.addInitScript(() => {
+        window.addEventListener('focus', (event) => event.stopImmediatePropagation(), true)
+      })
+      const tabs = [page, otherTab]
+      for (const tab of tabs) {
+        await tab.goto(`${server.origin}/admin/courses`)
+        await expect(tab.getByRole('link', { name: 'AI Engineering', exact: true })).toBeVisible()
+        expect(await tab.evaluate(() => [isSecureContext, typeof navigator.locks])).toEqual([
+          false,
+          'undefined'
+        ])
+      }
+
+      const confirmed = page.waitForResponse('**/api/auth/logout')
+      await page.getByRole('button', { name: 'Cerrar sesión', exact: true }).click()
+      const held = await server.logoutRequested
+      expect((await confirmed).status()).toBe(200)
+      await expect.poll(() => context.cookies(server.origin)).toEqual([])
+      for (const tab of tabs) {
+        await expect(adminEntry(tab)).toBeVisible()
+        await expect(adminNavigation(tab)).toHaveCount(0)
+        await expect(tab.getByRole('link', { name: 'AI Engineering', exact: true })).toHaveCount(0)
+      }
+      expect(held.writableEnded).toBe(false)
+      await expect.poll(() => held.destroyed).toBe(true)
+      expect(server.writes).toEqual([{ operation: 'logout', access: 'admin-access' }])
+    } finally {
+      await server.close()
+    }
+  })
+
   for (const scenario of [
     'successful refresh',
     '401 that clears cookies',

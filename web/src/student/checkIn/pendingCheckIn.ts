@@ -13,7 +13,7 @@ const maxWaitMilliseconds = 10 * 60 * 1000
 type PendingCheckIn = { code: string; scannedAt: number }
 
 export function rememberCheckIn(code: string, scannedAt: Date): void {
-  const pending: PendingCheckIn = { code, scannedAt: scannedAt.getTime() }
+  const pending: PendingCheckIn = { code, scannedAt: checkInScanTime(code, scannedAt).getTime() }
   localStorage.setItem(pendingCheckInKey, JSON.stringify(pending))
 }
 
@@ -28,6 +28,14 @@ function readPending(): PendingCheckIn | null {
   } catch {
     return null
   }
+}
+
+export function checkInScanTime(code: string, scannedAt = new Date()): Date {
+  const pending = readPending()
+  if (pending?.code === code && pending.scannedAt < scannedAt.getTime()) {
+    return new Date(pending.scannedAt)
+  }
+  return scannedAt
 }
 
 // Hay un escaneo guardado y todavía cuenta.
