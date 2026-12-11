@@ -8,13 +8,19 @@ import { useTestDatabase } from './test-database'
 const statePath = '/internal/admin-directory-state'
 const serviceToken = 'admin-directory-db-test'
 const serviceHeaders = { Authorization: `Bearer ${serviceToken}` }
+const organizationId = '497f515e-7359-423a-bacb-d06037b8c2bd'
+const planningCourse = {
+  id: '497f515e-7359-423a-bacb-d06037b8c2be',
+  organizationId,
+  name: 'Inglés B1',
+  teacherId: '497f515e-7359-423a-bacb-d06037b8c2bf',
+  studentIds: [],
+}
 
 function directoryState(name: string) {
   return {
     version: 1,
-    organizations: [
-      { id: '497f515e-7359-423a-bacb-d06037b8c2bd', name, taxId: 'B87654321' },
-    ],
+    organizations: [{ id: organizationId, name, taxId: 'B87654321' }],
     people: [],
     courses: [],
     enrollments: [],
@@ -28,6 +34,12 @@ describe('Directorio admin contra PostgreSQL', () => {
   let database: Pool
   let originalToken: string | undefined
 
+  async function resetDirectory() {
+    await database.query(
+      'TRUNCATE admin_directory_record; UPDATE admin_directory_revision SET revision = 0',
+    )
+  }
+
   beforeAll(() => {
     database = useTestDatabase()
     originalToken = process.env.ATEMPO_ADMIN_STATE_TOKEN
@@ -35,7 +47,7 @@ describe('Directorio admin contra PostgreSQL', () => {
   })
 
   beforeEach(async () => {
-    await database.query('TRUNCATE admin_directory_state')
+    await resetDirectory()
     app = await startApp()
   })
 
@@ -49,7 +61,7 @@ describe('Directorio admin contra PostgreSQL', () => {
     if (originalToken === undefined) delete process.env.ATEMPO_ADMIN_STATE_TOKEN
     else process.env.ATEMPO_ADMIN_STATE_TOKEN = originalToken
     try {
-      await database.query('TRUNCATE admin_directory_state')
+      await resetDirectory()
     } finally {
       await database.end()
     }
@@ -111,5 +123,138 @@ describe('Directorio admin contra PostgreSQL', () => {
       revision: 2,
       state: winner,
     })
+  })
+
+  it('solo confirma un PATCH por revisión y no aplica un delta obsoleto', async () => {
+    const api = request(app!.getHttpServer())
+    const submissions = ['Academia A', 'Academia B'].map(
+      (name) => directoryState(name).organizations,
+    )
+    const responses = await Promise.all(
+      submissions.map((organizations) =>
+        api
+          .patch(statePath)
+          .set(serviceHeaders)
+          .send({ revision: 0, changes: { upserts: { organizations } } }),
+      ),
+    )
+    expect(responses.map(({ status }) => status).sort()).toEqual([204, 409])
+    const organizations =
+      submissions[responses.findIndex(({ status }) => status === 204)]
+    await api
+      .patch(statePath)
+      .set(serviceHeaders)
+      .send({
+        revision: 0,
+        changes: { deletes: { organizations: [organizationId] } },
+      })
+      .expect(409)
+    await api
+      .get(statePath)
+      .set(serviceHeaders)
+      .expect(200, {
+        revision: 1,
+        state: { ...directoryState('Academia'), organizations },
+      })
+  })
+
+  it('revierte la baja y la revisión cuando falla el alta de una escritura compuesta', async () => {
+    const api = request(app!.getHttpServer())
+    const original = directoryState('Academia original')
+    await api
+      .put(statePath)
+      .set(serviceHeaders)
+      .send({ revision: 0, state: original })
+      .expect(204)
+
+    await database.query(`
+      ALTER TABLE admin_directory_record
+      ADD CONSTRAINT test_reject_directory_record CHECK (data->>'name' <> 'Fallo forzado')
+    `)
+    try {
+      await api
+        .patch(statePath)
+        .set(serviceHeaders)
+        .send({
+          revision: 1,
+          changes: {
+            deletes: { organizations: [organizationId] },
+            upserts: {
+              planningCourses: [
+                { ...planningCourse, name: 'Fallo forzado', version: 1 },
+              ],
+            },
+          },
+        })
+        .expect(503)
+      await api.get(statePath).set(serviceHeaders).expect(200, {
+        revision: 1,
+        state: original,
+      })
+    } finally {
+      await database.query(
+        'ALTER TABLE admin_directory_record DROP CONSTRAINT test_reject_directory_record',
+      )
+    }
+  })
+
+  it('mantiene el recibo y la versión de planificación al reemplazar por PUT v1', async () => {
+    const api = request(app!.getHttpServer())
+    const state = {
+      ...directoryState('Academia'),
+      planningCourses: [planningCourse],
+    }
+    const receipt = {
+      organizationId,
+      actorId: planningCourse.teacherId,
+      key: '497f515e-7359-423a-bacb-d06037b8c2c0',
+      fingerprint: 'huella-de-prueba',
+      courseId: planningCourse.id,
+    }
+    await api
+      .patch(statePath)
+      .set(serviceHeaders)
+      .send({
+        revision: 0,
+        changes: {
+          upserts: {
+            organizations: state.organizations,
+            planningCourses: [{ ...planningCourse, version: 4 }],
+            planningCourseReceipts: [receipt],
+          },
+        },
+      })
+      .expect(204)
+    await api
+      .get(statePath)
+      .set(serviceHeaders)
+      .expect(200, { revision: 1, state })
+    await api
+      .put(statePath)
+      .set(serviceHeaders)
+      .send({ revision: 1, state })
+      .expect(204)
+    const renamed = { ...planningCourse, name: 'Inglés B2' }
+    await api
+      .put(statePath)
+      .set(serviceHeaders)
+      .send({
+        revision: 2,
+        state: { ...state, planningCourses: [renamed] },
+      })
+      .expect(204)
+
+    await api
+      .get(`${statePath}?format=2`)
+      .set(serviceHeaders)
+      .expect(200, {
+        revision: 3,
+        state: {
+          ...state,
+          version: 2,
+          planningCourses: [{ ...renamed, version: 5 }],
+          planningCourseReceipts: [receipt],
+        },
+      })
   })
 })

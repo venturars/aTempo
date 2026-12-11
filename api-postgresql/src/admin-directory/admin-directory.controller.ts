@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   ConflictException,
   Controller,
@@ -6,13 +7,19 @@ import {
   Header,
   HttpCode,
   HttpStatus,
+  Patch,
   Put,
+  Query,
   UseGuards,
 } from '@nestjs/common'
 import { ApiExcludeController } from '@nestjs/swagger'
-import { SaveAdminDirectoryDto } from './admin-directory.dto'
+import {
+  PatchAdminDirectoryDto,
+  SaveAdminDirectoryDto,
+} from './admin-directory.dto'
 import { AdminDirectoryGuard } from './admin-directory.guard'
 import { AdminDirectoryRepository } from './admin-directory.repository'
+import { isDirectoryV1, isDirectoryChanges } from './admin-directory-validation'
 
 @ApiExcludeController()
 @UseGuards(AdminDirectoryGuard)
@@ -22,13 +29,21 @@ export class AdminDirectoryController {
 
   @Get()
   @Header('Cache-Control', 'no-store')
-  read() {
-    return this.snapshots.read()
+  read(@Query('format') format?: string) {
+    return this.snapshots.read(format === '2')
   }
 
   @Put()
   @HttpCode(HttpStatus.NO_CONTENT)
   async save(@Body() body: SaveAdminDirectoryDto): Promise<void> {
+    if (!isDirectoryV1(body.state)) throw new BadRequestException()
     if (!(await this.snapshots.save(body))) throw new ConflictException()
+  }
+
+  @Patch()
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async patch(@Body() body: PatchAdminDirectoryDto): Promise<void> {
+    if (!isDirectoryChanges(body.changes)) throw new BadRequestException()
+    if (!(await this.snapshots.patch(body))) throw new ConflictException()
   }
 }

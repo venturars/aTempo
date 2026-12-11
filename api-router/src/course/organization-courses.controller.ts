@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Headers,
   HttpCode,
   HttpStatus,
   Param,
@@ -16,8 +17,10 @@ import {
 import {
   ApiBearerAuth,
   ApiBody,
+  ApiConflictResponse,
   ApiCreatedResponse,
   ApiExtraModels,
+  ApiHeader,
   ApiNoContentResponse,
   ApiOkResponse,
   ApiQuery,
@@ -31,7 +34,11 @@ import { CourseService } from './course.service'
 import { CreateCourseDto } from './create-course.dto'
 import { CourseResponseDto } from './course-response.dto'
 import { PatchCourseDto } from './patch-course.dto'
-import { PlanningCourseDto, PlanningCourseResponseDto } from './planning.dto'
+import {
+  PatchPlanningCourseDto,
+  PlanningCourseDto,
+  PlanningCourseResponseDto,
+} from './planning.dto'
 import { PlanningService } from './planning.service'
 
 const validation = createContractValidationPipe()
@@ -59,6 +66,7 @@ const viewQuery = { name: 'view', required: false, enum: ['planning'] }
   PatchCourseDto,
   CourseResponseDto,
   PlanningCourseDto,
+  PatchPlanningCourseDto,
   PlanningCourseResponseDto,
 )
 @UseGuards(AdminDirectoryGuard)
@@ -71,6 +79,12 @@ export class OrganizationCoursesController {
 
   @Post()
   @ApiQuery(viewQuery)
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: false,
+    description: 'UUID para repetir la misma alta con view=planning.',
+    schema: { type: 'string', format: 'uuid' },
+  })
   @ApiBody({
     schema: {
       oneOf: [
@@ -80,17 +94,22 @@ export class OrganizationCoursesController {
     },
   })
   @ApiCreatedResponse({ schema: courseResponse })
+  @ApiConflictResponse({
+    description: 'La clave del alta no se puede volver a usar.',
+  })
   async create(
     @Param('organizationId') organizationId: string,
     @Query('view') view: string | undefined,
     @Body() body: unknown,
     @Req() request: Request,
+    @Headers('idempotency-key') idempotencyKey?: string,
   ): Promise<CourseResponseDto | PlanningCourseResponseDto> {
     if (view === 'planning')
       return this.planning.createCourse(
         organizationId,
         await courseBody(PlanningCourseDto, body),
         request,
+        idempotencyKey,
       )
     return this.courses.create(
       organizationId,
@@ -131,11 +150,14 @@ export class OrganizationCoursesController {
     schema: {
       oneOf: [
         { $ref: getSchemaPath(PatchCourseDto) },
-        { $ref: getSchemaPath(PlanningCourseDto) },
+        { $ref: getSchemaPath(PatchPlanningCourseDto) },
       ],
     },
   })
   @ApiOkResponse({ schema: courseResponse })
+  @ApiConflictResponse({
+    description: 'El curso cambió desde que se abrió la ficha.',
+  })
   async patch(
     @Param('organizationId') organizationId: string,
     @Param('courseId') courseId: string,
@@ -147,7 +169,7 @@ export class OrganizationCoursesController {
       return this.planning.patchCourse(
         organizationId,
         courseId,
-        await courseBody(PlanningCourseDto, body),
+        await courseBody(PatchPlanningCourseDto, body),
         request,
       )
     return this.courses.patch(

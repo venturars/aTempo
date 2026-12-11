@@ -133,6 +133,7 @@ test('Auth0 profiles enter their own web area and cannot open the other profile 
   await expect(page).toHaveURL(/\/student\/dashboard/)
   await page.getByLabel('Cuenta', { exact: true }).click()
   await page.getByRole('button', { name: 'Cerrar sesión', exact: true }).click()
+  await expect(page).toHaveURL(/\/$/)
 
   await page.goto('/admin')
   await signIn(page, 'profesor@atempo.test')

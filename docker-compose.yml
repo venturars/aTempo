@@ -155,8 +155,9 @@ services:
       PGPASSWORD: ${ATEMPO_POSTGRES_PASSWORD:-${POSTGRES_PASSWORD:?Define ATEMPO_POSTGRES_PASSWORD or POSTGRES_PASSWORD before starting Compose}}
       PGDATABASE: ${POSTGRES_DB:-atempo}
     volumes:
-      - ./postgres/init/03_admin_directory_state.sql:/migration.sql:ro
-    command: ["psql", "--set=ON_ERROR_STOP=1", "--single-transaction", "--file=/migration.sql"]
+      - ./postgres/init/03_admin_directory_state.sql:/legacy-directory.sql:ro
+      - ./postgres/init/04_admin_directory_records.sql:/directory-records.sql:ro
+    command: ["psql", "--set=ON_ERROR_STOP=1", "--single-transaction", "--file=/legacy-directory.sql", "--file=/directory-records.sql"]
 
   # API REST de persistencia PostgreSQL para la SDK.
   api-postgresql:

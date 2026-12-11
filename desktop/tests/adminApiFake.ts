@@ -88,14 +88,16 @@ export function localSeed(): { courses: Course[]; sessions: ClassSession[] } {
         organizationId,
         name: 'AI Engineering',
         teacherId: 'person-admin',
-        studentIds: ['person-student-ana', 'person-student-luis']
+        studentIds: ['person-student-ana', 'person-student-luis'],
+        version: 1
       },
       {
         id: 'course-design',
         organizationId,
         name: 'Diseño UX/UI',
         teacherId: 'person-teacher',
-        studentIds: ['person-student-ana']
+        studentIds: ['person-student-ana'],
+        version: 1
       }
     ],
     sessions: [
@@ -123,7 +125,7 @@ export function localSeed(): { courses: Course[]; sessions: ClassSession[] } {
   }
 }
 
-export type FakeRequest = { method: string; path: string; body?: unknown }
+export type FakeRequest = { method: string; path: string; body?: unknown; idempotencyKey?: string }
 type FakeResponse = { status: number; json?: unknown }
 
 function sessionMatches(session: ApiSession, fields: ApiSessionFields): boolean {
@@ -142,7 +144,8 @@ export class FakeAdminServer {
     organization_id: course.organizationId,
     name: course.name,
     teacher_id: course.teacherId,
-    student_ids: course.studentIds
+    student_ids: course.studentIds,
+    version: course.version
   }))
   sessions: ApiSession[] = localSeed().sessions.map((session) => ({
     id: session.id,
@@ -158,13 +161,14 @@ export class FakeAdminServer {
   private lastId = this.people.length
   private lastCourseId = 0
   private lastSessionId = 0
+  private courseReceipts = new Map<string, { courseId: string; fields: string }>()
 
   sessionPerson(email: string): ApiPerson | null {
     return this.people.find((person) => person.email === email) ?? null
   }
 
-  handle(method: string, path: string, body?: unknown): FakeResponse {
-    this.requests.push({ method, path, body })
+  handle(method: string, path: string, body?: unknown, idempotencyKey?: string): FakeResponse {
+    this.requests.push({ method, path, body, ...(idempotencyKey ? { idempotencyKey } : {}) })
     if (this.nextFailure !== null) {
       const failure = this.nextFailure
       this.nextFailure = null
@@ -180,7 +184,7 @@ export class FakeAdminServer {
     )
     if (coursePath) {
       if (coursePath[1] !== this.organization.id) return notFound('La organización no existe.')
-      return this.handleCourse(method, coursePath[2], body as ApiCourseFields)
+      return this.handleCourse(method, coursePath[2], body as ApiCourseFields, idempotencyKey)
     }
     const sessionPath = path.match(
       /^\/organizations\/([^/]+)\/courses\/([^/]+)\/sessions(?:\/([^/]+))?$/
@@ -202,7 +206,9 @@ export class FakeAdminServer {
     if (!personPath || index === -1) return notFound('La persona no existe.')
     if (method === 'DELETE') {
       for (const course of this.courses) {
+        if (!course.student_ids.includes(personPath[1])) continue
         course.student_ids = course.student_ids.filter((id) => id !== personPath[1])
+        course.version += 1
       }
       this.people.splice(index, 1)
       return { status: 204 }
@@ -225,23 +231,40 @@ export class FakeAdminServer {
   private handleCourse(
     method: string,
     id: string | undefined,
-    fields: ApiCourseFields
+    fields: ApiCourseFields & { version?: number },
+    idempotencyKey?: string
   ): FakeResponse {
     if (method === 'GET' && id === undefined) return { status: 200, json: this.courses }
     if (method === 'POST' && id === undefined) {
+      const requestFields = JSON.stringify(fields)
+      const receipt = idempotencyKey && this.courseReceipts.get(idempotencyKey)
+      if (receipt) {
+        const course = this.courses.find((item) => item.id === receipt.courseId)
+        return course && receipt.fields === requestFields
+          ? { status: 201, json: course }
+          : { status: 409, json: { statusCode: 409, message: 'El alta ya fue utilizada.' } }
+      }
       const course = {
         ...fields,
         id: `course-${++this.lastCourseId}`,
-        organization_id: this.organization.id
+        organization_id: this.organization.id,
+        version: 1
       }
       this.courses.push(course)
+      if (idempotencyKey)
+        this.courseReceipts.set(idempotencyKey, { courseId: course.id, fields: requestFields })
       return { status: 201, json: course }
     }
     const index = this.courses.findIndex((course) => course.id === id)
     if (index === -1) return notFound('El curso no existe.')
     if (method === 'GET') return { status: 200, json: this.courses[index] }
     if (method === 'PATCH') {
-      const course = { ...this.courses[index], ...fields }
+      const current = this.courses[index]
+      if (fields.version === undefined || !Number.isInteger(fields.version) || fields.version < 1)
+        return { status: 400, json: { statusCode: 400, message: 'La versión es obligatoria.' } }
+      if (fields.version !== current.version)
+        return { status: 409, json: { statusCode: 409, message: 'El curso cambió.' } }
+      const course = { ...current, ...fields, version: current.version + 1 }
       this.courses[index] = course
       return { status: 200, json: course }
     }
@@ -345,6 +368,7 @@ export class FakeAdminServer {
     this.people = [person]
     this.courses = []
     this.sessions = []
+    this.courseReceipts.clear()
     return { status: 201, json: { organization, person } }
   }
 
@@ -410,7 +434,12 @@ export async function routeAdminApi(
     const request = route.request()
     const { pathname, search } = new URL(request.url())
     const path = pathname.replace(/^\/api/, '') + search
-    const response = server.handle(request.method(), path, request.postDataJSON() ?? undefined)
+    const response = server.handle(
+      request.method(),
+      path,
+      request.postDataJSON() ?? undefined,
+      request.headers()['idempotency-key']
+    )
     await route.fulfill({ status: response.status, json: response.json })
   })
 }

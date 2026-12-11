@@ -65,7 +65,7 @@ La SDK también decide el perfil web y las reglas de la pestaña Hoy. El módulo
 - **TypeScript** escribe el servicio.
 - **pnpm** es el gestor de paquetes de `api-postgresql/`. Las versiones van fijas, sin `^`.
 
-La administración usa el flujo frontend → `api-router` → `atempo-sdk` → `api-postgresql` → `data-access/postgres` → PostgreSQL. El endpoint de persistencia del directorio requiere una credencial interna y la confirmación de una revisión vigente. Nest transforma HTTP y delega en `data-access/postgres`, que abre la base y ejecuta las consultas.
+La administración usa el flujo frontend → `api-router` → `atempo-sdk` → `api-postgresql` → `data-access/postgres` → PostgreSQL. La ruta interna del directorio requiere una credencial de servicio. Nest transforma HTTP y delega en `data-access/postgres`, que guarda el directorio por colección y registro. Cada escritura comprueba la revisión vigente y confirma los cambios y la nueva revisión en una sola transacción.
 
 ## 6. Stack de `api-rustfs/`
 

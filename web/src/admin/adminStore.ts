@@ -37,6 +37,7 @@ export type Course = {
   name: string
   teacherId: string
   studentIds: string[]
+  version: number
 }
 
 export type ClassSession = {
@@ -50,7 +51,11 @@ export type ClassSession = {
   state: 'scheduled'
 }
 
-export type MutationResult<T> = { ok: true; value: T } | { ok: false; error: AdminError }
+type MutationFailure = { ok: false; error: AdminError }
+export type MutationResult<T> = { ok: true; value: T } | MutationFailure
+type CourseCreationResult =
+  | { ok: true; value: Course }
+  | (MutationFailure & { confirmationPending?: boolean })
 export type InvitePersonInput = {
   firstName: string
   lastName: string
@@ -67,6 +72,8 @@ export type CreateCourseInput = {
   teacherId: string
   studentIds: string[]
 }
+type CourseCreationAttempt = { key: string; retry?: boolean }
+type UpdateCourseInput = CreateCourseInput & { version: number }
 export type CreateSessionInput = {
   courseId: string
   date: string
@@ -108,7 +115,10 @@ export type AdminStore = AdminData & {
   load: () => Promise<void>
   clear: () => void
   invitePerson: (input: InvitePersonInput) => Promise<MutationResult<Person>>
-  createCourse: (input: CreateCourseInput) => Promise<MutationResult<Course>>
+  createCourse: (
+    input: CreateCourseInput,
+    attempt?: CourseCreationAttempt
+  ) => Promise<CourseCreationResult>
   createSession: (input: CreateSessionInput) => Promise<MutationResult<ClassSession>>
   createRecurringSessions: (
     input: RecurringSessionInput
@@ -116,7 +126,7 @@ export type AdminStore = AdminData & {
   updatePerson: (id: string, input: InvitePersonInput) => Promise<MutationResult<Person>>
   updateAdmin: (input: UpdateAdminInput) => Promise<MutationResult<Person>>
   deletePerson: (id: string) => Promise<MutationResult<null>>
-  updateCourse: (id: string, input: CreateCourseInput) => Promise<MutationResult<Course>>
+  updateCourse: (id: string, input: UpdateCourseInput) => Promise<MutationResult<Course>>
   deleteCourse: (id: string) => Promise<MutationResult<null>>
   updateSession: (id: string, input: CreateSessionInput) => Promise<MutationResult<ClassSession>>
   deleteSession: (id: string) => Promise<MutationResult<null>>
@@ -166,7 +176,8 @@ function toCourse(course: ApiCourse): Course {
     organizationId: course.organization_id,
     name: course.name,
     teacherId: course.teacher_id,
-    studentIds: course.student_ids
+    studentIds: course.student_ids,
+    version: course.version
   }
 }
 
@@ -431,12 +442,13 @@ export const useAdminStore = create<AdminStore>((set, get) => {
     counters[prefix] = number
     return `${prefix}-${number}`
   }
-  function failed<T>(result: ApiFailure): MutationResult<T> {
+  function failed(result: ApiFailure): MutationFailure {
     if (result.unauthenticated) loadFailed(result)
     return { ok: false, error: result.error }
   }
 
   let generation = 0
+  let identityRequest: AbortController | undefined
   const closedResult = {
     ok: false,
     error: 'errors.closed'
@@ -463,7 +475,10 @@ export const useAdminStore = create<AdminStore>((set, get) => {
   }
 
   function saveCourse(course: Course): Course {
-    set({ courses: saveById(get().courses, course) })
+    const { courses } = get()
+    const current = courses.find((entry) => entry.id === course.id)
+    if (current && current.version > course.version) return current
+    set({ courses: saveById(courses, course) })
     return course
   }
 
@@ -481,8 +496,10 @@ export const useAdminStore = create<AdminStore>((set, get) => {
       generation += 1
       const started = generation
       set({ loadState: 'loading' })
-      const session = await api.readSessionPerson()
+      identityRequest = new AbortController()
+      const session = await api.readSessionPerson(identityRequest.signal)
       if (started !== generation) return
+      identityRequest = undefined
       if (!session.ok) return loadFailed(session)
       const person = session.value
       if (person === null || !person.roles.includes('organization_admin')) {
@@ -501,15 +518,36 @@ export const useAdminStore = create<AdminStore>((set, get) => {
       if (!people.ok) return loadFailed(people)
       if (!courses.ok) return loadFailed(courses)
 
+      let activeCourses: ApiCourse[] = courses.value
       const sessions: ClassSession[] = []
       if (planning) {
-        const lists = await Promise.all(
-          courses.value.map((course) => planning.listSessions(organizationId, course.id))
-        )
-        if (started !== generation) return
-        for (const list of lists) {
-          if (!list.ok) return loadFailed(list)
-          sessions.push(...list.value.map(toSession))
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          const lists = await Promise.all(
+            activeCourses.map(async (course) => ({
+              course,
+              result: await planning.listSessions(organizationId, course.id)
+            }))
+          )
+          if (started !== generation) return
+          const failures = lists.flatMap(({ result }) => (result.ok ? [] : [result]))
+          const failure =
+            failures.find((result) => result.unauthenticated) ??
+            failures.find((result) => result.status !== 404)
+          if (failure) return loadFailed(failure)
+          if (attempt === 0 && failures.length > 0) {
+            const refreshed = await planning.listCourses(organizationId)
+            if (started !== generation) return
+            if (!refreshed.ok) return loadFailed(refreshed)
+            activeCourses = refreshed.value
+            continue
+          }
+          activeCourses = []
+          for (const { course, result } of lists) {
+            if (!result.ok) continue
+            activeCourses.push(course)
+            sessions.push(...result.value.map(toSession))
+          }
+          break
         }
       }
 
@@ -517,7 +555,7 @@ export const useAdminStore = create<AdminStore>((set, get) => {
       set({
         organization: toOrganization(organization.value),
         people: people.value.map(toPerson),
-        courses: courses.value.map(toCourse),
+        courses: activeCourses.map(toCourse),
         sessions,
         currentPersonId: person.id,
         loadState: 'ready'
@@ -525,6 +563,8 @@ export const useAdminStore = create<AdminStore>((set, get) => {
     },
     clear: () => {
       generation += 1
+      identityRequest?.abort()
+      identityRequest = undefined
       counters = { course: 0, session: 0 }
       set({ ...emptyData(), loadState: 'idle' })
     },
@@ -648,34 +688,78 @@ export const useAdminStore = create<AdminStore>((set, get) => {
       const deleted = await api.deletePerson(id)
       if (started !== generation) return closedResult
       if (!deleted.ok) return failed(deleted)
-      const current = get()
+      const planning = api.planning
+      const affected = new Set(
+        get().courses
+          .filter(
+            (course) => course.organizationId === state.organization.id && course.studentIds.includes(id)
+          )
+          .map((course) => course.id)
+      )
+      const refreshed = new Map<string, Course>()
+      if (planning && affected.size > 0) {
+        const courses = await planning.listCourses(state.organization.id)
+        if (started !== generation) return closedResult
+        if (!courses.ok && courses.unauthenticated) return failed(courses)
+        if (courses.ok) {
+          for (const course of courses.value) {
+            if (affected.has(course.id)) refreshed.set(course.id, toCourse(course))
+          }
+        }
+      }
+      const { people, courses } = get()
       set({
-        people: current.people.filter((entry) => entry.id !== id),
-        courses: current.courses.map((course) =>
-          course.organizationId === current.organization.id && course.studentIds.includes(id)
-            ? { ...course, studentIds: course.studentIds.filter((studentId) => studentId !== id) }
-            : course
-        )
+        people: people.filter((entry) => entry.id !== id),
+        courses: courses.map((course) => {
+          const updated = refreshed.get(course.id)
+          if (updated && updated.version >= course.version) return updated
+          if (course.organizationId !== state.organization.id || !course.studentIds.includes(id))
+            return course
+          return {
+            ...course,
+            studentIds: course.studentIds.filter((studentId) => studentId !== id),
+            // Si la lectura HTTP falla, conserva la precondición antigua hasta la siguiente carga.
+            version: planning ? course.version : course.version + 1
+          }
+        })
       })
       return { ok: true, value: null }
     },
-    createCourse: async (input) => {
+    createCourse: async (input, attempt) => {
       const state = get()
       const error = adminError(state)
       if (error) return { ok: false, error }
-      const result = validateCourse(state, input)
+      const planning = api.planning
+      // El servidor puede reconocer el alta aunque las asignaciones hayan cambiado.
+      const result =
+        planning && attempt?.retry
+          ? { ok: true as const, value: { ...input, name: input.name.trim() } }
+          : validateCourse(state, input)
       if (!result.ok) return result
       const organizationId = state.organization.id
-      const planning = api.planning
       if (planning) {
-        return confirmPlanning(
-          () => planning.createCourse(organizationId, toApiCourseFields(result.value)),
-          (saved) => saveCourse(toCourse(saved))
+        const started = generation
+        const confirmed = await planning.createCourse(
+          organizationId,
+          toApiCourseFields(result.value),
+          attempt?.key
         )
+        if (started !== generation) return closedResult
+        if (confirmed.ok) return { ok: true, value: saveCourse(toCourse(confirmed.value)) }
+        const failure = failed(confirmed)
+        if (
+          attempt &&
+          !confirmed.unauthenticated &&
+          (confirmed.status === undefined || confirmed.status >= 500)
+        ) {
+          return { ...failure, confirmationPending: true }
+        }
+        return failure
       }
       const course = saveCourse({
         id: nextId('course', state.courses),
         organizationId,
+        version: 1,
         ...result.value
       })
       return { ok: true, value: course }
@@ -692,12 +776,23 @@ export const useAdminStore = create<AdminStore>((set, get) => {
       if (!result.ok) return result
       const planning = api.planning
       if (planning) {
-        return confirmPlanning(
-          () => planning.patchCourse(existing.organizationId, id, toApiCourseFields(result.value)),
-          (saved) => saveCourse(toCourse(saved))
-        )
+        const started = generation
+        const confirmed = await planning.patchCourse(existing.organizationId, id, {
+          ...toApiCourseFields(result.value),
+          version: input.version
+        })
+        if (started !== generation) return closedResult
+        if (!confirmed.ok) {
+          if (confirmed.status === 409) return { ok: false, error: 'errors.courseVersionConflict' }
+          return failed(confirmed)
+        }
+        const saved = toCourse(confirmed.value)
+        const exists = get().courses.some((course) => course.id === saved.id)
+        return { ok: true, value: exists ? saveCourse(saved) : saved }
       }
-      const course = saveCourse({ ...existing, ...result.value })
+      if (existing.version !== input.version)
+        return { ok: false, error: 'errors.courseVersionConflict' }
+      const course = saveCourse({ ...existing, ...result.value, version: existing.version + 1 })
       return { ok: true, value: course }
     },
     deleteCourse: async (id) => {

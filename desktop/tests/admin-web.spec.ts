@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test'
 import { pageSize } from '../../web/src/shared/pageSize'
 import { FakeAdminServer, routeAdminApi } from './adminApiFake'
 
@@ -13,6 +13,50 @@ async function enterStudent(page: Page): Promise<void> {
 
 const adminEntry = (page: Page): Locator =>
   page.getByRole('heading', { level: 1, name: 'Administración', exact: true })
+
+const adminNavigation = (page: Page): Locator =>
+  page.getByRole('navigation', { name: 'Administración', exact: true })
+
+const planningCoursesPath = '/organizations/org-neoland/courses?view=planning'
+const planningCoursePath = (courseId: string): string =>
+  `/organizations/org-neoland/courses/${courseId}?view=planning`
+const courseSessionsPath = (courseId: string): string =>
+  `/organizations/org-neoland/courses/${courseId}/sessions`
+
+async function openBackgroundTab(context: BrowserContext): Promise<Page> {
+  const tab = await context.newPage()
+  await tab.addInitScript(() => {
+    // Verifica cambios en segundo plano sin que el foco dispare una comprobación adicional.
+    const stop = (event: Event): void => event.stopImmediatePropagation()
+    window.addEventListener('focus', stop, true)
+    document.addEventListener('visibilitychange', stop, true)
+  })
+  return tab
+}
+
+async function holdResponse(
+  tab: Page,
+  path: string,
+  response: { status: number; json?: unknown }
+): Promise<{ requested: Promise<void>; release: () => void; sent: Promise<void> }> {
+  const requested = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  const sent = Promise.withResolvers<void>()
+  await tab.route(
+    (url) => url.pathname + url.search === path,
+    async (route) => {
+      requested.resolve()
+      try {
+        await release.promise
+        await route.fulfill(response)
+      } finally {
+        sent.resolve()
+      }
+    },
+    { times: 1 }
+  )
+  return { requested: requested.promise, release: release.resolve, sent: sent.promise }
+}
 
 async function logInAdmin(
   page: Page,
@@ -80,14 +124,11 @@ test.beforeEach(async ({ context }) => {
 async function enterAdmin(page: Page): Promise<void> {
   await page.goto('/admin')
   await logInAdmin(page)
-  await expect(page.getByRole('navigation', { name: 'Administración', exact: true })).toBeVisible()
+  await expect(adminNavigation(page)).toBeVisible()
 }
 
 async function adminNav(page: Page, name: string): Promise<void> {
-  await page
-    .getByRole('navigation', { name: 'Administración', exact: true })
-    .getByRole('link', { name, exact: true })
-    .click()
+  await adminNavigation(page).getByRole('link', { name, exact: true }).click()
 }
 
 let documentNumber = 0
@@ -255,11 +296,13 @@ test('deep links require admin login and reject another teacher course/session i
   await expect(page.getByLabel('Correo', { exact: true })).toBeVisible()
   await expect(page.getByRole('table')).toHaveCount(0)
   await logInAdmin(page)
+  await expect(adminNavigation(page)).toBeVisible()
   for (const [path, heading] of protectedRoutes) {
     await page.goto(path)
     await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible()
   }
   await page.getByRole('button', { name: 'Cerrar sesión', exact: true }).click()
+  await expect(adminEntry(page)).toBeVisible()
   await page.goto('/admin/my-classes/course-design')
   await expect(page.getByLabel('Correo', { exact: true })).toBeVisible()
   await expect(page.getByRole('table')).toHaveCount(0)
@@ -472,6 +515,219 @@ test('admin logout ends the server session and protects student routes', async (
   await expect(page).toHaveURL(/\/$/)
 })
 
+for (const heldRequest of ['identity', 'administrative read'] as const) {
+  test(`another tab ignores a pending ${heldRequest} after logout and adopts the new login`, async ({
+    context,
+    page
+  }) => {
+    await enterAdmin(page)
+    const background = await openBackgroundTab(context)
+    const sessionPath = courseSessionsPath('course-web')
+    const held = await (heldRequest === 'identity'
+      ? holdResponse(background, '/api/auth/me', {
+          status: 200,
+          json: {
+            email: 'profesor@atempo.test',
+            profile: 'admin',
+            person: api.sessionPerson('profesor@atempo.test')
+          }
+        })
+      : holdResponse(background, `/api${sessionPath}`, api.handle('GET', sessionPath)))
+    try {
+      await background.goto('/admin/courses')
+      await held.requested
+      await page.getByRole('button', { name: 'Cerrar sesión', exact: true }).click()
+      await expect(adminEntry(background)).toBeVisible()
+      await enterStudent(page)
+      await expect(background).toHaveURL(/\/student\/dashboard$/)
+      await expect(background.getByRole('heading', { level: 1 })).toContainText('Ada')
+    } finally {
+      held.release()
+    }
+    await held.sent
+    await expect(background.getByRole('heading', { level: 1 })).toContainText('Ada')
+    await expect(adminNavigation(background)).toHaveCount(0)
+    await expect(background.getByText('AI Engineering', { exact: true })).toHaveCount(0)
+  })
+}
+
+test('another tab hides old administration before rechecking identity and discards a pending edit', async ({
+  context,
+  page
+}) => {
+  await enterAdmin(page)
+  const background = await openBackgroundTab(context)
+  await background.goto('/admin/courses/course-web')
+  await expect(background.getByRole('heading', { level: 1 })).toHaveText('AI Engineering')
+  await background.getByRole('button', { name: 'Editar curso', exact: true }).click()
+  await background.getByLabel('Nombre del curso', { exact: true }).fill('Escritura anterior')
+  const heldEdit = await holdResponse(background, `/api${planningCoursePath('course-web')}`, {
+    status: 200,
+    json: { ...api.courses[0], name: 'Escritura anterior', version: 2 }
+  })
+  const heldIdentity = await holdResponse(background, '/api/auth/me', { status: 503 })
+  try {
+    await background.getByRole('button', { name: 'Guardar cambios', exact: true }).click()
+    await heldEdit.requested
+    await page.getByRole('button', { name: 'Cerrar sesión', exact: true }).click()
+    await heldIdentity.requested
+    await expect(adminNavigation(background)).toHaveCount(0)
+    await expect(background.getByText('Neoland', { exact: true })).toHaveCount(0)
+    await expect(background.getByLabel('Nombre del curso', { exact: true })).toHaveCount(0)
+  } finally {
+    heldIdentity.release()
+    heldEdit.release()
+  }
+  await Promise.all([heldIdentity.sent, heldEdit.sent])
+  await expect(adminEntry(background)).toBeVisible()
+  await expect(adminNavigation(background)).toHaveCount(0)
+  await expect(background.getByText('Escritura anterior', { exact: true })).toHaveCount(0)
+})
+
+test.describe('browser session cookies', () => {
+  const adminEmail = 'profesor@atempo.test'
+  const studentEmail = 'ada.lopez@clase.test'
+  let refreshStarted: PromiseWithResolvers<void>
+  let releaseRefresh: PromiseWithResolvers<void>
+  let expiredIdentityReads: number
+  let loginAccessCookies: (string | undefined)[]
+
+  function accessHeader(value: string): Record<string, string> {
+    return { 'set-cookie': `atempo_access=${value}; Path=/; HttpOnly; SameSite=Lax` }
+  }
+
+  test.beforeEach(async ({ context }) => {
+    refreshStarted = Promise.withResolvers<void>()
+    releaseRefresh = Promise.withResolvers<void>()
+    expiredIdentityReads = 0
+    loginAccessCookies = []
+    await context.route(/\/api\/auth\/(login|me|refresh)$/, async (route) => {
+      const request = route.request()
+      const cookies = new Map(
+        (request.headers().cookie ?? '')
+          .split('; ')
+          .map((cookie) => cookie.split('=', 2) as [string, string])
+      )
+      const access = cookies.get('atempo_access')
+      const pathname = new URL(request.url()).pathname
+      if (pathname.endsWith('/login')) {
+        expect(request.postDataJSON()).toMatchObject({ email: studentEmail })
+        loginAccessCookies.push(access)
+        await route.fulfill({
+          status: 200,
+          headers: accessHeader('student-access'),
+          json: { email: studentEmail, profile: 'student', person: null }
+        })
+        return
+      }
+      if (pathname.endsWith('/refresh')) {
+        if (cookies.get('atempo_refresh') !== 'admin-refresh') {
+          await route.fulfill({ status: 401, json: {} })
+          return
+        }
+        refreshStarted.resolve()
+        await releaseRefresh.promise
+        await route.fulfill({
+          status: 200,
+          headers: accessHeader('renewed-admin-access'),
+          json: {}
+        })
+        return
+      }
+      if (access === 'admin-access' || access === 'renewed-admin-access') {
+        await route.fulfill({
+          status: 200,
+          json: { email: adminEmail, profile: 'admin', person: api.sessionPerson(adminEmail) }
+        })
+      } else if (access === 'student-access') {
+        await route.fulfill({
+          status: 200,
+          json: { email: studentEmail, profile: 'student', person: null }
+        })
+      } else {
+        if (access === 'expired-admin-access') expiredIdentityReads += 1
+        await route.fulfill({ status: 401, json: { code: 'INVALID_TOKEN' } })
+      }
+    })
+  })
+
+  async function setAdminCookies(
+    context: BrowserContext,
+    url: string,
+    access: string
+  ): Promise<void> {
+    await context.addCookies([
+      { url, name: 'atempo_access', value: access, httpOnly: true, sameSite: 'Lax' },
+      { url, name: 'atempo_refresh', value: 'admin-refresh', httpOnly: true, sameSite: 'Lax' }
+    ])
+  }
+
+  test('a login in another tab waits for a pending cookie refresh and keeps the new identity', async ({
+    context,
+    page,
+    baseURL
+  }) => {
+    const loginTab = await openBackgroundTab(context)
+    await loginTab.goto('/')
+    await expect(loginTab.getByLabel('Correo', { exact: true })).toBeVisible()
+    await setAdminCookies(context, baseURL!, 'admin-access')
+    await page.goto('/admin/courses')
+    const oldCourse = page.getByRole('link', { name: 'AI Engineering', exact: true })
+    await expect(oldCourse).toBeVisible()
+
+    await setAdminCookies(context, baseURL!, 'expired-admin-access')
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    try {
+      await refreshStarted.promise
+      await logInAdmin(loginTab, studentEmail)
+      // Espera a que el navegador haya encolado el acceso a las cookies, con el refresh aún retenido.
+      await expect
+        .poll(() =>
+          loginTab.evaluate(async () => {
+            const { held, pending } = await navigator.locks.query()
+            return pending?.some((request) => held?.some((lock) => lock.name === request.name))
+          })
+        )
+        .toBe(true)
+      expect(loginAccessCookies).toEqual([])
+      await expect(oldCourse).toBeVisible()
+    } finally {
+      releaseRefresh.resolve()
+    }
+
+    // El login recoge la cookie renovada por el navegador y después la sustituye por la cuenta nueva.
+    await expect(loginTab).toHaveURL(/\/student\/dashboard$/)
+    await expect(page).toHaveURL(/\/student\/dashboard$/)
+    expect(loginAccessCookies).toEqual(['renewed-admin-access'])
+    expect(await context.cookies(baseURL!)).toContainEqual(
+      expect.objectContaining({ name: 'atempo_access', value: 'student-access', httpOnly: true })
+    )
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Ada')
+    await expect(oldCourse).toHaveCount(0)
+    await page.reload()
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Ada')
+  })
+
+  test('an expired access cookie is rechecked and renewed to recover the same administration', async ({
+    context,
+    page,
+    baseURL
+  }) => {
+    await setAdminCookies(context, baseURL!, 'expired-admin-access')
+    releaseRefresh.resolve()
+    await page.goto('/admin/courses')
+    await expect(page.getByRole('link', { name: 'AI Engineering', exact: true })).toBeVisible()
+    expect(expiredIdentityReads).toBe(2)
+    expect(await context.cookies(baseURL!)).toContainEqual(
+      expect.objectContaining({
+        name: 'atempo_access',
+        value: 'renewed-admin-access',
+        httpOnly: true
+      })
+    )
+  })
+})
+
 test('reload recovers a course, its teacher and students, and a scheduled session from the API', async ({
   page
 }) => {
@@ -513,6 +769,120 @@ test('a failed course write keeps the confirmed course and allows a retry', asyn
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Curso reintentado')
   await page.reload()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Curso reintentado')
+})
+
+test('a stale course form sends its opening version and keeps the unsaved changes on conflict', async ({
+  context,
+  page
+}) => {
+  await openSeedCourse(page)
+  const second = await context.newPage()
+  await second.goto('/admin/courses/course-web')
+  for (const tab of [page, second]) {
+    await tab.getByRole('button', { name: 'Editar curso', exact: true }).click()
+    await expect(tab.getByLabel('Nombre del curso', { exact: true })).toHaveValue('AI Engineering')
+  }
+
+  await page.getByLabel('Nombre del curso', { exact: true }).fill('Nombre confirmado')
+  await page.getByRole('button', { name: 'Guardar cambios', exact: true }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Nombre confirmado')
+
+  const student = second.getByRole('checkbox', { name: 'Ana López', exact: true })
+  await student.uncheck()
+  await second.getByRole('button', { name: 'Guardar cambios', exact: true }).click()
+  await expect(second.getByRole('alert')).toContainText(/recarga.*versión actual/i)
+  await expect(student).not.toBeChecked()
+  await expect(second.getByLabel('Nombre del curso', { exact: true })).toHaveValue('AI Engineering')
+  expect(
+    api.requests.filter(
+      ({ method, path }) => method === 'PATCH' && path === planningCoursePath('course-web')
+    )
+  ).toEqual([
+    {
+      method: 'PATCH',
+      path: planningCoursePath('course-web'),
+      body: {
+        name: 'Nombre confirmado',
+        teacher_id: 'person-admin',
+        student_ids: ['person-student-ana', 'person-student-luis'],
+        version: 1
+      }
+    },
+    {
+      method: 'PATCH',
+      path: planningCoursePath('course-web'),
+      body: {
+        name: 'AI Engineering',
+        teacher_id: 'person-admin',
+        student_ids: ['person-student-luis'],
+        version: 1
+      }
+    }
+  ])
+  expect(api.courses.find(({ id }) => id === 'course-web')).toMatchObject({
+    name: 'Nombre confirmado',
+    student_ids: ['person-student-ana', 'person-student-luis'],
+    version: 2
+  })
+
+  await second.reload()
+  await expect(second.getByRole('heading', { level: 1 })).toHaveText('Nombre confirmado')
+  await second.getByRole('button', { name: 'Editar curso', exact: true }).click()
+  await expect(student).toBeChecked()
+})
+
+test('a lost course creation response can be confirmed with the same UUID and payload', async ({
+  page
+}) => {
+  await enterAdmin(page)
+  await adminNav(page, 'Cursos')
+  await page.getByRole('button', { name: 'Crear curso', exact: true }).click()
+  const courseName = 'Curso con confirmación pendiente'
+  await page.getByLabel('Nombre del curso', { exact: true }).fill(courseName)
+  await page.getByLabel('Profesor', { exact: true }).selectOption('person-admin')
+  await page.getByRole('checkbox', { name: 'Ana López', exact: true }).check()
+
+  await page.route(
+    (url) => url.pathname + url.search === `/api${planningCoursesPath}`,
+    async (route) => {
+      const request = route.request()
+      const saved = api.handle(
+        request.method(),
+        planningCoursesPath,
+        request.postDataJSON(),
+        request.headers()['idempotency-key']
+      )
+      expect(saved.status).toBe(201)
+      await route.abort('failed')
+    },
+    { times: 1 }
+  )
+
+  const submit = page.getByRole('button', { name: 'Guardar curso', exact: true })
+  await submit.click()
+  await expect(page.getByRole('alert')).toContainText(/confirmar el alta/i)
+  await expect(page.getByLabel('Nombre del curso', { exact: true })).toHaveValue(courseName)
+  const committed = api.courses.filter(({ name }) => name === courseName)
+  expect(committed).toHaveLength(1)
+
+  await submit.click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(courseName)
+  expect(new URL(page.url()).pathname).toBe(`/admin/courses/${committed[0].id}`)
+  expect(api.courses.filter(({ name }) => name === courseName)).toHaveLength(1)
+  const writes = (): typeof api.requests =>
+    api.requests.filter(({ method, path }) => method === 'POST' && path === planningCoursesPath)
+  expect(writes()).toHaveLength(2)
+  expect(writes()[0]).toMatchObject({
+    idempotencyKey: expect.stringMatching(/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i),
+    body: { name: courseName, teacher_id: 'person-admin', student_ids: ['person-student-ana'] }
+  })
+  expect(writes()[1]).toEqual(writes()[0])
+
+  await createCourse(page, courseName, 'Ventura', 'Ana López')
+  expect(writes()).toHaveLength(3)
+  expect(writes()[2].idempotencyKey).not.toBe(writes()[0].idempotencyKey)
+  expect(writes()[2].body).toEqual(writes()[0].body)
+  expect(api.courses.filter(({ name }) => name === courseName)).toHaveLength(2)
 })
 
 test('an expired session during a course write clears the admin view and opens login', async ({
@@ -681,6 +1051,12 @@ test('student deletion cleans enrolments and an assigned teacher requires course
   await expect(page.getByLabel('Nombre del curso', { exact: true })).toHaveValue('Diseño UX/UI')
   await page.getByLabel('Profesor', { exact: true }).selectOption('person-admin')
   await page.getByRole('button', { name: 'Guardar cambios', exact: true }).click()
+  await expect(page.getByRole('form', { name: 'Editar curso' })).toHaveCount(0)
+  expect(api.requests.at(-1)).toMatchObject({
+    method: 'PATCH',
+    path: planningCoursePath('course-design'),
+    body: { student_ids: [], version: 2 }
+  })
   await adminNav(page, 'Personas')
   await page.getByRole('button', { name: 'Eliminar Lucía García', exact: true }).click()
   await dialog.getByRole('button', { name: 'Eliminar', exact: true }).click()
@@ -1061,13 +1437,16 @@ test.describe('organization sign-up', () => {
         })
         return
       }
+      const cookie = route.request().headers().cookie ?? ''
+      if (signedUp === null || !/(?:^|;\s*)atempo_access=test-access(?:;|$)/.test(cookie)) {
+        await route.fulfill({ status: 401, json: { code: 'INVALID_TOKEN' } })
+        return
+      }
+      const person = api.sessionPerson(signedUp)
       await route.fulfill(
-        signedUp === null
-          ? { status: 401, json: {} }
-          : {
-              status: 200,
-              json: { email: signedUp, profile: 'admin', person: api.sessionPerson(signedUp) }
-            }
+        person === null
+          ? { status: 401, json: { code: 'INVALID_CREDENTIALS' } }
+          : { status: 200, json: { email: signedUp, profile: 'admin', person } }
       )
     })
   })
@@ -1150,6 +1529,60 @@ test.describe('organization sign-up', () => {
     await adminNav(page, 'Personas')
     await expect(page.getByRole('row')).toHaveCount(2)
     await expect(page.getByText('nora@escuela.example', { exact: true })).toBeVisible()
+  })
+
+  test('tabs already open and opened during sign-up preserve the account until its organization is created', async ({
+    context,
+    page,
+    baseURL
+  }) => {
+    const background = await openBackgroundTab(context)
+    await background.goto('/admin')
+    await expect(adminEntry(background)).toBeVisible()
+    await openSignUp(page)
+    await fillSignUp(page)
+    const organizationRequested = Promise.withResolvers<void>()
+    const saveOrganization = Promise.withResolvers<void>()
+    await page.route(
+      '**/api/organizations',
+      async (route) => {
+        organizationRequested.resolve()
+        await saveOrganization.promise
+        const response = api.handle('POST', '/organizations', route.request().postDataJSON())
+        await route.fulfill(response)
+      },
+      { times: 1 }
+    )
+    const pendingIdentity = background.waitForResponse(
+      (response) => new URL(response.url()).pathname === '/api/auth/me' && response.status() === 401
+    )
+    let refreshes = 0
+    await context.route('**/api/auth/refresh', async (route) => {
+      refreshes += 1
+      await route.fulfill({
+        status: 401,
+        headers: { 'set-cookie': 'atempo_access=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax' },
+        json: { code: 'INVALID_CREDENTIALS' }
+      })
+    })
+    const openedDuringSignUp = await openBackgroundTab(context)
+    try {
+      await submit(page)
+      await organizationRequested.promise
+      expect(await (await pendingIdentity).json()).toEqual({ code: 'INVALID_CREDENTIALS' })
+      await openedDuringSignUp.goto('/admin')
+      await expect(adminEntry(openedDuringSignUp)).toBeVisible()
+      expect(refreshes).toBe(0)
+      expect(await context.cookies(baseURL!)).toContainEqual(
+        expect.objectContaining({ name: 'atempo_access', value: 'test-access', httpOnly: true })
+      )
+    } finally {
+      saveOrganization.resolve()
+    }
+    for (const tab of [background, openedDuringSignUp]) {
+      await expect(tab.getByText('Escuela Nueva', { exact: true })).toBeVisible()
+      await expect(adminNavigation(tab)).toBeVisible()
+    }
   })
 
   test('an email that already has an account shows its own message', async ({ page }) => {
@@ -1400,10 +1833,10 @@ test.describe('people through api-router', () => {
       .getByRole('button', { name: 'Eliminar', exact: true })
       .click()
     await expect(page.getByText('luis@neoland.example', { exact: true })).toHaveCount(0)
-    expect(api.requests.at(-1)).toMatchObject({
-      method: 'DELETE',
-      path: '/people/person-student-luis'
-    })
+    expect(api.requests.slice(-2)).toMatchObject([
+      { method: 'DELETE', path: '/people/person-student-luis' },
+      { method: 'GET', path: planningCoursesPath }
+    ])
   })
 
   test('expired session returns to the admin login', async ({ page }) => {
@@ -1480,3 +1913,76 @@ test.describe('people through api-router', () => {
     ).toBeVisible()
   })
 })
+
+for (const secondDeletion of [false, true]) {
+  test(`refreshes planning once when ${secondDeletion ? 'two courses disappear in succession' : 'a course disappears'} during session loading`, async ({
+    page
+  }) => {
+    const seed = api.courses.find(({ id }) => id === 'course-design')!
+    if (secondDeletion) api.courses.push({ ...seed, id: 'course-third', name: 'Otro curso' })
+    const deleteDuringList = async (id: string): Promise<void> => {
+      const path = courseSessionsPath(id)
+      await page.route(
+        `**/api${path}`,
+        async (route) => {
+          expect(api.handle('DELETE', planningCoursePath(id)).status).toBe(204)
+          await route.fulfill(api.handle('GET', path))
+        },
+        { times: 1 }
+      )
+    }
+    await deleteDuringList('course-design')
+    if (secondDeletion) {
+      const path = courseSessionsPath('course-third')
+      await page.route(`**/api${path}`, async (route) => {
+        const reads = api.requests.filter(
+          ({ method, path }) => method === 'GET' && path === planningCoursesPath
+        )
+        if (reads.length === 2) {
+          expect(api.handle('DELETE', planningCoursePath('course-third')).status).toBe(204)
+        }
+        await route.fulfill(api.handle('GET', path))
+      })
+    }
+    await openSeedCourse(page)
+    const sessions = page.getByRole('table', { name: 'Sesiones del curso' })
+    await expect(sessions.getByRole('row').filter({ hasText: 'Aula 1' })).toBeVisible()
+    await sessions.getByRole('link').click()
+    await expect(page).toHaveURL(/\/admin\/sessions\/session-web$/)
+    await adminNav(page, 'Cursos')
+    await expect(page.getByRole('link', { name: 'AI Engineering', exact: true })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Diseño UX/UI', exact: true })).toHaveCount(0)
+    await expect(page.getByRole('link', { name: 'Otro curso', exact: true })).toHaveCount(0)
+    expect(
+      api.requests.filter(({ method, path }) => method === 'GET' && path === planningCoursesPath)
+    ).toHaveLength(2)
+  })
+}
+
+for (const status of [401, 503]) {
+  test(`keeps the existing ${status} treatment when loading course sessions`, async ({ page }) => {
+    await page.route(`**/api${courseSessionsPath('course-design')}`, (route) =>
+      route.fulfill({ status, json: { statusCode: status, message: 'Servicio no disponible' } })
+    )
+    await page.goto('/admin/courses')
+    await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === `/api${courseSessionsPath('course-design')}` &&
+          response.status() === status
+      ),
+      logInAdmin(page)
+    ])
+    if (status === 401) {
+      await expect(adminEntry(page)).toBeVisible()
+    } else {
+      await expect(page.getByRole('status')).toHaveText(
+        'No se ha podido conectar con aTempo. Prueba otra vez.'
+      )
+    }
+    await expect(adminNavigation(page)).toHaveCount(0)
+    expect(
+      api.requests.filter(({ method, path }) => method === 'GET' && path === planningCoursesPath)
+    ).toHaveLength(1)
+  })
+}

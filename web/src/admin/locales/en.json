@@ -292,6 +292,8 @@
     "reassignBeforeDelete": "Reassign their courses before deleting the teacher.",
     "enrollmentsElsewhere": "The person has enrolments outside this organization.",
     "courseMissing": "The course can't be found in the organization.",
+    "courseVersionConflict": "The course changed after you opened it. Reload the page to see the current version.",
+    "courseCreationPending": "The course creation could not be confirmed. Select Save again to check the same attempt.",
     "sessionsElsewhere": "The course has sessions outside this organization.",
     "sessionMissing": "The session can't be found in the organization.",
     "sessionKeepsCourse": "The session must keep its course.",

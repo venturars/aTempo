@@ -13,7 +13,7 @@ El código se agrupa por funcionalidad, no por tabla:
 | `src/roles/` | `assignRole`, `revokeRole`, `changeRole`, `retrieveAllRoles`, `retrieveAllPersonRoles`, `retrieveAllRolesByPerson`, `retrieveAllPersonsByRole` |
 | `src/courses/` | `addCourse`, `modifyCourse`, `removeCourse`, `retrieveCourseById`, `retrieveAllCourses`, `retrieveAllCoursesByOrganization` |
 | `src/enrollment/` | `enrollPerson`, `unenrollPerson`, `retrieveAllPersonCourses`, `retrieveAllPersonsByCourse`, `retrieveAllCoursesByPerson` |
-| `src/admin-directory/` | `retrieveAdminDirectoryState` y `saveAdminDirectoryState`. Guardan el directorio en PostgreSQL y comprueban la revisión al escribir. |
+| `src/admin-directory/` | `retrieveAdminDirectoryState` lee revisión y registros juntos. `patchAdminDirectoryState` aplica cambios por registro. `saveAdminDirectoryState` adapta los reemplazos v1. Las dos escrituras comprueban la revisión y confirman en una transacción. |
 
 Los módulos `organizations/`, `people/`, `roles/` y `courses/` tienen un `rules.ts` con las comprobaciones `ensure*`. Lanzan si la regla falla. No se exportan desde `src/index.ts`; cada `ensure*` tiene `export` dentro de su fichero.
 

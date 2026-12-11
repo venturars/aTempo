@@ -8,7 +8,7 @@ Los frontends son Electron en `desktop/` y el portal web en `web/`. La web enví
 
 El directorio persistente sigue el flujo web → `api-router` → `atempo-sdk` → `api-postgresql` → `data-access/postgres` → PostgreSQL. El router verifica la identidad de Auth0 y la pertenencia administrativa al resolver el acceso. El alta inicial acepta la identidad autenticada para el mismo correo. Las rutas de cursos admiten `?view=planning` y la programación de sesiones anidada por curso. Los detalles del contrato y de los errores están en [api-router/README.md](../api-router/README.md#administración-http).
 
-`AtempoSdkModule` configura el adaptador HTTP con `API_POSTGRESQL_URL` y `ATEMPO_ADMIN_STATE_TOKEN`. La API de persistencia valida esa credencial interna y delega en `data-access/postgres`. En cada escritura se confirma una revisión del directorio. La SDK reintenta desde un estado reciente cuando recibe un conflicto de revisión. Para guardar justificantes, el flujo previsto es frontend → `api-rustfs` → `data-access/rustfs` → RustFS. Actualmente esa API solo expone el health.
+`AtempoSdkModule` configura el adaptador HTTP con `API_POSTGRESQL_URL` y `ATEMPO_ADMIN_STATE_TOKEN`. La API de persistencia valida esa credencial interna y delega en `data-access/postgres`. La SDK lee el directorio en una revisión coherente y envía los cambios por registro. PostgreSQL confirma esos cambios y el avance de la revisión en una sola transacción. Si la revisión está obsoleta, la SDK vuelve a leer y ejecuta de nuevo el comando. El [contrato interno](../api-postgresql/README.md#directorio-de-administración) detalla las rutas de escritura y de compatibilidad. Para guardar justificantes, el flujo previsto es frontend → `api-rustfs` → `data-access/rustfs` → RustFS. Actualmente esa API solo expone el health.
 
 `POST /trends` (módulo `trends/`, mismo guard) recibe `{ scope: 'class' | 'student', records: [{ student, date, status }] }` con alias en `student` y responde 200 `{ period: { from, to }, patterns: [{ title, explanation }] }`; llama a `detectAttendanceTrends` de la SDK. Un cuerpo inválido da 400. Las fechas se validan con `parseDateOnly` de la SDK: además del patrón `YYYY-MM-DD`, comprueba que el día exista en el calendario, y una fecha inexistente como `2026-02-30` o `2026-13-45` da 400. Si la IA falla, no está configurada o devuelve algo que no es una lista de patrones, `AI_UNAVAILABLE` se traduce a 502.
 
@@ -83,7 +83,7 @@ La API pública es RORO: `check()` envía `HeadBucket` al bucket `justifications
 
 ## api-postgresql
 
-`api-postgresql/` sirve NestJS en el puerto **3001**. Compose inicia PostgreSQL y ejecuta `postgres-admin-migration` tras su healthcheck. La API arranca cuando termina la [migración aditiva del directorio](POSTGRES.md#configuración). La ruta interna de revisiones requiere la credencial de servicio compartida y queda fuera de Swagger. `GET /health` confirma la conexión. `ATEMPO_POSTGRES_PASSWORD` es obligatoria y `POSTGRES_PASSWORD` es su alternativa; ambas se leen desde `.env` ignorado por Git. Las APIs no montan el `.env`; Compose pasa solo las variables necesarias. PostgreSQL 17.12 comparte el volumen `postgres-data` y se publica en el host por `5433`; la API usa `postgres:5432`. Un volumen creado con PostgreSQL 16 requiere copia de seguridad y migración explícita antes de usarse con 17. CI usa un valor efímero. Las rutas delegan en `data-access/postgres/`: cada módulo declara un contrato como clase abstracta (`PersonRepository`, `CourseRepository`, `DatabaseCheck`…), `src/postgres/<módulo>/` lo implementa con el paquete y el módulo Nest los conecta. Sin `DATABASE_URL` las rutas de datos responden 503. `DomainErrorFilter` traduce a HTTP los errores del paquete y `PostgresConnection` cierra sus conexiones al cerrar la aplicación.
+`api-postgresql/` sirve NestJS en el puerto **3001**. Compose inicia PostgreSQL y ejecuta `postgres-admin-migration` tras su healthcheck. La API arranca cuando termina la [migración del directorio](POSTGRES.md#configuración). La ruta interna de revisiones requiere la credencial de servicio compartida y queda fuera de Swagger. `GET /health` confirma la conexión. `ATEMPO_POSTGRES_PASSWORD` es obligatoria y `POSTGRES_PASSWORD` es su alternativa; ambas se leen desde `.env` ignorado por Git. Las APIs no montan el `.env`; Compose pasa solo las variables necesarias. PostgreSQL 17.12 comparte el volumen `postgres-data` y se publica en el host por `5433`; la API usa `postgres:5432`. Un volumen creado con PostgreSQL 16 requiere copia de seguridad y migración explícita antes de usarse con 17. CI usa un valor efímero. Las rutas delegan en `data-access/postgres/`: cada módulo declara un contrato como clase abstracta (`PersonRepository`, `CourseRepository`, `DatabaseCheck`…), `src/postgres/<módulo>/` lo implementa con el paquete y el módulo Nest los conecta. Sin `DATABASE_URL` las rutas de datos responden 503. `DomainErrorFilter` traduce a HTTP los errores del paquete y `PostgresConnection` cierra sus conexiones al cerrar la aplicación.
 
 ## Web y administración
 
@@ -97,7 +97,7 @@ Los textos de la administración viven en `web/src/admin/locales/es.json` y `en.
 
 El CRUD usa `PersonForm`, `CourseForm` y `SessionForm` tanto al crear como al editar. `DeleteConfirmation` muestra el efecto del borrado y exige confirmación. Las actualizaciones conservan los identificadores. Eliminar un alumno limpia sus matrículas y eliminar un curso borra sus sesiones programadas en la misma operación. Reasigna los cursos de un profesor antes de eliminarlo. La cuenta administradora se conserva. Los formularios muestran los errores de guardado y permiten reintentar.
 
-La sesión web se restaura en otra pestaña del mismo origen mientras las cookies HttpOnly sigan válidas; al salir desde alumno o admin, el router revoca el refresh token y borra las cookies. Al recargar, el panel recupera los datos confirmados por la API. Los pasos de comprobación están en [web/README.md](../web/README.md#probar-administración).
+Las pestañas del mismo origen reciben un aviso por `BroadcastChannel` al cambiar la sesión. Cada pestaña invalida los datos y las respuestas pendientes de la cuenta anterior antes de consultar la identidad por cookie. Al recuperar el foco, una pestaña conserva la vista si la comprobación confirma la misma identidad. Los pasos de comprobación están en [web/README.md](../web/README.md#probar-administración).
 
 ## UI compartida
 
@@ -449,7 +449,7 @@ El paquete escribe con `console.error` la línea `postgres: se ha roto una conex
 
 `api-rustfs` escribe con `console.error` la línea `health: RustFS no responde (…)`, con el `id` del error y la causa, sin la traza. Si el fallo no es un `AtempoError`, escribe solo la causa. La función que la describe es `describeFailure`, en `api-rustfs/src/shared/describe-error.ts`.
 
-En cada 503 `POSTGRES_API_UNAVAILABLE`, `api-router` escribe el código del `AppError` (`CONFIGURATION` o `PERSISTENCE`), el servicio `api-postgresql` y la causa. Lo escribe `mapAppError` (`src/contract/map-app-error.ts`) en las rutas de administración y `readAfterAuthResult` (`src/auth/after-auth-result.ts`), con el `Logger` de `AuthService`, cuando `afterAuth` falla.
+En cada 503 `POSTGRES_API_UNAVAILABLE`, `api-router` escribe el código del `AppError` (`CONFIGURATION` o `PERSISTENCE`), el servicio `api-postgresql` y la causa. En administración lo escribe `mapAppError` (`src/contract/map-app-error.ts`). `AuthService` usa su `Logger` al traducir los fallos de sesión y fichaje en `src/auth/after-auth-result.ts`.
 
 Pasan por `afterAuth` estas rutas:
 
@@ -457,7 +457,8 @@ Pasan por `afterAuth` estas rutas:
 - `POST /auth/register`, que tras el alta en Auth0 abre la sesión con `login`, desde la app y desde la web.
 - `GET /auth/me`.
 - `POST /auth/refresh`, desde la web con una cuenta fuera de la demo.
-- `POST /check-ins` del mock.
+
+`POST /check-ins` del mock verifica el JWT, comprueba el correo y la salud de PostgreSQL, y busca al alumno por correo en la lista abierta de la clase.
 
 En un 500 `INTERNAL_ERROR`, `ContractExceptionFilter` escribe el tipo de la excepción y la causa, con las líneas `at …` de la traza. Antes de quedarse con ellas quita el nombre y el mensaje del error, aunque el mensaje ocupe varias líneas; si no encuentra el mensaje en la traza, no escribe líneas de traza. Si lo lanzado no es un `Error`, escribe solo `sin código`, sin su contenido ni traza: la fila del número vale solo para la causa de un `AppError`.
 

@@ -20,10 +20,12 @@ export type ApiPersonFields = {
 }
 
 export type ApiResult<T> =
-  { ok: true; value: T } | { ok: false; error: AdminError; unauthenticated: boolean }
+  | { ok: true; value: T }
+  | { ok: false; error: AdminError; unauthenticated: boolean; status?: number }
 
 export type ApiCourseFields = { name: string; teacher_id: string; student_ids: string[] }
-export type ApiCourse = ApiCourseFields & { id: string; organization_id: string }
+type ApiCoursePatch = ApiCourseFields & { version: number }
+export type ApiCourse = ApiCoursePatch & { id: string; organization_id: string }
 export type ApiSessionFields = { date: string; starts_at: string; ends_at: string; room: string }
 export type ApiSession = ApiSessionFields & {
   id: string
@@ -39,11 +41,15 @@ export type ApiSessionBatch = {
 
 export type AdminPlanningApi = {
   listCourses: (organizationId: string) => Promise<ApiResult<ApiCourse[]>>
-  createCourse: (organizationId: string, fields: ApiCourseFields) => Promise<ApiResult<ApiCourse>>
+  createCourse: (
+    organizationId: string,
+    fields: ApiCourseFields,
+    idempotencyKey?: string
+  ) => Promise<ApiResult<ApiCourse>>
   patchCourse: (
     organizationId: string,
     courseId: string,
-    fields: ApiCourseFields
+    fields: ApiCoursePatch
   ) => Promise<ApiResult<ApiCourse>>
   deleteCourse: (organizationId: string, courseId: string) => Promise<ApiResult<null>>
   listSessions: (organizationId: string, courseId: string) => Promise<ApiResult<ApiSession[]>>
@@ -71,7 +77,7 @@ export type AdminPlanningApi = {
 }
 
 export type AdminApi = {
-  readSessionPerson: () => Promise<ApiResult<ApiPerson | null>>
+  readSessionPerson: (signal?: AbortSignal) => Promise<ApiResult<ApiPerson | null>>
   getOrganization: (organizationId: string) => Promise<ApiResult<ApiOrganization>>
   listPeople: (organizationId: string) => Promise<ApiResult<ApiPerson[]>>
   invitePerson: (
@@ -92,15 +98,18 @@ const sessionError: AdminError = 'errors.sessionExpired'
 async function request<T>(
   path: string,
   method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
-  body?: unknown
+  body?: unknown,
+  requestHeaders?: HeadersInit
 ): Promise<ApiResult<T>> {
+  const headers = new Headers(requestHeaders)
+  if (body !== undefined) headers.set('Content-Type', 'application/json')
   let response: Response
   try {
     response = await fetch(`/api${path}`, {
       method,
       credentials: 'include',
       cache: 'no-store',
-      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      headers,
       body: body === undefined ? undefined : JSON.stringify(body)
     })
   } catch {
@@ -109,7 +118,12 @@ async function request<T>(
   if (response.status === 401) return { ok: false, error: sessionError, unauthenticated: true }
   if (response.status === 204) return { ok: true, value: null as T }
   if (!response.ok)
-    return { ok: false, error: await errorMessage(response), unauthenticated: false }
+    return {
+      ok: false,
+      error: await errorMessage(response),
+      unauthenticated: false,
+      status: response.status
+    }
   try {
     return { ok: true, value: (await response.json()) as T }
   } catch {
@@ -142,9 +156,9 @@ function sessionsPath(organizationId: string, courseId: string): string {
 }
 
 export const httpAdminApi: AdminApi & { planning: AdminPlanningApi } = {
-  readSessionPerson: async () => {
+  readSessionPerson: async (signal) => {
     try {
-      const session = await readWebSession()
+      const session = await readWebSession({ signal })
       if (session === null) return { ok: false, error: sessionError, unauthenticated: true }
       return { ok: true, value: session.person }
     } catch {
@@ -159,8 +173,13 @@ export const httpAdminApi: AdminApi & { planning: AdminPlanningApi } = {
   deletePerson: (personId) => request(`/people/${personId}`, 'DELETE'),
   planning: {
     listCourses: (organizationId) => request(`${coursesPath(organizationId)}?view=planning`, 'GET'),
-    createCourse: (organizationId, fields) =>
-      request(`${coursesPath(organizationId)}?view=planning`, 'POST', fields),
+    createCourse: (organizationId, fields, idempotencyKey) =>
+      request(
+        `${coursesPath(organizationId)}?view=planning`,
+        'POST',
+        fields,
+        idempotencyKey === undefined ? undefined : { 'Idempotency-Key': idempotencyKey }
+      ),
     patchCourse: (organizationId, courseId, fields) =>
       request(`${coursePath(organizationId, courseId)}?view=planning`, 'PATCH', fields),
     deleteCourse: (organizationId, courseId) =>

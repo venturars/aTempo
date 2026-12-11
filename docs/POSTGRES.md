@@ -19,7 +19,9 @@ Un `teacher` y un `organization_admin` pueden coincidir. Un `student` no puede l
 
 Las sesiones de fichaje y la asistencia del modelo operativo viven en SQLite.
 
-La extensión `admin_directory_state` guarda una fila de directorio con una revisión y un estado JSONB. Incluye las organizaciones, las personas, los cursos, las asignaciones y las sesiones programadas. La planificación usa sus propios identificadores y referencia a las personas del directorio. El estado guarda datos de gestión y deja credenciales y contraseñas en sus servicios de identidad. Guarda y restaura las copias del directorio únicamente en infraestructura privada.
+`admin_directory_revision` guarda la revisión vigente del directorio. `admin_directory_record` guarda una fila por colección y clave, con el contenido del registro en JSONB. Las colecciones cubren organizaciones, personas, cursos operativos, matrículas, cursos de planificación, sesiones programadas y recibos de alta de cursos. La clave de una matrícula operativa combina curso y persona. La planificación usa sus propios identificadores y referencia a las personas del directorio.
+
+PostgreSQL lee la revisión y los registros en una sola consulta. Cada escritura comprueba la revisión esperada y confirma los cambios y la nueva revisión en una sola transacción. Las bajas por curso o persona se resuelven en PostgreSQL. Las credenciales y contraseñas viven en sus servicios de identidad. Guarda y restaura las copias del directorio únicamente en infraestructura privada.
 
 ## Configuración
 
@@ -27,10 +29,16 @@ El esquema está en `postgres/init/01_schema.sql`. En el host se carga con `psql
 
 Los índices `person_email_lower_idx`, `course_contract_address_lower_idx`, `organization_tax_id_lower_idx` y `person_identification_document_lower_idx` van en ese esquema. Una base Docker ya creada no los tiene hasta aplicar `postgres/init/02_unique_lower.sql`, que es la misma lista para volúmenes que ya corrieron `01_schema.sql`. Si ya hay dos emails, direcciones, `tax_id` o DNI que solo se diferencian en mayúsculas, crear el índice falla: hay que unificar esas filas antes.
 
-`postgres/init/03_admin_directory_state.sql` crea la extensión de administración. Compose la aplica tanto con un volumen nuevo como con uno existente al arrancar `api-postgresql`. El servicio `postgres-admin-migration` ejecuta el script dentro de una transacción. En una instalación nativa, aplica el mismo script sobre la base de `DATABASE_URL`.
+Al arrancar `api-postgresql`, el servicio `postgres-admin-migration` aplica `03_admin_directory_state.sql` y `04_admin_directory_records.sql` en ese orden y dentro de una sola transacción, tanto con un volumen nuevo como con uno existente. La migración 04 bloquea la tabla v1 antes de leerla. Importa las seis colecciones del JSONB v1, conserva su revisión y sus identificadores y elimina esa tabla antes de confirmar. En una base vacía, registra la revisión 0. El registro de revisión impide que una nueva ejecución vuelva a crear la tabla v1 o reponga datos borrados.
+
+Al actualizar un despliegue existente, detén todas las instancias antiguas de `api-postgresql` antes de migrar. Aplica la migración y arranca la API actualizada antes de dirigirle el tráfico del router. La API actualizada atiende el GET y el PUT internos v1 sobre los registros migrados, por lo que un router antiguo puede seguir usándolos mientras se actualiza.
+
+En una instalación nativa, aplica los dos scripts sobre la base de `DATABASE_URL` antes de arrancar la API y el router actualizados.
 
 ```sh
-psql --set=ON_ERROR_STOP=1 --single-transaction --file=postgres/init/03_admin_directory_state.sql "$DATABASE_URL"
+psql --set=ON_ERROR_STOP=1 --single-transaction \
+  --file=postgres/init/03_admin_directory_state.sql \
+  --file=postgres/init/04_admin_directory_records.sql "$DATABASE_URL"
 ```
 
 En la tabla operativa `course`, `contract_address` guarda la dirección del contrato Anvil que despliega Hardhat. La extensión admite la planificación con el nombre del curso y sus asignaciones.

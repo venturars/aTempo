@@ -1,10 +1,7 @@
 import { createAfterAuth } from '../application/after-auth'
 import { createCreateCourse } from '../application/create-course'
 import { createCreateOrganization } from '../application/create-organization'
-import {
-  createDeletePerson,
-  type DeletePersonInput,
-} from '../application/delete-person'
+import { createDeletePerson } from '../application/delete-person'
 import { createEnrollPersonInCourse } from '../application/enroll-person-in-course'
 import { createGetCourse } from '../application/get-course'
 import { createGetOrganization } from '../application/get-organization'
@@ -28,7 +25,6 @@ import {
 import type { CourseRepository } from '../domain/course-repository'
 import type { EnrollmentRepository } from '../domain/enrollment-repository'
 import type { OrganizationRepository } from '../domain/organization-repository'
-import { asUuid } from '../domain/scalars'
 import type { InMemoryPersonRepository } from '../infrastructure/in-memory-person-repository'
 import type { InMemoryPlanningRepository } from '../infrastructure/in-memory-planning-repository'
 import {
@@ -75,12 +71,6 @@ export function createDirectory(input: DirectoryInput) {
   })
   const directory = { organizations, persons, courses }
 
-  const deletePerson = createDeletePerson({
-    persons,
-    enrollments: courses,
-    assignedCourseCount,
-  })
-
   return {
     afterAuth,
     createOrganization: createCreateOrganization(directory),
@@ -89,12 +79,13 @@ export function createDirectory(input: DirectoryInput) {
     invitePerson: createInvitePerson(directory),
     listPeople: createListPeople(directory),
     getPerson: createGetPerson({ persons }),
-    patchPerson: createPatchPerson({ persons, assignedCourseCount }),
-    deletePerson: async (command: DeletePersonInput) => {
-      const result = await deletePerson(command)
-      if (result.ok) planning.removeStudent(asUuid(command.personId.trim()))
-      return result
-    },
+    patchPerson: createPatchPerson({ persons, assignedCourseCount, planning }),
+    deletePerson: createDeletePerson({
+      persons,
+      enrollments: courses,
+      assignedCourseCount,
+      planning,
+    }),
     createCourse: createCreateCourse({ organizations, courses }),
     listCourses: createListCourses({ organizations, courses }),
     getCourse: createGetCourse({ courses }),

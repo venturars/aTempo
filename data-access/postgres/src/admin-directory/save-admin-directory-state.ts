@@ -1,4 +1,5 @@
-import { query } from '../postgres/pool'
+import { withTransaction } from '../postgres/pool'
+import { reserveDirectoryRevision } from './directory-records'
 
 export type SaveAdminDirectoryState = {
   revision: number
@@ -8,16 +9,40 @@ export type SaveAdminDirectoryState = {
 export async function saveAdminDirectoryState(
   input: SaveAdminDirectoryState,
 ): Promise<boolean> {
-  const state = JSON.stringify(input.state)
-  const answer =
-    input.revision === 0
-      ? await query(
-          'INSERT INTO admin_directory_state (revision, state) VALUES (1, $1::jsonb) ON CONFLICT DO NOTHING',
-          [state],
-        )
-      : await query(
-          'UPDATE admin_directory_state SET revision = revision + 1, state = $1::jsonb WHERE singleton AND revision = $2::bigint',
-          [state, input.revision],
-        )
-  return answer.rowCount === 1
+  return withTransaction(async (query) => {
+    if (!(await reserveDirectoryRevision(query, input.revision))) return false
+
+    await query(
+      `
+      WITH desired AS MATERIALIZED (
+        SELECT collection, admin_directory_record_key(collection, item) AS record_key,
+          CASE WHEN collection = 'planningCourses' THEN item - 'version' ELSE item END AS data
+        FROM jsonb_each($1::jsonb - 'version') AS collections(collection, records)
+        CROSS JOIN LATERAL jsonb_array_elements(records) AS items(item)
+      ), removed AS (
+        DELETE FROM admin_directory_record AS current
+        WHERE current.collection <> 'planningCourseReceipts'
+          AND NOT EXISTS (
+            SELECT 1 FROM desired
+            WHERE desired.collection = current.collection AND desired.record_key = current.record_key
+          )
+      )
+      INSERT INTO admin_directory_record AS current (collection, data)
+      SELECT collection, CASE WHEN collection = 'planningCourses' THEN
+        data || '{"version":1}'::jsonb ELSE data END
+      FROM desired
+      ON CONFLICT (collection, record_key) DO UPDATE SET data =
+        CASE WHEN current.collection = 'planningCourses' THEN
+          (excluded.data - 'version') || jsonb_build_object(
+            'version', coalesce((current.data->>'version')::bigint, 1) + 1
+          )
+        ELSE excluded.data END
+      WHERE CASE WHEN current.collection = 'planningCourses' THEN
+        (current.data - 'version') IS DISTINCT FROM (excluded.data - 'version')
+      ELSE current.data IS DISTINCT FROM excluded.data END
+    `,
+      [JSON.stringify(input.state)],
+    )
+    return true
+  })
 }

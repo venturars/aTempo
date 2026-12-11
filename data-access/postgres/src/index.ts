@@ -204,3 +204,7 @@ export {
   saveAdminDirectoryState,
   type SaveAdminDirectoryState,
 } from './admin-directory/save-admin-directory-state'
+export {
+  patchAdminDirectoryState,
+  type PatchAdminDirectoryState,
+} from './admin-directory/patch-admin-directory-state'

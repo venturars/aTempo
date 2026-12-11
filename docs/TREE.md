@@ -65,6 +65,7 @@ postgres/
   init/01_schema.sql
   init/02_unique_lower.sql
   init/03_admin_directory_state.sql
+  init/04_admin_directory_records.sql
   test/run.sh
   test/valid.sql
 sqlite/
@@ -137,7 +138,9 @@ data-access/
           person-role.ts
           person.ts
           role.ts
-      admin-directory/    # estado JSONB del directorio y confirmación por revisión
+      admin-directory/    # registros del directorio y confirmación por revisión
+        directory-records.ts
+        patch-admin-directory-state.ts
         retrieve-admin-directory-state.ts
         save-admin-directory-state.ts
       postgres/

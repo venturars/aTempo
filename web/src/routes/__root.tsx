@@ -1,9 +1,8 @@
 import { useEffect } from 'react'
 import { createRootRoute, Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
-import { readWebSession } from '../auth/webSession'
 import { useText } from '../lang/useText'
 import { LoginScreen } from '../login/LoginScreen'
-import { useSessionStore } from '../session/sessionStore'
+import { subscribeToSessionChanges, useSessionStore } from '../session/sessionStore'
 import { hasPendingCheckIn } from '../student/checkIn/pendingCheckIn'
 
 export const Route = createRootRoute({
@@ -16,21 +15,25 @@ function RootLayout(): React.JSX.Element {
   const t = useText()
   const isReady = useSessionStore((state) => state.isReady)
   const profile = useSessionStore((state) => state.profile)
-  const setSession = useSessionStore((state) => state.setSession)
-  const setLoading = useSessionStore((state) => state.setLoading)
+  const revalidateSession = useSessionStore((state) => state.revalidateSession)
   const pathname = useRouterState({
     select: (state) => state.location.pathname
   })
   const navigate = useNavigate()
 
   useEffect(() => {
-    void readWebSession()
-      .then((session) => {
-        if (session) setSession(session.email, session.profile)
-        else setLoading(false)
-      })
-      .catch(() => setLoading(false))
-  }, [setLoading, setSession])
+    const unsubscribe = subscribeToSessionChanges(() => void revalidateSession(true))
+    function onFocus(): void {
+      if (useSessionStore.getState().profile !== null) void revalidateSession()
+    }
+
+    window.addEventListener('focus', onFocus)
+    void revalidateSession()
+    return () => {
+      unsubscribe()
+      window.removeEventListener('focus', onFocus)
+    }
+  }, [revalidateSession])
 
   useEffect(() => {
     if (!isReady || profile === null) return

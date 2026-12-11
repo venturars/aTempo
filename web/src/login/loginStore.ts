@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { loginWebSession } from '../auth/webSession'
 import type { TextKey } from '../lang/messages'
-import { useSessionStore } from '../session/sessionStore'
+import { getSessionGeneration, notifySessionChanged, useSessionStore } from '../session/sessionStore'
 import { validateLogin } from './validateLogin'
 
 type LoginState = {
@@ -38,8 +38,15 @@ export const useLoginStore = create<LoginState>((set, get) => ({
     }
 
     set({ isSubmitting: true, loginError: '' })
+    const started = getSessionGeneration()
     try {
       const session = await loginWebSession(email, password)
+      notifySessionChanged()
+      if (started !== getSessionGeneration()) {
+        await useSessionStore.getState().revalidateSession(true)
+        set({ password: '', isSubmitting: false })
+        return false
+      }
       useSessionStore.getState().setSession(session.email, session.profile)
       set({
         email: '',

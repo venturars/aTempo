@@ -3,7 +3,10 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
+  IsInt,
   IsString,
+  Max,
+  Min,
   MinLength,
 } from 'class-validator'
 
@@ -23,7 +26,19 @@ export class PlanningCourseDto {
   student_ids!: string[]
 }
 
-export class PlanningCourseResponseDto extends PlanningCourseDto {
+export class PatchPlanningCourseDto extends PlanningCourseDto {
+  @ApiProperty({
+    type: 'integer',
+    minimum: 1,
+    maximum: Number.MAX_SAFE_INTEGER,
+  })
+  @IsInt()
+  @Min(1)
+  @Max(Number.MAX_SAFE_INTEGER)
+  version!: number
+}
+
+export class PlanningCourseResponseDto extends PatchPlanningCourseDto {
   @ApiProperty({ format: 'uuid' })
   id!: string
 

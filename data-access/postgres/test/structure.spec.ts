@@ -44,10 +44,12 @@ const EXPECTED_VALUE_NAMES = [
   'normalizeContractAddress',
   'normalizeEmail',
   'normalizeUuid',
+  'patchAdminDirectoryState',
   'registerOrganization',
   'removeCourse',
   'removeOrganization',
   'removePerson',
+  'retrieveAdminDirectoryState',
   'retrieveAllCourses',
   'retrieveAllCoursesByOrganization',
   'retrieveAllCoursesByPerson',
@@ -63,6 +65,7 @@ const EXPECTED_VALUE_NAMES = [
   'retrieveOrganizationById',
   'retrievePersonById',
   'revokeRole',
+  'saveAdminDirectoryState',
   'unenrollPerson',
 ]
 
@@ -92,6 +95,7 @@ const EXPECTED_TYPE_NAMES = [
   'Organization',
   'OrganizationChanges',
   'OrganizationCreate',
+  'PatchAdminDirectoryState',
   'Person',
   'PersonChanges',
   'PersonCourse',
@@ -131,6 +135,8 @@ const EXPECTED_TYPE_NAMES = [
   'RevokeRoleOutput',
   'Role',
   'RoleName',
+  'SaveAdminDirectoryState',
+  'StoredAdminDirectory',
   'UnenrollPersonInput',
   'UnenrollPersonOutput',
 ]

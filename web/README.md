@@ -20,7 +20,7 @@ Si arrancas el router aislado con `pnpm run atempo --router-only --port 3005`, p
 
 Abre <http://localhost:5191/admin>. **Crear cuenta** pide el nombre de la organización, el nombre y apellidos de su administrador, el documento (CIF, NIF, NIE o pasaporte), el correo y la contraseña. Crea el acceso en Auth0 y guarda la organización y su administrador por la API. Si tu cuenta ya tiene organización, entra con sus credenciales. Para crear una organización de prueba con una cuenta Auth0 existente, sigue el [alta manual en el router](../api-router/README.md#dar-de-alta-una-organización-con-una-cuenta-existente).
 
-El panel incluye **Personas**, **Cursos** y **Mis clases**. En **Personas**, **Invitar persona** guarda una invitación pendiente en la API. La activación de invitaciones está deshabilitada.
+El panel incluye **Personas**, **Cursos** y **Mis clases**. En **Personas**, **Invitar persona** guarda una invitación pendiente en la API. La activación de invitaciones está deshabilitada. Si desaparece un curso mientras se consultan sus sesiones, el panel vuelve a consultar la lista una vez y muestra los cursos con sus sesiones confirmadas.
 
 1. En **Personas**, pulsa **Invitar persona**. Mientras rellenas el formulario la tabla se oculta. Pide los campos de `person`: nombre, apellidos, documento de identidad, correo y, si quieres, fecha de nacimiento y teléfono. Elige **Alumno** o **Profesor** y pulsa **Preparar invitación**. La fila muestra el documento e **Invitación pendiente**. El documento y el correo no se pueden repetir en la organización.
 2. Solo hay un admin por organización. Con **Editar** en tu propia cuenta decides con **También soy profesor** si también das clase; no puedes dejarlo mientras tengas cursos.
@@ -40,14 +40,14 @@ Las fechas del rango son inclusivas y se calculan sin cambios por zona horaria o
 
 ### Editar y eliminar
 
-- **Editar** una persona conserva su identificador y estado. Eliminar un alumno lo retira también de los cursos donde estaba matriculado; para eliminar un profesor asignado, reasigna antes sus cursos.
-- Editar un curso permite cambiar nombre, profesor y alumnado. Eliminarlo pide confirmación y elimina sus sesiones programadas; las personas permanecen.
+- **Editar** una persona conserva su identificador y estado. Eliminar un alumno también lo retira de los cursos donde estaba matriculado. Para eliminar a un profesor asignado, reasigna antes sus cursos. Si un cliente de la API quiere retirar el rol de alumno, antes debe quitar sus matrículas. [Contrato de administración](../api-router/README.md#administración-http)
+- Editar un curso permite cambiar nombre, profesor y alumnado. Si la API devuelve un conflicto 409, el formulario conserva los campos. Recarga la ficha para obtener la versión vigente y vuelve a aplicar tus cambios. Eliminar el curso pide confirmación y elimina sus sesiones programadas. Las personas permanecen.
 - Editar una sesión permite cambiar fecha, horario y aula. Eliminarla conserva el curso y su alumnado.
 - **Cancelar** conserva los datos. **Mis clases** sigue siendo de lectura.
 
-La administración actualiza las listas al recibir la confirmación de la API. Si un guardado falla, el formulario muestra el error y permite reintentar. Recarga el navegador y reinicia `api-router` con el mismo volumen PostgreSQL. Al volver al curso, comprueba que figuran el profesor, el alumnado y las sesiones.
+La administración actualiza las listas al recibir la confirmación de la API. Si se pierde la confirmación de un alta de curso, el formulario conserva los campos enviados y los bloquea. Pulsa **Guardar** de nuevo para comprobar el mismo intento con la misma clave o **Cancelar** para salir. Recarga el navegador y reinicia `api-router` con el mismo volumen PostgreSQL. Al volver al curso, comprueba que figuran el profesor, el alumnado y las sesiones.
 
-Las cookies `atempo_access` y `atempo_refresh` son `HttpOnly`, `SameSite=Lax`, tienen `Path=/` y no llevan `Max-Age`. El JavaScript no las lee; al recargar, la web llama a `/api/auth/me` y, si hace falta, a `/api/auth/refresh`. **Cerrar sesión** revoca el refresh y borra las cookies.
+Las cookies `atempo_access` y `atempo_refresh` son `HttpOnly`, `SameSite=Lax`, tienen `Path=/` y no llevan `Max-Age`. Al recargar, la web llama a `/api/auth/me` y, si hace falta, a `/api/auth/refresh`. **Cerrar sesión** revoca el refresh y borra las cookies. En navegadores compatibles con Web Locks, cada operación que modifica las cookies espera a que termine la anterior en ese origen. Al entrar, crear una cuenta o salir, las demás pestañas abiertas del mismo origen reciben un aviso sin datos, limpian la sesión y el panel anteriores y consultan la identidad de la cookie. Una pestaña con sesión activa también comprueba la identidad al volver al foco y conserva la vista si sigue siendo la misma cuenta.
 
 ## Probar al alumno
 

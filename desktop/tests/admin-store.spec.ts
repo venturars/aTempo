@@ -10,6 +10,7 @@ import {
   type InvitePersonInput,
   type MutationResult
 } from '../../web/src/admin/adminStore'
+import { demoAdminApi } from '../src/renderer/src/admin/demoAdminApi'
 import { FakeAdminServer, fakeAdminApi, localSeed } from './adminApiFake'
 
 const validCourse: CreateCourseInput = {
@@ -17,6 +18,7 @@ const validCourse: CreateCourseInput = {
   teacherId: 'person-teacher',
   studentIds: ['person-student-ana']
 }
+const validCourseEdit = { ...validCourse, version: 1 }
 const validSession: CreateSessionInput = {
   courseId: 'course-web',
   date: '2026-11-20',
@@ -84,6 +86,37 @@ async function openAdmin(): Promise<void> {
 }
 
 test.beforeEach(openAdmin)
+
+test('the Electron demo adapter supports course and session changes in the store', async () => {
+  setAdminApi(demoAdminApi)
+  useAdminStore.getState().clear()
+  await useAdminStore.getState().load()
+  expect(useAdminStore.getState()).toMatchObject({
+    loadState: 'ready',
+    currentPersonId: 'person-admin',
+    courses: [],
+    sessions: []
+  })
+
+  const course = await valueOf(useAdminStore.getState().createCourse(validCourse))
+  expect(course.version).toBe(1)
+  const session = await valueOf(
+    useAdminStore.getState().createSession({ ...validSession, courseId: course.id })
+  )
+  await valueOf(
+    useAdminStore.getState().updateCourse(course.id, {
+      ...validCourse,
+      name: 'Curso de escritorio actualizado',
+      version: course.version
+    })
+  )
+  expect(useAdminStore.getState().courses).toEqual([
+    { ...course, name: 'Curso de escritorio actualizado', version: 2 }
+  ])
+  expect(useAdminStore.getState().sessions).toEqual([session])
+  await valueOf(useAdminStore.getState().deleteCourse(course.id))
+  expect(useAdminStore.getState()).toMatchObject({ courses: [], sessions: [] })
+})
 
 test('invites people, assigns pending people and creates a coherent scheduled session', async () => {
   const teacher = await valueOf(
@@ -452,7 +485,8 @@ test('the admin decides whether they also teach, but keeps teaching while they h
     useAdminStore.getState().updateCourse(course.id, {
       name: course.name,
       teacherId: 'person-teacher',
-      studentIds: course.studentIds
+      studentIds: course.studentIds,
+      version: course.version
     })
   )
   const onlyAdmin = await valueOf(
@@ -601,7 +635,8 @@ test('an assigned teacher can only be deleted after reassignment', async () => {
     useAdminStore.getState().updateCourse(course.id, {
       name: course.name,
       teacherId: 'person-admin',
-      studentIds: course.studentIds
+      studentIds: course.studentIds,
+      version: course.version
     })
   )
   await valueOf(useAdminStore.getState().deletePerson('person-teacher'))
@@ -619,14 +654,16 @@ test('course edits preserve IDs and sessions while changing the teacher and rost
     useAdminStore.getState().updateCourse('course-web', {
       name: '  Curso actualizado ',
       teacherId: 'person-teacher',
-      studentIds: ['person-student-luis']
+      studentIds: ['person-student-luis'],
+      version: before.courses[0].version
     })
   )
   expect(edited).toEqual({
     ...before.courses[0],
     name: 'Curso actualizado',
     teacherId: 'person-teacher',
-    studentIds: ['person-student-luis']
+    studentIds: ['person-student-luis'],
+    version: before.courses[0].version + 1
   })
   expect(useAdminStore.getState().sessions).toBe(before.sessions)
   for (const input of [
@@ -636,7 +673,7 @@ test('course edits preserve IDs and sessions while changing the teacher and rost
     { ...validCourse, studentIds: ['person-student-ana', 'person-student-ana'] }
   ])
     await expectRejectedWithoutWrite(() =>
-      useAdminStore.getState().updateCourse('course-web', input)
+      useAdminStore.getState().updateCourse('course-web', { ...input, version: edited.version })
     )
 })
 
@@ -736,7 +773,7 @@ for (const currentPersonId of [null, 'missing', 'person-student-ana', 'person-te
       useAdminStore.getState().deletePerson('person-student-ana')
     )
     await expectRejectedWithoutWrite(() =>
-      useAdminStore.getState().updateCourse('course-web', validCourse)
+      useAdminStore.getState().updateCourse('course-web', validCourseEdit)
     )
     await expectRejectedWithoutWrite(() => useAdminStore.getState().deleteCourse('course-web'))
     await expectRejectedWithoutWrite(() =>
@@ -771,7 +808,9 @@ test('unknown and foreign entity IDs cannot be updated or deleted', async () => 
       )
     )
     await expectRejectedWithoutWrite(() => useAdminStore.getState().deletePerson(id))
-    await expectRejectedWithoutWrite(() => useAdminStore.getState().updateCourse(id, validCourse))
+    await expectRejectedWithoutWrite(() =>
+      useAdminStore.getState().updateCourse(id, validCourseEdit)
+    )
     await expectRejectedWithoutWrite(() => useAdminStore.getState().deleteCourse(id))
     await expectRejectedWithoutWrite(() => useAdminStore.getState().updateSession(id, validSession))
     await expectRejectedWithoutWrite(() => useAdminStore.getState().deleteSession(id))

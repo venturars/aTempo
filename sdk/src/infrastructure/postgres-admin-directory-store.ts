@@ -19,7 +19,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function isDirectoryState(value: unknown): value is AdminDirectoryState {
   return (
     isRecord(value) &&
-    value.version === 1 &&
+    (value.version === 1 || value.version === 2) &&
     [
       'organizations',
       'people',
@@ -31,7 +31,10 @@ function isDirectoryState(value: unknown): value is AdminDirectoryState {
       (name) =>
         Array.isArray(value[name]) &&
         (value[name] as unknown[]).every(isRecord),
-    )
+    ) &&
+    (value.version === 1 ||
+      (Array.isArray(value.planningCourseReceipts) &&
+        value.planningCourseReceipts.every(isRecord)))
   )
 }
 
@@ -61,7 +64,10 @@ export function createPostgresAdminDirectoryStore(
 ): AdminDirectoryStore {
   const fetch = input.fetch ?? globalThis.fetch.bind(globalThis)
 
-  async function request(init?: RequestInit): Promise<Result<Response>> {
+  async function request(
+    pathSuffix = '',
+    init?: RequestInit,
+  ): Promise<Result<Response>> {
     const base = input.readApiUrl()?.trim().replace(/\/+$/, '')
     const token = input.readToken()?.trim()
     if (!base || !token) {
@@ -74,7 +80,7 @@ export function createPostgresAdminDirectoryStore(
     }
     try {
       return ok(
-        await fetch(`${base}/internal/admin-directory-state`, {
+        await fetch(`${base}/internal/admin-directory-state${pathSuffix}`, {
           ...init,
           headers: {
             ...init?.headers,
@@ -91,7 +97,7 @@ export function createPostgresAdminDirectoryStore(
 
   return {
     async read() {
-      const response = await request()
+      const response = await request('?format=2')
       if (!response.ok) return response
       if (!response.value.ok) return unavailable()
       try {
@@ -102,8 +108,8 @@ export function createPostgresAdminDirectoryStore(
       }
     },
     async save(command) {
-      const response = await request({
-        method: 'PUT',
+      const response = await request('', {
+        method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(command),
       })

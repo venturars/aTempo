@@ -4,6 +4,7 @@ import type {
 } from '../domain/admin-directory-state'
 import { AppError } from '../shared/app-error'
 import { err, type Result } from '../shared/result'
+import { calculateDirectoryChanges } from './admin-directory-changes'
 
 type Operation<I, O> = (input: I) => Promise<Result<O>>
 
@@ -41,9 +42,14 @@ export function createAdminDirectoryRunner<Directory>(input: {
           const { directory, snapshot } = await open(loaded.value.state)
           const result = await select(directory)(command)
           if (!result.ok) return result
+          const changes = calculateDirectoryChanges(
+            loaded.value.state,
+            snapshot(),
+          )
+          if (!Object.keys(changes).length) return result
           const committed = await store.save({
             revision: loaded.value.revision,
-            state: snapshot(),
+            changes,
           })
           if (!committed.ok) return committed
           if (committed.value) return result

@@ -55,15 +55,23 @@ Una persona guardada con el nombre vacío, escribiendo directamente en la base, 
 
 ## Directorio de administración
 
-`GET /internal/admin-directory-state` devuelve el estado vigente y su revisión. `PUT` en la misma ruta confirma el nuevo estado si la revisión enviada sigue vigente y devuelve 204. Una revisión obsoleta devuelve 409 y conserva el último estado. La SDK reintenta desde una lectura reciente. El estado incluye el directorio y la planificación de cursos y sesiones, guardados en `admin_directory_state`.
+La ruta `/internal/admin-directory-state` sirve tres métodos sobre la misma revisión y los mismos registros de PostgreSQL.
 
-Las dos rutas requieren `Authorization: Bearer` con el valor de `ATEMPO_ADMIN_STATE_TOKEN` y quedan fuera de Swagger. Una credencial incorrecta devuelve 401. Una credencial sin configurar o la base no disponible devuelven 503. Mantén el servicio y sus copias de seguridad en infraestructura privada.
+- `GET` devuelve `{revision,state}` de una lectura coherente. El formato v1 por defecto incluye `organizations`, `people`, `courses`, `enrollments`, `planningCourses` y `sessions`. Con `?format=2`, el estado añade la versión de cada curso de planificación y la colección `planningCourseReceipts`. Una base sin escrituras devuelve `{revision:0,state:null}`.
+- `PUT` acepta `{revision,state}` en formato v1. Traduce el reemplazo a filas en una transacción, conserva los recibos y mantiene la versión de los cursos de planificación que siguen iguales. Si modifica un curso, avanza su versión.
+- `PATCH` acepta `{revision,changes}` y es la ruta de escritura de la SDK. `changes` admite altas y actualizaciones en `upserts`, bajas por clave en `deletes`, bajas por curso o persona en `deleteByParent` y lotes de sesiones con campos compartidos en `sessionBatch`.
+
+`PUT` y `PATCH` confirman los registros y la nueva revisión juntos y responden 204. Si la revisión está obsoleta, responden 409 y conservan el estado vigente. La SDK vuelve a leer y reintenta ante ese conflicto. El límite del cuerpo es de 10 MiB por petición.
+
+Los tres métodos requieren `Authorization: Bearer` con el valor de `ATEMPO_ADMIN_STATE_TOKEN` y quedan fuera de Swagger. Una credencial incorrecta devuelve 401. Una credencial sin configurar o la base no disponible devuelven 503. Mantén el servicio y sus copias de seguridad en infraestructura privada.
 
 ## Arranque
 
 ### Docker Compose
 
-Después de `docker compose run --rm setup`, desde la raíz del repositorio ejecuta `docker compose up api-postgresql` para iniciar esta API y PostgreSQL. Compose espera a que PostgreSQL supere su healthcheck y a que `postgres-admin-migration` aplique la migración idempotente `03_admin_directory_state.sql`. La API queda en <http://localhost:3001> y solo se publica en `127.0.0.1`. PostgreSQL escucha en `localhost:5433` desde el ordenador y en `postgres:5432` desde Compose. El volumen compartido `postgres-data` conserva los datos al recrear contenedores. PostgreSQL usa la versión 17.12; no montes directamente en ella un volumen de PostgreSQL 16. Haz una copia de seguridad y una migración explícita antes de cambiar de versión.
+Después de `docker compose run --rm setup`, desde la raíz del repositorio ejecuta `docker compose up api-postgresql` para iniciar esta API y PostgreSQL. Compose espera a que PostgreSQL supere su healthcheck y a que `postgres-admin-migration` aplique `03_admin_directory_state.sql` y `04_admin_directory_records.sql`. La API queda en <http://localhost:3001> y solo se publica en `127.0.0.1`. PostgreSQL escucha en `localhost:5433` desde el ordenador y en `postgres:5432` desde Compose. El volumen compartido `postgres-data` conserva los datos al recrear contenedores. Para pasar un volumen de PostgreSQL 16 a 17.12, haz una copia de seguridad y una migración explícita antes de cambiar de versión.
+
+Si actualizas una instalación con el directorio v1, detén sus instancias antiguas de esta API antes de migrar. Sigue el orden de arranque descrito para volver a recibir tráfico. [Migración del directorio](../docs/POSTGRES.md#configuración)
 
 La base usa el usuario `atempo` y requiere `ATEMPO_POSTGRES_PASSWORD` en el `.env` ignorado de la raíz; `POSTGRES_PASSWORD` sirve como alternativa. En Git Bash, genera una contraseña aleatoria hexadecimal de 64 caracteres y añádela con `printf 'ATEMPO_POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 32)" >> .env`; ese formato es seguro en la URL de `DATABASE_URL`. CI crea una contraseña efímera. Estas credenciales son solo para desarrollo local.
 

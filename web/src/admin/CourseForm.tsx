@@ -1,8 +1,18 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { useNavigate } from '@tanstack/react-router'
-import { useAdminStore, type Course } from './adminStore'
+import { useAdminStore, type Course, type CreateCourseInput } from './adminStore'
 import { useAdminText, type AdminError } from './adminText'
 import { FormError } from './adminUi'
+
+function newCreationKey(): string {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID()
+  // randomUUID requiere HTTPS o localhost. getRandomValues también funciona con Vite en la red local.
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  bytes[6] = (bytes[6] & 0x0f) | 0x40
+  bytes[8] = (bytes[8] & 0x3f) | 0x80
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-')
+}
 
 export function CourseForm({
   course,
@@ -18,6 +28,9 @@ export function CourseForm({
   const [name, setName] = useState(course?.name ?? '')
   const [teacherId, setTeacherId] = useState(course?.teacherId ?? '')
   const [studentIds, setStudentIds] = useState<string[]>(course?.studentIds ?? [])
+  const [editing] = useState(() => course ? { id: course.id, version: course.version } : null)
+  const creationKey = useRef<string | null>(null)
+  const [pendingCreation, setPendingCreation] = useState<CreateCourseInput | null>(null)
   const [error, setError] = useState<AdminError | ''>('')
   const [isSaving, setIsSaving] = useState(false)
   const t = useAdminText()
@@ -34,9 +47,22 @@ export function CourseForm({
     setError('')
     setIsSaving(true)
     const input = { name, teacherId, studentIds }
-    let result: Awaited<ReturnType<typeof createCourse>>
+    let result: Awaited<ReturnType<typeof updateCourse>>
     try {
-      result = course ? await updateCourse(course.id, input) : await createCourse(input)
+      if (editing) {
+        result = await updateCourse(editing.id, { ...input, version: editing.version })
+      } else {
+        const key = creationKey.current ?? newCreationKey()
+        creationKey.current = key
+        const submitted = pendingCreation ?? input
+        const creation = await createCourse(submitted, { key, retry: pendingCreation !== null })
+        if (!creation.ok && creation.confirmationPending) {
+          setPendingCreation(submitted)
+          setError('errors.courseCreationPending')
+          return
+        }
+        result = creation
+      }
     } finally {
       setIsSaving(false)
     }
@@ -70,7 +96,7 @@ export function CourseForm({
           autoFocus
           id="course-name"
           className="input w-full"
-          disabled={isSaving}
+          disabled={isSaving || pendingCreation !== null}
           value={name}
           onChange={(event) => setName(event.target.value)}
         />
@@ -80,7 +106,7 @@ export function CourseForm({
         <select
           id="course-teacher"
           className="select w-full"
-          disabled={isSaving}
+          disabled={isSaving || pendingCreation !== null}
           value={teacherId}
           onChange={(event) => setTeacherId(event.target.value)}
         >
@@ -96,7 +122,7 @@ export function CourseForm({
           ))}
         </select>
       </div>
-      <fieldset className="field" disabled={isSaving}>
+      <fieldset className="field" disabled={isSaving || pendingCreation !== null}>
         <legend>{t('common.students')}</legend>
         <div className="flex max-h-64 flex-col gap-3 overflow-y-auto py-2">
           {students.map((person) => (

@@ -1,3 +1,4 @@
+import { createCheckAuthenticatedEmail } from '../application/after-auth'
 import { createDetectAttendanceTrends } from '../application/detect-attendance-trends'
 import type { AssignedCourseCount } from '../domain/assigned-course-count'
 import type { CourseRepository } from '../domain/course-repository'
@@ -23,7 +24,10 @@ import {
 } from '../domain/web-profile'
 import { InMemoryCourseRepository } from '../infrastructure/in-memory-course-repository'
 import { InMemoryPersonRepository } from '../infrastructure/in-memory-person-repository'
-import type { FetchLike } from '../infrastructure/postgres-health-client'
+import {
+  createPostgresHealthClient,
+  type FetchLike,
+} from '../infrastructure/postgres-health-client'
 import type {
   AdminDirectoryState,
   AdminDirectoryStore,
@@ -66,6 +70,14 @@ export function createSdk(input: CreateSdkInput = {}) {
   })
   return {
     ...directory,
+    getAuthenticatedEmail: createCheckAuthenticatedEmail({
+      readPostgresApiUrl:
+        input.readPostgresApiUrl ?? (() => process.env.API_POSTGRESQL_URL),
+      checkHealth: createPostgresHealthClient({
+        fetch: input.fetch ?? globalThis.fetch.bind(globalThis),
+        timeoutMs: input.healthTimeoutMs,
+      }),
+    }),
     usesPersistentDirectory: input.adminState !== undefined,
     detectAttendanceTrends,
     persons,
@@ -103,12 +115,13 @@ function createPersistentDirectory(
     const planning = new InMemoryPlanningRepository(
       state?.planningCourses,
       state?.sessions,
+      state?.planningCourseReceipts,
     )
 
     return {
       directory: createDirectory({ ...input, persons, courses, planning }),
       snapshot: (): AdminDirectoryState => ({
-        version: 1,
+        version: 2,
         ...persons.snapshot(),
         ...courses.snapshot(),
         ...planning.snapshot(),

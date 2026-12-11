@@ -47,10 +47,10 @@ export class CheckInsController {
     @Headers('origin') origin: string | undefined,
     @Res({ passthrough: true }) response: Response,
   ): Promise<AttendanceRecordDto> {
-    const user = await this.authService.getAuthenticatedUser(
+    const email = await this.authService.getCheckInEmail(
       this.bearerOf(authorization, cookieHeader, origin),
     )
-    const { record, created } = this.mockApi.checkIn(user.email, body.code)
+    const { record, created } = this.mockApi.checkIn(email, body.code)
     response.status(created ? 201 : 200)
     return record
   }

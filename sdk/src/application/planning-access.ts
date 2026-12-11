@@ -1,9 +1,10 @@
 import { parseEmail } from '../domain/email'
+import type { Person } from '../domain/person'
 import type { PersonRepository } from '../domain/person-repository'
 import type { PlanningCourse } from '../domain/planning'
 import type { PlanningRepository } from '../domain/planning-repository'
 import { isOrganizationAdmin } from '../domain/roles'
-import { parseUuid, type Uuid } from '../domain/scalars'
+import { parseUuid } from '../domain/scalars'
 import { AppError } from '../shared/app-error'
 import { err, ok, type Result } from '../shared/result'
 
@@ -14,9 +15,9 @@ export function createPlanningAccess(
   persons: PersonRepository,
   planning: PlanningRepository,
 ) {
-  async function requireOrganization(
+  async function requirePlanningAdmin(
     input: PlanningAccess,
-  ): Promise<Result<Uuid>> {
+  ): Promise<Result<Person>> {
     const organization = parseUuid(input.organizationId)
     if (!organization.ok) return organization
     const email = parseEmail(input.actorEmail)
@@ -33,22 +34,22 @@ export function createPlanningAccess(
         ),
       )
     }
-    return organization
+    return ok(person)
   }
 
   async function requireCourse(
     input: PlanningCourseAccess,
   ): Promise<Result<PlanningCourse>> {
-    const organization = await requireOrganization(input)
-    if (!organization.ok) return organization
+    const admin = await requirePlanningAdmin(input)
+    if (!admin.ok) return admin
     const courseId = parseUuid(input.courseId)
     if (!courseId.ok) return courseId
     const course = planning.findCourse(courseId.value)
-    if (!course || course.organizationId !== organization.value) {
+    if (!course || course.organizationId !== admin.value.organizationId) {
       return err(new AppError('NOT_FOUND', 'El curso no existe.'))
     }
     return ok(course)
   }
 
-  return { requireOrganization, requireCourse }
+  return { requirePlanningAdmin, requireCourse }
 }

@@ -9,6 +9,18 @@ export type PlanningCourse = {
   readonly name: NonEmptyText
   readonly teacherId: Uuid
   readonly studentIds: readonly Uuid[]
+  readonly version: number
+}
+
+export type PlanningCourseReceiptScope = {
+  readonly organizationId: Uuid
+  readonly actorId: Uuid
+  readonly key: Uuid
+}
+
+export type PlanningCourseReceipt = PlanningCourseReceiptScope & {
+  readonly fingerprint: string
+  readonly courseId: Uuid
 }
 
 export type SessionSchedule = {

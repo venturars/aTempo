@@ -7,6 +7,8 @@ import { App } from 'supertest/types'
 import { AppModule } from '../src/app.module'
 import { ATEMPO_SDK } from '../src/shared/atempo-sdk.token'
 import { configureApp } from '../src/configure-app'
+import { MockApiModule } from '../src/mock-api/mock-api.module'
+import { codeForPeriod, codePeriodOf } from '../src/mock-api/sample-data'
 
 const auth0Config = {
   AUTH0_DOMAIN: 'tenant.example.test',
@@ -58,6 +60,17 @@ describe('Authentication (e2e)', () => {
   let fetchMock: jest.Mock
   let originalEnvironment: NodeJS.ProcessEnv
 
+  async function startApp(rootModule = AppModule) {
+    const moduleFixture: TestingModule = await Test.createTestingModule({
+      imports: [rootModule],
+    }).compile()
+    const instance =
+      moduleFixture.createNestApplication<INestApplication<App>>()
+    configureApp(instance)
+    await instance.init()
+    return instance
+  }
+
   beforeEach(async () => {
     originalEnvironment = { ...process.env }
     Object.assign(process.env, auth0Config)
@@ -71,13 +84,7 @@ describe('Authentication (e2e)', () => {
       throw new Error(`Unexpected fetch: ${url}`)
     })
 
-    const moduleFixture: TestingModule = await Test.createTestingModule({
-      imports: [AppModule],
-    }).compile()
-
-    app = moduleFixture.createNestApplication()
-    configureApp(app)
-    await app.init()
+    app = await startApp()
   })
 
   afterEach(async () => {
@@ -104,6 +111,109 @@ describe('Authentication (e2e)', () => {
       throw new Error(`Unexpected fetch: ${url}`)
     })
   }
+
+  it('ficha con el JWT verificado y health disponible aunque falle el directorio', async () => {
+    await app.close()
+    process.env.ATEMPO_ADMIN_STATE_TOKEN = 'check-in-directory-test'
+    process.env.ATEMPO_WEB_ORIGIN = 'http://localhost:5191'
+    const now = Date.parse('2026-11-30T08:05:00Z')
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(now)
+    let postgresAvailable = true
+    const directory = jest.fn(() => auth0Response({}, 503))
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/.well-known/jwks.json'))
+        return auth0Response({ keys: [signingKey] })
+      if (url.endsWith('/internal/admin-directory-state?format=2'))
+        return directory()
+      if (url.endsWith('/health'))
+        return auth0Response(
+          { status: postgresAvailable ? 'ok' : 'error' },
+          postgresAvailable ? 200 : 503,
+        )
+      throw new Error(`Unexpected fetch: ${url}`)
+    })
+    try {
+      app = await startApp(MockApiModule)
+      const claims = {
+        iss: 'https://tenant.example.test/',
+        aud: auth0Config.AUTH0_AUDIENCE,
+        exp: Math.floor(now / 1000) + 300,
+        sub: 'auth0|test-student',
+        email: '  ADA.LOPEZ@CLASE.TEST ',
+      }
+      const token = createAccessToken(claims)
+      const api = request(app.getHttpServer())
+      await api
+        .get('/auth/me')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(503)
+        .expect(({ body }) =>
+          expect(body.code).toBe('POSTGRES_API_UNAVAILABLE'),
+        )
+      expect(directory).toHaveBeenCalledTimes(1)
+      directory.mockClear()
+
+      await api
+        .post('/sessions/session-2026-11-30/open')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200)
+      const code = { code: codeForPeriod(codePeriodOf(now)) }
+      const cookie = `atempo_access=${token}`
+      await api
+        .post('/check-ins')
+        .set('Cookie', cookie)
+        .set('Origin', 'https://other.example.test')
+        .send(code)
+        .expect(403)
+        .expect(({ body }) => expect(body.code).toBe('WEB_ORIGIN_NOT_ALLOWED'))
+      await api
+        .post('/check-ins')
+        .set('Authorization', 'Bearer invalid')
+        .send(code)
+        .expect(401)
+        .expect(({ body }) => expect(body.code).toBe('INVALID_TOKEN'))
+      const invalidEmailToken = createAccessToken({
+        ...claims,
+        email: 'sin-correo-valido',
+      })
+      await api
+        .post('/check-ins')
+        .set('Authorization', `Bearer ${invalidEmailToken}`)
+        .send(code)
+        .expect(400)
+        .expect(({ body }) => expect(body.code).toBe('VALIDATION'))
+      postgresAvailable = false
+      await api
+        .post('/check-ins')
+        .set('Authorization', `Bearer ${token}`)
+        .send(code)
+        .expect(503)
+        .expect(({ body }) =>
+          expect(body.code).toBe('POSTGRES_API_UNAVAILABLE'),
+        )
+      postgresAvailable = true
+
+      const first = await api
+        .post('/check-ins')
+        .set('Cookie', cookie)
+        .set('Origin', 'http://localhost:5191')
+        .send(code)
+        .expect(201)
+      expect(first.body).toMatchObject({
+        studentId: 'student-ada-lopez',
+        status: 'present',
+      })
+      await api
+        .post('/check-ins')
+        .set('Authorization', `Bearer ${token}`)
+        .send(code)
+        .expect(200, first.body)
+      expect(directory).not.toHaveBeenCalled()
+    } finally {
+      clock.mockRestore()
+    }
+  })
 
   it('POST /auth/login exchanges credentials and returns the Access Token', async () => {
     fetchMock.mockResolvedValueOnce(

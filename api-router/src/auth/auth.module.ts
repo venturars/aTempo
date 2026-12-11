@@ -22,7 +22,7 @@ import { WebSessionService } from './web-session.service'
     Auth0TokenVerifier,
     { provide: IdentityProvider, useClass: Auth0IdentityProvider },
   ],
-  // POST /check-ins del mock saca al alumno del token con getAuthenticatedUser.
+  // POST /check-ins del mock obtiene el correo verificado con getCheckInEmail.
   exports: [AuthService, AdminDirectoryGuard, BearerGuard],
 })
 export class AuthModule {}

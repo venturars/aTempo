@@ -6,6 +6,7 @@ import { directoryAuthorization } from '../auth/directory-authorization'
 import { unwrapSdk } from '../contract/map-app-error'
 import { ATEMPO_SDK } from '../shared/atempo-sdk.token'
 import type {
+  PatchPlanningCourseDto,
   PlanningCourseDto,
   PlanningCourseResponseDto,
   ScheduledSessionBatchDto,
@@ -54,6 +55,7 @@ export class PlanningService {
     organizationId: string,
     body: PlanningCourseDto,
     request: Credentials,
+    idempotencyKey?: string,
   ): Promise<PlanningCourseResponseDto> {
     const actorEmail = await this.actorEmail(request)
     return toCourseJson(
@@ -61,6 +63,7 @@ export class PlanningService {
         await this.sdk.createPlanningCourse({
           organizationId,
           actorEmail,
+          idempotencyKey,
           ...courseFields(body),
         }),
       ),
@@ -70,7 +73,7 @@ export class PlanningService {
   async patchCourse(
     organizationId: string,
     courseId: string,
-    body: PlanningCourseDto,
+    body: PatchPlanningCourseDto,
     request: Credentials,
   ): Promise<PlanningCourseResponseDto> {
     const actorEmail = await this.actorEmail(request)
@@ -80,6 +83,7 @@ export class PlanningService {
           organizationId,
           courseId,
           actorEmail,
+          version: body.version,
           ...courseFields(body),
         }),
       ),
@@ -227,6 +231,7 @@ function toCourseJson(course: PlanningCourse): PlanningCourseResponseDto {
     name: course.name,
     teacher_id: course.teacherId,
     student_ids: [...course.studentIds],
+    version: course.version,
   }
 }
 
