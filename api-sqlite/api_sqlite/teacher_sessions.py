@@ -1,0 +1,104 @@
+"""Internal endpoints for the teacher panel's session state."""
+
+from typing import Annotated, Literal
+
+from data_access_sqlite import ConfigurationError, ConflictError, PersistenceError
+from data_access_sqlite.teacher_sessions import (
+    StoredTeacherSession,
+    find_first_open_teacher_session,
+    find_teacher_session,
+    save_teacher_session,
+)
+from flask import Blueprint, current_app, jsonify, request
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
+from pydantic.alias_generators import to_camel
+
+teacher_sessions_blueprint = Blueprint("teacher_sessions", __name__)
+
+NonEmptyString = Annotated[str, StringConstraints(min_length=1)]
+Revision = Annotated[int, Field(ge=0, lt=2**53 - 1)]
+
+
+class TeacherSessionModel(BaseModel):
+    model_config = ConfigDict(
+        strict=True, extra="forbid", alias_generator=to_camel, allow_inf_nan=False
+    )
+
+
+class ClassSession(TeacherSessionModel):
+    id: NonEmptyString
+    course_id: str
+    course_name: str
+    starts_at: str
+    ends_at: str
+    room: str
+    state: Literal["scheduled", "open", "closed", "cancelled"]
+    late_minutes: int | float
+
+
+class AttendanceRecord(TeacherSessionModel):
+    student_id: str
+    name: str
+    status: Literal["pending", "present", "late", "absent"]
+    checked_in_at: str | None
+    updated_by: str | None
+    updated_at: str | None
+    reason: str | None
+
+
+class TeacherSessionWrite(TeacherSessionModel):
+    revision: Revision | None
+    session: ClassSession
+    opened_at: int | None
+    records: list[AttendanceRecord]
+
+
+def _session_response(stored: StoredTeacherSession):
+    return jsonify({**stored.payload, "revision": stored.revision})
+
+
+@teacher_sessions_blueprint.errorhandler(ConfigurationError)
+@teacher_sessions_blueprint.errorhandler(PersistenceError)
+def database_unavailable(error: ConfigurationError | PersistenceError):
+    current_app.logger.error("SQLite teacher sessions unavailable: código %s", error.id)
+    return jsonify({"error": "database unavailable"}), 503
+
+
+@teacher_sessions_blueprint.get("/teacher-sessions/open")
+def get_first_open_teacher_session():
+    stored = find_first_open_teacher_session()
+    if stored is None:
+        return jsonify(None)
+    return _session_response(stored)
+
+
+@teacher_sessions_blueprint.get("/teacher-sessions/<session_id>")
+def get_teacher_session(session_id: str):
+    stored = find_teacher_session({"session_id": session_id})
+    if stored is None:
+        return jsonify({"error": "teacher session not found"}), 404
+    return _session_response(stored)
+
+
+@teacher_sessions_blueprint.put("/teacher-sessions/<session_id>")
+def put_teacher_session(session_id: str):
+    try:
+        write = TeacherSessionWrite.model_validate(request.get_json(silent=True))
+    except ValidationError:
+        return jsonify({"error": "invalid teacher session"}), 400
+    if write.session.id != session_id or session_id == "open":
+        return jsonify({"error": "invalid teacher session id"}), 400
+
+    payload = write.model_dump(by_alias=True, exclude={"revision"})
+    try:
+        stored = save_teacher_session(
+            {
+                "session_id": session_id,
+                "state": write.session.state,
+                "revision": write.revision,
+                "payload": payload,
+            }
+        )
+    except ConflictError:
+        return jsonify({"error": "teacher session revision conflict"}), 409
+    return _session_response(stored)

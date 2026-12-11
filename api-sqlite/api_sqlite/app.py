@@ -5,6 +5,7 @@ from flasgger import Swagger
 
 from api_sqlite.config import load_settings
 from api_sqlite.health import health_blueprint
+from api_sqlite.teacher_sessions import teacher_sessions_blueprint
 
 
 def create_app(settings: dict[str, object] | None = None) -> Flask:
@@ -15,5 +16,6 @@ def create_app(settings: dict[str, object] | None = None) -> Flask:
         app.config.update(settings)
 
     app.register_blueprint(health_blueprint)
+    app.register_blueprint(teacher_sessions_blueprint)
     Swagger(app)
     return app

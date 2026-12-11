@@ -43,10 +43,6 @@ export function isoAt(day: string, time: string): string {
   return `${day}T${time}:00${sampleTimeZone}`
 }
 
-export function dayOf(iso: string): string {
-  return iso.slice(0, 10)
-}
-
 export function sampleDay(now: number = Date.now()): string {
   return new Date(now + 60 * 60 * 1000).toISOString().slice(0, 10)
 }

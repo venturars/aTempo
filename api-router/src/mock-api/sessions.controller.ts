@@ -29,13 +29,13 @@ export class SessionsController {
 
   @Get()
   @ApiOkResponse({ type: SessionDto, isArray: true })
-  listSessions(@Query() query: SessionsQueryDto): SessionDto[] {
+  listSessions(@Query() query: SessionsQueryDto): Promise<SessionDto[]> {
     return this.mockApi.listSessions(query.date)
   }
 
   @Get(':sessionId')
   @ApiOkResponse({ type: SessionDto })
-  getSession(@Param('sessionId') sessionId: string): SessionDto {
+  getSession(@Param('sessionId') sessionId: string): Promise<SessionDto> {
     return this.mockApi.getSession(sessionId)
   }
 
@@ -43,27 +43,27 @@ export class SessionsController {
   @ApiOkResponse({ type: AttendanceRecordDto, isArray: true })
   listAttendances(
     @Param('sessionId') sessionId: string,
-  ): AttendanceRecordDto[] {
+  ): Promise<AttendanceRecordDto[]> {
     return this.mockApi.listAttendances(sessionId)
   }
 
   @Post(':sessionId/open')
   @HttpCode(200)
   @ApiOkResponse({ type: SessionDto })
-  openSession(@Param('sessionId') sessionId: string): SessionDto {
+  openSession(@Param('sessionId') sessionId: string): Promise<SessionDto> {
     return this.mockApi.openSession(sessionId)
   }
 
   @Post(':sessionId/close')
   @HttpCode(200)
   @ApiOkResponse({ type: SessionDto })
-  closeSession(@Param('sessionId') sessionId: string): SessionDto {
+  closeSession(@Param('sessionId') sessionId: string): Promise<SessionDto> {
     return this.mockApi.closeSession(sessionId)
   }
 
   @Get(':sessionId/check-in-code')
   @ApiOkResponse({ type: CheckInCodeDto })
-  checkInCode(@Param('sessionId') sessionId: string): CheckInCodeDto {
+  checkInCode(@Param('sessionId') sessionId: string): Promise<CheckInCodeDto> {
     return this.mockApi.checkInCode(sessionId)
   }
 
@@ -73,7 +73,7 @@ export class SessionsController {
     @Param('sessionId') sessionId: string,
     @Param('studentId') studentId: string,
     @Body() correction: AttendanceCorrectionDto,
-  ): AttendanceRecordDto {
+  ): Promise<AttendanceRecordDto> {
     return this.mockApi.correctAttendance(sessionId, studentId, correction)
   }
 }

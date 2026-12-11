@@ -209,17 +209,21 @@ export async function main() {
     ...process.env,
     ATEMPO_API_ROUTER_PORT: String(port)
   }
-  // Reutiliza las dependencias del router del proyecto Compose principal.
+  // El router instala una copia de la SDK compilada en el proyecto Compose principal.
+  runDocker([
+    ...composeArgs, 'run', '--rm', '--no-deps', 'sdk', 'sh', '-ec',
+    'pnpm install --frozen-lockfile && pnpm build'
+  ], composeEnvironment)
   runDocker([...composeArgs, 'run', '--rm', '--no-deps', 'api-router', 'pnpm', 'install', '--frozen-lockfile'], composeEnvironment)
   if (!routerOnly) {
     // Prepara los volúmenes de las APIs antes de iniciar sus servicios persistentes.
     for (const service of ['api-postgresql', 'api-rustfs']) {
       runDocker([...composeArgs, 'run', '--rm', '--no-deps', service, 'pnpm', 'install', '--frozen-lockfile'], composeEnvironment)
     }
-    runDocker([
-      ...composeArgs, 'run', '--rm', '--no-deps', 'api-sqlite', 'sh', '-c', apiSqliteInstallScript
-    ], composeEnvironment)
   }
+  runDocker([
+    ...composeArgs, 'run', '--rm', '--no-deps', 'api-sqlite', 'sh', '-c', apiSqliteInstallScript
+  ], composeEnvironment)
   const services = routerOnly
     ? ['api-router']
     : ['api-router', 'api-postgresql', 'api-sqlite', 'api-rustfs', 'datasette']

@@ -1,8 +1,8 @@
 # sqlite
 
-SDK Python de aTempo (`atempo-data-access-sqlite`, se importa como `data_access_sqlite`). Paquete librería dentro de `data-access/`. Tipos de `session` y `attendance`, lecturas, escrituras y reglas de SQLite operativo. No es un servicio HTTP.
+SDK Python de aTempo (`atempo-data-access-sqlite`, se importa como `data_access_sqlite`). Paquete librería dentro de `data-access/`. Tipos de `session` y `attendance`, lecturas, escrituras y reglas de SQLite operativo. Incluye la persistencia de las sesiones del panel HTTP. No es un servicio HTTP.
 
-El flujo de producto es Frontend → `api-sqlite` → `data-access/sqlite` → SQLite. Este paquete abre la base. Flask no escribe SQL.
+El flujo del panel pasa de `atempo-sdk` a `api-sqlite` y de ahí a este paquete, que abre el fichero SQLite.
 
 Las funciones públicas reciben y devuelven un objeto (RORO). Las queries viven en `data_access_sqlite/sqlite/queries/`. El pool y los ejecutores viven en `data_access_sqlite/sqlite/`. Los casos de uso validan parámetros, aplican reglas, persisten y sanean la respuesta. Un fallo de tipo o de regla lanza un error del catálogo (`ValidationError`, `NotFoundError`, `ConflictError`, `ConfigurationError` o `PersistenceError`). El campo `id` identifica el caso (`attendance.taken`, `session.end_at.order`). El campo `kind` es `VALIDATION`, `NOT_FOUND`, `CONFLICT`, `CONFIGURATION` o `PERSISTENCE`. Se busca en el catálogo de `data_access_sqlite/shared/errors.py`. Las clases vienen de `atempo_errors` (`errors/python/`), y `shared/errors.py` crea `build_error` y `fail` con su `create_error_factory`. El paquete lanza con `fail(label, reason)`. Un UNIQUE o un FOREIGN KEY de SQLite reutiliza el mismo `id` que el find; cualquier otro error de SQLite (un CHECK, `no such table`) es `sqlite.unmapped`.
 
@@ -11,6 +11,10 @@ Las funciones públicas reciben y devuelven un objeto (RORO). Las queries viven 
 `Session`, `SessionCreate` y `Attendance` son modelos Pydantic en `data_access_sqlite/shared/types/`. Heredan de `Contract`, que les da `strict=True` y `frozen=True`; cada uno pone su entidad en `title`. Un modelo no convierte tipos (`"1"` no vale como entero) y no se puede modificar una vez validado. Cada campo pasa por un `assert_*` de `shared/validation/` antes de que Pydantic lo compruebe, así que un campo inválido lanza el error del catálogo (`session.course_id debe ser un uuid`). Las reglas entre campos (`end_at > start_at`, `closed_at` según el estado, el fichaje según el estado de asistencia) van en el modelo. La ventana del fichaje dentro de la sesión necesita la sesión guardada: la comprueba el caso de uso con `assert_checked_in_at_in_session`. Se valida con `validate_model(SessionCreate, datos)` y no con `model_validate` directamente: `validate_model` convierte cualquier error de Pydantic que se escape en un `ValidationError` del catálogo con el reason `format`, así que hacia fuera solo salen errores del catálogo.
 
 Las funciones reciben un dict y devuelven modelos dentro del objeto RORO: `add_session({"session": {...}})["session"].status`. Para JSON, `model_dump(mode="json")`. Los envoltorios (`AddSessionInput`, `AddSessionOutput`…) son `TypedDict`.
+
+## Sesiones del panel
+
+`data_access_sqlite.teacher_sessions` expone `find_teacher_session`, `find_first_open_teacher_session` y `save_teacher_session`. Usa el mismo pool y crea la tabla `teacher_sessions` al primer acceso. Cada fila guarda la revisión y los datos de una sesión del contrato HTTP, incluidos la apertura y los registros de asistencia. La escritura comprueba la revisión en una sola transacción. Las tablas `session` y `attendance` de `sqlite/schema.sql` siguen describiendo el modelo operativo.
 
 ## Instalar y probar
 
@@ -23,7 +27,7 @@ uv run python -m unittest discover -s tests -v
 
 `uv sync --locked` crea `.venv`, instala las versiones de `uv.lock` e instala `atempo-errors` como editable desde `../../errors/python` (`[tool.uv.sources]` en `pyproject.toml`): un cambio en `errors/python/` se ve sin reinstalar. Los mismos comandos sirven en Windows PowerShell y en macOS/Linux.
 
-Las pruebas usan SQLite en memoria y cargan `sqlite/schema.sql`. PostgreSQL no tiene que estar en marcha. `query()` abre un `BEGIN` diferido; `with_transaction` usa `BEGIN IMMEDIATE` para las escrituras que comprueban y luego insertan. `find_session_exists` y `find_attendance_available` reciben esa `tx`. Una `query()` o un `with_transaction` que se llaman dentro de `with_transaction` usan la conexión de esa transacción en lugar de abrir otra. Una URL en memoria (`sqlite://`, `sqlite+pysqlite://`, `sqlite:///:memory:` o una URI con `mode=memory`) da una sola base compartida por todos los hilos, que la usan de uno en uno; es para pruebas. `update_session` y `update_attendance` hacen un UPDATE: si la fila no existe, devuelven `None`. Si al objeto de entrada le falta su clave (`{"session": …}`), el caso de uso lanza `ValidationError`. Borrar una sesión que aún tiene asistencias es `ConflictError`.
+Las pruebas operativas y la de coexistencia con las sesiones del panel usan SQLite en memoria y cargan `sqlite/schema.sql`. Las pruebas de persistencia del panel en `api-sqlite/tests/test_teacher_sessions.py` usan un fichero temporal. PostgreSQL no tiene que estar en marcha. `query()` abre un `BEGIN` diferido; `with_transaction` usa `BEGIN IMMEDIATE` para las escrituras que comprueban y luego insertan. `find_session_exists` y `find_attendance_available` reciben esa `tx`. Una `query()` o un `with_transaction` que se llaman dentro de `with_transaction` usan la conexión de esa transacción en lugar de abrir otra. Una URL en memoria (`sqlite://`, `sqlite+pysqlite://`, `sqlite:///:memory:` o una URI con `mode=memory`) da una sola base compartida por todos los hilos, que la usan de uno en uno; es para pruebas. `update_session` y `update_attendance` hacen un UPDATE: si la fila no existe, devuelven `None`. Si al objeto de entrada le falta su clave (`{"session": …}`), el caso de uso lanza `ValidationError`. Borrar una sesión que aún tiene asistencias es `ConflictError`.
 
 El analizador de tipos (basedpyright) usa este `.venv`. Si Cursor sigue marcando `sqlalchemy` como no resuelto, elige el intérprete `data-access/sqlite/.venv` o recarga la ventana.
 
@@ -33,4 +37,4 @@ Antes de un INSERT o UPDATE, el paquete comprueba las reglas. Si fallan, no escr
 
 ## Conexión
 
-La conexión real usa `SQLITE_DATABASE_URL`. `check()` ejecuta `SELECT 1` y devuelve `{ "ok": True }`. El esquema vive en `sqlite/schema.sql`; este paquete no crea las tablas.
+La conexión real usa `SQLITE_DATABASE_URL`. `check()` ejecuta `SELECT 1` y devuelve `{ "ok": True }`. `sqlite/schema.sql` crea las tablas operativas `session` y `attendance`. El paquete crea la tabla del panel `teacher_sessions` al acceder a ella.

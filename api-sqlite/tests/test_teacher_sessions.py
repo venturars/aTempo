@@ -1,0 +1,199 @@
+"""HTTP contract tests with a temporary SQLite database on disk."""
+
+import os
+import tempfile
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from threading import Barrier
+from unittest.mock import patch
+
+from data_access_sqlite import reset_pool
+
+from api_sqlite.app import create_app
+
+SESSION_ID = "session-2026-12-11"
+SESSION_PATH = f"/teacher-sessions/{SESSION_ID}"
+OPEN_SESSION_PATH = "/teacher-sessions/open"
+
+
+def session_write(session_id: str = SESSION_ID) -> dict:
+    return {
+        "revision": None,
+        "session": {
+            "id": session_id,
+            "courseId": "course-demo",
+            "courseName": "Curso de prueba",
+            "startsAt": "2026-12-11T09:00:00+02:00",
+            "endsAt": "2026-12-11T10:00:00+02:00",
+            "room": "Aula de prueba",
+            "state": "open",
+            "lateMinutes": 10,
+        },
+        "openedAt": 1796972400000,
+        "records": [
+            {
+                "studentId": "alumna-demo",
+                "name": "Alumna de prueba",
+                "status": "present",
+                "checkedInAt": "2026-12-11T09:02:00+02:00",
+                "updatedBy": None,
+                "updatedAt": None,
+                "reason": None,
+            },
+            {
+                "studentId": "alumno-demo",
+                "name": "Alumno de prueba",
+                "status": "late",
+                "checkedInAt": None,
+                "updatedBy": "profesor-demo",
+                "updatedAt": "2026-12-11T07:25:00.000Z",
+                "reason": "Ajuste de prueba",
+            },
+        ],
+    }
+
+
+class TeacherSessionEndpointTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temporary_directory = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary_directory.cleanup)
+        self.database_path = Path(temporary_directory.name) / "teacher.sqlite"
+        self.database_url = f"sqlite:///{self.database_path}"
+        environment = patch.dict(os.environ, {"SQLITE_DATABASE_URL": self.database_url})
+        environment.start()
+        self.addCleanup(environment.stop)
+        reset_pool()
+        self.addCleanup(reset_pool)
+        self.app = create_app({"TESTING": True})
+        self.client = self.app.test_client()
+
+    def test_missing_session_and_empty_open_session(self) -> None:
+        missing = self.client.get(SESSION_PATH)
+        no_open = self.client.get(OPEN_SESSION_PATH)
+
+        self.assertEqual(missing.status_code, 404)
+        self.assertEqual(no_open.status_code, 200)
+        self.assertIsNone(no_open.get_json())
+
+    def test_snapshot_survives_recreating_the_app_and_database_pool(self) -> None:
+        body = session_write()
+        created = self.client.put(SESSION_PATH, json=body)
+        self.assertEqual(created.status_code, 200)
+        snapshot = {**body, "revision": 1}
+        self.assertEqual(created.get_json(), snapshot)
+
+        reset_pool()
+        restarted_client = create_app({"TESTING": True}).test_client()
+
+        by_id = restarted_client.get(SESSION_PATH)
+        first_open = restarted_client.get(OPEN_SESSION_PATH)
+        self.assertEqual(by_id.status_code, 200)
+        self.assertEqual(by_id.get_json(), snapshot)
+        self.assertEqual(first_open.get_json(), snapshot)
+
+    def test_first_open_session_follows_insertion_order_until_closed(self) -> None:
+        first_id = "session-2026-12-12"
+        first_path = f"/teacher-sessions/{first_id}"
+        first = session_write(first_id)
+        second = session_write()
+
+        self.assertEqual(self.client.put(first_path, json=first).status_code, 200)
+        self.assertEqual(self.client.put(SESSION_PATH, json=second).status_code, 200)
+        self.assertEqual(
+            self.client.get(OPEN_SESSION_PATH).get_json(), {**first, "revision": 1}
+        )
+
+        closed = {
+            **first,
+            "revision": 1,
+            "session": {**first["session"], "state": "closed"},
+        }
+        closed_response = self.client.put(first_path, json=closed)
+        self.assertEqual(closed_response.status_code, 200)
+        self.assertEqual(closed_response.get_json(), {**closed, "revision": 2})
+        self.assertEqual(
+            self.client.get(OPEN_SESSION_PATH).get_json(), {**second, "revision": 1}
+        )
+        self.assertEqual(
+            self.client.get(first_path).get_json(), {**closed, "revision": 2}
+        )
+
+    def test_duplicate_insert_cannot_replace_the_stored_snapshot(self) -> None:
+        original = session_write()
+        self.assertEqual(self.client.put(SESSION_PATH, json=original).status_code, 200)
+
+        duplicate = {**original, "records": []}
+        rejected = self.client.put(SESSION_PATH, json=duplicate)
+        self.assertEqual(rejected.status_code, 409)
+        self.assertEqual(
+            self.client.get(SESSION_PATH).get_json(), {**original, "revision": 1}
+        )
+
+    def test_competing_updates_preserve_the_snapshot_that_wins(self) -> None:
+        original = session_write()
+        self.assertEqual(self.client.put(SESSION_PATH, json=original).status_code, 200)
+        updates = [
+            {**original, "revision": 1, "records": [record]}
+            for record in original["records"]
+        ]
+        ready = Barrier(len(updates), timeout=5)
+
+        def put(update: dict) -> int:
+            client = self.app.test_client()
+            ready.wait()
+            return client.put(SESSION_PATH, json=update).status_code
+
+        with ThreadPoolExecutor(max_workers=len(updates)) as executor:
+            statuses = list(executor.map(put, updates))
+
+        self.assertCountEqual(statuses, [200, 409])
+        snapshot = self.client.get(SESSION_PATH).get_json()
+        self.assertEqual(snapshot, {**updates[statuses.index(200)], "revision": 2})
+
+    def test_malformed_snapshot_and_mismatched_id_fail_before_opening_db(self) -> None:
+        valid = session_write()
+        invalid_writes = [
+            {"data": "{", "content_type": "application/json"},
+            {"json": {**valid, "revision": "1"}},
+            {"json": {**valid, "openedAt": True}},
+            {"json": {**valid, "records": [{"status": "present"}]}},
+            {"json": session_write("session-2026-12-12")},
+        ]
+        for write in invalid_writes:
+            with self.subTest(write=write):
+                self.assertEqual(self.client.put(SESSION_PATH, **write).status_code, 400)
+        self.assertFalse(self.database_path.exists())
+
+    def test_failed_database_access_keeps_last_write_and_logs_only_error_code(
+        self,
+    ) -> None:
+        original = session_write()
+        self.assertEqual(self.client.put(SESSION_PATH, json=original).status_code, 200)
+        update = {**original, "revision": 1, "records": []}
+        unavailable_path = self.database_path.parent / "missing" / "teacher.sqlite"
+        with patch.dict(
+            os.environ, {"SQLITE_DATABASE_URL": f"sqlite:///{unavailable_path}"}
+        ):
+            reset_pool()
+            with self.assertLogs(self.app.logger, level="ERROR") as logs:
+                failed_read = self.client.get(SESSION_PATH)
+                failed_write = self.client.put(SESSION_PATH, json=update)
+
+        for response in [failed_read, failed_write]:
+            self.assertEqual(response.status_code, 503)
+            self.assertEqual(response.get_json(), {"error": "database unavailable"})
+        self.assertEqual(len(logs.records), 2)
+        for record in logs.records:
+            self.assertIsNone(record.exc_info)
+            message = record.getMessage()
+            self.assertIn("sqlite.unmapped", message)
+            self.assertNotIn(str(unavailable_path), message)
+            self.assertNotIn(SESSION_ID, message)
+            self.assertNotIn("Ajuste de prueba", message)
+            self.assertNotIn("Alumna de prueba", message)
+
+        reset_pool()
+        self.assertEqual(
+            self.client.get(SESSION_PATH).get_json(), {**original, "revision": 1}
+        )

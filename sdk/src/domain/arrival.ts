@@ -20,7 +20,7 @@ export type Arrival = {
   readonly created: boolean
 }
 
-function findStudentByEmail(
+export function findStudentByEmail(
   students: readonly ClassStudent[],
   email: string,
 ): ClassStudent | undefined {

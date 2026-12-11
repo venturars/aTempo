@@ -67,6 +67,10 @@ ERROR_REASONS: dict[str, ErrorReason] = {
         "kind": "CONFLICT",
         "message": lambda label: f"{label} ya existe",
     },
+    "stale": {
+        "kind": "CONFLICT",
+        "message": lambda label: f"{label} no coincide con la revisión guardada",
+    },
     "has_children": {
         "kind": "CONFLICT",
         "message": lambda label: f"{label} todavía tiene asistencias",
@@ -116,6 +120,7 @@ ErrorReasonName = Literal[
     "forbidden",
     "window",
     "taken",
+    "stale",
     "has_children",
     "missing",
     "not_created",
@@ -145,6 +150,7 @@ ErrorLabel = Literal[
     "attendance.status",
     "attendance.check_in_method",
     "attendance.checked_in_at",
+    "teacher_session.revision",
     "sqlite",
     "sqlite.SQLITE_DATABASE_URL",
     "fecha",
