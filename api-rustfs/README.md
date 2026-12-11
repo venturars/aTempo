@@ -12,6 +12,16 @@ Compose usa `RUSTFS_ACCESS_KEY` y `RUSTFS_SECRET_KEY`, compartidas por la API y 
 
 Ejecuta `docker compose run --rm api-rustfs pnpm test`; cambia `test` por `typecheck`, `lint` o `build` para las otras comprobaciones.
 
+## Fronteras entre capas
+
+Después de `docker compose run --rm setup`, ejecuta este comando desde la raíz.
+
+```sh
+docker compose run --rm --no-deps api-rustfs pnpm exec depcruise --config .dependency-cruiser.cjs src
+```
+
+El comando comprueba los ciclos y que solo `src/create-app.ts` puede importar `@atempo/data-access-rustfs`. El router de health recibe la comprobación por inyección. `Code: check` ejecuta el mismo control para los cambios en `api-rustfs/`. [Mapa de capas y reglas](../docs/ARCHITECTURE.md#verificación-de-fronteras).
+
 ## Variables de entorno
 
 | Variable | Por defecto | Uso |

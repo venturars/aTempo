@@ -14,5 +14,25 @@ dependencies = [
     "atempo-data-access-sqlite",
 ]
 
+[project.optional-dependencies]
+dev = ["import-linter==2.17"]
+
 [tool.setuptools.packages.find]
 include = ["api_sqlite*"]
+
+[tool.importlinter]
+root_package = "api_sqlite"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Sin ciclos en api_sqlite"
+type = "acyclic_siblings"
+ancestors = ["api_sqlite"]
+
+[[tool.importlinter.contracts]]
+name = "SQLite se abre a través de data-access"
+type = "forbidden"
+source_modules = ["api_sqlite"]
+forbidden_modules = ["data_access_sqlite", "sqlalchemy", "sqlite3"]
+# R-PRE-04: el health usa check() y las clases de error del paquete.
+ignore_imports = ["api_sqlite.health -> data_access_sqlite"]
