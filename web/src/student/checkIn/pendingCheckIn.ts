@@ -12,7 +12,9 @@ const pendingCheckInKey = storageKeys.pendingCheckIn
 const maxWaitMilliseconds = 10 * 60 * 1000
 
 type PendingCheckIn = { code: string; scannedAt: number }
-export type CheckInAttempt = PendingCheckIn & { response?: Promise<CheckInOutcome> }
+export type CheckInAttempt = PendingCheckIn & {
+  submission?: { email: string; generation: number; response: Promise<CheckInOutcome> }
+}
 
 // Los cambios de sesión pueden desmontar la pantalla mientras el servidor responde.
 let activeAttempt: CheckInAttempt | null = null

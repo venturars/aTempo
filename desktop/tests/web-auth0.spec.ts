@@ -174,7 +174,8 @@ type HeldCheckIn = {
 async function delayCheckIns(
   page: Page,
   count: number,
-  scannedAt: Date
+  scannedAt: Date,
+  statuses: readonly (200 | 201)[] = []
 ): Promise<{ requests: unknown[]; held: HeldCheckIn[] }> {
   const requests: unknown[] = []
   const held = Array.from({ length: count }, () => ({
@@ -182,13 +183,15 @@ async function delayCheckIns(
     release: Promise.withResolvers<void>()
   }))
   await page.route('**/api/check-ins', async (route) => {
-    const attempt = held[requests.length]
+    const index = requests.length
+    const attempt = held[index]
     requests.push(route.request().postDataJSON())
     if (attempt) {
       attempt.requested.resolve()
       await attempt.release.promise
     }
-    await route.fulfill(checkInRecord('present', scannedAt))
+    const record = checkInRecord('present', scannedAt)
+    await route.fulfill({ ...record, status: statuses[index] ?? record.status })
   })
   return { requests, held }
 }
@@ -529,6 +532,86 @@ test.describe('class QR check-in through the router', () => {
     expect(await (await response).finished()).toBeNull()
     await expect(qrTab).toHaveURL(/\/admin/)
     expect(await localArrivals(qrTab)).toEqual([])
+  })
+
+  test('closing the scanner keeps a confirmed arrival for the same student without navigating', async ({
+    page
+  }) => {
+    const {
+      requests,
+      held: [attempt]
+    } = await delayCheckIns(page, 1, scannedAt)
+    const original = page.waitForResponse('**/api/check-ins')
+    try {
+      await page.goto('/student/scan?escribir=true')
+      await page.getByRole('textbox', { name: 'Código de la clase' }).fill('123456')
+      await page.getByRole('button', { name: 'Registrar', exact: true }).click()
+      await attempt.requested.promise
+      await page.getByRole('link', { name: 'Cerrar', exact: true }).click()
+      await expect(page).toHaveURL(/\/student\/dashboard$/)
+      expect(await localArrivals(page)).toEqual([])
+    } finally {
+      attempt.release.resolve()
+    }
+
+    expect((await original).status()).toBe(201)
+    await expect
+      .poll(() => localArrivals(page))
+      .toEqual([{ date: '2026-11-25', arrival: '09:04', status: 'presente' }])
+    await expect(page).toHaveURL(/\/student\/dashboard$/)
+    await page.getByRole('link', { name: 'Resumen', exact: true }).click()
+    await expect(page.getByRole('cell', { name: '09:04', exact: true })).toBeVisible()
+    expect(requests).toEqual([{ code: '123456', expected_email: studentEmail }])
+  })
+
+  test('signing in again as the same student retries a pending QR with the current session', async ({
+    page,
+    context
+  }) => {
+    const access = (await context.cookies()).find(({ name }) => name === 'atempo_access')!
+    const signInTab = await context.newPage()
+    await context.clearCookies({ name: 'atempo_access' })
+    await signInTab.goto('/')
+    await expect(signInTab.getByLabel('Correo', { exact: true })).toBeVisible()
+    await context.addCookies([access])
+    await page.clock.setFixedTime(scannedAt)
+
+    const {
+      requests,
+      held: [first, retry]
+    } = await delayCheckIns(page, 2, scannedAt, [201, 200])
+    const checkInRequest = { code: '123456', expected_email: studentEmail }
+    const previous = page.waitForResponse(
+      (response) => response.url().endsWith('/api/check-ins') && response.status() === 201
+    )
+    try {
+      await page.goto(qr)
+      await first.requested.promise
+      const verified = page.waitForResponse('**/api/auth/check-in-session')
+      await signIn(signInTab, studentEmail)
+      await expect(signInTab).toHaveURL(/\/student\/dashboard$/)
+      expect(await (await verified).json()).toEqual(studentSession)
+
+      await retry.requested.promise
+      expect(requests).toEqual([checkInRequest, checkInRequest])
+      first.release.resolve()
+      expect(await (await previous).finished()).toBeNull()
+      await expect(page).toHaveURL(/\/student\/check-in\?code=/)
+      await expect(page.getByRole('heading', { name: 'No se ha podido registrar' })).toHaveCount(0)
+      expect(await localArrivals(page)).toEqual([])
+
+      const confirmed = page.waitForResponse('**/api/check-ins')
+      retry.release.resolve()
+      expect((await confirmed).status()).toBe(200)
+      await expect(page.getByRole('heading', { level: 1, name: 'Disfruta la clase' })).toBeVisible()
+      expect(await localArrivals(page)).toEqual([
+        { date: '2026-11-25', arrival: '09:04', status: 'presente' }
+      ])
+      expect(requests).toEqual([checkInRequest, checkInRequest])
+    } finally {
+      first.release.resolve()
+      retry.release.resolve()
+    }
   })
 
   test('focus opens sign-in when the session expires while a QR check-in is pending', async ({
