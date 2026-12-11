@@ -3,6 +3,7 @@ import { dateFromKey, dateKey, dateKeyFromOldLabel } from '../studentDate'
 import { normalizeEmail } from '../studentExample'
 
 const noticesKey = storageKeys.notices
+const noticeTimePattern = /^(?:[01]\d|2[0-3]):[0-5]\d$/
 
 export type NoticeKind = 'retraso' | 'ausencia'
 
@@ -34,6 +35,7 @@ function readNotice(value: unknown): StudentNotice | null {
     typeof notice.email !== 'string' ||
     (notice.kind !== 'retraso' && notice.kind !== 'ausencia') ||
     typeof notice.arrival !== 'string' ||
+    (notice.kind === 'retraso' && !noticeTimePattern.test(notice.arrival)) ||
     typeof notice.reason !== 'string' ||
     typeof notice.attachmentName !== 'string'
   ) {

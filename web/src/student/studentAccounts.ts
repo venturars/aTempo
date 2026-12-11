@@ -70,18 +70,21 @@ function readStoredAccounts(): StoredAccounts {
 
 function addPendingArrivals(
   accounts: StudentAccount[],
-  pendingArrivals: PendingArrival[],
-  replaceDemoArrivals = false
+  pendingArrivals: PendingArrival[]
 ): StudentAccount[] {
   return accounts.map((account) => {
     const email = normalizeEmail(account.email)
     let history = account.history
     for (const pending of pendingArrivals) {
       if (pending.email !== email) continue
-      const previous = history.find((entry) => entry.date === pending.entry.date)
-      if (previous === undefined) history = [pending.entry, ...history]
-      else if (previous.arrival === null || replaceDemoArrivals) {
-        history = history.map((entry) => (entry === previous ? pending.entry : entry))
+      const { date, arrival, status } = pending.entry
+      const previous = history.find((entry) => entry.date === date)
+      if (previous === undefined) {
+        history = [pending.entry, ...history]
+      } else if (previous.arrival !== arrival || previous.status !== status) {
+        history = history.map((entry) =>
+          entry === previous ? { ...entry, arrival, status } : entry
+        )
       }
     }
     return history === account.history ? account : { ...account, history }
@@ -106,7 +109,7 @@ function loadAccounts(
   }
 
   const accounts = stored.status === 'ready' ? stored.accounts : [copyExample()]
-  const updated = addPendingArrivals(accounts, pendingArrivals, stored.status === 'empty')
+  const updated = addPendingArrivals(accounts, pendingArrivals)
   const hasNewArrivals = updated.some((account, index) => account !== accounts[index])
   try {
     if (hasNewArrivals || (stored.status === 'ready' && stored.needsMigration)) saveAccounts(updated)

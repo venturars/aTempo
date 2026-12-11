@@ -255,20 +255,41 @@ test.describe('student notice storage', () => {
     await expectNoticeSaveFailure(page, 'ausencia', previous)
   })
 
-  test('shows valid notices without rewriting a list with an impossible date', async ({ page }) => {
-    const legacy = { ...previousNotice, date: undefined, day: 'Lun 9 nov' }
-    const recent = { ...previousNotice, date: '2026-11-10', reason: 'Aviso reciente de prueba' }
-    const invalid = { ...previousNotice, date: '2026-02-31', reason: 'Aviso con fecha imposible' }
-    const previous = JSON.stringify([legacy, invalid, recent])
-    await seedNotices(page, previous)
-    await page.getByRole('link', { name: 'Resumen' }).click()
+  const impossibleNotices: Record<string, StudentNotice> = {
+    date: { ...previousNotice, date: '2026-02-31', reason: 'Aviso con fecha imposible' },
+    time: {
+      ...previousNotice,
+      kind: 'retraso',
+      arrival: '25:15',
+      reason: 'Aviso con hora imposible'
+    }
+  }
 
-    const reasons = page.getByRole('cell', { name: /Aviso (anterior|reciente) de prueba/ })
-    await expect(reasons).toHaveText([recent.reason, previousNotice.reason])
-    await expect(page.getByRole('cell', { name: invalid.reason, exact: true })).toHaveCount(0)
-    await submitNotice(page, 'ausencia')
-    await expectNoticeSaveFailure(page, 'ausencia', previous)
-  })
+  for (const [field, invalid] of Object.entries(impossibleNotices)) {
+    test(`shows valid notices without rewriting a list with an impossible ${field}`, async ({
+      page
+    }) => {
+      const legacy = { ...previousNotice, date: undefined, day: 'Lun 9 nov' }
+      const recent: StudentNotice = {
+        ...previousNotice,
+        date: '2026-11-10',
+        kind: 'retraso',
+        arrival: '23:59',
+        reason: 'Aviso reciente de prueba'
+      }
+      const previous = JSON.stringify([legacy, invalid, recent])
+      await seedNotices(page, previous)
+      await page.getByRole('link', { name: 'Resumen' }).click()
+
+      const reasons = page.getByRole('cell', { name: /Aviso (anterior|reciente) de prueba/ })
+      await expect(reasons).toHaveCount(2)
+      await expect(reasons.nth(0)).toContainText(recent.reason)
+      await expect(reasons.nth(1)).toHaveText(previousNotice.reason)
+      await expect(page.getByRole('cell').filter({ hasText: invalid.reason })).toHaveCount(0)
+      await submitNotice(page, 'ausencia')
+      await expectNoticeSaveFailure(page, 'ausencia', previous)
+    })
+  }
 
   test('keeps the late notice form and saved notices when writing fails', async ({ page }) => {
     const previous = JSON.stringify([previousNotice])
@@ -456,45 +477,64 @@ test.describe('student history storage', () => {
     await expect(page.getByRole('cell', { name: '08:57', exact: true })).toHaveCount(0)
   })
 
-  test('keeps a confirmed check-in until the saved history can be read', async ({ page }) => {
-    await mockStudentSession(page.context())
-    await mockArrival(page)
-    await seedHistory(page, storedAccounts, 'read')
-    await page.goto('/')
-    await signIn(page, 'Entrar')
-    const register = page.getByRole('link', { name: 'Registrar asistencia' })
-    await expect(register).toBeVisible()
+  const historiesBeforeCheckIn = {
+    'with no arrival for the day': storedStudent.history,
+    'with an outdated arrival for the day': [
+      { date: '2026-11-11', arrival: '09:16', status: 'tarde' },
+      ...storedStudent.history
+    ]
+  }
 
-    await page.goto('/student/check-in?code=ATEMPO-CLASE-1109-123456')
-    await expect(page.getByRole('heading', { name: 'Disfruta la clase' })).toBeVisible()
-    await expect(page.getByText(/has entrado a las 0?8:40/i)).toBeVisible()
-    expect(await page.evaluate((key) => localStorage[key], storageKeys.accounts)).toBe(
-      storedAccounts
-    )
+  for (const [scenario, history] of Object.entries(historiesBeforeCheckIn)) {
+    test(`keeps a confirmed check-in until the saved history can be read ${scenario}`, async ({
+      page
+    }) => {
+      await mockStudentSession(page.context())
+      await mockArrival(page)
+      const previous = JSON.stringify([{ ...storedStudent, history }, otherStudent])
+      await seedHistory(page, previous, 'read')
+      await page.goto('/')
+      await signIn(page, 'Entrar')
+      const register = page.getByRole('link', { name: 'Registrar asistencia' })
+      await expect(register).toBeVisible()
 
-    await page.getByRole('link', { name: 'Volver al inicio' }).click()
-    await expect(page.getByText(/en clase desde las 0?8:40/i)).toBeVisible()
-    await expect(register).toHaveCount(0)
-    await page.getByRole('link', { name: 'Resumen' }).click()
-    await expect(page.getByRole('alert')).toContainText(/no hemos podido cargar.*asistencia/i)
-    await retryHistoryRead(page)
+      await page.goto('/student/check-in?code=ATEMPO-CLASE-1109-123456')
+      await expect(page.getByRole('heading', { name: 'Disfruta la clase' })).toBeVisible()
+      await expect(page.getByText(/has entrado a las 0?8:40/i)).toBeVisible()
+      expect(await page.evaluate((key) => localStorage[key], storageKeys.accounts)).toBe(previous)
 
-    await expect(page.getByRole('alert')).toHaveCount(0)
-    await expect(page.getByRole('cell', { name: '08:40', exact: true })).toHaveCount(1)
-    await expect(page.getByRole('cell', { name: '08:42', exact: true })).toBeVisible()
-    await expect(page.getByRole('cell', { name: '18:47', exact: true })).toHaveCount(0)
-    const saved = await page.evaluate((key) => JSON.parse(localStorage[key]), storageKeys.accounts)
-    expect(saved).toEqual([
-      {
-        ...storedStudent,
-        history: [
-          { date: '2026-11-11', arrival: '08:40', status: 'presente' },
-          ...storedStudent.history
-        ]
-      },
-      otherStudent
-    ])
-  })
+      await page.getByRole('link', { name: 'Volver al inicio' }).click()
+      await expect(page.getByText(/en clase desde las 0?8:40/i)).toBeVisible()
+      await expect(register).toHaveCount(0)
+      await page.getByRole('link', { name: 'Resumen' }).click()
+      await expect(page.getByRole('alert')).toContainText(/no hemos podido cargar.*asistencia/i)
+      await retryHistoryRead(page)
+
+      await expect(page.getByRole('alert')).toHaveCount(0)
+      const confirmedArrival = page.getByRole('cell', { name: '08:40', exact: true })
+      await expect(confirmedArrival).toHaveCount(1)
+      await expect(page.getByRole('row').filter({ has: confirmedArrival })).toContainText(
+        /presente/i
+      )
+      await expect(page.getByRole('cell', { name: '09:16', exact: true })).toHaveCount(0)
+      await expect(page.getByRole('cell', { name: '08:42', exact: true })).toBeVisible()
+      await expect(page.getByRole('cell', { name: '18:47', exact: true })).toHaveCount(0)
+      const saved = await page.evaluate(
+        (key) => JSON.parse(localStorage[key]),
+        storageKeys.accounts
+      )
+      expect(saved).toEqual([
+        {
+          ...storedStudent,
+          history: [
+            { date: '2026-11-11', arrival: '08:40', status: 'presente' },
+            ...storedStudent.history
+          ]
+        },
+        otherStudent
+      ])
+    })
+  }
 
   test('requires a student session even if loading the local accounts fails', async ({ page }) => {
     await mockStudentSession(page.context())
