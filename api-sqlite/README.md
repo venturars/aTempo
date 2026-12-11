@@ -48,6 +48,16 @@ python -m unittest discover -s tests -v
 
 La suite cubre el health con SQLite, los 503 sin variable, con una base que no se abre y con una URL que no es de SQLite, la línea de log de cada 503, la validación Pydantic antes del acceso a la base, Swagger/OpenAPI y la estructura del paquete (sin `database.py` ni SQLAlchemy). Cada test aísla su base: pone `SQLITE_DATABASE_URL` con un fichero en un directorio temporal propio y llama a `reset_pool()` de `data_access_sqlite` al empezar y al terminar.
 
+## Fronteras entre capas
+
+`docker compose run --rm setup` instala Import Linter con el extra `dev` en el entorno virtual del servicio. Ejecuta este comando desde la raíz.
+
+```sh
+docker compose run --rm --no-deps api-sqlite .venv/bin/lint-imports --no-cache
+```
+
+Para ejecutarlo con un entorno virtual local, instala `'.[dev]'` en lugar de `.` en la orden de instalación. Import Linter detecta ciclos entre módulos hermanos de `api_sqlite` y prohíbe que la API importe `sqlite3`, `sqlalchemy` o cualquier submódulo de `data_access_sqlite`. El grafo distingue esos submódulos del módulo público `data_access_sqlite`. Solo `api_sqlite.health` puede importar ese módulo público, del que toma `check`, `ConfigurationError` y `PersistenceError`. `Code: check` ejecuta los mismos contratos para los cambios en `api-sqlite/`. [Mapa de capas y reglas](../docs/ARCHITECTURE.md#verificación-de-fronteras).
+
 ## Health y Swagger
 
 `GET /health` llama a `check()` de `data-access/sqlite`, que ejecuta `SELECT 1`, y devuelve `200` con `{ "status": "ok" }` si la conexión funciona. Si el paquete lanza `ConfigurationError` o `PersistenceError`, responde `503` y deja una línea `ERROR` en el log de Flask con un texto fijo y `código <id>`, el `id` del error (por ejemplo `código sqlite.SQLITE_DATABASE_URL.missing_env`). La línea no lleva el mensaje del error ni la URL de la base. La petición habitual no lleva cuerpo. Si se envía un objeto JSON, Pydantic solo permite `{}`; cualquier campo extra devuelve `400` antes de acceder a SQLite. OpenAPI no declara un request body para este GET.
