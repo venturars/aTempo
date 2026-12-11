@@ -179,6 +179,9 @@ services:
       - ./api-sqlite:/work/api-sqlite
       - api-sqlite-venv:/work/api-sqlite/.venv
       - api-sqlite-data:/var/lib/atempo
+      # Paquetes que setup instala como editables en el venv de api-sqlite.
+      - ./data-access/sqlite:/work/data-access/sqlite
+      - ./errors/python:/work/errors/python
 
   # Drizzle Studio: visor de las tablas de postgres/. Va detrás del perfil db.
   # Se abre desde https://local.drizzle.studio y habla con http://localhost:4983.

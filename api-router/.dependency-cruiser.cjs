@@ -22,13 +22,15 @@ module.exports = {
     {
       name: 'sdk-solo-como-tipo-fuera-de-la-composicion',
       comment:
-        'Solo la raíz de composición y el mapeo de errores usan la SDK como valor.',
+        'Solo la raíz de composición, el mapeo de errores y los datos de ejemplo del mock usan la SDK como valor.',
       severity: 'error',
       from: {
         path: '^src/',
         pathNot: [
           '^src/shared/atempo-sdk\\.module\\.ts$',
           '^src/contract/map-app-error\\.ts$',
+          // Reexporta el código del QR de la SDK para la prueba e2e del mock.
+          '^src/mock-api/sample-data\\.ts$',
         ],
       },
       to: {

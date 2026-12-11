@@ -133,6 +133,31 @@ export type {
   FetchLike,
   PostgresHealthClientInput,
 } from './infrastructure/postgres-health-client'
+export type { Arrival, RegisterArrivalInput } from './domain/arrival'
+export type {
+  AttendanceCorrection,
+  CorrectAttendanceInput,
+  CorrectedStatus,
+} from './domain/attendance-correction'
+export type { AttendanceErrorReason } from './domain/attendance-errors'
+export type {
+  AttendanceRecord,
+  AttendanceStatus,
+  ClassStudent,
+} from './domain/attendance-record'
+export { codeForPeriod, codePeriodOf } from './domain/check-in-code'
+export type {
+  CheckInCode,
+  GetCheckInCodeInput,
+  ValidateCheckInCodeInput,
+} from './domain/check-in-code'
+export type {
+  ClassSession,
+  CloseSessionInput,
+  OpenSessionInput,
+  SessionState,
+  SessionWithRecords,
+} from './domain/class-session'
 export { AppError } from './shared/app-error'
 export type { AppErrorCode } from './shared/app-error'
 export { err, ok } from './shared/result'

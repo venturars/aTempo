@@ -1,6 +1,6 @@
 # api-router
 
-Servicio REST con NestJS y TypeScript. Recibe las peticiones de los frontends (Electron y web) y las adapta. Auth0 (`register`, `login`, `refresh`, `logout`, `me`) vive en `src/auth/`. `AuthService` orquesta los casos de uso y habla con Auth0 a través del puerto `IdentityProvider`. Lo implementan las piezas `auth0-*`: el cliente de Auth0, la configuración, la verificación del access token y la caché de las claves de firma, que guarda el JWKS 5 minutos. La capa de cada pieza está en el [mapa de capas](../docs/ARCHITECTURE.md#mapa-de-capas). Tras login, register o `me` correctos, el router llama a `afterAuth({ email })` de [`sdk/`](../sdk/) (`atempo-sdk`, `file:../sdk`). El router traduce HTTP y delega las reglas de negocio en la SDK, también las de la sesión web: el perfil web y la normalización del correo. Quedan en el router las del mock de la pestaña Hoy en `src/mock-api/` (abrir y cerrar sesiones, correcciones y llegadas), descritas más abajo.
+Servicio REST con NestJS y TypeScript. Recibe las peticiones de los frontends (Electron y web) y las adapta. Auth0 (`register`, `login`, `refresh`, `logout`, `me`) vive en `src/auth/`. `AuthService` orquesta los casos de uso y habla con Auth0 a través del puerto `IdentityProvider`. Lo implementan las piezas `auth0-*`: el cliente de Auth0, la configuración, la verificación del access token y la caché de las claves de firma, que guarda el JWKS 5 minutos. La capa de cada pieza está en el [mapa de capas](../docs/ARCHITECTURE.md#mapa-de-capas). Tras login, register o `me` correctos, el router llama a `afterAuth({ email })` de [`sdk/`](../sdk/) (`atempo-sdk`, `file:../sdk`). El router traduce HTTP y delega las reglas de negocio en la SDK: las de la sesión web (el perfil web y la normalización del correo) y las del mock de la pestaña Hoy en `src/mock-api/` (abrir y cerrar sesiones, código del QR, correcciones y llegadas), descritas más abajo.
 
 Admin HTTP (mock en memoria, `Authorization: Bearer` no vacío o cookie web `atempo_access` no vacía; con la cookie, `Origin` tiene que ser `ATEMPO_WEB_ORIGIN`, y solo un `GET` puede llegar sin `Origin`; si no, `403` `WEB_ORIGIN_NOT_ALLOWED`): módulos Nest `organization/`, `person/` y `course/` (controller → service → `atempo-sdk`). `POST /organizations`; `GET` y `PATCH /organizations/:organizationId`; `POST` y `GET /organizations/:organizationId/people`; `GET`, `PATCH` y `DELETE /people/:personId`; `POST` y `GET /organizations/:organizationId/courses`; `GET`, `PATCH` y `DELETE /organizations/:organizationId/courses/:courseId`; `GET …/courses/:courseId/students` (solo rol `student`; distinto de `GET /courses/:courseId/students` del mock de Hoy); `POST` y `GET /organizations/:organizationId/courses/:courseId/people`; `DELETE .../people/:personId` (204). Mismo cuerpo de error que el contrato v1.
 
@@ -12,7 +12,7 @@ Cada 503 `POSTGRES_API_UNAVAILABLE` deja una línea de error con el código del 
 
 ## Mock del contrato API v1
 
-Con `API_MOCK=true`, el router sirve con datos en memoria los ocho endpoints del [contrato API v1](https://github.com/venturars/aTempo/issues/90#issuecomment-6977966757) que usa la pestaña Hoy del panel del profesor:
+Con `API_MOCK=true`, el router sirve con datos en memoria los ocho endpoints del contrato API v1 que usa la pestaña Hoy del panel del profesor:
 
 - `GET /sessions?date=YYYY-MM-DD`
 - `GET /sessions/:sessionId`
@@ -23,9 +23,13 @@ Con `API_MOCK=true`, el router sirve con datos en memoria los ocho endpoints del
 - `PUT /sessions/:sessionId/attendances/:studentId`
 - `GET /courses/:courseId/students`
 
-Está en `src/mock-api/` y aplica las mismas reglas que el mock del escritorio: abrir solo una sesión programada y del día, cerrar pasa los pendientes a ausentes, cada corrección exige motivo. Hay una clase de AI Engineering cada día (09:00–18:00, `+01:00`, margen de 10 minutos) con 16 alumnos: los 15 de la clase y Ada López (`ada.lopez@clase.test`), la alumna de demo de la web. El estado se pierde al reiniciar el servicio. Los ocho endpoints de la lista pasan por `BearerGuard` (`src/shared/bearer.guard.ts`), el único guard de Bearer del router y el mismo de la administración. El guard comprueba que llegue `Authorization: Bearer` con un token no vacío o la cookie `atempo_access` enviada desde `ATEMPO_WEB_ORIGIN` (un `GET` sin `Origin` también vale); sin ninguno de los dos responde `401 UNAUTHENTICATED`, y con la cookie desde otro origen, `403 WEB_ORIGIN_NOT_ALLOWED`. No valida el token contra Auth0.
+Está en `src/mock-api/`. Las reglas las decide la SDK, con las funciones que expone `createSdk()`: abrir solo una sesión programada y del día, cerrar solo una abierta y pasar sus pendientes a ausentes, generar y validar el código del QR, registrar la llegada y corregir la asistencia. El router conserva el estado en memoria (`MockApiService`), la validación de la forma, el HTTP y la autenticación, y traduce los errores de la SDK a los códigos del contrato con `src/mock-api/map-attendance-error.ts`.
 
-`POST /check-ins` registra la llegada del alumno con `{ "code" }`, las 6 cifras del QR. Es el único endpoint del mock que valida el token contra Auth0, porque el correo del token dice qué alumno llega. Vale el Bearer de Electron o la cookie `atempo_access` de la web, esta solo desde `ATEMPO_WEB_ORIGIN`. El código cambia cada 30 segundos con la misma regla que la web del alumno (`web/src/student/classCode.ts`): vale el del periodo actual y el anterior. Responde `201` con la llegada nueva, presente hasta el inicio más `lateMinutes` y tarde después; `200` si ya estaba registrado; `400 CHECK_IN_CODE_EXPIRED` si el código caducó; `400 CHECK_IN_CODE_INVALID` sin lista abierta o con otro código, y `404 STUDENT_NOT_ENROLLED` si el correo no está en la clase.
+El motivo de una corrección es opcional: sin él, o vacío, el registro guarda `reason: null`. En una corrección a `present` o `late`, no enviar `checkedInAt` conserva la hora del registro y enviar `checkedInAt: null` la deja vacía. Una corrección a `absent` no admite `checkedInAt`, ni siquiera `null`: responde `400 VALIDATION_FAILED`.
+
+Hay una clase de AI Engineering cada día (09:00–18:00, `+01:00`, margen de 10 minutos) con 16 alumnos: los 15 de la clase y Ada López (`ada.lopez@clase.test`), la alumna de demo de la web. El estado se pierde al reiniciar el servicio. Los ocho endpoints de la lista pasan por `BearerGuard` (`src/shared/bearer.guard.ts`), el único guard de Bearer del router y el mismo de la administración. El guard comprueba que llegue `Authorization: Bearer` con un token no vacío o la cookie `atempo_access` enviada desde `ATEMPO_WEB_ORIGIN` (un `GET` sin `Origin` también vale); sin ninguno de los dos responde `401 UNAUTHENTICATED`, y con la cookie desde otro origen, `403 WEB_ORIGIN_NOT_ALLOWED`. No valida el token contra Auth0.
+
+`POST /check-ins` registra la llegada del alumno con `{ "code" }`, las 6 cifras del QR. Es el único endpoint del mock que valida el token contra Auth0, porque el correo del token dice qué alumno llega. Vale el Bearer de Electron o la cookie `atempo_access` de la web, esta solo desde `ATEMPO_WEB_ORIGIN`. El código sale de la SDK (`sdk/src/domain/check-in-code.ts`) y cambia cada 30 segundos con la misma regla que la web del alumno (`web/src/student/classCode.ts`): vale el del periodo actual y el anterior. Responde `201` con la llegada nueva, presente hasta el inicio más `lateMinutes`, ese instante incluido, y tarde después; `200` si ya estaba registrado; `400 CHECK_IN_CODE_EXPIRED` si el código caducó; `400 CHECK_IN_CODE_INVALID` sin lista abierta o con otro código, y `404 STUDENT_NOT_ENROLLED` si el correo no está en la clase.
 
 Los errores siguen la sección «Errores» del contrato: `statusCode`, `error`, `code`, `message` y, en validación, `details`. Lo hacen `src/contract/` y el `exceptionFactory` del `ValidationPipe`, que valen también para los endpoints reales.
 
@@ -54,9 +58,16 @@ Durante el desarrollo, Vite envía `/api/*` al router y quita el prefijo `/api`.
 
 Tras `docker compose run --rm setup`, el servicio forma parte del entorno Compose: desde la raíz, `docker compose up api-router` lo sirve en <http://localhost:3000>. El proyecto Compose `atempo` monta `./api-router` y `./sdk` en ese servicio, instala `file:../sdk` y pasa `API_POSTGRESQL_URL=http://api-postgresql:3001`. `pnpm run atempo --router-only` reutiliza ese mismo servicio y puerto; `--port` permite elegir otro puerto cuando haga falta. `docker compose up api-router api-postgresql api-sqlite api-rustfs` inicia las cuatro APIs actuales; PostgreSQL y RustFS arrancan como dependencias de sus servicios. La base y los datos de persistencia permanecen en volúmenes separados.
 
-Las pruebas y comprobaciones se ejecutan con el volumen Linux del paquete: `docker compose run --rm api-router pnpm test` (sustituye `test` por `typecheck`, `lint`, `test:ci` o `build`). El script `test:ci` ejecuta la misma suite e2e sin servicios externos para que `code-check.yml` la lance en cada pull request.
+Las pruebas y comprobaciones se ejecutan con el volumen Linux del paquete: `docker compose run --rm api-router pnpm test` (sustituye `test` por `typecheck`, `lint`, `test:ci` o `build`). El router usa la copia de la SDK instalada en su volumen. Si la SDK ha cambiado, reconstrúyela antes de comprobar el router:
 
-La comprobación de fronteras se ejecuta con `docker compose run --rm api-router pnpm exec depcruise --config .dependency-cruiser.cjs src`. Las reglas evitan ciclos, acceso a persistencia, dependencias de presentación desde services/shared/contract y cualquier import de `src/mock-api/` salvo desde `src/app.module.ts`. Fuera de las propias piezas `src/auth/auth0-*`, solo las importa `src/auth/auth.module.ts`, y ellas no importan controllers, services ni DTOs. El mock se conserva hasta que la SDK sirva esos ocho endpoints del contrato v1.
+```sh
+docker compose run --rm sdk pnpm build
+docker compose run --rm api-router pnpm install --frozen-lockfile --force
+```
+
+El script `test:ci` ejecuta la misma suite e2e sin servicios externos para que `code-check.yml` la lance en cada pull request.
+
+La comprobación de fronteras se ejecuta con `docker compose run --rm api-router pnpm exec depcruise --config .dependency-cruiser.cjs src`. Las reglas evitan ciclos, acceso a persistencia, dependencias de presentación desde services/shared/contract y cualquier import de `src/mock-api/` salvo desde `src/app.module.ts`. `atempo-sdk` solo se importa como valor en `src/shared/atempo-sdk.module.ts`, `src/contract/map-app-error.ts` y `src/mock-api/sample-data.ts`, que reexporta `codeForPeriod` y `codePeriodOf` para la prueba e2e del mock; en el resto de `src/`, solo como tipo. Fuera de las propias piezas `src/auth/auth0-*`, solo las importa `src/auth/auth.module.ts`, y ellas no importan controllers, services ni DTOs. El mock se conserva hasta que la SDK sirva esos ocho endpoints del contrato v1.
 
 ## Probar con Swagger
 
@@ -78,6 +89,6 @@ pnpm build
 
 - `pnpm typecheck` — comprobación de tipos.
 - `pnpm lint` — ESLint sobre `src/` y `test/`.
-- `pnpm test` — pruebas e2e de `/health`, Swagger, auth (incluidas la caché de claves del JWKS y los 503 de Auth0), organizaciones, cursos, el registro de fallos y el mock del contrato.
+- `pnpm test` — pruebas e2e de `/health`, Swagger, auth (incluidas la caché de claves del JWKS y los 503 de Auth0), organizaciones, cursos, el registro de fallos y el mock del contrato, incluidos sus errores (`test/mock-api-errors.e2e-spec.ts`).
 - `pnpm test:ci` — la suite e2e para CI, sin Docker ni servicios externos.
 - `pnpm build` — compilación a `dist/`.

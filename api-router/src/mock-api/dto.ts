@@ -114,5 +114,5 @@ export class AttendanceCorrectionDto {
   @ApiPropertyOptional({ example: '2026-11-23T09:20:00+01:00' })
   @IsOptional()
   @IsISO8601({}, { message: 'La hora de entrada tiene que ser ISO 8601.' })
-  checkedInAt?: string
+  checkedInAt?: string | null
 }
