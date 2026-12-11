@@ -223,6 +223,44 @@ describe('Teacher session persistence (e2e)', () => {
     )
   })
 
+  it('does not move a check-in to another session after a concurrent close', async () => {
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(openedAt)
+    const repository = createTestTeacherSessionRepository()
+    const router = await restartRouter({ teacherSessionRepository: repository })
+    await router.post(`${sessionPath}/open`).set(teacher).expect(200)
+
+    clock.mockReturnValue(Date.parse(`${nextDay}T08:05:00Z`))
+    const nextSessionPath = `/sessions/session-${nextDay}`
+    await router.post(`${nextSessionPath}/open`).set(teacher).expect(200)
+    const code = await router
+      .get(`${sessionPath}/check-in-code`)
+      .set(teacher)
+      .expect(200)
+    const before = await router
+      .get(`${nextSessionPath}/attendances`)
+      .set(teacher)
+      .expect(200)
+
+    const originalSave = repository.save
+    jest.spyOn(repository, 'save').mockImplementationOnce(async (write) => {
+      expect(write.session.id).toBe(`session-${day}`)
+      await router.post(`${sessionPath}/close`).set(teacher).expect(200)
+      return originalSave(write)
+    })
+
+    const arrival = await router
+      .post('/check-ins')
+      .set(student)
+      .send({ code: code.body.code })
+      .expect(400)
+    expect(arrival.body.code).toBe('CHECK_IN_CODE_INVALID')
+    const after = await router
+      .get(`${nextSessionPath}/attendances`)
+      .set(teacher)
+      .expect(200)
+    expect(after.body).toEqual(before.body)
+  })
+
   it('reports an unavailable store without logging data and recovers the confirmed state', async () => {
     jest.spyOn(Date, 'now').mockReturnValue(openedAt)
     const logError = jest

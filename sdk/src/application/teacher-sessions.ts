@@ -237,15 +237,21 @@ export function createTeacherSessions(repository: TeacherSessionRepository) {
       readonly code: string
       readonly now: number
     }) {
+      let sessionId: string | undefined
       return changeSession<Arrival>(
         async () => {
-          const firstOpen = await repository.findFirstOpen()
-          if (!firstOpen.ok) {
-            return firstOpen
+          const current =
+            sessionId === undefined
+              ? await repository.findFirstOpen()
+              : await repository.findById(sessionId)
+          if (!current.ok) {
+            return current
           }
-          return firstOpen.value === null
-            ? err(attendanceError('CHECK_IN_CODE_INVALID'))
-            : ok(firstOpen.value)
+          if (current.value?.session.state !== 'open') {
+            return err(attendanceError('CHECK_IN_CODE_INVALID'))
+          }
+          sessionId = current.value.session.id
+          return ok(current.value)
         },
         (current) => {
           const validation = validateCheckInCode({
