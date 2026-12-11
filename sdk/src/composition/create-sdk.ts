@@ -23,6 +23,14 @@ import {
 import type { CourseRepository } from '../domain/course-repository'
 import type { EnrollmentRepository } from '../domain/enrollment-repository'
 import { OrganizationRepository } from '../domain/organization-repository'
+import { registerArrival } from '../domain/arrival'
+import {
+  correctAttendance,
+  validateAttendanceCorrection,
+} from '../domain/attendance-correction'
+import { createPendingRecord } from '../domain/attendance-record'
+import { getCheckInCode, validateCheckInCode } from '../domain/check-in-code'
+import { closeSession, openSession } from '../domain/class-session'
 import { InMemoryCourseRepository } from '../infrastructure/in-memory-course-repository'
 import { InMemoryPersonRepository } from '../infrastructure/in-memory-person-repository'
 import {
@@ -100,6 +108,15 @@ export function createSdk(input: CreateSdkInput = {}) {
       courses,
       enrollments: courses,
     }),
+    // Reglas de sesión y asistencia: funciones puras sin estado.
+    openSession,
+    closeSession,
+    getCheckInCode,
+    validateCheckInCode,
+    registerArrival,
+    validateAttendanceCorrection,
+    correctAttendance,
+    createPendingRecord,
   }
 }
 
