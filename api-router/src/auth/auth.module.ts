@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common'
 import { AtempoSdkModule } from '../shared/atempo-sdk.module'
+import { AdminDirectoryGuard } from './admin-directory.guard'
 import { AuthController } from './auth.controller'
 import { AuthService } from './auth.service'
 import { Auth0IdentityProvider } from './auth0-identity-provider'
@@ -12,6 +13,7 @@ import { WebSessionService } from './web-session.service'
   imports: [AtempoSdkModule],
   controllers: [AuthController],
   providers: [
+    AdminDirectoryGuard,
     AuthService,
     WebSessionService,
     Auth0SigningKeys,
@@ -19,6 +21,6 @@ import { WebSessionService } from './web-session.service'
     { provide: IdentityProvider, useClass: Auth0IdentityProvider },
   ],
   // POST /check-ins del mock saca al alumno del token con getAuthenticatedUser.
-  exports: [AuthService],
+  exports: [AuthService, AdminDirectoryGuard],
 })
 export class AuthModule {}

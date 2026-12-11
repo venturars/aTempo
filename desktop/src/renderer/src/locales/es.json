@@ -214,6 +214,8 @@
     },
     "account": {
       "role": "Profesor",
+      "administration": "Administración",
+      "backToToday": "Volver a Hoy",
       "changePassword": "Cambiar contraseña"
     },
     "password": {

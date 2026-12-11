@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { usePagination } from 'atempo-ui'
 import { pageSize } from '../shared/pageSize'
-import { useAdminStore, type Course, type Person } from './adminStore'
+import { isCourseTeacher, useAdminStore, type Course, type Person } from './adminStore'
 import { useAdminText } from './adminText'
 import { AdminListPages, PageHeading } from './adminUi'
 import { CourseForm } from './CourseForm'
@@ -13,7 +13,8 @@ export function CoursesScreen({ mine = false }: { mine?: boolean }): React.JSX.E
   const t = useAdminText()
   const shown = courses.filter(
     (course) =>
-      course.organizationId === organization.id && (!mine || course.teacherId === currentPersonId)
+      course.organizationId === organization.id &&
+      (!mine || isCourseTeacher(course, currentPersonId))
   )
 
   return (

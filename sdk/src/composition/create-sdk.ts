@@ -1,5 +1,10 @@
 import { createAfterAuth } from '../application/after-auth'
 import { createCreateCourse } from '../application/create-course'
+import { createCreateScheduledSession } from '../application/create-scheduled-session'
+import { createCreateScheduledSessionBatch } from '../application/create-scheduled-session-batch'
+import { createListScheduledSessions } from '../application/list-scheduled-sessions'
+import { createModifyScheduledSession } from '../application/modify-scheduled-session'
+import { createRemoveScheduledSession } from '../application/remove-scheduled-session'
 import { createCreateOrganization } from '../application/create-organization'
 import { createDetectAttendanceTrends } from '../application/detect-attendance-trends'
 import { createDeletePerson } from '../application/delete-person'
@@ -25,6 +30,7 @@ import type { CourseRepository } from '../domain/course-repository'
 import { normalizeEmail } from '../domain/email'
 import type { EnrollmentRepository } from '../domain/enrollment-repository'
 import { OrganizationRepository } from '../domain/organization-repository'
+import type { ScheduledSessionRepository } from '../domain/scheduled-session-repository'
 import {
   createGroqTrendsClient,
   GroqConfig,
@@ -55,7 +61,7 @@ export type CreateSdkInput = {
   readPostgresApiUrl?: () => string | undefined
   persons?: InMemoryPersonRepository
   healthTimeoutMs?: number
-  courses?: CourseRepository & EnrollmentRepository
+  courses?: CourseRepository & EnrollmentRepository & ScheduledSessionRepository
   assignedCourseCount?: AssignedCourseCount
   groqFetch?: GroqFetch
   readGroqConfig?: () => GroqConfig
@@ -93,6 +99,18 @@ export function createSdk(input: CreateSdkInput = {}) {
   })
   const directory = { organizations, persons, courses }
 
+  // Las reglas de roles y matrículas consultan los mismos datos antes de guardar.
+  let previousDirectoryWrite: Promise<unknown> = Promise.resolve()
+  function orderDirectoryWrite<TInput, TOutput>(
+    write: (input: TInput) => Promise<TOutput>,
+  ): (input: TInput) => Promise<TOutput> {
+    return (input) => {
+      const currentWrite = previousDirectoryWrite.then(() => write(input))
+      previousDirectoryWrite = currentWrite.catch(() => undefined)
+      return currentWrite
+    }
+  }
+
   return {
     afterAuth,
     detectAttendanceTrends,
@@ -107,26 +125,34 @@ export function createSdk(input: CreateSdkInput = {}) {
     invitePerson: createInvitePerson(directory),
     listPeople: createListPeople(directory),
     getPerson: createGetPerson({ persons }),
-    patchPerson: createPatchPerson({ persons, assignedCourseCount }),
-    deletePerson: createDeletePerson({
-      persons,
-      enrollments: courses,
-      assignedCourseCount,
-    }),
-    createCourse: createCreateCourse({ organizations, courses }),
+    patchPerson: orderDirectoryWrite(
+      createPatchPerson({ persons, assignedCourseCount }),
+    ),
+    deletePerson: orderDirectoryWrite(
+      createDeletePerson({
+        persons,
+        enrollments: courses,
+        assignedCourseCount,
+      }),
+    ),
+    createCourse: orderDirectoryWrite(createCreateCourse(directory)),
     listCourses: createListCourses({ organizations, courses }),
     getCourse: createGetCourse({ courses }),
-    modifyCourse: createModifyCourse({ courses }),
-    removeCourse: createRemoveCourse({ courses }),
-    enrollPersonInCourse: createEnrollPersonInCourse({
-      persons,
-      courses,
-      enrollments: courses,
-    }),
-    unenrollPersonFromCourse: createUnenrollPersonFromCourse({
-      courses,
-      enrollments: courses,
-    }),
+    modifyCourse: orderDirectoryWrite(createModifyCourse({ courses, persons })),
+    removeCourse: orderDirectoryWrite(createRemoveCourse({ courses })),
+    enrollPersonInCourse: orderDirectoryWrite(
+      createEnrollPersonInCourse({
+        persons,
+        courses,
+        enrollments: courses,
+      }),
+    ),
+    unenrollPersonFromCourse: orderDirectoryWrite(
+      createUnenrollPersonFromCourse({
+        courses,
+        enrollments: courses,
+      }),
+    ),
     listCoursePeople: createListCoursePeople({
       persons,
       courses,
@@ -137,6 +163,11 @@ export function createSdk(input: CreateSdkInput = {}) {
       courses,
       enrollments: courses,
     }),
+    listScheduledSessions: createListScheduledSessions(courses),
+    createScheduledSession: createCreateScheduledSession(courses),
+    createScheduledSessionBatch: createCreateScheduledSessionBatch(courses),
+    modifyScheduledSession: createModifyScheduledSession(courses),
+    removeScheduledSession: createRemoveScheduledSession(courses),
     // Reglas de sesión y asistencia: funciones puras sin estado.
     openSession,
     closeSession,

@@ -13,6 +13,7 @@ import {
   ApiOkResponse,
   ApiTags,
 } from '@nestjs/swagger'
+import { AdminDirectoryGuard } from '../auth/admin-directory.guard'
 import { BearerGuard } from '../shared/bearer.guard'
 import { CreateOrganizationDto } from './create-organization.dto'
 import {
@@ -24,12 +25,12 @@ import { PatchOrganizationDto } from './patch-organization.dto'
 
 @ApiTags('organizations')
 @ApiBearerAuth()
-@UseGuards(BearerGuard)
 @Controller('organizations')
 export class OrganizationController {
   constructor(private readonly organizations: OrganizationService) {}
 
   @Post()
+  @UseGuards(BearerGuard)
   @ApiCreatedResponse({ type: CreateOrganizationResponseDto })
   create(
     @Body() body: CreateOrganizationDto,
@@ -38,6 +39,7 @@ export class OrganizationController {
   }
 
   @Get(':organizationId')
+  @UseGuards(AdminDirectoryGuard)
   @ApiOkResponse({ type: OrganizationResponseDto })
   get(
     @Param('organizationId') organizationId: string,
@@ -46,6 +48,7 @@ export class OrganizationController {
   }
 
   @Patch(':organizationId')
+  @UseGuards(AdminDirectoryGuard)
   @ApiOkResponse({ type: OrganizationResponseDto })
   patch(
     @Param('organizationId') organizationId: string,

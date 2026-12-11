@@ -164,6 +164,12 @@
     "myPages": "Páginas de mis cursos"
   },
   "courseForm": {
+    "acronym": "Siglas",
+    "startAt": "Inicio del curso",
+    "endAt": "Fin del curso",
+    "contractAddress": "Dirección del contrato",
+    "noTeacher": "Sin profesor",
+    "chooseRemainingTeacher": "Este curso tiene varios profesores. Elige cuál conservar al guardar.",
     "edit": "Editar curso",
     "create": "Crear curso",
     "new": "Nuevo curso",
@@ -256,6 +262,10 @@
     }
   },
   "errors": {
+    "courseDetails": "Completa los datos del curso.",
+    "courseAcronym": "Escribe las siglas del curso.",
+    "courseDates": "Indica el inicio y un fin posterior.",
+    "courseContract": "La dirección debe empezar por 0x y tener 40 dígitos hexadecimales.",
     "firstName": "Escribe el nombre de la persona.",
     "lastName": "Escribe los apellidos de la persona.",
     "document": "Escribe un DNI, NIE o pasaporte válido.",

@@ -6,13 +6,18 @@ import { accessCookieName, configuredWebOrigin, readCookie } from './cookies'
 @Injectable()
 export class BearerGuard implements CanActivate {
   canActivate(context: ExecutionContext): boolean {
-    const request = context.switchToHttp().getRequest<Request>()
+    this.readAuthorization(context.switchToHttp().getRequest<Request>())
+    return true
+  }
+
+  readAuthorization(request: Request): string {
     const header = request.headers.authorization
     if (typeof header === 'string' && /^Bearer \S+$/.test(header)) {
-      return true
+      return header
     }
-    if (readCookie(request.headers.cookie, accessCookieName) !== undefined) {
-      if (this.isFromWebOrigin(request)) return true
+    const token = readCookie(request.headers.cookie, accessCookieName)
+    if (token !== undefined) {
+      if (this.isFromWebOrigin(request)) return `Bearer ${token}`
       throw new ContractException(
         403,
         'Forbidden',

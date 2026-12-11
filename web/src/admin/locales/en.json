@@ -164,6 +164,12 @@
     "myPages": "My course pages"
   },
   "courseForm": {
+    "acronym": "Acronym",
+    "startAt": "Course start",
+    "endAt": "Course end",
+    "contractAddress": "Contract address",
+    "noTeacher": "No teacher",
+    "chooseRemainingTeacher": "This course has several teachers. Choose which one to keep when you save.",
     "edit": "Edit course",
     "create": "Create course",
     "new": "New course",
@@ -256,6 +262,10 @@
     }
   },
   "errors": {
+    "courseDetails": "Fill in the course details.",
+    "courseAcronym": "Enter the course acronym.",
+    "courseDates": "Enter a start date and a later end date.",
+    "courseContract": "The address must start with 0x and contain 40 hexadecimal digits.",
     "firstName": "Enter the person's first name.",
     "lastName": "Enter the person's last name.",
     "document": "Enter a valid DNI, NIE or passport.",

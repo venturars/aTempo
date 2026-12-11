@@ -4,6 +4,10 @@ Lógica de negocio de aTempo (capas shared, dominio, aplicación, infraestructur
 
 El dominio sigue `postgres/init/01_schema.sql`: `PersonRecord` (tabla `person`, con `organization_id` e `invitation_status`), roles en `person_role` (repositorio mock en mapa aparte) y `OrganizationPerson` como agregado expuesto por los casos de uso. También `course` y matrículas `person_course` en memoria (`InMemoryCourseRepository`): alta mínima de curso, listar cursos de la organización, leer un curso, matricular, desmatricular, listar personas del curso, listar alumnos (rol `student`) y `AssignedCourseCount` real para bloquear borrar o cambiar rol de profesor con asignaciones. Tipos de dominio en `src/domain/`: `Uuid`, `DateOnly` (`scalars.ts`); `Email` (`email.ts`); `WebProfile` (`web-profile.ts`); `TaxId`, `IdentificationDocument`, `ContractAddress` (`identifier.ts`, `contract-address.ts`); `NonEmptyText`, `Phone` (`text.ts`). Los casos de uso parsean en el borde.
 
+`createCourse` y `modifyCourse` pueden guardar el curso y un conjunto de matrículas en una sola operación de `InMemoryCourseRepository`. Los casos de uso validan que sus integrantes pertenezcan a la organización, tengan el rol apropiado y que se elija como máximo a un profesor.
+
+`createSdk()` expone `listScheduledSessions`, `createScheduledSession`, `createScheduledSessionBatch`, `modifyScheduledSession` y `removeScheduledSession` para la programación de cada curso. El repositorio en memoria guarda las sesiones junto con los cursos y las matrículas, y las elimina al borrar el curso. Un lote omite las fechas que ya tienen una sesión del curso con las mismas horas. Los datos se conservan mientras vive la instancia del router.
+
 La SDK decide el perfil web y normaliza el correo. `api-router/` llama a estas funciones y traduce el resultado a HTTP; Auth0, la verificación del token y las cookies se quedan en el router. `createSdk()` expone, además de los casos de uso, cuatro funciones puras sin dependencias:
 
 - `normalizeEmail(value)` recorta los espacios y pasa el correo a minúsculas, sin validar el formato. `parseEmail` la usa y después valida.

@@ -2,10 +2,12 @@ import { parseContractAddress } from '../domain/contract-address'
 import type { Course } from '../domain/course'
 import type { CourseRepository } from '../domain/course-repository'
 import { assertEndsAfterStart, parseInstant } from '../domain/instant'
+import type { PersonRepository } from '../domain/person-repository'
 import { parseUuid } from '../domain/scalars'
 import { parseNonEmptyText } from '../domain/text'
 import { AppError } from '../shared/app-error'
-import { err, ok, Result } from '../shared/result'
+import { err, Result } from '../shared/result'
+import { validateCourseEnrollment } from './validate-course-enrollment'
 
 export type ModifyCourseInput = {
   organizationId: string
@@ -15,10 +17,12 @@ export type ModifyCourseInput = {
   startAt?: string
   endAt?: string
   contractAddress?: string
+  personIds?: string[]
 }
 
 export type ModifyCourseDeps = {
   courses: CourseRepository
+  persons: PersonRepository
 }
 
 export function createModifyCourse(deps: ModifyCourseDeps) {
@@ -73,24 +77,12 @@ export function createModifyCourse(deps: ModifyCourseDeps) {
       contractAddress = parsed.value
     }
 
-    const byAcronym = await deps.courses.findByOrganizationAndAcronym(
+    const personIds = await validateCourseEnrollment(
+      deps.persons,
       organizationId.value,
-      acronym,
+      input.personIds,
     )
-    if (byAcronym && byAcronym.id !== course.id) {
-      return err(
-        new AppError(
-          'CONFLICT',
-          'Ya existe un curso con esas siglas en la organización.',
-        ),
-      )
-    }
-    const byAddress = await deps.courses.findByContractAddress(contractAddress)
-    if (byAddress && byAddress.id !== course.id) {
-      return err(
-        new AppError('CONFLICT', 'La dirección del contrato ya está en uso.'),
-      )
-    }
+    if (!personIds.ok) return personIds
 
     const next: Course = {
       id: course.id,
@@ -101,7 +93,6 @@ export function createModifyCourse(deps: ModifyCourseDeps) {
       endAt,
       contractAddress,
     }
-    await deps.courses.save(next)
-    return ok(next)
+    return deps.courses.modify(course, next, personIds.value)
   }
 }

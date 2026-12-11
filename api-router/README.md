@@ -2,9 +2,22 @@
 
 Servicio REST con NestJS y TypeScript. Recibe las peticiones de los frontends (Electron y web) y las adapta. Auth0 (`register`, `login`, `refresh`, `logout`, `me`) vive en `src/auth/`. `AuthService` orquesta los casos de uso y habla con Auth0 a través del puerto `IdentityProvider`. Lo implementan las piezas `auth0-*`: el cliente de Auth0, la configuración, la verificación del access token y la caché de las claves de firma, que guarda el JWKS 5 minutos. La capa de cada pieza está en el [mapa de capas](../docs/ARCHITECTURE.md#mapa-de-capas). Tras login, register o `me` correctos, el router llama a `afterAuth({ email })` de [`sdk/`](../sdk/) (`atempo-sdk`, `file:../sdk`). El router traduce HTTP y delega las reglas de negocio en la SDK: las de la sesión web (el perfil web y la normalización del correo) y las del mock de la pestaña Hoy en `src/mock-api/` (abrir y cerrar sesiones, código del QR, correcciones y llegadas), descritas más abajo.
 
-Admin HTTP (mock en memoria, `Authorization: Bearer` no vacío o cookie web `atempo_access` no vacía; con la cookie, `Origin` tiene que ser `ATEMPO_WEB_ORIGIN`, y solo un `GET` puede llegar sin `Origin`; si no, `403` `WEB_ORIGIN_NOT_ALLOWED`): módulos Nest `organization/`, `person/` y `course/` (controller → service → `atempo-sdk`). `POST /organizations`; `GET` y `PATCH /organizations/:organizationId`; `POST` y `GET /organizations/:organizationId/people`; `GET`, `PATCH` y `DELETE /people/:personId`; `POST` y `GET /organizations/:organizationId/courses`; `GET`, `PATCH` y `DELETE /organizations/:organizationId/courses/:courseId`; `GET …/courses/:courseId/students` (solo rol `student`; distinto de `GET /courses/:courseId/students` del mock de Hoy); `POST` y `GET /organizations/:organizationId/courses/:courseId/people`; `DELETE .../people/:personId` (204). Mismo cuerpo de error que el contrato v1.
-
 Expone `GET /health`, `POST /auth/register`, `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout` y `GET /auth/me`. Electron y web usan los mismos paths. Electron intercambia tokens en JSON; la web, con origen `ATEMPO_WEB_ORIGIN`, guarda access y refresh en cookies HttpOnly. `POST /auth/register` desde la web es el alta de una organización: abre la sesión con perfil `admin` y la persona a `null`, porque la crea `POST /organizations` justo después. `GET /auth/me` con Bearer devuelve `{ "email", "person" }`; con cookie de access, `{ "email", "profile", "person" }`, con el perfil derivado del JWT verificado (no de `atempo_identity`) que decide `findWebProfile` de la SDK: el de la demo para sus dos correos y, fuera de ella, `admin` si la persona es `organization_admin`. `person` es la persona de la SDK con ese correo, con la forma de `GET /people/:personId`, o `null`. `afterAuth` usa el claim `email`; si no hay persona, el resultado es ok y no crea. `CONFIGURATION` o `PERSISTENCE` → 503 `POSTGRES_API_UNAVAILABLE`. `VALIDATION` → 400, no 503. Logout no llama a la SDK, y `afterAuth` solo se llama después de un login o una verificación del token correctos; refresh solo la llama con una cuenta fuera de la demo, para saber su perfil. Una petición puede acabar en error de Auth0 con la SDK ya llamada: el login web llama a `afterAuth` y después comprueba el token, y si en ese paso Auth0 no entrega sus claves de firma, responde 503 `AUTH_PROVIDER_UNAVAILABLE`.
+
+## Administración HTTP
+
+Los módulos `organization/`, `person/` y `course/` delegan en `atempo-sdk`. El directorio verifica el token de Auth0, exige una persona activa con el rol `organization_admin` y comprueba que el recurso pertenezca a su organización. Admite `Authorization: Bearer` o la cookie `atempo_access` de `ATEMPO_WEB_ORIGIN`. Con cookie, `GET` y `HEAD` también admiten peticiones sin `Origin`. Un token ausente o inválido devuelve `401 UNAUTHENTICATED`. Un origen no admitido devuelve `403 WEB_ORIGIN_NOT_ALLOWED`. El permiso insuficiente o una organización ajena devuelven `403 FORBIDDEN`. `POST /organizations` usa el guard de credenciales para crear la organización y su primer administrador durante el alta inicial.
+
+- `GET` y `PATCH /organizations/:organizationId`.
+- `POST` y `GET /organizations/:organizationId/people`. `GET`, `PATCH` y `DELETE /people/:personId`.
+- `POST` y `GET /organizations/:organizationId/courses`. `GET`, `PATCH` y `DELETE /organizations/:organizationId/courses/:courseId`.
+- `POST` y `GET …/courses/:courseId/people`. `DELETE …/courses/:courseId/people/:personId` devuelve 204. `GET …/courses/:courseId/students` devuelve las personas del curso con el rol `student`.
+
+El `POST` de cursos y el `PATCH` de un curso aceptan `person_ids` opcional. Al enviarlo, el router guarda el curso y reemplaza el conjunto de matrículas en una operación. Al omitirlo, el `PATCH` conserva las matrículas. El formulario de Electron envía el profesor y los alumnos seleccionados como ese conjunto.
+
+Las sesiones programadas se gestionan bajo `/organizations/:organizationId/courses/:courseId/scheduled-sessions`. `GET` lista las sesiones del curso. `POST` crea una sesión y `PATCH /:sessionId` actualiza sus datos. Ambos reciben `date`, `start_time`, `end_time` y `room`. `POST /batch` recibe de 1 a 366 fechas en `dates` y comparte `start_time`, `end_time` y `room`. La respuesta del lote incluye `sessions`, `candidate_count` y `skipped_count`. `DELETE /:sessionId` devuelve 204.
+
+El directorio y las sesiones programadas viven en memoria mientras se ejecuta el router. La asistencia de **Hoy** usa las rutas del mock descrito abajo. Los errores de administración usan el formato del contrato v1.
 
 ## Registro de fallos
 
@@ -27,13 +40,13 @@ Está en `src/mock-api/`. Las reglas las decide la SDK, con las funciones que ex
 
 El motivo de una corrección es opcional: sin él, o vacío, el registro guarda `reason: null`. En una corrección a `present` o `late`, no enviar `checkedInAt` conserva la hora del registro y enviar `checkedInAt: null` la deja vacía. Una corrección a `absent` no admite `checkedInAt`, ni siquiera `null`: responde `400 VALIDATION_FAILED`.
 
-Hay una clase de AI Engineering cada día (09:00–18:00, `+01:00`, margen de 10 minutos) con 16 alumnos: los 15 de la clase y Ada López (`ada.lopez@clase.test`), la alumna de demo de la web. El estado se pierde al reiniciar el servicio. Los ocho endpoints de la lista pasan por `BearerGuard` (`src/shared/bearer.guard.ts`), el único guard de Bearer del router y el mismo de la administración. El guard comprueba que llegue `Authorization: Bearer` con un token no vacío o la cookie `atempo_access` enviada desde `ATEMPO_WEB_ORIGIN` (un `GET` sin `Origin` también vale); sin ninguno de los dos responde `401 UNAUTHENTICATED`, y con la cookie desde otro origen, `403 WEB_ORIGIN_NOT_ALLOWED`. No valida el token contra Auth0.
+Hay una clase de AI Engineering cada día (09:00–18:00, `+01:00`, margen de 10 minutos) con 16 alumnos: los 15 de la clase y Ada López (`ada.lopez@clase.test`), la alumna de demo de la web. El estado se pierde al reiniciar el servicio. Los ocho endpoints de la lista pasan por `BearerGuard` (`src/shared/bearer.guard.ts`). Este guard de demo comprueba la presencia de `Authorization: Bearer` o de la cookie `atempo_access`, y comprueba el origen de la cookie. Si falta la credencial, responde `401 UNAUTHENTICATED`. Si el origen de la cookie es ajeno al configurado, responde `403 WEB_ORIGIN_NOT_ALLOWED`.
 
 `POST /check-ins` registra la llegada del alumno con `{ "code" }`, las 6 cifras del QR. Es el único endpoint del mock que valida el token contra Auth0, porque el correo del token dice qué alumno llega. Vale el Bearer de Electron o la cookie `atempo_access` de la web, esta solo desde `ATEMPO_WEB_ORIGIN`. El código sale de la SDK (`sdk/src/domain/check-in-code.ts`) y cambia cada 30 segundos con la misma regla que la web del alumno (`web/src/student/classCode.ts`): vale el del periodo actual y el anterior. Responde `201` con la llegada nueva, presente hasta el inicio más `lateMinutes`, ese instante incluido, y tarde después; `200` si ya estaba registrado; `400 CHECK_IN_CODE_EXPIRED` si el código caducó; `400 CHECK_IN_CODE_INVALID` sin lista abierta o con otro código, y `404 STUDENT_NOT_ENROLLED` si el correo no está en la clase.
 
 Los errores siguen la sección «Errores» del contrato: `statusCode`, `error`, `code`, `message` y, en validación, `details`. Lo hacen `src/contract/` y el `exceptionFactory` del `ValidationPipe`, que valen también para los endpoints reales.
 
-Compose arranca el router con `API_MOCK=true` y solo lo publica en `127.0.0.1`. Sin la variable, sirve `/health`, `/auth`, `/docs` y las rutas de organización, personas y cursos, pero no los ocho endpoints de la lista ni `POST /check-ins`. El mock desaparece cuando la SDK sirva estos endpoints.
+Compose arranca el router con `API_MOCK=true` y solo lo publica en `127.0.0.1`. El flag habilita el mock de **Hoy** y `POST /check-ins`. `/health`, `/auth`, `/docs` y las rutas de administración se sirven en ambos modos.
 
 ## Arranque
 
@@ -89,6 +102,6 @@ pnpm build
 
 - `pnpm typecheck` — comprobación de tipos.
 - `pnpm lint` — ESLint sobre `src/` y `test/`.
-- `pnpm test` — pruebas e2e de `/health`, Swagger, auth (incluidas la caché de claves del JWKS y los 503 de Auth0), organizaciones, cursos, el registro de fallos y el mock del contrato, incluidos sus errores (`test/mock-api-errors.e2e-spec.ts`).
+- `pnpm test` — pruebas e2e de `/health`, Swagger, auth (incluidas la caché de claves del JWKS y los 503 de Auth0), organizaciones, cursos, sesiones programadas, el registro de fallos y el mock del contrato, incluidos sus errores (`test/mock-api-errors.e2e-spec.ts`).
 - `pnpm test:ci` — la suite e2e para CI, sin Docker ni servicios externos.
 - `pnpm build` — compilación a `dist/`.

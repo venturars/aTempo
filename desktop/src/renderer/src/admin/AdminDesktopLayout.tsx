@@ -3,11 +3,14 @@ import { Link, Navigate, Outlet, useNavigate } from '@tanstack/react-router'
 import { setAdminApi, useAdminStore } from '@web/admin/adminStore'
 import { adminText, AdminLocaleProvider, type AdminTextKey } from '@web/admin/adminText'
 import { ThemeToggle } from '@web/shared/ThemeToggle'
+import { usesHttpTransport } from '../api/transportMode'
 import { LanguagePicker } from '../lang/LanguagePicker'
 import { useLanguageStore } from '../lang/languageStore'
+import { useText } from '../lang/useText'
 import { useSessionStore } from '../session/sessionStore'
 import { saveTheme } from '../theme'
 import { demoAdminApi } from './demoAdminApi'
+import { routerAdminApi } from './routerAdminApi'
 
 const pageWidth = 'mx-auto w-full max-w-5xl px-4 sm:px-6'
 
@@ -18,12 +21,12 @@ function currentTheme(): string {
 // La misma cabecera que AdminLayout de la web, con la sesión de Electron en lugar de las cookies.
 export function AdminDesktopLayout(): React.JSX.Element {
   const profile = useSessionStore((state) => state.profile)
+  const canOpenAdministration = useSessionStore((state) => state.canOpenAdministration)
   const endSession = useSessionStore((state) => state.endSession)
   const organization = useAdminStore((state) => state.organization)
   const people = useAdminStore((state) => state.people)
   const currentPersonId = useAdminStore((state) => state.currentPersonId)
   const loadState = useAdminStore((state) => state.loadState)
-  const clearAdmin = useAdminStore((state) => state.clear)
   const navigate = useNavigate()
   const [theme, setTheme] = useState(currentTheme)
   const currentPerson = people.find((person) => person.id === currentPersonId)
@@ -31,15 +34,49 @@ export function AdminDesktopLayout(): React.JSX.Element {
   const region = useLanguageStore((state) => state.region)
   const locale = useMemo(() => ({ lang, region }), [lang, region])
   const t = (key: AdminTextKey): string => adminText(locale, key)
+  const desktopText = useText()
+  const backToToday =
+    profile === 'teacher' ? (
+      <Link to="/teacher/panel" className="btn btn-ghost btn-sm">
+        {desktopText('panel.account.backToToday')}
+      </Link>
+    ) : null
 
   useEffect(() => {
-    if (profile === 'admin' && loadState === 'idle') {
-      setAdminApi(demoAdminApi)
+    if (canOpenAdministration && loadState === 'idle') {
+      setAdminApi(usesHttpTransport() ? routerAdminApi : demoAdminApi)
       void useAdminStore.getState().load()
     }
-  }, [loadState, profile])
+  }, [canOpenAdministration, loadState])
 
-  if (profile !== 'admin') return <Navigate to="/" replace />
+  if (!canOpenAdministration) return <Navigate to="/" replace />
+
+  if (loadState === 'unavailable' || loadState === 'without-organization') {
+    const unavailable = loadState === 'unavailable'
+    return (
+      <main className="flex min-h-screen items-center justify-center px-4 py-12">
+        <section className="page-enter panel-card flex w-full max-w-md flex-col gap-6 rounded-box p-6 sm:p-10">
+          <p className="text-lg font-semibold">aTempo</p>
+          <p role="alert">{t(unavailable ? 'errors.connection' : 'layout.noOrganization')}</p>
+          <div className="flex flex-wrap gap-3">
+            {unavailable ? (
+              <button
+                className="btn btn-primary"
+                type="button"
+                onClick={() => void useAdminStore.getState().load()}
+              >
+                {t('layout.retry')}
+              </button>
+            ) : null}
+            {backToToday}
+            <button className="btn btn-ghost" type="button" onClick={onExit}>
+              {t('layout.logOut')}
+            </button>
+          </div>
+        </section>
+      </main>
+    )
+  }
 
   if (loadState !== 'ready' || currentPerson === undefined) {
     return (
@@ -57,7 +94,6 @@ export function AdminDesktopLayout(): React.JSX.Element {
   }
 
   function onExit(): void {
-    clearAdmin()
     endSession()
     void navigate({ to: '/', replace: true })
   }
@@ -79,6 +115,7 @@ export function AdminDesktopLayout(): React.JSX.Element {
               <LanguagePicker size="xs" />
             </div>
             <div className="ml-auto flex items-center gap-4 sm:ml-0">
+              {backToToday}
               <ThemeToggle
                 dark={theme === 'atempo-oscuro'}
                 label={t('layout.darkTheme')}

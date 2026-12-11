@@ -1,4 +1,4 @@
-import type { Course, Person } from './adminStore'
+import { isCourseTeacher, type Course, type Person } from './adminStore'
 
 export type PeopleFilters = {
   name: string
@@ -18,10 +18,14 @@ function searchable(text: string): string {
 }
 
 function isInCourse(person: Person, course: Course): boolean {
-  return course.teacherId === person.id || course.studentIds.includes(person.id)
+  return isCourseTeacher(course, person.id) || course.studentIds.includes(person.id)
 }
 
-export function filterPeople(people: Person[], courses: Course[], filters: PeopleFilters): Person[] {
+export function filterPeople(
+  people: Person[],
+  courses: Course[],
+  filters: PeopleFilters
+): Person[] {
   const name = searchable(filters.name)
   const course = courses.find((entry) => entry.id === filters.courseId)
   return people.filter(

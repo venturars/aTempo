@@ -2,6 +2,8 @@
 
 Fecha: 2026-11-18. Estado: CRUD publicado en la [PR #140](https://github.com/venturars/aTempo/pull/140), vinculado a [#139](https://github.com/venturars/aTempo/issues/139). La ampliación de sesiones semanales está implementada y verificada con 111/111 pruebas frescas en esa misma entrega; la revisión de concepto pasó sin discrepancias. Destino `staging`; revisores `venturars` y `Elladeyavorsky`.
 
+Este documento describe el prototipo original. La web consulta la organización y gestiona personas en el router, y usa datos locales para cursos y sesiones. Electron comparte sus pantallas y dispone de una demo local. En modo HTTP, Electron gestiona también cursos, matrículas y sesiones mediante el directorio de la organización autenticada. El recorrido vigente está en el [README](../README.md#probar-la-administración-de-electron-por-http).
+
 ## Alcance local
 
 **Tipo:** feat. **Título:** Manage organisation people, courses and sessions in the admin prototype.

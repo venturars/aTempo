@@ -2,6 +2,7 @@ import type { Course } from './course'
 import type { ContractAddress } from './contract-address'
 import type { Uuid } from './scalars'
 import type { NonEmptyText } from './text'
+import type { Result } from '../shared/result'
 
 export type CourseRepository = {
   findById(courseId: Uuid): Promise<Course | null>
@@ -13,6 +14,11 @@ export type CourseRepository = {
     contractAddress: ContractAddress,
   ): Promise<Course | null>
   listByOrganization(organizationId: Uuid): Promise<Course[]>
-  save(course: Course): Promise<void>
+  create(course: Course, personIds?: readonly Uuid[]): Promise<Result<Course>>
+  modify(
+    previous: Course,
+    course: Course,
+    personIds?: readonly Uuid[],
+  ): Promise<Result<Course>>
   remove(courseId: Uuid): Promise<void>
 }

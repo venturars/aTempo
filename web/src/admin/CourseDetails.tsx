@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { usePagination } from 'atempo-ui'
 import { pageSize } from '../shared/pageSize'
-import { useAdminStore, type ClassSession, type Person } from './adminStore'
+import { isCourseTeacher, useAdminStore, type ClassSession, type Person } from './adminStore'
 import { CourseForm } from './CourseForm'
 import { SessionForm } from './SessionForm'
 import { DeleteConfirmation } from './DeleteConfirmation'
@@ -29,7 +29,7 @@ export function CourseDetails({
     (item) => item.id === courseId && item.organizationId === organization.id
   )
 
-  if (!course || (readOnly && course.teacherId !== currentPersonId)) {
+  if (!course || (readOnly && !isCourseTeacher(course, currentPersonId))) {
     return <UnavailableCourse readOnly={readOnly} />
   }
 

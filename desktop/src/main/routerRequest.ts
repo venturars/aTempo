@@ -1,6 +1,30 @@
 import type { RouterRequest, RouterResponse } from '../preload/router'
 
 const segment = '[^/?#]+'
+const organization = `/organizations/${segment}`
+const courses = `${organization}/courses`
+const course = `${courses}/${segment}`
+const sessions = `${course}/scheduled-sessions`
+const person = `/people/${segment}`
+
+const adminRoutes: Record<RouterRequest['method'], RegExp[]> = {
+  GET: [
+    RegExp(`^${organization}$`),
+    RegExp(`^${organization}/people$`),
+    RegExp(`^${courses}$`),
+    RegExp(`^${course}/people$`),
+    RegExp(`^${sessions}$`)
+  ],
+  POST: [
+    RegExp(`^${organization}/people$`),
+    RegExp(`^${courses}$`),
+    RegExp(`^${sessions}(?:/batch)?$`)
+  ],
+  PATCH: [RegExp(`^${person}$`), RegExp(`^${course}$`), RegExp(`^${sessions}/${segment}$`)],
+  DELETE: [RegExp(`^${person}$`), RegExp(`^${course}$`), RegExp(`^${sessions}/${segment}$`)],
+  PUT: []
+}
+
 const contractRoutes: Record<RouterRequest['method'], RegExp[]> = {
   GET: [
     /^\/sessions\?date=\d{4}-\d{2}-\d{2}$/,
@@ -14,7 +38,9 @@ const contractRoutes: Record<RouterRequest['method'], RegExp[]> = {
     RegExp(`^/sessions/${segment}/close$`),
     /^\/trends$/
   ],
-  PUT: [RegExp(`^/sessions/${segment}/attendances/${segment}$`)]
+  PUT: [RegExp(`^/sessions/${segment}/attendances/${segment}$`)],
+  PATCH: [],
+  DELETE: []
 }
 
 function decodedSegment(segment: string): string | null {
@@ -37,9 +63,32 @@ function keepsItsPath(path: string): boolean {
 export function isContractRequest(request: unknown): request is RouterRequest {
   if (typeof request !== 'object' || request === null) return false
   const { method, path } = request as Partial<RouterRequest>
-  if (method !== 'GET' && method !== 'POST' && method !== 'PUT') return false
+  if (
+    method !== 'GET' &&
+    method !== 'POST' &&
+    method !== 'PUT' &&
+    method !== 'PATCH' &&
+    method !== 'DELETE'
+  )
+    return false
   if (typeof path !== 'string' || !keepsItsPath(path)) return false
-  return contractRoutes[method].some((route) => route.test(path))
+  return (
+    contractRoutes[method].some((route) => route.test(path)) || isAdminRequest({ method, path })
+  )
+}
+
+export function isAdminRequest(request: RouterRequest): boolean {
+  return adminRoutes[request.method].some((route) => route.test(request.path))
+}
+
+export function belongsToAdminOrganization(
+  request: RouterRequest,
+  organizationId: string
+): boolean {
+  const [, resource, id] = request.path.split('/')
+  return (
+    resource === 'people' || (resource === 'organizations' && decodedSegment(id) === organizationId)
+  )
 }
 
 export async function sendRouterRequest(

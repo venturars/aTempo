@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { useAdminStore } from './adminStore'
+import { isCourseTeacher, useAdminStore } from './adminStore'
 import { SessionForm } from './SessionForm'
 import { DeleteConfirmation } from './DeleteConfirmation'
 import { useAdminDate, useAdminText } from './adminText'
@@ -31,7 +31,7 @@ export function SessionDetails({
   if (
     !session ||
     !course ||
-    (readOnly && (course.teacherId !== currentPersonId || course.id !== courseId))
+    (readOnly && (!isCourseTeacher(course, currentPersonId) || course.id !== courseId))
   ) {
     return (
       <>
