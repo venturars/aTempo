@@ -11,8 +11,8 @@ type StudentAttendancesState = {
   status: 'idle' | 'loading' | 'ready' | 'error'
   confirmationArrival: string | null
   loadAttendances: () => Promise<void>
-  refreshAfterCheckIn: (arrival: string | null) => void
-  clearConfirmation: () => void
+  refreshAfterCheckIn: () => void
+  setConfirmationArrival: (arrival: string | null) => void
 }
 
 const emptyAttendances = {
@@ -53,12 +53,11 @@ export const useStudentAttendancesStore = create<StudentAttendancesState>((set, 
       set({ status: 'error' })
     }
   },
-  refreshAfterCheckIn: (arrival) => {
+  refreshAfterCheckIn: () => {
     cancelPendingRequest()
-    set({ confirmationArrival: arrival })
     void get().loadAttendances()
   },
-  clearConfirmation: () => set({ confirmationArrival: null })
+  setConfirmationArrival: (confirmationArrival) => set({ confirmationArrival })
 }))
 
 useSessionStore.subscribe((state, previous) => {

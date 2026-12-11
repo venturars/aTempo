@@ -87,6 +87,8 @@ Los fixtures solo funcionan en desarrollo. Sin `fixture`, el historial carga las
 
 La web del alumno sale en el idioma del navegador, o en español si el navegador no está en español ni en inglés. Se cambia en **Idioma**, en el menú de la cuenta, y en la cabecera del login; la elección se guarda en `localStorage` como `atempo-student-lang`. Los textos viven en `src/locales/es.json` y `src/locales/en.json`, sin librería de traducción: el español es el original y la reserva. `src/lang/` tiene el mismo módulo que el escritorio: `useText()` para los textos y `format.ts` para fechas, horas y números con `Intl`. La administración (`/admin`) sigue el mismo idioma: tiene el control en su cabecera y en su entrada, y sus textos viven en `src/admin/locales/es.json` y `en.json`.
 
+El portal sigue consultando la asistencia guardada en el router cuando falla el almacenamiento local. Los perfiles de presentación que se hayan leído se conservan en memoria si no puede guardarse su migración. Los avisos de retraso y ausencia siguen guardándose en el navegador. Si la lista de avisos guardada no puede leerse por completo, el formulario muestra el error y conserva lo que ya estaba guardado.
+
 ## Comprobar los cambios
 
 Desde `web/`, `pnpm lint` pasa ESLint y `pnpm build` comprueba los tipos y genera `dist/`. Las pruebas de la web viven en `desktop/tests/` y reutilizan Playwright: las focales de administración y `web-student.spec.ts`, que captura las pantallas del alumno a 390 px en los dos temas. Desde la raíz, con las dependencias nativas de `desktop/` instaladas:

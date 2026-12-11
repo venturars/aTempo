@@ -32,14 +32,23 @@ function readPending(): PendingCheckIn | null {
 
 // Hay un escaneo guardado y todavía cuenta.
 export function hasPendingCheckIn(now = new Date()): boolean {
-  const pending = readPending()
-  return pending !== null && now.getTime() - pending.scannedAt <= maxWaitMilliseconds
+  try {
+    const pending = readPending()
+    return pending !== null && now.getTime() - pending.scannedAt <= maxWaitMilliseconds
+  } catch {
+    return false
+  }
 }
 
 // El código del escaneo guardado, que se borra al leerlo. Si ya no cuenta, avisa y devuelve null.
 export function takePendingCheckIn(now = new Date()): string | null {
-  const pending = readPending()
-  localStorage.removeItem(pendingCheckInKey)
+  let pending: PendingCheckIn | null
+  try {
+    pending = readPending()
+    localStorage.removeItem(pendingCheckInKey)
+  } catch {
+    return null
+  }
   if (pending === null) return null
   if (now.getTime() - pending.scannedAt > maxWaitMilliseconds) {
     useFlashStore.getState().showFlash({ key: 'checkIn.errors.scanTooOld' })

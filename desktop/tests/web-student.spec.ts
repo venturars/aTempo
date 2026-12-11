@@ -1,10 +1,17 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { storageKeys } from '../../web/src/storageKeys'
 import type { StudentAttendance } from '../../web/src/student/history/studentAttendancesApi'
+import type { StudentNotice } from '../../web/src/student/notice/studentNotices'
 import { classMorning, mockStudentSession, signIn } from './studentSession'
 
 // Las pantallas del alumno en el móvil, en los dos temas.
 // Son la referencia: un cambio de estilos o de componentes no puede mover ninguna.
 const themes = ['atempo-oscuro', 'atempo-claro'] as const
+
+async function pauseClassMorning(page: Page): Promise<void> {
+  await page.clock.install({ time: new Date(classMorning.getTime() - 60_000) })
+  await page.clock.pauseAt(classMorning)
+}
 
 // POST /check-ins del router responde que Ada ha llegado a su hora.
 async function mockArrival(page: Page): Promise<void> {
@@ -340,5 +347,298 @@ test('student history discards a late response from the signed-out account and c
     await expect(historyRows(page)).toHaveCount(0)
   } finally {
     releaseOldRead.resolve()
+  }
+})
+
+const legacyStudentAccounts = JSON.stringify([
+  {
+    email: 'ada.lopez@clase.test',
+    name: 'Ada López',
+    history: [{ date: '2026-11-11', arrival: '18:47', status: 'presente' }]
+  },
+  { email: 'bea.prueba@clase.test', name: 'Bea Prueba', history: [] }
+])
+
+async function seedLegacyStudentAccounts(page: Page, failure?: 'read' | 'write'): Promise<void> {
+  await page.addInitScript(
+    ({ key, accounts, failure }) => {
+      localStorage.setItem(key, accounts)
+      if (failure === 'read') {
+        const getItem = Storage.prototype.getItem
+        Storage.prototype.getItem = function (this: Storage, itemKey: string): string | null {
+          if (this === localStorage) throw new DOMException('Fallo de lectura')
+          return getItem.call(this, itemKey)
+        }
+      }
+      if (failure === 'write') {
+        const setItem = Storage.prototype.setItem
+        Storage.prototype.setItem = function (this: Storage, itemKey: string, value: string): void {
+          if (this === localStorage && itemKey === key) throw new DOMException('Fallo de escritura')
+          setItem.call(this, itemKey, value)
+        }
+      }
+    },
+    { key: storageKeys.accounts, accounts: legacyStudentAccounts, failure }
+  )
+}
+
+test.describe('server attendance when local storage is unavailable', () => {
+  for (const failure of ['read', 'write'] as const) {
+    test(`confirms check-in and keeps server history when local storage cannot ${failure}`, async ({
+      context,
+      page
+    }) => {
+      await mockStudentSession(context)
+      await seedLegacyStudentAccounts(page, failure)
+      await page.clock.setFixedTime(classMorning)
+      const savedMark = { ...adaMark, checkedInAt: '2026-11-11T08:42:00Z' }
+      let checkedIn = false
+      await page.route(studentHistoryUrl, (route) =>
+        route.fulfill({ json: checkedIn ? [savedMark] : [] })
+      )
+      await page.route('**/api/check-ins', async (route) => {
+        checkedIn = true
+        await route.fulfill({ status: 201, json: savedMark })
+      })
+
+      await page.goto('/')
+      await signIn(page, 'Entrar')
+      await expect(page.getByRole('link', { name: 'Resumen' })).toBeVisible()
+      await page.goto('/student/check-in?code=ATEMPO-CLASE-1109-123456')
+      await expect(page.getByRole('heading', { name: 'Disfruta la clase' })).toBeVisible()
+      await expect(page.getByText('08:42', { exact: true })).toBeVisible()
+      await page.goto('/student/history')
+      await expect(historyRows(page)).toHaveCount(1)
+      await expect(historyRows(page).first()).toContainText('08:42')
+      await expect(page.getByText('18:47', { exact: true })).toHaveCount(0)
+      expect(await page.evaluate((key) => localStorage[key], storageKeys.accounts)).toBe(
+        legacyStudentAccounts
+      )
+    })
+  }
+
+  test('requires a student session while local storage reads fail', async ({ context, page }) => {
+    await mockStudentSession(context)
+    await seedLegacyStudentAccounts(page, 'read')
+    await page.goto('/student/history')
+    await expect(page).toHaveURL(/\/$/)
+    await expect(page.getByRole('button', { name: 'Entrar', exact: true })).toBeVisible()
+    await expect(historyRows(page)).toHaveCount(0)
+  })
+})
+
+const previousNotice: StudentNotice = {
+  email: 'ada.lopez@clase.test',
+  kind: 'ausencia',
+  date: '2026-11-09',
+  arrival: '',
+  reason: 'Aviso anterior de prueba',
+  attachmentName: ''
+}
+
+const noticeReason = 'Motivo del aviso de prueba'
+
+async function submitNotice(page: Page, kind: StudentNotice['kind']): Promise<void> {
+  await page.getByRole('link', { name: 'Avisar' }).click()
+  if (kind === 'ausencia') {
+    await page.getByRole('button', { name: 'No puedo ir' }).click()
+  } else {
+    await page.locator('#hora-llegada').fill('09:30')
+  }
+  await page.getByRole('textbox', { name: /Quieres contar por qué/ }).fill(noticeReason)
+  await page.getByRole('button', { name: 'Enviar', exact: true }).click()
+}
+
+async function seedNotices(
+  page: Page,
+  previous: string,
+  failure?: 'read' | 'write'
+): Promise<void> {
+  await page.evaluate(
+    ({ key, previous, failure }) => {
+      localStorage.setItem(key, previous)
+      if (failure === 'read') {
+        const getItem = Storage.prototype.getItem
+        Storage.prototype.getItem = function (this: Storage, itemKey: string): string | null {
+          if (this === localStorage && itemKey === key) throw new DOMException('Fallo de lectura')
+          return getItem.call(this, itemKey)
+        }
+      }
+      if (failure === 'write') {
+        const setItem = Storage.prototype.setItem
+        Storage.prototype.setItem = function (this: Storage, itemKey: string, value: string): void {
+          if (this === localStorage && itemKey === key) throw new DOMException('Fallo de escritura')
+          setItem.call(this, itemKey, value)
+        }
+      }
+    },
+    { key: storageKeys.notices, previous, failure }
+  )
+}
+
+async function expectNoticeSaveFailure(
+  page: Page,
+  kind: StudentNotice['kind'],
+  previous: string
+): Promise<void> {
+  await expect(page.getByRole('alert')).toContainText(/no se pudo guardar el aviso/i)
+  await expect(page).toHaveURL(/\/student\/notice$/)
+  await expect(page.getByRole('textbox', { name: /Quieres contar por qué/ })).toHaveValue(
+    noticeReason
+  )
+  if (kind === 'ausencia') {
+    await expect(page.getByRole('button', { name: 'No puedo ir' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+  } else {
+    await expect(page.locator('#hora-llegada')).toHaveValue('09:30')
+  }
+  await expect(page.getByText(/Gracias por avisar/)).toBeHidden()
+  const saved = await page.evaluate((key) => localStorage[key], storageKeys.notices)
+  expect(saved).toBe(previous)
+}
+
+test.describe('student notice storage', () => {
+  test.beforeEach(async ({ context, page }) => {
+    await mockStudentSession(context)
+    await pauseClassMorning(page)
+    await page.goto('/')
+    await signIn(page, 'Entrar')
+    await expect(page.getByRole('link', { name: 'Avisar' })).toBeVisible()
+  })
+
+  test('keeps the absence form and saved notices when reading fails', async ({ page }) => {
+    const previous = JSON.stringify([previousNotice])
+    await seedNotices(page, previous, 'read')
+    await submitNotice(page, 'ausencia')
+    await expectNoticeSaveFailure(page, 'ausencia', previous)
+  })
+
+  test('keeps the late notice form and malformed saved data', async ({ page }) => {
+    const previous = '[{"kind":"ausencia"'
+    await seedNotices(page, previous)
+    await submitNotice(page, 'retraso')
+    await expectNoticeSaveFailure(page, 'retraso', previous)
+  })
+
+  test('shows readable notices in order and preserves a partly unreadable list', async ({
+    page
+  }) => {
+    const recent = { ...previousNotice, date: '2026-11-10', reason: 'Aviso reciente de prueba' }
+    const previous = JSON.stringify([previousNotice, { kind: 'ilegible' }, recent])
+    await seedNotices(page, previous)
+    await page.getByRole('link', { name: 'Resumen' }).click()
+    const reasons = page.getByRole('cell', { name: /Aviso (anterior|reciente) de prueba/ })
+    await expect(reasons).toHaveText([recent.reason, previousNotice.reason])
+    await submitNotice(page, 'ausencia')
+    await expectNoticeSaveFailure(page, 'ausencia', previous)
+  })
+
+  const unreadableNotices: Record<
+    string,
+    Omit<StudentNotice, 'date'> & {
+      date?: string
+      day?: string
+    }
+  > = {
+    'an impossible date': {
+      ...previousNotice,
+      date: '2026-02-31',
+      reason: 'Aviso con fecha imposible'
+    },
+    'an impossible late arrival time': {
+      ...previousNotice,
+      kind: 'retraso',
+      arrival: '25:15',
+      reason: 'Aviso con hora imposible'
+    },
+    'an absence with an impossible time': {
+      ...previousNotice,
+      arrival: '25:15',
+      reason: 'Ausencia con hora imposible'
+    },
+    'an absence with a valid arrival time': {
+      ...previousNotice,
+      arrival: '09:30',
+      reason: 'Ausencia con hora de llegada'
+    },
+    'a legacy date followed by another day': {
+      ...previousNotice,
+      date: undefined,
+      day: 'Lun 9 nov - Mar 10 nov',
+      reason: 'Aviso con varios días en la etiqueta'
+    },
+    'a legacy date followed by a year': {
+      ...previousNotice,
+      date: undefined,
+      day: 'Lun 9 nov 2025',
+      reason: 'Aviso con año en la etiqueta'
+    }
+  }
+
+  for (const [scenario, invalid] of Object.entries(unreadableNotices)) {
+    test(`shows valid notices without rewriting a list with ${scenario}`, async ({ page }) => {
+      const legacy = { ...previousNotice, date: undefined, day: 'Lun 9 nov' }
+      const recent: StudentNotice = {
+        ...previousNotice,
+        date: '2026-11-10',
+        kind: 'retraso',
+        arrival: '23:59',
+        reason: 'Aviso reciente de prueba'
+      }
+      const previous = JSON.stringify([legacy, invalid, recent])
+      await seedNotices(page, previous)
+      await page.getByRole('link', { name: 'Resumen' }).click()
+
+      const reasons = page.getByRole('cell', { name: /Aviso (anterior|reciente) de prueba/ })
+      await expect(reasons).toHaveCount(2)
+      await expect(reasons.nth(0)).toContainText(recent.reason)
+      await expect(reasons.nth(1)).toHaveText(previousNotice.reason)
+      await expect(page.getByRole('cell').filter({ hasText: invalid.reason })).toHaveCount(0)
+      await submitNotice(page, 'ausencia')
+      await expectNoticeSaveFailure(page, 'ausencia', previous)
+    })
+  }
+
+  test('keeps the late notice form and saved notices when writing fails', async ({ page }) => {
+    const previous = JSON.stringify([previousNotice])
+    await seedNotices(page, previous, 'write')
+    await submitNotice(page, 'retraso')
+    await expectNoticeSaveFailure(page, 'retraso', previous)
+  })
+
+  const successfulCases = [
+    { kind: 'ausencia', original: [], arrival: '', name: 'creates the first notice' },
+    {
+      kind: 'retraso',
+      original: [previousNotice],
+      arrival: '09:30',
+      name: 'appends to existing notices'
+    }
+  ] as const
+
+  for (const { kind, original, arrival, name } of successfulCases) {
+    test(name, async ({ page }) => {
+      if (original.length > 0) await seedNotices(page, JSON.stringify(original))
+      await submitNotice(page, kind)
+      await expect(page).toHaveURL(/\/student\/dashboard$/)
+      await expect(page.getByRole('status')).toContainText(/Gracias por avisar/)
+      const saved = await page.evaluate((key) => {
+        const value = localStorage.getItem(key)
+        return value === null ? null : JSON.parse(value)
+      }, storageKeys.notices)
+      expect(saved).toEqual([
+        ...original,
+        {
+          email: previousNotice.email,
+          date: '2026-11-11',
+          kind,
+          reason: noticeReason,
+          arrival,
+          attachmentName: ''
+        }
+      ])
+    })
   }
 })

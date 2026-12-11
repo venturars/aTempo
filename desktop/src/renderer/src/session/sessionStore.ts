@@ -33,11 +33,11 @@ export function dashboardPathForProfile(profile: Profile): DashboardPath {
   return dashboardPaths[profile]
 }
 
-let pendingLogout: Promise<unknown> = Promise.resolve()
+let pendingLogout: Promise<void> = Promise.resolve()
 let lastRouterStudentSession = 0
 
 // Un login de Auth0 espera a que termine el logout anterior: si no, ese logout borraría el token nuevo.
-export function afterPendingLogout(): Promise<unknown> {
+export function afterPendingLogout(): Promise<void> {
   return pendingLogout
 }
 
@@ -63,9 +63,11 @@ export const useSessionStore = create<SessionState>((set) => ({
     set({ ...emptySession, profile: 'teacher', email, name })
   },
   endSession: () => {
-    // En modo demo no hay token y el puente no hace nada; si falla, la sesión de la pantalla se cierra igual.
-    pendingLogout =
-      globalThis.window?.api?.auth.logout().catch(() => undefined) ?? Promise.resolve()
+    pendingLogout = pendingLogout
+      .then(() => globalThis.window?.api?.auth.logout())
+      .catch(() => {
+        console.error('AUTH_LOGOUT_BRIDGE_ERROR')
+      })
     set(emptySession)
   },
   clearSession: () => {

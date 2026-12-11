@@ -11,16 +11,22 @@ type StudentAccountsState = {
 }
 
 function readAccounts(): StudentAccount[] {
-  if (typeof localStorage === 'undefined') return [exampleStudent]
-  const raw = localStorage.getItem(accountsKey)
-  if (raw === null) return [exampleStudent]
   try {
+    const raw = localStorage.getItem(accountsKey)
+    if (raw === null) return [exampleStudent]
     const parsed: unknown = JSON.parse(raw)
     if (!Array.isArray(parsed)) return [exampleStudent]
     // Conserva los datos de presentación y elimina las marcas y contraseñas de la demo local.
     const accounts = parsed.map(readAccount).filter((account) => account !== null)
     if (accounts.length === 0) return [exampleStudent]
-    localStorage.setItem(accountsKey, JSON.stringify(accounts))
+    const migrated = JSON.stringify(accounts)
+    if (accounts.length === parsed.length && migrated !== raw) {
+      try {
+        localStorage.setItem(accountsKey, migrated)
+      } catch {
+        // Los perfiles ya leídos sirven aunque el almacenamiento rechace la migración.
+      }
+    }
     return accounts
   } catch {
     return [exampleStudent]

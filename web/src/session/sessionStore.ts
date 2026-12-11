@@ -7,7 +7,11 @@ import { logoutWebSession, readWebSession } from '../auth/webSession'
 const themeKey = storageKeys.theme
 const legacySessionKey = storageKeys.session
 
-if (typeof localStorage !== 'undefined') localStorage.removeItem(legacySessionKey)
+try {
+  localStorage.removeItem(legacySessionKey)
+} catch {
+  // La sesión actual se restaura con la cookie aunque el almacén local no esté disponible.
+}
 
 export type ThemeName = 'atempo-oscuro' | 'atempo-claro'
 
@@ -26,8 +30,12 @@ type SessionState = {
 }
 
 export function readTheme(): ThemeName {
-  if (typeof localStorage === 'undefined') return 'atempo-oscuro'
-  return localStorage.getItem(themeKey) === 'atempo-claro' ? 'atempo-claro' : 'atempo-oscuro'
+  try {
+    if (localStorage.getItem(themeKey) === 'atempo-claro') return 'atempo-claro'
+  } catch {
+    // Si no se puede leer la preferencia, se usa el tema por defecto.
+  }
+  return 'atempo-oscuro'
 }
 
 export function applyTheme(theme: ThemeName): void {

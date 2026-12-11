@@ -6,6 +6,7 @@ import { RequireStudent } from '../../session/RequireStudent'
 import { flowTopBelowHeader } from '../flowLayout'
 import { checkInWithCode, type CheckInProblem, type CheckInResult } from '../checkIn/checkInApi'
 import { rememberCheckIn } from '../checkIn/pendingCheckIn'
+import { useStudentAttendancesStore } from '../history/studentAttendancesStore'
 import { messageText, type StudentMessage } from '../studentMessage'
 
 // La pantalla tiene dos modos:
@@ -85,6 +86,7 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
       return
     }
     stopCamera()
+    useStudentAttendancesStore.getState().setConfirmationArrival(result.arrival)
     void navigate({ to: '/student/registered' })
   }
 

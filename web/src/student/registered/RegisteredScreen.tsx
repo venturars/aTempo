@@ -36,7 +36,9 @@ function RegisteredView(): React.JSX.Element | null {
   const arrival = confirmedArrival ?? today?.arrival ?? null
 
   useEffect(() => {
-    if (confirmedArrival !== null) useStudentAttendancesStore.getState().clearConfirmation()
+    if (confirmedArrival !== null) {
+      useStudentAttendancesStore.getState().setConfirmationArrival(null)
+    }
   }, [confirmedArrival])
 
   useEffect(() => {

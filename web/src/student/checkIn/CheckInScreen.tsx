@@ -5,6 +5,7 @@ import { useText } from '../../lang/useText'
 import { useSessionStore } from '../../session/sessionStore'
 import { useFlashStore } from '../flashStore'
 import { flowTopWithoutHeader } from '../flowLayout'
+import { useStudentAttendancesStore } from '../history/studentAttendancesStore'
 import { checkInWithCode, type CheckInProblem } from './checkInApi'
 import { rememberCheckIn } from './pendingCheckIn'
 
@@ -55,6 +56,7 @@ export function CheckInScreen({ code }: { code: string }): React.JSX.Element | n
         return
       }
       if (outcome.result.registered) {
+        useStudentAttendancesStore.getState().setConfirmationArrival(outcome.result.arrival)
         void navigate({ to: '/student/registered', replace: true })
         return
       }

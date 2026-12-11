@@ -9,7 +9,8 @@ import type { StudentMessage } from '../studentMessage'
 export type CheckInProblem =
   'wrong-class' | 'expired' | 'not-enrolled' | 'already-marked' | 'unavailable' | 'signed-out'
 
-export type CheckInResult = { registered: true } | { registered: false; message: StudentMessage }
+export type CheckInResult =
+  { registered: true; arrival: string } | { registered: false; message: StudentMessage }
 
 export type CheckInOutcome =
   { result: CheckInResult } | { problem: CheckInProblem } | { discarded: true }
@@ -50,23 +51,26 @@ async function sendCheckIn(
 export async function checkInWithCode(payload: string): Promise<CheckInOutcome> {
   const code = readClassCode(payload, todayClass.id)
   if (code === null) return { problem: 'wrong-class' }
-  const { profile, sessionVersion } = useSessionStore.getState()
+  const { profile, sessionVersion, isLoggingOut } = useSessionStore.getState()
+  if (isLoggingOut) return { discarded: true }
   if (profile !== 'student') return { problem: 'signed-out' }
 
   const sent = await sendCheckIn(code)
   const currentSession = useSessionStore.getState()
-  if (currentSession.sessionVersion !== sessionVersion) return { discarded: true }
+  if (currentSession.sessionVersion !== sessionVersion || currentSession.isLoggingOut) {
+    return { discarded: true }
+  }
   if (sent === 'signed-out') currentSession.clearSession()
   if (typeof sent === 'string') return { problem: sent }
 
   const arrival = isAttendanceTimestamp(sent.checkedInAt) ? clockTime(sent.checkedInAt) : null
-  useStudentAttendancesStore.getState().refreshAfterCheckIn(sent.created ? arrival : null)
+  useStudentAttendancesStore.getState().refreshAfterCheckIn()
   if (arrival === null) {
     return {
       problem: !sent.created && sent.checkedInAt === null ? 'already-marked' : 'unavailable'
     }
   }
-  if (sent.created) return { result: { registered: true } }
+  if (sent.created) return { result: { registered: true, arrival } }
   return {
     result: {
       registered: false,

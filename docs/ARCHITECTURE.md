@@ -461,6 +461,14 @@ Los 400, 404 y 409 que vienen de la SDK no dejan línea.
 
 `api-sqlite` escribe en cada 503 del health una línea `ERROR` con el logger de Flask: un texto fijo y `código <id>`, con el `id` del error de `data-access/sqlite` (por ejemplo `código sqlite.SQLITE_DATABASE_URL.missing_env`). No escribe el mensaje del error, su causa ni la URL de la base. La escribe `log_unavailable` en `api-sqlite/api_sqlite/health.py`.
 
+En el cierre de sesión de escritorio, cada diagnóstico pasa a `console.error` el código fijo de su caso como único argumento.
+
+| Caso | Proceso | Código |
+| --- | --- | --- |
+| `POST /auth/logout` devuelve una respuesta con `response.ok` en `false` | Principal | `AUTH_LOGOUT_HTTP_ERROR` |
+| La llamada a `fetch` de `POST /auth/logout` falla, también por tiempo agotado | Principal | `AUTH_LOGOUT_NETWORK_ERROR` |
+| El puente de Electron rechaza la llamada a `auth.logout()` o lanza una excepción síncrona | Renderer | `AUTH_LOGOUT_BRIDGE_ERROR` |
+
 ## Verificación de fronteras
 
 `sdk/`, `api-router/`, `api-postgresql/` y `api-rustfs/` usan dependency-cruiser con versión fija. `api-sqlite/` usa Import Linter con versión fija. [REVIEW_CHECKLIST.md](REVIEW_CHECKLIST.md) recoge los controles disponibles por proyecto.
