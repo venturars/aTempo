@@ -191,6 +191,12 @@ export async function waitForWeb(webProcess, {
   throw new Error(`La web no responde en http://localhost:${port}/.`)
 }
 
+// errors/python y data-access/sqlite no están en PyPI: se instalan editables en la misma orden que api-sqlite.
+export const apiSqliteInstallScript =
+  'test -x .venv/bin/python || python3.13 -m venv .venv; ' +
+  '.venv/bin/python -m pip install --disable-pip-version-check --no-cache-dir ' +
+  '-e /work/errors/python -e /work/data-access/sqlite .'
+
 export async function main() {
   const { port, routerOnly } = readOptions(process.argv.slice(2))
   if (!routerOnly) await ensureWebPortAvailable()
@@ -211,8 +217,7 @@ export async function main() {
       runDocker([...composeArgs, 'run', '--rm', '--no-deps', service, 'pnpm', 'install', '--frozen-lockfile'], composeEnvironment)
     }
     runDocker([
-      ...composeArgs, 'run', '--rm', '--no-deps', 'api-sqlite', 'sh', '-c',
-      'test -x .venv/bin/python || python3.13 -m venv .venv; .venv/bin/python -m pip install --disable-pip-version-check --no-cache-dir .'
+      ...composeArgs, 'run', '--rm', '--no-deps', 'api-sqlite', 'sh', '-c', apiSqliteInstallScript
     ], composeEnvironment)
   }
   const services = routerOnly
