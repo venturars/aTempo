@@ -104,6 +104,36 @@ async function signIn(page: Page, email: string): Promise<void> {
   await page.getByRole('button', { name: 'Entrar', exact: true }).click()
 }
 
+async function openSignInTab(context: BrowserContext): Promise<Page> {
+  const access = (await context.cookies()).find(({ name }) => name === 'atempo_access')!
+  const signInTab = await context.newPage()
+  await context.clearCookies({ name: 'atempo_access' })
+  await signInTab.goto('/')
+  await expect(signInTab.getByLabel('Correo', { exact: true })).toBeVisible()
+  await context.addCookies([access])
+  return signInTab
+}
+
+async function readCodeOnceWithCamera(page: Page, code: string): Promise<void> {
+  await page.addInitScript((rawValue) => {
+    let read = false
+    Object.defineProperty(window, 'BarcodeDetector', {
+      value: class {
+        async detect(): Promise<{ rawValue: string }[]> {
+          if (read) return []
+          read = true
+          return [{ rawValue }]
+        }
+      }
+    })
+    Object.defineProperty(navigator, 'mediaDevices', {
+      value: { getUserMedia: async () => new MediaStream() }
+    })
+    Object.defineProperty(HTMLVideoElement.prototype, 'readyState', { get: () => 2 })
+    HTMLVideoElement.prototype.play = async () => {}
+  }, code)
+}
+
 // POST /check-ins del router: cada prueba dice qué responde. Guarda los códigos que recibe.
 type CheckInAnswer = { status: number; json: unknown }
 
@@ -183,6 +213,7 @@ async function delayCheckIns(
     release: Promise.withResolvers<void>()
   }))
   await page.route('**/api/check-ins', async (route) => {
+    expect(route.request().method()).toBe('POST')
     const index = requests.length
     const attempt = held[index]
     requests.push(route.request().postDataJSON())
@@ -568,12 +599,7 @@ test.describe('class QR check-in through the router', () => {
     page,
     context
   }) => {
-    const access = (await context.cookies()).find(({ name }) => name === 'atempo_access')!
-    const signInTab = await context.newPage()
-    await context.clearCookies({ name: 'atempo_access' })
-    await signInTab.goto('/')
-    await expect(signInTab.getByLabel('Correo', { exact: true })).toBeVisible()
-    await context.addCookies([access])
+    const signInTab = await openSignInTab(context)
     await page.clock.setFixedTime(scannedAt)
 
     const {
@@ -613,6 +639,97 @@ test.describe('class QR check-in through the router', () => {
       retry.release.resolve()
     }
   })
+
+  for (const mode of ['manual code', 'camera'] as const) {
+    test(`signing in again as the same student resumes the integrated scanner in ${mode} mode`, async ({
+      context,
+      page,
+      baseURL
+    }) => {
+      const signInTab = await openSignInTab(context)
+      const camera = mode === 'camera'
+      if (camera) await readCodeOnceWithCamera(page, new URL(qr, baseURL!).href)
+      const scanPath = camera ? '/student/scan' : '/student/scan?escribir=true'
+      const scanner = page.getByRole('heading', {
+        name: camera ? 'Escanea el QR' : 'Escribe el código'
+      })
+      const codeField = page.getByRole('textbox', { name: 'Código de la clase' })
+      const register = page.getByRole('button', { name: 'Registrar', exact: true })
+      const checkingSession = page.getByLabel('Comprobando sesión', { exact: true })
+      const identityRelease = Promise.withResolvers<void>()
+      const checkInRequest = { code: '123456', expected_email: studentEmail }
+      const {
+        requests,
+        held: [first, retry]
+      } = await delayCheckIns(page, 2, scannedAt, [201, 200])
+      const previous = page.waitForResponse(
+        (response) => response.url().endsWith('/api/check-ins') && response.status() === 201
+      )
+      const unauthorized: string[] = []
+      page.on('response', (response) => {
+        if (response.status() === 401) unauthorized.push(response.url())
+      })
+
+      try {
+        await page.goto(scanPath)
+        await expect(scanner).toBeVisible()
+        if (!camera) {
+          await codeField.fill(checkInRequest.code)
+          await register.click()
+        }
+        await first.requested.promise
+        await page.clock.setFixedTime(new Date(scannedAt.getTime() + 4 * 60_000))
+
+        await page.route('**/api/auth/me', async (route) => {
+          await identityRelease.promise
+          await route.fallback()
+        })
+        const verified = page.waitForResponse('**/api/auth/me')
+        await signIn(signInTab, studentEmail)
+        await expect(signInTab).toHaveURL(/\/student\/dashboard$/)
+        await expect(checkingSession).toBeVisible()
+        await expect(scanner).toHaveCount(0)
+        identityRelease.resolve()
+        const identity = await verified
+        expect(identity.status()).toBe(200)
+        expect(await identity.json()).toMatchObject({ email: studentEmail, profile: 'student' })
+
+        await expect(scanner).toBeVisible()
+        if (!camera) {
+          await expect(codeField).toHaveValue(checkInRequest.code)
+          await expect(register).toBeDisabled()
+        }
+        await retry.requested.promise
+        expect(requests).toEqual([checkInRequest, checkInRequest])
+        first.release.resolve()
+        const original = await previous
+        expect(await original.json()).toMatchObject({ checkedInAt: scannedAt.toISOString() })
+        await expect(page).toHaveURL(scanPath)
+        await expect(scanner).toBeVisible()
+        expect(await localArrivals(page)).toEqual([])
+
+        const repeated = page.waitForResponse('**/api/check-ins')
+        retry.release.resolve()
+        const confirmed = await repeated
+        expect(confirmed.status()).toBe(200)
+        expect(await confirmed.json()).toMatchObject({ checkedInAt: scannedAt.toISOString() })
+        await expect(page).toHaveURL(/\/student\/registered$/)
+        await expect(
+          page.getByRole('heading', { level: 1, name: 'Disfruta la clase' })
+        ).toBeVisible()
+        await expect(page.getByText('09:04', { exact: true })).toBeVisible()
+        expect(await localArrivals(page)).toEqual([
+          { date: '2026-11-25', arrival: '09:04', status: 'presente' }
+        ])
+        expect(requests).toEqual([checkInRequest, checkInRequest])
+        expect(unauthorized).toEqual([])
+      } finally {
+        identityRelease.resolve()
+        first.release.resolve()
+        retry.release.resolve()
+      }
+    })
+  }
 
   test('focus opens sign-in when the session expires while a QR check-in is pending', async ({
     context,
@@ -675,22 +792,7 @@ test.describe('class QR check-in through the router', () => {
       baseURL
     }) => {
       const code = mode === 'camera' ? new URL(qr, baseURL!).href : '123456'
-      if (mode === 'camera') {
-        await page.addInitScript((rawValue) => {
-          Object.defineProperty(window, 'BarcodeDetector', {
-            value: class {
-              async detect(): Promise<{ rawValue: string }[]> {
-                return [{ rawValue }]
-              }
-            }
-          })
-          Object.defineProperty(navigator, 'mediaDevices', {
-            value: { getUserMedia: async () => new MediaStream() }
-          })
-          Object.defineProperty(HTMLVideoElement.prototype, 'readyState', { get: () => 2 })
-          HTMLVideoElement.prototype.play = async () => {}
-        }, code)
-      }
+      if (mode === 'camera') await readCodeOnceWithCamera(page, code)
 
       const {
         requests,

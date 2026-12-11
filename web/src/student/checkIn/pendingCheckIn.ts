@@ -12,7 +12,9 @@ const pendingCheckInKey = storageKeys.pendingCheckIn
 const maxWaitMilliseconds = 10 * 60 * 1000
 
 type PendingCheckIn = { code: string; scannedAt: number }
+export type ScannerMode = 'scan' | 'code'
 export type CheckInAttempt = PendingCheckIn & {
+  scannerMode?: ScannerMode
   submission?: { email: string; generation: number; response: Promise<CheckInOutcome> }
 }
 
@@ -28,7 +30,23 @@ export function startCheckIn(code: string, scannedAt = Date.now()): CheckInAttem
 }
 
 export function currentOrNewCheckIn(code: string): CheckInAttempt {
-  return activeAttempt?.code === code ? activeAttempt : startCheckIn(code)
+  if (activeAttempt?.code === code && activeAttempt.scannerMode === undefined) return activeAttempt
+  return startCheckIn(code)
+}
+
+export function startScannerCheckIn(code: string, mode: ScannerMode): CheckInAttempt {
+  const attempt = startCheckIn(code)
+  attempt.scannerMode = mode
+  return attempt
+}
+
+export function findScannerCheckIn(
+  email: string | null,
+  generation: number
+): CheckInAttempt | null {
+  if (activeAttempt?.scannerMode === undefined) return null
+  const submission = activeAttempt.submission
+  return submission?.email === email && submission.generation !== generation ? activeAttempt : null
 }
 
 export function isActiveCheckIn(attempt: CheckInAttempt): boolean {
@@ -37,6 +55,17 @@ export function isActiveCheckIn(attempt: CheckInAttempt): boolean {
 
 export function finishCheckIn(attempt = activeAttempt): void {
   if (activeAttempt === attempt) activeAttempt = null
+}
+
+export function discardCheckInOutside(pathname: string): void {
+  const attemptPath =
+    activeAttempt?.scannerMode === undefined ? '/student/check-in' : '/student/scan'
+  if (pathname !== attemptPath && pathname !== `${attemptPath}/`) finishCheckIn()
+}
+
+export function discardScannerCheckInForOtherStudent(email: string | null): void {
+  if (activeAttempt?.scannerMode !== undefined && activeAttempt.submission?.email !== email)
+    finishCheckIn()
 }
 
 export function keepCheckInForLogin(attempt = activeAttempt): void {
@@ -62,7 +91,8 @@ function readPending(): PendingCheckIn | null {
       typeof parsed.code !== 'string' ||
       typeof parsed.scannedAt !== 'number' ||
       !Number.isFinite(parsed.scannedAt)
-    ) return null
+    )
+      return null
     return { code: parsed.code, scannedAt: parsed.scannedAt }
   } catch {
     return null

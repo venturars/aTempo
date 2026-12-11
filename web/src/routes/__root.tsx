@@ -1,9 +1,15 @@
 import { useCallback, useEffect } from 'react'
-import { createRootRoute, Outlet, useNavigate, useRouter, useRouterState } from '@tanstack/react-router'
+import {
+  createRootRoute,
+  Outlet,
+  useNavigate,
+  useRouter,
+  useRouterState
+} from '@tanstack/react-router'
 import { useText } from '../lang/useText'
 import { LoginScreen } from '../login/LoginScreen'
 import { subscribeToSessionChanges, useSessionStore } from '../session/sessionStore'
-import { finishCheckIn, hasPendingCheckIn } from '../student/checkIn/pendingCheckIn'
+import { discardCheckInOutside, hasPendingCheckIn } from '../student/checkIn/pendingCheckIn'
 import { useStudentAccountsStore } from '../student/studentAccounts'
 
 export const Route = createRootRoute({
@@ -55,8 +61,7 @@ function RootLayout(): React.JSX.Element {
   }, [restoreSession])
 
   useEffect(() => {
-    const studentCheckIn = /^\/student\/(check-in|scan)\/?$/.test(pathname)
-    if (!studentCheckIn) finishCheckIn()
+    discardCheckInOutside(pathname)
   }, [pathname])
 
   useEffect(() => {

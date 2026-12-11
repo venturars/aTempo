@@ -4,7 +4,10 @@ import { SessionCoordinationError } from '../auth/sessionCookieLock'
 import { logoutWebSession, readWebSession, type WebProfile } from '../auth/webSession'
 import type { TextKey } from '../lang/messages'
 import { storageKeys } from '../storageKeys'
-import { keepCheckInForLogin } from '../student/checkIn/pendingCheckIn'
+import {
+  discardScannerCheckInForOtherStudent,
+  keepCheckInForLogin
+} from '../student/checkIn/pendingCheckIn'
 import { normalizeEmail } from '../student/studentExample'
 
 const themeKey = storageKeys.theme
@@ -92,7 +95,9 @@ export const useSessionStore = create<SessionState>((set, get) => {
     isReady: false,
     setSession: (email, profile) => {
       invalidateSession()
-      set({ ...signedOut, email: normalizeEmail(email), profile, isReady: true })
+      const normalizedEmail = normalizeEmail(email)
+      discardScannerCheckInForOtherStudent(profile === 'student' ? normalizedEmail : null)
+      set({ ...signedOut, email: normalizedEmail, profile, isReady: true })
     },
     clearSession: () => {
       invalidateSession()
@@ -120,7 +125,10 @@ export const useSessionStore = create<SessionState>((set, get) => {
         if (session === null) {
           keepCheckInForLogin()
           get().clearSession()
-        } else if (get().email !== normalizeEmail(session.email) || get().profile !== session.profile) {
+        } else if (
+          get().email !== normalizeEmail(session.email) ||
+          get().profile !== session.profile
+        ) {
           get().setSession(session.email, session.profile)
         } else {
           set({ isReady: true, sessionRestoreFailed: false, checkInUnavailable: false })
