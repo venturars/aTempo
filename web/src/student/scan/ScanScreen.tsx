@@ -4,9 +4,8 @@ import type { TextKey } from '../../lang/messages'
 import { useText } from '../../lang/useText'
 import { RequireStudent } from '../../session/RequireStudent'
 import { flowTopBelowHeader } from '../flowLayout'
-import { checkInWithCode, type CheckInProblem } from '../checkIn/checkInApi'
+import { checkInWithCode, type CheckInProblem, type CheckInResult } from '../checkIn/checkInApi'
 import { rememberCheckIn } from '../checkIn/pendingCheckIn'
-import type { CheckInResult } from '../studentAccounts'
 import { messageText, type StudentMessage } from '../studentMessage'
 
 // La pantalla tiene dos modos:
@@ -97,6 +96,7 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
     const outcome = await checkInWithCode(payload)
     sendingRef.current = false
     setSending(false)
+    if ('discarded' in outcome) return
     if (!('problem' in outcome)) {
       finish(outcome.result)
       return

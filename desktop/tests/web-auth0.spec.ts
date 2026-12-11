@@ -1,6 +1,7 @@
 import { expect, test, type BrowserContext, type Page, type Route } from '@playwright/test'
 import { codeForPeriod } from '../../web/src/student/classCode'
 import { FakeAdminServer, routeAdminApi } from './adminApiFake'
+import { mockStudentAttendances } from './studentHistoryTestData'
 
 const apiPath = /\/api\/auth\/(login|me|refresh|logout)$/
 
@@ -120,6 +121,7 @@ function checkInError(status: number, code: string): CheckInAnswer {
 
 test.beforeEach(async ({ context }) => {
   await mockWebSession(context)
+  await mockStudentAttendances(context, [])
 })
 
 test('Auth0 profiles enter their own web area and cannot open the other profile routes', async ({
@@ -192,7 +194,7 @@ test('keeps a pending class QR check-in through Ada login', async ({ page }) => 
   await page.clock.install({ time: scannedAt })
   const period = Math.floor(scannedAt.getTime() / 30_000)
   const code = codeForPeriod('ATEMPO-CLASE-1109', period)
-  const arrival = '10:00'
+  const arrival = '09:00'
   const received = await mockCheckIns(page.context(), () => checkInRecord('late', scannedAt))
 
   await page.goto(`/student/check-in?code=ATEMPO-CLASE-1109-${code}`)
@@ -217,16 +219,19 @@ test.describe('class QR check-in through the router', () => {
   })
 
   test('registers the arrival with the time and status the server decides', async ({ page }) => {
-    const received = await mockCheckIns(page.context(), () => checkInRecord('present', scannedAt))
+    const received = await mockCheckIns(page.context(), (code) => ({
+      ...checkInRecord('present', scannedAt),
+      status: code === '123456' ? 201 : 200
+    }))
     await page.goto(qr)
     await expect(page.getByRole('heading', { level: 1, name: 'Disfruta la clase' })).toBeVisible()
-    await expect(page.getByText('09:04', { exact: true })).toBeVisible()
+    await expect(page.getByText('08:04', { exact: true })).toBeVisible()
     expect(received).toEqual(['123456'])
     await page.getByRole('link', { name: 'Volver al inicio', exact: true }).click()
     await page.goto(qr.replace('123456', '654321'))
     await expect(page).toHaveURL(/\/student\/dashboard/)
     await expect(
-      page.getByText('Ya estás dentro desde las 09:04. Disfruta la clase.')
+      page.getByText('Ya estás dentro desde las 08:04. Disfruta la clase.')
     ).toBeVisible()
   })
 

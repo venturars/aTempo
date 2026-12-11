@@ -24,7 +24,7 @@ export function homeStateFor(
   if (!todayClass.weekdays.includes(now.getDay())) return { kind: 'no-class' }
 
   const today = dateKey(now)
-  const entry = history.find((item) => item.date === today)
+  const entry = history.find((item) => item.date === today && item.arrival !== null)
   if (entry?.arrival) return { kind: 'registered', arrival: entry.arrival }
 
   if (secondsUntil(now, todayClass.end) <= 0) return { kind: 'class-over' }

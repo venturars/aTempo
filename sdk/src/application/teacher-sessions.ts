@@ -14,6 +14,7 @@ import { attendanceError } from '../domain/attendance-errors'
 import {
   createPendingRecord,
   type AttendanceRecord,
+  type AttendanceStatus,
   type ClassStudent,
 } from '../domain/attendance-record'
 import { getCheckInCode, validateCheckInCode } from '../domain/check-in-code'
@@ -39,6 +40,13 @@ type SessionInput = {
 type SessionChange<T> = {
   readonly value: T
   readonly snapshot?: TeacherSessionSnapshot
+}
+
+export type StudentAttendance = {
+  readonly sessionId: string
+  readonly date: string
+  readonly checkedInAt: string | null
+  readonly status: Exclude<AttendanceStatus, 'pending'>
 }
 
 function sessionNotFound() {
@@ -182,6 +190,34 @@ export function createTeacherSessions(repository: TeacherSessionRepository) {
             records.get(student.studentId) ?? createPendingRecord(student),
         ),
       )
+    },
+
+    async listStudentAttendances(input: {
+      readonly email: string
+      readonly students: readonly ClassStudent[]
+    }): Promise<Result<StudentAttendance[]>> {
+      const student = findStudentByEmail(input.students, input.email)
+      if (student === undefined) {
+        return err(attendanceError('STUDENT_NOT_ENROLLED'))
+      }
+      const stored = await repository.listAttendancesForStudent({
+        studentId: student.studentId,
+      })
+      if (!stored.ok) {
+        return stored
+      }
+      const attendances = stored.value
+        .toSorted(
+          (left, right) =>
+            Date.parse(right.startsAt) - Date.parse(left.startsAt) ||
+            left.sessionId.localeCompare(right.sessionId),
+        )
+        .flatMap(({ sessionId, startsAt, checkedInAt, status }) =>
+          status === 'pending'
+            ? []
+            : [{ sessionId, date: startsAt.slice(0, 10), checkedInAt, status }],
+        )
+      return ok(attendances)
     },
 
     openSession(

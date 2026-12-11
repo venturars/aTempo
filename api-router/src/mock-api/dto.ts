@@ -58,6 +58,20 @@ export class AttendanceRecordDto {
   reason!: string | null
 }
 
+export class StudentAttendanceDto {
+  @ApiProperty({ example: 'session-2026-11-23' })
+  sessionId!: string
+
+  @ApiProperty({ format: 'date', example: '2026-11-23' })
+  date!: string
+
+  @ApiProperty({ type: String, nullable: true })
+  checkedInAt!: string | null
+
+  @ApiProperty({ enum: correctedStatuses })
+  status!: CorrectedStatus
+}
+
 export class CourseStudentDto {
   @ApiProperty({ example: 'student-victor-chang' })
   studentId!: string

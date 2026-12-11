@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import type { StudentAttendance } from '../../web/src/student/history/studentAttendancesApi'
 import { classMorning, mockStudentSession, signIn } from './studentSession'
 
 // Las pantallas del alumno en el móvil, en los dos temas.
@@ -10,7 +11,7 @@ async function mockArrival(page: Page): Promise<void> {
   await page.context().route(/\/api\/check-ins$/, async (route) => {
     await route.fulfill({
       status: 201,
-      json: { status: 'present', checkedInAt: classMorning.toISOString() }
+      json: { status: 'present', checkedInAt: '2026-11-11T08:40:00+01:00' }
     })
   })
 }
@@ -73,6 +74,7 @@ for (const theme of themes) {
       await signIn(page, 'Entrar')
       await page.getByRole('link', { name: 'Resumen' }).click()
       await expect(page.getByRole('heading', { level: 1, name: 'Tu asistencia' })).toBeVisible()
+      await expect(page.locator('table.panel-table tbody tr')).toHaveCount(7)
       await capture(page, `web-student-historial-${theme}-390.png`)
     })
 
@@ -143,3 +145,200 @@ for (const theme of themes) {
     })
   })
 }
+
+const studentHistoryUrl = /\/api\/students\/me\/attendances$/
+const adaMark: StudentAttendance = {
+  sessionId: 'session-morning',
+  date: '2026-11-11',
+  checkedInAt: '2026-11-11T23:59:00Z',
+  status: 'present'
+}
+const priorAbsence: StudentAttendance = {
+  sessionId: 'session-previous',
+  date: '2026-11-10',
+  checkedInAt: null,
+  status: 'absent'
+}
+
+function historyRows(page: Page): Locator {
+  return page.getByRole('table').locator('tbody').getByRole('row')
+}
+
+test('confirmed check-in appears in history after reload and in a new browser session', async ({
+  page,
+  context,
+  browser,
+  baseURL
+}) => {
+  const secondClass: StudentAttendance = {
+    ...adaMark,
+    sessionId: 'session-afternoon',
+    checkedInAt: '2026-11-11T18:24:00+01:00',
+    status: 'late'
+  }
+  let history = [secondClass, priorAbsence]
+  const readHistory = async (target: typeof context): Promise<void> => {
+    await mockStudentSession(target)
+    await target.route(studentHistoryUrl, (route) => route.fulfill({ json: history }))
+  }
+  await readHistory(context)
+  await context.route(/\/api\/check-ins$/, (route) => {
+    const alreadySaved = history.some(({ sessionId }) => sessionId === adaMark.sessionId)
+    if (!alreadySaved) history = [secondClass, adaMark, priorAbsence]
+    return route.fulfill({ status: alreadySaved ? 200 : 201, json: adaMark })
+  })
+  await page.goto('/')
+  await signIn(page, 'Entrar')
+  await expect(page.getByRole('link', { name: 'Resumen' })).toBeVisible()
+  await page.goto('/student/check-in?code=ATEMPO-CLASE-1109-123456')
+  await expect(page.getByRole('heading', { name: 'Disfruta la clase', exact: true })).toBeVisible()
+  await expect(page.getByText('23:59', { exact: true })).toBeVisible()
+  await page.getByRole('link', { name: 'Volver al inicio', exact: true }).click()
+  await page.getByRole('link', { name: 'Resumen', exact: true }).click()
+
+  async function expectHistory(target: Page): Promise<void> {
+    const rows = historyRows(target)
+    await expect(rows).toHaveCount(3)
+    await expect(rows.nth(0).getByRole('cell').first()).toContainText(/11.*nov/i)
+    await expect(rows.nth(0)).toContainText(/18:24.*Tarde/)
+    await expect(rows.nth(1).getByRole('cell').first()).toContainText(/11.*nov/i)
+    await expect(rows.nth(1)).toContainText(/23:59.*Presente/)
+    await expect(rows.nth(2).getByRole('cell').first()).toContainText(/10.*nov/i)
+    await expect(rows.nth(2)).toContainText(/—.*Ausente/)
+  }
+
+  await expectHistory(page)
+  await page.reload()
+  await expectHistory(page)
+  const separateBrowser = await browser.newContext({
+    baseURL,
+    locale: 'es-ES',
+    timezoneId: 'Europe/Madrid'
+  })
+  try {
+    await readHistory(separateBrowser)
+    const anotherPage = await separateBrowser.newPage()
+    await anotherPage.goto('/')
+    await signIn(anotherPage, 'Entrar')
+    await anotherPage.getByRole('link', { name: 'Resumen', exact: true }).click()
+    await expectHistory(anotherPage)
+  } finally {
+    await separateBrowser.close()
+  }
+})
+
+test('student history distinguishes a delayed response, an empty list, and a retriable failure', async ({
+  page,
+  context
+}) => {
+  await mockStudentSession(context)
+  let status = 200
+  let rows: StudentAttendance[] = []
+  const firstRead = Promise.withResolvers<void>()
+  await context.route(studentHistoryUrl, async (route) => {
+    await firstRead.promise
+    await route.fulfill({ status, json: rows })
+  })
+  try {
+    await page.goto('/')
+    await signIn(page, 'Entrar')
+    await page.getByRole('link', { name: 'Resumen', exact: true }).click()
+    await expect(page.getByRole('status')).toContainText('Cargando tu asistencia')
+  } finally {
+    firstRead.resolve()
+  }
+  await expect(page.getByText('Aún no tienes clases.', { exact: false })).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  status = 503
+  await page.reload()
+  await expect(page.getByRole('alert')).toContainText('No hemos podido cargar tu asistencia')
+  await expect(page.getByText('Aún no tienes clases.', { exact: false })).toHaveCount(0)
+  status = 200
+  rows = [adaMark]
+  await page.getByRole('button', { name: 'Reintentar', exact: true }).click()
+  await expect(historyRows(page)).toHaveCount(1)
+  await expect(historyRows(page).first()).toContainText(/23:59.*Presente/)
+})
+
+test('student history discards a late response from the signed-out account and clears on expiry', async ({
+  page,
+  context
+}) => {
+  const ada = 'ada.lopez@clase.test'
+  let email: string | null = null
+  let holdAdaRead = false
+  let expiredAccess = false
+  let refreshAttempts = 0
+  const oldRead = Promise.withResolvers<void>()
+  const releaseOldRead = Promise.withResolvers<void>()
+  const oldReadFinished = Promise.withResolvers<void>()
+  await context.route(/\/api\/auth\/(login|me|refresh|logout)$/, (route) => {
+    const operation = new URL(route.request().url()).pathname.split('/').pop()
+    if (operation === 'login') email = route.request().postDataJSON().email
+    if (operation === 'logout') {
+      email = null
+      return route.fulfill({ json: { success: true } })
+    }
+    if (operation === 'refresh') {
+      refreshAttempts += 1
+      expiredAccess = false
+    }
+    return email === null || expiredAccess
+      ? route.fulfill({ status: 401, json: {} })
+      : route.fulfill({ json: { email, profile: 'student', person: null } })
+  })
+  await context.route(studentHistoryUrl, async (route) => {
+    if (email === null || expiredAccess) return route.fulfill({ status: 401, json: {} })
+    if (email === ada && holdAdaRead) {
+      oldRead.resolve()
+      await releaseOldRead.promise
+      try {
+        await route.fulfill({ json: [adaMark] })
+      } finally {
+        oldReadFinished.resolve()
+      }
+      return
+    }
+    return route.fulfill({ json: email === ada ? [adaMark] : [priorAbsence] })
+  })
+  try {
+    await page.goto('/')
+    await signIn(page, 'Entrar')
+    const summary = page.getByRole('link', { name: 'Resumen', exact: true })
+    await summary.click()
+    await expect(historyRows(page).first()).toContainText('23:59')
+    await page.getByRole('link', { name: 'aTempo', exact: true }).click()
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Ada')
+    holdAdaRead = true
+    await summary.click()
+    await oldRead.promise
+
+    await page.getByLabel('Cuenta', { exact: true }).click()
+    await page.getByRole('button', { name: 'Cerrar sesión', exact: true }).click()
+    await page.locator('#email').fill('diego-molero@atempo.test')
+    await page.locator('#password').fill('auth0-password')
+    await page.getByRole('button', { name: 'Entrar', exact: true }).click()
+    await summary.click()
+    await expect(historyRows(page)).toHaveCount(1)
+    releaseOldRead.resolve()
+    await oldReadFinished.promise
+    await expect(historyRows(page).first()).toContainText(/—.*Ausente/)
+    await expect(page.getByText('23:59', { exact: true })).toHaveCount(0)
+
+    const previousRefreshAttempts = refreshAttempts
+    expiredAccess = true
+    await page.getByRole('link', { name: 'aTempo', exact: true }).click()
+    await summary.click()
+    await expect(historyRows(page).first()).toContainText(/—.*Ausente/)
+    expect(refreshAttempts - previousRefreshAttempts).toBe(1)
+
+    email = null
+    await page.getByRole('link', { name: 'aTempo', exact: true }).click()
+    await summary.click()
+    await expect(page.getByRole('button', { name: 'Entrar', exact: true })).toBeVisible()
+    expect(refreshAttempts - previousRefreshAttempts).toBe(2)
+    await expect(historyRows(page)).toHaveCount(0)
+  } finally {
+    releaseOldRead.resolve()
+  }
+})

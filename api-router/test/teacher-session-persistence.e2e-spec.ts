@@ -1,10 +1,10 @@
-import { INestApplication, Logger } from '@nestjs/common'
+import { INestApplication, Logger, UnauthorizedException } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
 import { createSdk } from 'atempo-sdk'
-import type { TeacherSessionWrite } from 'atempo-sdk'
+import type { StudentAttendance, TeacherSessionWrite } from 'atempo-sdk'
 import request from 'supertest'
 import type { App } from 'supertest/types'
-import { AuthService } from '../src/auth/auth.service'
+import { IdentityProvider } from '../src/auth/identity-provider'
 import { configureApp } from '../src/configure-app'
 import { MockApiModule } from '../src/mock-api/mock-api.module'
 import { sampleSession } from '../src/mock-api/sample-data'
@@ -16,10 +16,17 @@ const nextDay = '2026-12-01'
 const openedAt = Date.parse(`${day}T08:05:00Z`)
 const sessionPath = `/sessions/session-${day}`
 const attendancePath = `${sessionPath}/attendances`
+const studentHistoryPath = '/students/me/attendances'
 const teacher = { Authorization: 'Bearer test-teacher' }
 const student = { Authorization: 'Bearer test-student' }
+const ada = 'student-ada-lopez'
 const victor = 'student-victor-chang'
 const diego = 'student-diego-molero'
+const studentEmails = new Map([
+  ['test-student', 'ada.lopez@clase.test'],
+  ['test-diego', 'diego-molero@atempo.test'],
+  ['test-unenrolled', 'unenrolled@atempo.test'],
+])
 const testSqliteUrl = process.env.ATEMPO_TEST_SQLITE_URL
 const sqliteBackends = [
   { backend: 'repository double', url: undefined },
@@ -37,10 +44,26 @@ describe('Teacher session persistence (e2e)', () => {
       imports: [MockApiModule],
     })
       .overrideProvider(ATEMPO_SDK)
-      .useValue(createSdk(input))
-      .overrideProvider(AuthService)
+      .useValue(
+        createSdk({
+          readPostgresApiUrl: () => 'http://postgres.test',
+          fetch: async () => ({
+            ok: true,
+            status: 200,
+            json: async () => ({ status: 'ok', postgres: 'ok' }),
+          }),
+          ...input,
+        }),
+      )
+      .overrideProvider(IdentityProvider)
       .useValue({
-        getAuthenticatedUser: async () => ({ email: 'ada.lopez@clase.test' }),
+        verifyAccessToken: async (token: string) => {
+          const email = studentEmails.get(token)
+          if (email === undefined) {
+            throw new UnauthorizedException({ code: 'INVALID_TOKEN' })
+          }
+          return { email }
+        },
       })
       .compile()
     app = moduleRef.createNestApplication()
@@ -117,6 +140,45 @@ describe('Teacher session persistence (e2e)', () => {
         .send({ code: code.body.code })
         .expect(200)
       expect(repeat.body).toEqual(arrival.body)
+      const adaAttendance = {
+        sessionId: opened.body.id,
+        date: day,
+        checkedInAt: arrival.body.checkedInAt,
+        status: arrival.body.status,
+      }
+      const studentHistory = await router
+        .get(studentHistoryPath)
+        .set(student)
+        .expect('Cache-Control', 'no-store')
+        .expect(200)
+      expect(studentHistory.body).toEqual([adaAttendance])
+      expect(confirmed.body).toContainEqual(
+        expect.objectContaining({
+          studentId: ada,
+          checkedInAt: adaAttendance.checkedInAt,
+          status: adaAttendance.status,
+        }),
+      )
+      const adaCorrection = await router
+        .put(`${attendancePath}/${ada}`)
+        .set(teacher)
+        .send({
+          status: 'late',
+          checkedInAt: null,
+          reason: 'Corrección de Ada',
+        })
+        .expect(200)
+      const correctedHistory = await router
+        .get(studentHistoryPath)
+        .set(student)
+        .expect(200)
+      expect(correctedHistory.body).toEqual([
+        {
+          ...adaAttendance,
+          status: adaCorrection.body.status,
+          checkedInAt: adaCorrection.body.checkedInAt,
+        },
+      ])
       clock.mockReturnValue(openedAt + 90_000)
       const expired = await router
         .post('/check-ins')
@@ -161,7 +223,7 @@ describe('Teacher session persistence (e2e)', () => {
       expect(final.body).toEqual(confirmedAfterClose.body)
       expect(final.body).toEqual(
         expect.arrayContaining([
-          arrival.body,
+          adaCorrection.body,
           correction.body,
           afterCloseCorrection.body,
           expect.objectContaining({
@@ -170,8 +232,139 @@ describe('Teacher session persistence (e2e)', () => {
           }),
         ]),
       )
+      const diegoHistory = await router
+        .get(studentHistoryPath)
+        .set('Cookie', 'atempo_access=test-diego')
+        .expect(200)
+      expect(diegoHistory.body).toEqual([
+        {
+          sessionId: opened.body.id,
+          date: day,
+          status: 'present',
+          checkedInAt: explicitTime,
+        },
+      ])
+      const conflictingCookie = await router
+        .get(studentHistoryPath)
+        .query({ studentId: diego })
+        .set(student)
+        .set('Cookie', 'atempo_access=test-diego')
+        .expect(200)
+      expect(conflictingCookie.body).toEqual(correctedHistory.body)
     },
   )
+
+  it.each(sqliteBackends)(
+    'matches the last saved duplicate mark in Today and student history with $backend',
+    async ({ url }) => {
+      const legacyDay = '2026-11-29'
+      const session = { ...sampleSession(legacyDay), state: 'closed' } as const
+      const checkedInAt = `${legacyDay}T09:03:00+01:00`
+      const pending = {
+        studentId: ada,
+        name: 'Ada López',
+        status: 'pending',
+        checkedInAt: null,
+        updatedBy: null,
+        updatedAt: null,
+        reason: null,
+      } as const
+      const snapshot: TeacherSessionWrite = {
+        revision: null,
+        openedAt: Date.parse(session.startsAt),
+        session,
+        records: [pending, { ...pending, status: 'present', checkedInAt }],
+      }
+      const stored = { ...snapshot, revision: 1 }
+      const repository = createTestTeacherSessionRepository()
+      if (url === undefined) {
+        expect(await repository.save(snapshot)).toEqual({
+          ok: true,
+          value: stored,
+        })
+      } else {
+        const saved = await request(url)
+          .put(`/teacher-sessions/${session.id}`)
+          .send(snapshot)
+          .expect(200)
+        expect(saved.body).toEqual(stored)
+      }
+      const router = await restartRouter(
+        url === undefined
+          ? { teacherSessionRepository: repository }
+          : { readSqliteApiUrl: () => url },
+      )
+      const today = await router
+        .get(`/sessions/${session.id}/attendances`)
+        .set(teacher)
+        .expect(200)
+      const teacherMarks = (
+        today.body as TeacherSessionWrite['records']
+      ).filter((record) => record.studentId === ada)
+      expect(teacherMarks).toEqual([
+        expect.objectContaining({ status: 'present', checkedInAt }),
+      ])
+
+      const history = await router
+        .get(studentHistoryPath)
+        .set(student)
+        .expect(200)
+      const studentMarks = (history.body as StudentAttendance[]).filter(
+        (record) => record.sessionId === session.id,
+      )
+      expect(studentMarks).toEqual([
+        {
+          sessionId: session.id,
+          date: legacyDay,
+          status: teacherMarks[0].status,
+          checkedInAt: teacherMarks[0].checkedInAt,
+        },
+      ])
+    },
+  )
+
+  it('distinguishes missing or invalid sessions, foreign origins, and missing enrollment', async () => {
+    const router = await restartRouter({
+      teacherSessionRepository: createTestTeacherSessionRepository(),
+    })
+    await router.get(studentHistoryPath).expect(401)
+    await router
+      .get(studentHistoryPath)
+      .set('Authorization', 'Bearer invalid')
+      .expect(401)
+    const foreign = await router
+      .get(studentHistoryPath)
+      .set('Cookie', 'atempo_access=test-student')
+      .set('Origin', 'https://other.example')
+      .expect(403)
+    expect(foreign.body.code).toBe('WEB_ORIGIN_NOT_ALLOWED')
+    const unknown = await router
+      .get(studentHistoryPath)
+      .set('Authorization', 'Bearer test-unenrolled')
+      .expect(404)
+    expect(unknown.body.code).toBe('STUDENT_NOT_ENROLLED')
+    const empty = await router.get(studentHistoryPath).set(student).expect(200)
+    expect(empty.body).toEqual([])
+  })
+
+  it('returns 503 when SQLite cannot list the student marks', async () => {
+    const sqliteFetch = jest
+      .fn()
+      .mockResolvedValue(new Response(null, { status: 503 }))
+    const router = await restartRouter({
+      readSqliteApiUrl: () => 'http://sqlite.test',
+      sqliteFetch,
+    })
+    const unavailable = await router
+      .get(studentHistoryPath)
+      .set(student)
+      .expect(503)
+    expect(unavailable.body.code).toBe('SERVICE_UNAVAILABLE')
+    expect(sqliteFetch).toHaveBeenCalledWith(
+      `http://sqlite.test/teacher-sessions/attendances/by-student?studentId=${ada}`,
+      expect.objectContaining({ method: 'GET' }),
+    )
+  })
 
   it('reapplies a concurrent correction to the latest revision', async () => {
     jest.spyOn(Date, 'now').mockReturnValue(openedAt)

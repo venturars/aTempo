@@ -1,6 +1,6 @@
 import './styles/app.css'
 
-import { StrictMode, useEffect, useState } from 'react'
+import { StrictMode, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   createHashHistory,
@@ -29,7 +29,7 @@ const ownLogout = ['/teacher/panel', '/student/dashboard']
 
 export function AuthSessionBootstrap(): React.JSX.Element {
   const t = useText()
-  const [authConfigured, setAuthConfigured] = useState(false)
+  const authConfigured = useSessionStore((state) => state.authConfigured)
   const profile = useSessionStore((state) => state.profile)
   const pathname = useRouterState({ router, select: (state) => state.location.pathname })
 
@@ -37,7 +37,7 @@ export function AuthSessionBootstrap(): React.JSX.Element {
     void window.api.auth
       .isConfigured()
       .then(async (isConfigured) => {
-        setAuthConfigured(isConfigured)
+        useSessionStore.getState().setAuthConfigured(isConfigured)
         if (!isConfigured) return
         const user = await window.api.auth.me()
         // A pending restore must not clear a session created by a newer login.
@@ -61,7 +61,7 @@ export function AuthSessionBootstrap(): React.JSX.Element {
         if (profile === 'teacher') {
           useSessionStore.getState().startTeacherSession(normalizedEmail, teacherDemoAccount.name)
         } else {
-          useSessionStore.getState().startSession(profile, normalizedEmail)
+          useSessionStore.getState().startStudentSession(normalizedEmail, 'router')
         }
         if (router.state.location.pathname === '/') {
           await router.navigate({

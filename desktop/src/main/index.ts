@@ -11,14 +11,18 @@ type AuthUser = { email: string }
 
 let encryptedAccessToken: Buffer | null = null
 let encryptedRefreshToken: Buffer | null = null
+let authSessionVersion = 0
+let pendingRefresh: Promise<string | null> | null = null
 
 const apiRouterUrl = process.env.ATEMPO_API_ROUTER_URL?.replace(/\/$/, '') ?? ''
 const requestTimeout = 10_000
 const routerBudget = 9_500
 
 function clearAuthSession(): void {
+  authSessionVersion += 1
   encryptedAccessToken = null
   encryptedRefreshToken = null
+  pendingRefresh = null
 }
 
 function normalizeAuthEmail(email: string): string {
@@ -90,10 +94,34 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
 
-async function refreshAccessToken(timeout = requestTimeout): Promise<string | null> {
+function refreshAccessToken(
+  accessToken: string | null,
+  sessionVersion: number,
+  timeout = requestTimeout
+): Promise<string | null | undefined> {
+  if (sessionVersion !== authSessionVersion) return Promise.resolve(null)
+  const currentAccessToken = readAccessToken()
+  if (currentAccessToken !== accessToken) return Promise.resolve(currentAccessToken)
+  if (pendingRefresh !== null) {
+    const { promise: waitForTimeout, resolve: resolveTimeout } = Promise.withResolvers<undefined>()
+    const timer = setTimeout(() => resolveTimeout(undefined), timeout)
+    return Promise.race([pendingRefresh, waitForTimeout]).finally(() => clearTimeout(timer))
+  }
   const refreshToken = readRefreshToken()
-  if (refreshToken === null) return null
+  if (refreshToken === null) return Promise.resolve(null)
 
+  // Las peticiones de una misma sesión comparten la renovación del token.
+  pendingRefresh = requestRefreshedToken(refreshToken, sessionVersion, timeout).finally(() => {
+    if (sessionVersion === authSessionVersion) pendingRefresh = null
+  })
+  return pendingRefresh
+}
+
+async function requestRefreshedToken(
+  refreshToken: string,
+  sessionVersion: number,
+  timeout: number
+): Promise<string | null> {
   let response: Response
   try {
     response = await fetch(`${resolveApiRouterUrl()}/auth/refresh`, {
@@ -109,6 +137,7 @@ async function refreshAccessToken(timeout = requestTimeout): Promise<string | nu
   if (!response.ok) return null
   const body: unknown = await response.json().catch(() => null)
   if (!isRecord(body) || typeof body.token !== 'string' || body.token === '') return null
+  if (sessionVersion !== authSessionVersion) return null
 
   const nextRefresh =
     typeof body.refreshToken === 'string' && body.refreshToken !== ''
@@ -122,14 +151,18 @@ async function requestCurrentUser(
   accessToken: string,
   allowRefresh = true
 ): Promise<{ email: string } | null> {
+  const sessionVersion = authSessionVersion
   const response = await fetch(`${resolveApiRouterUrl()}/auth/me`, {
     headers: { Authorization: `Bearer ${accessToken}` },
     signal: AbortSignal.timeout(requestTimeout)
   })
 
+  if (sessionVersion !== authSessionVersion) return null
   if (response.status === 401) {
     if (allowRefresh) {
-      const nextAccessToken = await refreshAccessToken()
+      const nextAccessToken = await refreshAccessToken(accessToken, sessionVersion)
+      if (sessionVersion !== authSessionVersion) return null
+      if (nextAccessToken === undefined) throw authError('AUTH_SERVICE_UNAVAILABLE')
       if (nextAccessToken !== null) return requestCurrentUser(nextAccessToken, false)
     }
     clearAuthSession()
@@ -138,6 +171,7 @@ async function requestCurrentUser(
   if (!response.ok) throw authError('AUTH_SERVICE_UNAVAILABLE')
 
   const body: unknown = await response.json()
+  if (sessionVersion !== authSessionVersion) return null
   if (!isRecord(body) || typeof body.email !== 'string' || body.email === '') {
     throw authError('AUTH_RESPONSE_INVALID')
   }
@@ -274,6 +308,7 @@ function registerAuthHandlers(): void {
 
   ipcMain.handle('auth:logout', async () => {
     const refreshToken = readRefreshToken()
+    clearAuthSession()
     if (refreshToken !== null) {
       try {
         await fetch(`${resolveApiRouterUrl()}/auth/logout`, {
@@ -286,7 +321,6 @@ function registerAuthHandlers(): void {
         // Local session still has to disappear if Auth0 cannot be reached.
       }
     }
-    clearAuthSession()
   })
 }
 
@@ -299,11 +333,15 @@ function registerRouterHandlers(): void {
     } catch {
       return { kind: 'no-response', reason: 'network' }
     }
+    const accessToken = readAccessToken()
+    const sessionVersion = authSessionVersion
     return sendWithRefresh(routerUrl, request, {
-      accessToken: readAccessToken(),
+      accessToken,
       budget: routerBudget,
-      refresh: refreshAccessToken,
-      signOut: clearAuthSession
+      refresh: (timeout) => refreshAccessToken(accessToken, sessionVersion, timeout),
+      signOut: () => {
+        if (sessionVersion === authSessionVersion) clearAuthSession()
+      }
     })
   })
 }

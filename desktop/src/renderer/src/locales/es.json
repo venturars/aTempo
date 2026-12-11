@@ -90,10 +90,15 @@
     },
     "history": {
       "title": "Historial",
-      "empty": "Todavía no tienes clases."
+      "empty": "Todavía no tienes clases.",
+      "loading": "Cargando el historial…",
+      "error": "No se pudo cargar el historial de asistencia.",
+      "retry": "Reintentar"
     },
     "scan": {
       "title": "Registrar asistencia",
+      "webInstructions": "Escanea el QR de la lista con la cámara del móvil o escribe el código de la lista en el portal web.",
+      "openWeb": "Abrir el portal web",
       "todayClass": "Clase de hoy: {day}, {start}",
       "scan": "Escanear",
       "otherClass": "Este código no es de esta clase.",

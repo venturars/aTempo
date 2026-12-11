@@ -1,0 +1,43 @@
+import { isAttendanceTimestamp } from '../attendanceStatus'
+
+export type StudentAttendance = {
+  sessionId: string
+  date: string
+  checkedInAt: string | null
+  status: 'present' | 'late' | 'absent'
+}
+
+type StudentAttendancesResult =
+  { kind: 'ready'; attendances: StudentAttendance[] } | { kind: 'signed-out' } | { kind: 'error' }
+
+function isStudentAttendance(value: unknown): value is StudentAttendance {
+  if (typeof value !== 'object' || value === null) return false
+  const { sessionId, date, checkedInAt, status } = value as Record<string, unknown>
+  return (
+    typeof sessionId === 'string' &&
+    typeof date === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(date) &&
+    (checkedInAt === null || isAttendanceTimestamp(checkedInAt)) &&
+    (status === 'present' || status === 'late' || status === 'absent')
+  )
+}
+
+export async function listStudentAttendances(
+  signal: AbortSignal
+): Promise<StudentAttendancesResult> {
+  try {
+    const response = await fetch('/api/students/me/attendances', {
+      credentials: 'include',
+      signal
+    })
+    if (response.status === 401) return { kind: 'signed-out' }
+    if (!response.ok) return { kind: 'error' }
+    const attendances: unknown = await response.json()
+    if (!Array.isArray(attendances) || !attendances.every(isStudentAttendance)) {
+      return { kind: 'error' }
+    }
+    return { kind: 'ready', attendances }
+  } catch {
+    return { kind: 'error' }
+  }
+}

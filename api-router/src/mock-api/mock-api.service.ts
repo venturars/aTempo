@@ -8,6 +8,7 @@ import type {
   CheckInCodeDto,
   CourseStudentDto,
   SessionDto,
+  StudentAttendanceDto,
 } from './dto'
 import { mapAttendanceError } from './map-attendance-error'
 import {
@@ -54,6 +55,15 @@ export class MockApiService {
       await this.sdk.teacherSessions.listAttendances({
         sessionId,
         dailySession: sampleSession(sampleDay()),
+        students: this.students,
+      }),
+    )
+  }
+
+  async listStudentAttendances(email: string): Promise<StudentAttendanceDto[]> {
+    return unwrapAttendance(
+      await this.sdk.teacherSessions.listStudentAttendances({
+        email,
         students: this.students,
       }),
     )

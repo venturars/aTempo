@@ -1,29 +1,47 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, Navigate } from '@tanstack/react-router'
 import { formatTime } from '../../lang/format'
 import { useText } from '../../lang/useText'
 import { RequireStudent } from '../../session/RequireStudent'
+import { useSessionStore } from '../../session/sessionStore'
 import { flowTopWithoutHeader } from '../flowLayout'
+import {
+  useStudentAttendanceHistory,
+  useStudentAttendancesStore
+} from '../history/studentAttendancesStore'
 import { Tempito } from '../mascot/Tempito'
-import { useCurrentStudent } from '../studentAccounts'
 import { dateKey } from '../studentDate'
 import { fireSideCannons } from './celebrate'
 
 // Primero se comprueba la sesión: sin ella, se va al login sin lanzar el confeti.
 export function RegisteredScreen(): React.JSX.Element {
+  const sessionVersion = useSessionStore((state) => state.sessionVersion)
   return (
     <RequireStudent>
-      <RegisteredView />
+      <RegisteredView key={sessionVersion} />
     </RequireStudent>
   )
 }
 
-function RegisteredView(): React.JSX.Element {
+function RegisteredView(): React.JSX.Element | null {
   const t = useText()
-  const student = useCurrentStudent()
+  const history = useStudentAttendanceHistory()
+  const status = useStudentAttendancesStore((state) => state.status)
+  const loadAttendances = useStudentAttendancesStore((state) => state.loadAttendances)
+  const [confirmedArrival] = useState(
+    () => useStudentAttendancesStore.getState().confirmationArrival
+  )
   const todayDate = dateKey(new Date())
-  const today = student.history.find((entry) => entry.date === todayDate)
-  const arrival = today?.arrival ?? null
+  const today = history.find((entry) => entry.date === todayDate && entry.arrival !== null)
+  const arrival = confirmedArrival ?? today?.arrival ?? null
+
+  useEffect(() => {
+    if (confirmedArrival !== null) useStudentAttendancesStore.getState().clearConfirmation()
+  }, [confirmedArrival])
+
+  useEffect(() => {
+    if (status === 'idle') void loadAttendances()
+  }, [loadAttendances, status])
 
   // Al llegar a esta pantalla con la entrada de hoy, confeti. Al salir, se para.
   useEffect(() => {
@@ -31,6 +49,7 @@ function RegisteredView(): React.JSX.Element {
   }, [arrival])
 
   // Sin entrada de hoy no hay nada que celebrar: vuelve al inicio.
+  if (arrival === null && (status === 'idle' || status === 'loading')) return null
   if (arrival === null) return <Navigate to="/student/dashboard" replace />
 
   return (

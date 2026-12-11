@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { createRootRoute, Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
 import { readWebSession } from '../auth/webSession'
 import { useText } from '../lang/useText'
@@ -22,14 +22,20 @@ function RootLayout(): React.JSX.Element {
     select: (state) => state.location.pathname
   })
   const navigate = useNavigate()
+  const pendingSession = useRef<ReturnType<typeof readWebSession> | null>(null)
 
   useEffect(() => {
-    void readWebSession()
-      .then((session) => {
-        if (session) setSession(session.email, session.profile)
-        else setLoading(false)
-      })
-      .catch(() => setLoading(false))
+    let active = true
+    // Los dos efectos del modo estricto comparten la misma restauración de cookies.
+    pendingSession.current ??= readWebSession().catch(() => null)
+    void pendingSession.current.then((session) => {
+      if (!active) return
+      if (session) setSession(session.email, session.profile)
+      else setLoading(false)
+    })
+    return () => {
+      active = false
+    }
   }, [setLoading, setSession])
 
   useEffect(() => {

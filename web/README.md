@@ -57,19 +57,23 @@ Al recargar el navegador, las personas siguen en `api-router`; los cursos y las 
 
 Con Vite y el router en marcha, abre <http://localhost:5191/> e inicia sesión con Auth0 como `ada.lopez@clase.test`. El registro abierto y la activación de invitaciones están deshabilitados. Las invitaciones pendientes son datos de demostración y no habilitan una cuenta ni envían correo.
 
-El historial y los avisos de alumno de la demo permanecen en el almacenamiento local del navegador. `/?reiniciar` limpia esos datos locales, también el idioma elegido, y abre el inicio del alumno; para cerrar también la sesión Auth0, usa **Cerrar sesión**.
+Los avisos de la cuenta de ejemplo se guardan en el navegador. `/?reiniciar` limpia los datos locales y el idioma elegido y abre el inicio del alumno. Usa **Cerrar sesión** para terminar la sesión de Auth0.
 
-## Idioma
+### Registrar la asistencia
 
-La web del alumno sale en el idioma del navegador, o en español si el navegador no está en español ni en inglés. Se cambia en **Idioma**, en el menú de la cuenta, y en la cabecera del login; la elección se guarda en `localStorage` como `atempo-student-lang`. Los textos viven en `src/locales/es.json` y `src/locales/en.json`, sin librería de traducción: el español es el original y la reserva. `src/lang/` tiene el mismo módulo que el escritorio: `useText()` para los textos y `format.ts` para fechas, horas y números con `Intl`. La administración (`/admin`) sigue el mismo idioma: tiene el control en su cabecera y en su entrada, y sus textos viven en `src/admin/locales/es.json` y `en.json`.
+Con `pnpm run atempo`, abre **Hoy → Abrir lista** en Electron. Como alumna, escanea el QR o escribe las seis cifras en **Registrar asistencia** en la web. El QR y el código cambian cada 30 segundos. [Probar el QR desde un móvil](../README.md#probar-el-qr-desde-un-móvil-en-la-misma-wifi)
 
-Para registrar asistencia, abre **Hoy → Abrir lista** en Electron. Escanea su QR o escribe en la web las seis cifras que aparecen debajo. Ambos cambian cada 30 segundos. Consulta los pasos para probar con un móvil en [el PR #123](https://github.com/venturars/aTempo/pull/123).
-
-La web manda el código al router (`POST /check-ins`), que comprueba que vale, que la lista está abierta y que el alumno está en la clase, y decide si es presente o tarde. Con `pnpm run atempo`, la pestaña Hoy de Electron usa ese mismo router y la llegada aparece en la lista del profesor en unos segundos. En la demo, el alumno de la clase con cuenta en Auth0 es `ada.lopez@clase.test`. El historial del alumno sigue en el almacenamiento local de su navegador.
+La web manda el código al router (`POST /check-ins`), que verifica la sesión, comprueba el código y la matrícula y registra la llegada con la lista abierta. La marca aparece en **Hoy** en unos segundos. La web muestra el resultado del registro y vuelve a consultar el historial tanto si se crea una marca (`201`) como si ya existía (`200`). Si esa consulta falla, puedes reintentar en **Resumen**.
 
 ## Probar el historial y las rutas del alumno
 
 Sin sesión, abrir una pantalla privada del alumno devuelve al login Auth0. El enlace de registro de asistencia por QR pide iniciar sesión antes de guardar la entrada.
+
+**Resumen** consulta `GET /api/students/me/attendances` con la cookie de sesión y conserva las marcas en memoria mientras dure la sesión. Cada fila corresponde a una clase, aunque haya varias el mismo día. Si falta la hora de entrada, la fila conserva la fecha y el estado con «—» en la hora.
+
+Compara la fecha, la hora y el estado con **Hoy** en el panel del profesor. Tras una corrección, vuelve a abrir **Resumen** para ver el estado guardado. Puedes repetir la consulta desde otro navegador o desde **Resumen de asistencia** en Electron integrado con la misma cuenta. El lector de la demo aislada de Electron usa su historial de ejemplo en memoria.
+
+Ante un `401` al leer el historial, la web intenta restaurar la sesión y repite la consulta una vez si la recupera. Si la sesión sigue sin ser válida, descarta las marcas y vuelve al login. Al cerrar sesión o cambiar de cuenta, las marcas y peticiones anteriores se descartan.
 
 Con sesión iniciada y el servidor de desarrollo en marcha, abre estas rutas a 390 px en ambos temas:
 
@@ -77,7 +81,11 @@ Con sesión iniciada y el servidor de desarrollo en marcha, abre estas rutas a 3
 - `/student/history?fixture=vacio` muestra el historial vacío y los totales de una cuenta sin clases.
 - `/student/history?fixture=error` muestra un error de carga. **Reintentar** vuelve al historial de la cuenta.
 
-Los fixtures solo funcionan en desarrollo y no cambian las clases ni los avisos guardados. El historial sin parámetros muestra los datos de la cuenta.
+Los fixtures solo funcionan en desarrollo. Sin `fixture`, el historial carga las marcas del alumno desde el router.
+
+## Idioma
+
+La web del alumno sale en el idioma del navegador, o en español si el navegador no está en español ni en inglés. Se cambia en **Idioma**, en el menú de la cuenta, y en la cabecera del login; la elección se guarda en `localStorage` como `atempo-student-lang`. Los textos viven en `src/locales/es.json` y `src/locales/en.json`, sin librería de traducción: el español es el original y la reserva. `src/lang/` tiene el mismo módulo que el escritorio: `useText()` para los textos y `format.ts` para fechas, horas y números con `Intl`. La administración (`/admin`) sigue el mismo idioma: tiene el control en su cabecera y en su entrada, y sus textos viven en `src/admin/locales/es.json` y `en.json`.
 
 ## Comprobar los cambios
 

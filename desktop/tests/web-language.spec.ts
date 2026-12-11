@@ -78,6 +78,7 @@ test.describe('with an English browser', () => {
     })
     await page.getByRole('link', { name: 'Summary' }).click()
     await expect(page.getByRole('heading', { level: 1, name: 'Your attendance' })).toBeVisible()
+    await expect(page.locator('table.panel-table tbody tr')).toHaveCount(7)
     await expect(page).toHaveScreenshot('web-language-history-en.png', {
       animations: 'disabled',
       fullPage: true

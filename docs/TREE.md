@@ -42,6 +42,9 @@ web/
         my-classes/$courseId.$sessionId.tsx
       student/           # pantallas del portal del alumno
     student/             # vistas, datos y layout del alumno
+      history/
+        studentAttendancesApi.ts   # consulta la asistencia del alumno autenticado
+        studentAttendancesStore.ts # mantiene las marcas en memoria por sesión
     session/             # sesión recuperada del router y rutas protegidas
     styles/app.css       # importa las hojas de atempo-ui
     routeTree.gen.ts     # generado por Vite, no se edita a mano
@@ -678,6 +681,7 @@ api-router/
       sessions.controller.ts # /sessions del contrato API v1
       courses.controller.ts  # /courses/:courseId/students
       check-ins.controller.ts # POST /check-ins, valida el token contra Auth0
+      student-attendances.controller.ts # GET /students/me/attendances, verifica la identidad del alumno
       mock-api.service.ts    # adaptador de las operaciones del panel a la SDK
       map-attendance-error.ts # errores de sesión y asistencia de la SDK a la respuesta del contrato
       dto.ts
@@ -824,9 +828,10 @@ desktop/
           dashboard/
             DashboardScreen.tsx
           scan/
-            ScanScreen.tsx     # clase de hoy y lector con lecturas de ejemplo
+            ScanScreen.tsx     # lector simulado en la demo y enlace al portal en modo integrado
           history/
             HistoryScreen.tsx  # clases de la cuenta con hora y estado
+            studentAttendancesApi.ts # consulta el historial autenticado por IPC
         session/
           sessionStore.ts  # perfil, correo y nombre en memoria, salir y ruta de su dashboard
         underConstruction/

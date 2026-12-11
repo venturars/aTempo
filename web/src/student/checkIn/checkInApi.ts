@@ -1,23 +1,24 @@
+import { useSessionStore } from '../../session/sessionStore'
+import { clockTime, isAttendanceTimestamp } from '../attendanceStatus'
 import { readClassCode } from '../classCode'
+import { useStudentAttendancesStore } from '../history/studentAttendancesStore'
 import { todayClass } from '../studentExample'
-import { recordConfirmedArrival, type CheckInResult } from '../studentAccounts'
+import type { StudentMessage } from '../studentMessage'
 
 // Por qué no se ha podido registrar la llegada.
 export type CheckInProblem =
-  | 'wrong-class'
-  | 'expired'
-  | 'not-enrolled'
-  | 'already-marked'
-  | 'unavailable'
-  | 'signed-out'
+  'wrong-class' | 'expired' | 'not-enrolled' | 'already-marked' | 'unavailable' | 'signed-out'
 
-export type CheckInOutcome = { result: CheckInResult } | { problem: CheckInProblem }
+export type CheckInResult = { registered: true } | { registered: false; message: StudentMessage }
+
+export type CheckInOutcome =
+  { result: CheckInResult } | { problem: CheckInProblem } | { discarded: true }
 
 // POST /check-ins (contrato v1): el servidor comprueba el código, la sesión abierta y la
 // matrícula, y decide si es presente o tarde. La cookie de la sesión web identifica al alumno.
 async function sendCheckIn(
   code: string
-): Promise<{ checkedInAt: string; status: 'present' | 'late' } | CheckInProblem> {
+): Promise<{ created: boolean; checkedInAt: unknown } | CheckInProblem> {
   let response: Response
   try {
     response = await fetch('/api/check-ins', {
@@ -32,13 +33,13 @@ async function sendCheckIn(
   if (response.status === 401) return 'signed-out'
   const body = (await response.json().catch(() => null)) as {
     code?: unknown
-    status?: unknown
     checkedInAt?: unknown
   } | null
-  if (response.ok) {
-    // 200 con la marca que puso el profesor (por ejemplo, ausente): no hay llegada que apuntar.
-    if (typeof body?.checkedInAt !== 'string') return 'already-marked'
-    return { checkedInAt: body.checkedInAt, status: body.status === 'late' ? 'late' : 'present' }
+  if (response.status === 200 || response.status === 201) {
+    return {
+      created: response.status === 201,
+      checkedInAt: body?.checkedInAt
+    }
   }
   if (response.status === 404 && body?.code === 'STUDENT_NOT_ENROLLED') return 'not-enrolled'
   if (response.status === 400 && body?.code === 'CHECK_IN_CODE_EXPIRED') return 'expired'
@@ -46,11 +47,30 @@ async function sendCheckIn(
   return 'unavailable'
 }
 
-// Lo leído del QR o lo escrito a mano: lo registra el servidor y después se apunta en el historial.
 export async function checkInWithCode(payload: string): Promise<CheckInOutcome> {
   const code = readClassCode(payload, todayClass.id)
   if (code === null) return { problem: 'wrong-class' }
+  const { profile, sessionVersion } = useSessionStore.getState()
+  if (profile !== 'student') return { problem: 'signed-out' }
+
   const sent = await sendCheckIn(code)
+  const currentSession = useSessionStore.getState()
+  if (currentSession.sessionVersion !== sessionVersion) return { discarded: true }
+  if (sent === 'signed-out') currentSession.clearSession()
   if (typeof sent === 'string') return { problem: sent }
-  return { result: recordConfirmedArrival(new Date(sent.checkedInAt), sent.status) }
+
+  const arrival = isAttendanceTimestamp(sent.checkedInAt) ? clockTime(sent.checkedInAt) : null
+  useStudentAttendancesStore.getState().refreshAfterCheckIn(sent.created ? arrival : null)
+  if (arrival === null) {
+    return {
+      problem: !sent.created && sent.checkedInAt === null ? 'already-marked' : 'unavailable'
+    }
+  }
+  if (sent.created) return { result: { registered: true } }
+  return {
+    result: {
+      registered: false,
+      message: { key: 'checkIn.errors.alreadyInsideSince', time: arrival }
+    }
+  }
 }

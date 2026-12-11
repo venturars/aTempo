@@ -13,14 +13,16 @@ import { rememberCheckIn } from './pendingCheckIn'
 // Con la sesión abierta, manda el código al servidor, que registra la llegada.
 // Sin sesión, guarda el código y lleva a entrar; al terminar vuelve aquí con él.
 // Qué se enseña si no se ha podido registrar.
-const problemText: Record<Exclude<CheckInProblem, 'signed-out'>, { title: TextKey; body: TextKey }> =
-  {
-    expired: { title: 'checkIn.expired.title', body: 'checkIn.expired.body' },
-    'wrong-class': { title: 'checkIn.wrongClass.title', body: 'checkIn.wrongClass.body' },
-    'not-enrolled': { title: 'checkIn.notEnrolled.title', body: 'checkIn.notEnrolled.body' },
-    'already-marked': { title: 'checkIn.alreadyMarked.title', body: 'checkIn.alreadyMarked.body' },
-    unavailable: { title: 'checkIn.unavailable.title', body: 'checkIn.unavailable.body' }
-  }
+const problemText: Record<
+  Exclude<CheckInProblem, 'signed-out'>,
+  { title: TextKey; body: TextKey }
+> = {
+  expired: { title: 'checkIn.expired.title', body: 'checkIn.expired.body' },
+  'wrong-class': { title: 'checkIn.wrongClass.title', body: 'checkIn.wrongClass.body' },
+  'not-enrolled': { title: 'checkIn.notEnrolled.title', body: 'checkIn.notEnrolled.body' },
+  'already-marked': { title: 'checkIn.alreadyMarked.title', body: 'checkIn.alreadyMarked.body' },
+  unavailable: { title: 'checkIn.unavailable.title', body: 'checkIn.unavailable.body' }
+}
 
 export function CheckInScreen({ code }: { code: string }): React.JSX.Element | null {
   const t = useText()
@@ -46,7 +48,7 @@ export function CheckInScreen({ code }: { code: string }): React.JSX.Element | n
     }
     void checkInWithCode(code).then((outcome) => {
       // Si mientras tanto llegó otro enlace, esta respuesta ya no cuenta.
-      if (handledCode.current !== code) return
+      if (handledCode.current !== code || 'discarded' in outcome) return
       if ('problem' in outcome) {
         if (outcome.problem === 'signed-out') signInFirst()
         else setProblem(outcome.problem)

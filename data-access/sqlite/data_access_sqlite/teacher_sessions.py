@@ -8,6 +8,7 @@ from data_access_sqlite.shared.errors import fail
 from data_access_sqlite.sqlite.pool import (
     SqliteParams,
     SqliteQuery,
+    SqliteRow,
     query,
     with_transaction,
 )
@@ -16,6 +17,7 @@ from data_access_sqlite.sqlite.queries.teacher_sessions import (
     GET_FIRST_OPEN_TEACHER_SESSION,
     GET_TEACHER_SESSION,
     INSERT_TEACHER_SESSION,
+    LIST_TEACHER_SESSION_ATTENDANCES,
     UPDATE_TEACHER_SESSION,
 )
 
@@ -26,8 +28,20 @@ class StoredTeacherSession:
     payload: dict[str, object]
 
 
+@dataclass(frozen=True)
+class TeacherSessionAttendance:
+    session_id: str
+    starts_at: str
+    checked_in_at: str | None
+    status: str
+
+
 class FindTeacherSessionInput(TypedDict):
     session_id: str
+
+
+class ListTeacherSessionAttendancesInput(TypedDict):
+    student_id: str
 
 
 class SaveTeacherSessionInput(TypedDict):
@@ -65,6 +79,32 @@ def find_teacher_session(input: FindTeacherSessionInput) -> StoredTeacherSession
 
 def find_first_open_teacher_session() -> StoredTeacherSession | None:
     return _read_teacher_session(GET_FIRST_OPEN_TEACHER_SESSION)
+
+
+def _teacher_session_attendance_from_row(row: SqliteRow) -> TeacherSessionAttendance:
+    session_id = row["session_id"]
+    starts_at = row["starts_at"]
+    checked_in_at = row["checked_in_at"]
+    status = row["status"]
+    if (
+        not isinstance(session_id, str)
+        or not isinstance(starts_at, str)
+        or (checked_in_at is not None and not isinstance(checked_in_at, str))
+        or not isinstance(status, str)
+        or status not in ("pending", "present", "late", "absent")
+    ):
+        fail("sqlite", "unmapped")
+    return TeacherSessionAttendance(session_id, starts_at, checked_in_at, status)
+
+
+def list_teacher_session_attendances(
+    input: ListTeacherSessionAttendancesInput,
+) -> list[TeacherSessionAttendance]:
+    query(CREATE_TEACHER_SESSIONS)
+    rows = query(
+        LIST_TEACHER_SESSION_ATTENDANCES, {"student_id": input["student_id"]}
+    ).rows
+    return [_teacher_session_attendance_from_row(row) for row in rows]
 
 
 def save_teacher_session(input: SaveTeacherSessionInput) -> StoredTeacherSession:

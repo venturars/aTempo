@@ -2,6 +2,10 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import type { TextKey } from '../../lang/messages'
 import { useText } from '../../lang/useText'
+import {
+  useStudentAttendanceHistory,
+  useStudentAttendancesStore
+} from '../history/studentAttendancesStore'
 import { StudentLayout } from '../StudentLayout'
 import { Tempito } from '../mascot/Tempito'
 import { readNoticesFor } from '../notice/studentNotices'
@@ -45,46 +49,56 @@ function useNow(): Date {
 }
 
 export function DashboardScreen(): React.JSX.Element {
+  return (
+    <StudentLayout place="center">
+      <DashboardContent />
+    </StudentLayout>
+  )
+}
+
+function DashboardContent(): React.JSX.Element {
   const t = useText()
   const now = useNow()
   const student = useCurrentStudent()
+  const history = useStudentAttendanceHistory()
+  const status = useStudentAttendancesStore((state) => state.status)
+  const loadAttendances = useStudentAttendancesStore((state) => state.loadAttendances)
+  useEffect(() => {
+    if (status === 'idle') void loadAttendances()
+  }, [loadAttendances, status])
   const firstName = student.name.trim().split(/\s+/)[0] ?? ''
   // Los avisos solo cambian desde Avisar, que vuelve a montar esta pantalla.
   const notices = useMemo(() => readNoticesFor(student.email), [student.email])
-  const state = homeStateFor(now, student.history, notices)
+  const state = homeStateFor(now, history, notices)
 
   return (
-    <StudentLayout place="center">
-      <div className="flex w-full max-w-lg flex-col items-center gap-8 text-center">
-        <Tempito mood={moodFor(state, now)} className="-mb-4 w-40 sm:w-48" />
-        <div className="flex flex-col gap-3">
-          <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
-            {state.kind === 'registered' ? (
-              t(inClassPhraseKey(`${student.email} ${now.toDateString()}`), {
-                name: firstName
-              })
-            ) : (
-              <>
-                {t(greetingKeyForHour(now.getHours()))},{' '}
-                <span className="whitespace-nowrap">{firstName}</span>
-              </>
-            )}
-          </h1>
-          <p className="text-lg tabular-nums text-base-content/60 sm:text-xl">
-            {subtitleFor(state)}
-          </p>
-        </div>
-        {canRegister(state) ? (
-          <Link
-            id="registrar-asistencia"
-            className="btn btn-primary btn-lg w-full max-w-xs"
-            to="/student/scan"
-          >
-            {t('dashboard.register')}
-          </Link>
-        ) : null}
+    <div className="flex w-full max-w-lg flex-col items-center gap-8 text-center">
+      <Tempito mood={moodFor(state, now)} className="-mb-4 w-40 sm:w-48" />
+      <div className="flex flex-col gap-3">
+        <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
+          {state.kind === 'registered' ? (
+            t(inClassPhraseKey(`${student.email} ${now.toDateString()}`), {
+              name: firstName
+            })
+          ) : (
+            <>
+              {t(greetingKeyForHour(now.getHours()))},{' '}
+              <span className="whitespace-nowrap">{firstName}</span>
+            </>
+          )}
+        </h1>
+        <p className="text-lg tabular-nums text-base-content/60 sm:text-xl">{subtitleFor(state)}</p>
       </div>
-    </StudentLayout>
+      {canRegister(state) ? (
+        <Link
+          id="registrar-asistencia"
+          className="btn btn-primary btn-lg w-full max-w-xs"
+          to="/student/scan"
+        >
+          {t('dashboard.register')}
+        </Link>
+      ) : null}
+    </div>
   )
 }
 
