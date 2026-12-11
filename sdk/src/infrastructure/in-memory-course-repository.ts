@@ -66,9 +66,7 @@ export class InMemoryCourseRepository
     const previous = this.courses.get(courseId)
     if (!previous) return
     this.courses.delete(courseId)
-    this.byOrgAcronym.delete(
-      `${previous.organizationId}\t${previous.acronym}`,
-    )
+    this.byOrgAcronym.delete(`${previous.organizationId}\t${previous.acronym}`)
     this.byContractAddress.delete(previous.contractAddress.toLowerCase())
   }
 
@@ -109,6 +107,20 @@ export class InMemoryCourseRepository
 
   async hasEnrollment(personId: Uuid, courseId: Uuid): Promise<boolean> {
     return this.enrollments.has(enrollmentKey(personId, courseId))
+  }
+
+  snapshot(): {
+    courses: Course[]
+    enrollments: { personId: Uuid; courseId: Uuid }[]
+  } {
+    const enrollments = [...this.byCourse.entries()].flatMap(
+      ([courseId, people]) =>
+        [...people].map((personId) => ({
+          personId: personId as Uuid,
+          courseId: courseId as Uuid,
+        })),
+    )
+    return { courses: [...this.courses.values()], enrollments }
   }
 
   private addToIndex(

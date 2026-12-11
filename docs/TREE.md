@@ -8,7 +8,8 @@ web/
   README.md              # inicio de sesión Auth0, admin y portal del alumno
   src/
     admin/
-      adminStore.ts      # CRUD mock de organización, personas, cursos y sesiones
+      adminStore.ts      # estado del panel, carga y mutaciones confirmadas
+      adminApi.ts        # cliente HTTP del directorio y de la planificación
       AdminLayout.tsx    # panel Auth0, navegación, tema y salida
       AdminHome.tsx
       PeopleScreen.tsx   # PeopleTable va por páginas
@@ -63,6 +64,7 @@ postgres/
   drizzle.config.ts
   init/01_schema.sql
   init/02_unique_lower.sql
+  init/03_admin_directory_state.sql
   test/run.sh
   test/valid.sql
 sqlite/
@@ -135,6 +137,9 @@ data-access/
           person-role.ts
           person.ts
           role.ts
+      admin-directory/    # estado JSONB del directorio y confirmación por revisión
+        retrieve-admin-directory-state.ts
+        save-admin-directory-state.ts
       postgres/
         check.ts            # check(): SELECT 1
         columns.ts          # Proyección ISO UTC y YYYY-MM-DD
@@ -336,7 +341,7 @@ sdk/
     index.ts
     shared/
       result.ts          # Result ok | err
-      app-error.ts       # VALIDATION, CONFIGURATION, PERSISTENCE, CONFLICT, NOT_FOUND, AI_UNAVAILABLE; reason opcional
+      app-error.ts       # VALIDATION, FORBIDDEN, CONFIGURATION, PERSISTENCE, CONFLICT, NOT_FOUND, AI_UNAVAILABLE; reason opcional
     domain/
       email.ts             # Email, normalizeEmail
       email.spec.ts
@@ -366,6 +371,9 @@ sdk/
       attendance-record.ts       # registro de asistencia y registro pendiente
       class-session.ts           # abrir y cerrar la sesión
       class-session.spec.ts
+      admin-directory-state.ts   # estado versionado y puerto de persistencia
+      planning.ts                # cursos y sesiones programadas
+      planning-repository.ts
       check-in-code.ts           # código del QR: periodos de 30 s y FNV-1a
       check-in-code.spec.ts
       arrival.ts                 # llegada de un alumno: presente o tarde
@@ -376,6 +384,10 @@ sdk/
       trends-detector.ts     # puerto TrendsDetector
     application/
       after-auth.ts
+      admin-directory-runner.ts  # carga del directorio y confirmación por revisión
+      manage-planning-courses.ts
+      manage-scheduled-sessions.ts
+      planning-access.ts
       create-organization.ts
       create-course.ts
       list-courses.ts
@@ -394,10 +406,13 @@ sdk/
       detect-attendance-trends.spec.ts
     infrastructure/
       postgres-health-client.ts
+      postgres-admin-directory-store.ts
+      in-memory-planning-repository.ts
       in-memory-person-repository.ts
       in-memory-course-repository.ts
       groq-trends-client.ts  # TrendsDetector con la API de Groq
     composition/
+      create-directory.ts
       create-sdk.ts
 ```
 
@@ -466,6 +481,12 @@ api-postgresql/
     configure-app.ts         # CORS, ValidationPipe, filtro de errores, Swagger /docs
     app.module.ts
     domain-error.filter.ts   # errores de data-access/postgres a HTTP
+    admin-directory/         # API interna de revisiones con credencial de servicio
+      admin-directory.controller.ts
+      admin-directory.dto.ts
+      admin-directory.guard.ts
+      admin-directory.module.ts
+      admin-directory.repository.ts
     shared/
       describe-error.ts      # qué se escribe de un fallo en el log
     health/
@@ -517,6 +538,8 @@ api-postgresql/
       postgres.module.ts
       postgres-connection.ts   # cierra las conexiones del paquete
       read-stored-data.ts      # una fila guardada que no vale responde 503
+      admin-directory/
+        data-access-admin-directory.repository.ts
       health/
         data-access-database-check.ts
       person/
@@ -543,6 +566,7 @@ api-postgresql/
     swagger.e2e-spec.ts
     jest-e2e.json
     db/                      # tests contra PostgreSQL (pnpm test:db)
+      admin-directory-state.db-spec.ts
       course.db-spec.ts
       health.db-spec.ts
       person.db-spec.ts
@@ -606,6 +630,7 @@ api-router/
     contract/
       contract-exception.ts        # errores con el formato del contrato
       contract-exception.filter.ts # responde con ese formato
+      contract-validation.pipe.ts
       map-app-error.ts             # AppError de la SDK a error del contrato; registra los 503 que produce
       describe-failure.ts          # texto del registro de un 503 o un 500, sin mensajes
     health/
@@ -615,10 +640,12 @@ api-router/
     shared/
       cookies.ts             # lectura, atributos y borrado de cookies Auth0
       atempo-sdk.token.ts
-      atempo-sdk.module.ts   # createSdk() global; ATEMPO_SDK
+      atempo-sdk.module.ts   # conecta el SDK global y el adaptador del directorio
       bearer.guard.ts        # Bearer no vacío o cookie atempo_access del origen web (admin y mock-api)
     auth/
       auth.module.ts               # conecta IdentityProvider con Auth0IdentityProvider
+      admin-directory.guard.ts     # identidad y alcance para el directorio persistente
+      directory-authorization.ts
       auth.controller.ts           # elige web o Electron, escribe cookies y responde
       auth-api-docs.ts             # textos de OpenAPI de /auth
       web-origin.ts                # isWebOrigin y rejectForeignOrigin
@@ -653,10 +680,13 @@ api-router/
     course/
       course.module.ts
       organization-courses.controller.ts
+      organization-course-sessions.controller.ts
       organization-course-people.controller.ts
       organization-course-students.controller.ts
       course.service.ts
       patch-course.dto.ts
+      planning.dto.ts
+      planning.service.ts
     config/
       groq.config.ts         # única lectura de GROQ_API_KEY y GROQ_MODEL
     trends/
@@ -676,6 +706,7 @@ api-router/
       sample-data.ts         # clase y alumnos de ejemplo; reexporta el código del QR de la SDK
   test/
     health.e2e-spec.ts
+    admin-planning.e2e-spec.ts
     mock-api.e2e-spec.ts
     mock-api-errors.e2e-spec.ts # errores del mock y límites de la llegada y la corrección
     trends.e2e-spec.ts

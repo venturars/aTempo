@@ -20,8 +20,55 @@ export type ApiPersonFields = {
 }
 
 export type ApiResult<T> =
-  | { ok: true; value: T }
-  | { ok: false; error: AdminError; unauthenticated: boolean }
+  { ok: true; value: T } | { ok: false; error: AdminError; unauthenticated: boolean }
+
+export type ApiCourseFields = { name: string; teacher_id: string; student_ids: string[] }
+export type ApiCourse = ApiCourseFields & { id: string; organization_id: string }
+export type ApiSessionFields = { date: string; starts_at: string; ends_at: string; room: string }
+export type ApiSession = ApiSessionFields & {
+  id: string
+  organization_id: string
+  course_id: string
+}
+type ApiSessionBatchFields = Omit<ApiSessionFields, 'date'> & { dates: string[] }
+export type ApiSessionBatch = {
+  sessions: ApiSession[]
+  candidate_count: number
+  skipped_count: number
+}
+
+export type AdminPlanningApi = {
+  listCourses: (organizationId: string) => Promise<ApiResult<ApiCourse[]>>
+  createCourse: (organizationId: string, fields: ApiCourseFields) => Promise<ApiResult<ApiCourse>>
+  patchCourse: (
+    organizationId: string,
+    courseId: string,
+    fields: ApiCourseFields
+  ) => Promise<ApiResult<ApiCourse>>
+  deleteCourse: (organizationId: string, courseId: string) => Promise<ApiResult<null>>
+  listSessions: (organizationId: string, courseId: string) => Promise<ApiResult<ApiSession[]>>
+  createSession: (
+    organizationId: string,
+    courseId: string,
+    fields: ApiSessionFields
+  ) => Promise<ApiResult<ApiSession>>
+  createSessionBatch: (
+    organizationId: string,
+    courseId: string,
+    fields: ApiSessionBatchFields
+  ) => Promise<ApiResult<ApiSessionBatch>>
+  patchSession: (
+    organizationId: string,
+    courseId: string,
+    sessionId: string,
+    fields: ApiSessionFields
+  ) => Promise<ApiResult<ApiSession>>
+  deleteSession: (
+    organizationId: string,
+    courseId: string,
+    sessionId: string
+  ) => Promise<ApiResult<null>>
+}
 
 export type AdminApi = {
   readSessionPerson: () => Promise<ApiResult<ApiPerson | null>>
@@ -36,6 +83,7 @@ export type AdminApi = {
     fields: ApiPersonFields & { roles: ApiRole[] }
   ) => Promise<ApiResult<ApiPerson>>
   deletePerson: (personId: string) => Promise<ApiResult<null>>
+  planning?: AdminPlanningApi
 }
 
 const connectionError: AdminError = 'errors.connection'
@@ -51,6 +99,7 @@ async function request<T>(
     response = await fetch(`/api${path}`, {
       method,
       credentials: 'include',
+      cache: 'no-store',
       headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body)
     })
@@ -59,7 +108,8 @@ async function request<T>(
   }
   if (response.status === 401) return { ok: false, error: sessionError, unauthenticated: true }
   if (response.status === 204) return { ok: true, value: null as T }
-  if (!response.ok) return { ok: false, error: await errorMessage(response), unauthenticated: false }
+  if (!response.ok)
+    return { ok: false, error: await errorMessage(response), unauthenticated: false }
   try {
     return { ok: true, value: (await response.json()) as T }
   } catch {
@@ -79,7 +129,19 @@ async function errorMessage(response: Response): Promise<AdminError> {
   }
 }
 
-export const httpAdminApi: AdminApi = {
+function coursesPath(organizationId: string): string {
+  return `/organizations/${encodeURIComponent(organizationId)}/courses`
+}
+
+function coursePath(organizationId: string, courseId: string): string {
+  return `${coursesPath(organizationId)}/${encodeURIComponent(courseId)}`
+}
+
+function sessionsPath(organizationId: string, courseId: string): string {
+  return `${coursePath(organizationId, courseId)}/sessions`
+}
+
+export const httpAdminApi: AdminApi & { planning: AdminPlanningApi } = {
   readSessionPerson: async () => {
     try {
       const session = await readWebSession()
@@ -94,7 +156,33 @@ export const httpAdminApi: AdminApi = {
   invitePerson: (organizationId, fields) =>
     request(`/organizations/${organizationId}/people`, 'POST', withoutEmptyOptionals(fields)),
   patchPerson: (personId, fields) => request(`/people/${personId}`, 'PATCH', fields),
-  deletePerson: (personId) => request(`/people/${personId}`, 'DELETE')
+  deletePerson: (personId) => request(`/people/${personId}`, 'DELETE'),
+  planning: {
+    listCourses: (organizationId) => request(`${coursesPath(organizationId)}?view=planning`, 'GET'),
+    createCourse: (organizationId, fields) =>
+      request(`${coursesPath(organizationId)}?view=planning`, 'POST', fields),
+    patchCourse: (organizationId, courseId, fields) =>
+      request(`${coursePath(organizationId, courseId)}?view=planning`, 'PATCH', fields),
+    deleteCourse: (organizationId, courseId) =>
+      request(`${coursePath(organizationId, courseId)}?view=planning`, 'DELETE'),
+    listSessions: (organizationId, courseId) =>
+      request(sessionsPath(organizationId, courseId), 'GET'),
+    createSession: (organizationId, courseId, fields) =>
+      request(sessionsPath(organizationId, courseId), 'POST', fields),
+    createSessionBatch: (organizationId, courseId, fields) =>
+      request(`${sessionsPath(organizationId, courseId)}/batch`, 'POST', fields),
+    patchSession: (organizationId, courseId, sessionId, fields) =>
+      request(
+        `${sessionsPath(organizationId, courseId)}/${encodeURIComponent(sessionId)}`,
+        'PATCH',
+        fields
+      ),
+    deleteSession: (organizationId, courseId, sessionId) =>
+      request(
+        `${sessionsPath(organizationId, courseId)}/${encodeURIComponent(sessionId)}`,
+        'DELETE'
+      )
+  }
 }
 
 function withoutEmptyOptionals<T extends ApiPersonFields>(fields: T): T {

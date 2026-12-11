@@ -19,6 +19,7 @@ export function CourseForm({
   const [teacherId, setTeacherId] = useState(course?.teacherId ?? '')
   const [studentIds, setStudentIds] = useState<string[]>(course?.studentIds ?? [])
   const [error, setError] = useState<AdminError | ''>('')
+  const [isSaving, setIsSaving] = useState(false)
   const t = useAdminText()
   const teachers = people.filter(
     (person) => person.organizationId === organization.id && person.roles.includes('teacher')
@@ -27,10 +28,18 @@ export function CourseForm({
     (person) => person.organizationId === organization.id && person.roles.includes('student')
   )
 
-  function onSubmit(event: FormEvent<HTMLFormElement>): void {
+  async function onSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
+    if (isSaving) return
+    setError('')
+    setIsSaving(true)
     const input = { name, teacherId, studentIds }
-    const result = course ? updateCourse(course.id, input) : createCourse(input)
+    let result: Awaited<ReturnType<typeof createCourse>>
+    try {
+      result = course ? await updateCourse(course.id, input) : await createCourse(input)
+    } finally {
+      setIsSaving(false)
+    }
     if (!result.ok) {
       setError(result.error)
       return
@@ -49,7 +58,7 @@ export function CourseForm({
     <form
       noValidate
       className="flex max-w-lg flex-col gap-5"
-      onSubmit={onSubmit}
+      onSubmit={(event) => void onSubmit(event)}
       aria-label={course ? t('courseForm.edit') : t('courseForm.create')}
     >
       <h2 className="text-lg font-semibold">
@@ -61,6 +70,7 @@ export function CourseForm({
           autoFocus
           id="course-name"
           className="input w-full"
+          disabled={isSaving}
           value={name}
           onChange={(event) => setName(event.target.value)}
         />
@@ -70,6 +80,7 @@ export function CourseForm({
         <select
           id="course-teacher"
           className="select w-full"
+          disabled={isSaving}
           value={teacherId}
           onChange={(event) => setTeacherId(event.target.value)}
         >
@@ -85,7 +96,7 @@ export function CourseForm({
           ))}
         </select>
       </div>
-      <fieldset className="field">
+      <fieldset className="field" disabled={isSaving}>
         <legend>{t('common.students')}</legend>
         <div className="flex max-h-64 flex-col gap-3 overflow-y-auto py-2">
           {students.map((person) => (
@@ -116,10 +127,10 @@ export function CourseForm({
       </fieldset>
       <FormError message={error} />
       <div className="flex flex-wrap gap-3">
-        <button className="btn btn-primary" type="submit">
-          {course ? t('common.saveChanges') : t('courseForm.save')}
+        <button className="btn btn-primary" type="submit" disabled={isSaving}>
+          {isSaving ? t('common.saving') : course ? t('common.saveChanges') : t('courseForm.save')}
         </button>
-        <button className="btn btn-ghost" type="button" onClick={onCancel}>
+        <button className="btn btn-ghost" type="button" onClick={onCancel} disabled={isSaving}>
           {t('common.cancel')}
         </button>
       </div>

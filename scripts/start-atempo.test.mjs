@@ -7,6 +7,7 @@ import {
   ensureWebPortAvailable,
   installDependencies,
   prepareDependencies,
+  startBackend,
   startProcess,
   superviseFrontends,
   stopProcess,
@@ -268,4 +269,32 @@ test('la preparación de api-sqlite instala errors/python, data-access/sqlite y 
   assert.match(apiSqliteInstallScript, /-e \/work\/errors\/python -e \/work\/data-access\/sqlite \.$/)
   assert.match(apiSqliteInstallScript, /test -x \.venv\/bin\/python \|\| python3\.13 -m venv \.venv/)
   assert.match(apiSqliteInstallScript, /--disable-pip-version-check --no-cache-dir/)
+})
+
+test('router-only prepara y arranca el router y la API PostgreSQL', () => {
+  const composeArgs = ['compose', '--env-file', '/proyecto/.env', '-p', 'atempo']
+  const environment = { ATEMPO_API_ROUTER_PORT: '3005', ATEMPO_ADMIN_STATE_TOKEN: 'token-de-prueba' }
+  const commands = []
+  startBackend(composeArgs, environment, true, (args, env) => {
+    assert.deepEqual(args.slice(0, composeArgs.length), composeArgs)
+    assert.equal(env, environment)
+    commands.push(args.slice(composeArgs.length))
+  })
+
+  assert.equal(commands.length, 3)
+  assert.deepEqual(commands[0].slice(0, 4), ['run', '--rm', '--no-deps', 'api-router'])
+  assert.deepEqual(commands[1], ['run', '--rm', '--no-deps', 'api-postgresql', 'pnpm', 'install', '--frozen-lockfile'])
+  assert.deepEqual(commands[2], ['up', '-d', '--wait', 'api-router', 'api-postgresql'])
+})
+
+test('el arranque completo mantiene las APIs y Datasette', () => {
+  const commands = []
+  startBackend(['compose'], {}, false, (args) => commands.push(args.slice(1)))
+
+  assert.deepEqual(commands.slice(0, -1).map((args) => args[3]), [
+    'api-router', 'api-postgresql', 'api-rustfs', 'api-sqlite'
+  ])
+  assert.deepEqual(commands.at(-1), [
+    'up', '-d', '--wait', 'api-router', 'api-postgresql', 'api-sqlite', 'api-rustfs', 'datasette'
+  ])
 })

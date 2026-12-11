@@ -18,22 +18,16 @@ Si arrancas el router aislado con `pnpm run atempo --router-only --port 3005`, p
 
 ## Probar administración
 
-La organización y las personas se guardan en `api-router`, en memoria: el router arranca vacío y las pierde al reiniciarse. Antes de entrar, crea la organización con `profesor@atempo.test` como admin:
+Abre <http://localhost:5191/admin>. **Crear cuenta** pide el nombre de la organización, el nombre y apellidos de su administrador, el documento (CIF, NIF, NIE o pasaporte), el correo y la contraseña. Crea el acceso en Auth0 y guarda la organización y su administrador por la API. Si tu cuenta ya tiene organización, entra con sus credenciales. Para crear una organización de prueba con una cuenta Auth0 existente, sigue el [alta manual en el router](../api-router/README.md#dar-de-alta-una-organización-con-una-cuenta-existente).
 
-```sh
-curl -X POST http://localhost:3000/organizations \
-  -H 'Authorization: Bearer demo' -H 'Content-Type: application/json' \
-  -d '{"name":"Neoland","tax_id":"B87654321","first_name":"Ventura","last_name":"Rodríguez","identification_document":"50123456K","email":"profesor@atempo.test"}'
-```
-
-Abre <http://localhost:5191/admin> e inicia sesión como `profesor@atempo.test`. Sin organización, la administración avisa de que tu cuenta todavía no tiene una. El panel incluye **Personas**, **Cursos** y **Mis clases**. En **Personas**, **Invitar persona** guarda una invitación pendiente en la API. **Crear cuenta** pide nombre de la organización, un documento (CIF, NIF, NIE o pasaporte), nombre, apellidos, correo y contraseña. Crea el acceso en Auth0 y la organización en la API, y entra en su administración. La activación de invitaciones está deshabilitada; no se envía correo.
+El panel incluye **Personas**, **Cursos** y **Mis clases**. En **Personas**, **Invitar persona** guarda una invitación pendiente en la API. La activación de invitaciones está deshabilitada.
 
 1. En **Personas**, pulsa **Invitar persona**. Mientras rellenas el formulario la tabla se oculta. Pide los campos de `person`: nombre, apellidos, documento de identidad, correo y, si quieres, fecha de nacimiento y teléfono. Elige **Alumno** o **Profesor** y pulsa **Preparar invitación**. La fila muestra el documento e **Invitación pendiente**. El documento y el correo no se pueden repetir en la organización.
 2. Solo hay un admin por organización. Con **Editar** en tu propia cuenta decides con **También soy profesor** si también das clase; no puedes dejarlo mientras tengas cursos.
 3. En **Cursos**, pulsa **Crear curso**. Añade nombre, profesor y alumnos, y guarda.
 4. Abre el curso y pulsa **Programar sesión**. Selecciona fecha, inicio, fin y aula. El fin debe ser posterior al inicio en el mismo día.
 5. Abre la sesión para ver el profesor, el alumnado y la asistencia pendiente.
-6. Para probar **Mis clases**, asigna el curso a Ventura Rodríguez. Esa vista muestra sus cursos en modo lectura.
+6. Para probar **Mis clases** con la cuenta demo de Ventura Rodríguez, asígnale el curso. Esa vista muestra sus cursos en modo lectura.
 
 ### Sesiones semanales
 
@@ -51,7 +45,9 @@ Las fechas del rango son inclusivas y se calculan sin cambios por zona horaria o
 - Editar una sesión permite cambiar fecha, horario y aula. Eliminarla conserva el curso y su alumnado.
 - **Cancelar** conserva los datos. **Mis clases** sigue siendo de lectura.
 
-Al recargar el navegador, las personas siguen en `api-router`; los cursos y las sesiones, que aún viven en el navegador, empiezan vacíos. Las cookies `atempo_access` y `atempo_refresh` son `HttpOnly`, `SameSite=Lax`, tienen `Path=/` y no llevan `Max-Age`. El JavaScript no las lee; al recargar, la web llama a `/api/auth/me` y, si hace falta, a `/api/auth/refresh`. **Cerrar sesión** revoca el refresh y borra las cookies.
+La administración actualiza las listas al recibir la confirmación de la API. Si un guardado falla, el formulario muestra el error y permite reintentar. Recarga el navegador y reinicia `api-router` con el mismo volumen PostgreSQL. Al volver al curso, comprueba que figuran el profesor, el alumnado y las sesiones.
+
+Las cookies `atempo_access` y `atempo_refresh` son `HttpOnly`, `SameSite=Lax`, tienen `Path=/` y no llevan `Max-Age`. El JavaScript no las lee; al recargar, la web llama a `/api/auth/me` y, si hace falta, a `/api/auth/refresh`. **Cerrar sesión** revoca el refresh y borra las cookies.
 
 ## Probar al alumno
 

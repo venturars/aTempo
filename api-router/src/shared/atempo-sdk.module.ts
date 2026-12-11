@@ -1,5 +1,5 @@
 import { Global, Module } from '@nestjs/common'
-import { createSdk } from 'atempo-sdk'
+import { createPostgresAdminDirectoryStore, createSdk } from 'atempo-sdk'
 import { readGroqConfig } from '../config/groq.config'
 import { ATEMPO_SDK } from './atempo-sdk.token'
 
@@ -8,7 +8,15 @@ import { ATEMPO_SDK } from './atempo-sdk.token'
   providers: [
     {
       provide: ATEMPO_SDK,
-      useFactory: () => createSdk({ readGroqConfig }),
+      useFactory: () => {
+        const readApiUrl = () => process.env.API_POSTGRESQL_URL
+        const readToken = () => process.env.ATEMPO_ADMIN_STATE_TOKEN
+        const adminState =
+          process.env.NODE_ENV === 'test' && !readToken()
+            ? undefined
+            : createPostgresAdminDirectoryStore({ readApiUrl, readToken })
+        return createSdk({ readGroqConfig, adminState })
+      },
     },
   ],
   exports: [ATEMPO_SDK],

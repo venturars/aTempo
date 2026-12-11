@@ -2,10 +2,14 @@ import { create } from 'zustand'
 import {
   httpAdminApi,
   type AdminApi,
+  type ApiCourse,
+  type ApiCourseFields,
   type ApiOrganization,
   type ApiPerson,
   type ApiPersonFields,
-  type ApiResult
+  type ApiResult,
+  type ApiSession,
+  type ApiSessionFields
 } from './adminApi'
 import type { AdminError } from './adminText'
 import { isValidDocument, isValidEmail, normalizeDocument } from '../shared/identity'
@@ -97,28 +101,25 @@ export type AdminData = {
 }
 
 export type LoadState =
-  | 'idle'
-  | 'loading'
-  | 'ready'
-  | 'without-organization'
-  | 'unavailable'
-  | 'signed-out'
+  'idle' | 'loading' | 'ready' | 'without-organization' | 'unavailable' | 'signed-out'
 
 export type AdminStore = AdminData & {
   loadState: LoadState
   load: () => Promise<void>
   clear: () => void
   invitePerson: (input: InvitePersonInput) => Promise<MutationResult<Person>>
-  createCourse: (input: CreateCourseInput) => MutationResult<Course>
-  createSession: (input: CreateSessionInput) => MutationResult<ClassSession>
-  createRecurringSessions: (input: RecurringSessionInput) => MutationResult<RecurringSessionResult>
+  createCourse: (input: CreateCourseInput) => Promise<MutationResult<Course>>
+  createSession: (input: CreateSessionInput) => Promise<MutationResult<ClassSession>>
+  createRecurringSessions: (
+    input: RecurringSessionInput
+  ) => Promise<MutationResult<RecurringSessionResult>>
   updatePerson: (id: string, input: InvitePersonInput) => Promise<MutationResult<Person>>
   updateAdmin: (input: UpdateAdminInput) => Promise<MutationResult<Person>>
   deletePerson: (id: string) => Promise<MutationResult<null>>
-  updateCourse: (id: string, input: CreateCourseInput) => MutationResult<Course>
-  deleteCourse: (id: string) => MutationResult<null>
-  updateSession: (id: string, input: CreateSessionInput) => MutationResult<ClassSession>
-  deleteSession: (id: string) => MutationResult<null>
+  updateCourse: (id: string, input: CreateCourseInput) => Promise<MutationResult<Course>>
+  deleteCourse: (id: string) => Promise<MutationResult<null>>
+  updateSession: (id: string, input: CreateSessionInput) => Promise<MutationResult<ClassSession>>
+  deleteSession: (id: string) => Promise<MutationResult<null>>
 }
 
 function emptyData(): AdminData {
@@ -134,7 +135,9 @@ function emptyData(): AdminData {
 let api: AdminApi = httpAdminApi
 
 export function setAdminApi(next: AdminApi): void {
+  if (api === next) return
   api = next
+  useAdminStore.getState().clear()
 }
 
 export function toPerson(person: ApiPerson): Person {
@@ -155,6 +158,48 @@ export function toPerson(person: ApiPerson): Person {
 
 function toOrganization(organization: ApiOrganization): AdminData['organization'] {
   return { id: organization.id, name: organization.name, taxId: organization.tax_id }
+}
+
+function toCourse(course: ApiCourse): Course {
+  return {
+    id: course.id,
+    organizationId: course.organization_id,
+    name: course.name,
+    teacherId: course.teacher_id,
+    studentIds: course.student_ids
+  }
+}
+
+function toSession(session: ApiSession): ClassSession {
+  return {
+    id: session.id,
+    organizationId: session.organization_id,
+    courseId: session.course_id,
+    date: session.date,
+    startsAt: session.starts_at,
+    endsAt: session.ends_at,
+    room: session.room,
+    state: 'scheduled'
+  }
+}
+
+function toApiCourseFields(course: CreateCourseInput): ApiCourseFields {
+  return { name: course.name, teacher_id: course.teacherId, student_ids: course.studentIds }
+}
+
+function toApiSessionFields(session: CreateSessionInput): ApiSessionFields {
+  return {
+    date: session.date,
+    starts_at: session.startsAt,
+    ends_at: session.endsAt,
+    room: session.room
+  }
+}
+
+function saveById<T extends { id: string }>(entries: T[], saved: T): T[] {
+  return entries.some((entry) => entry.id === saved.id)
+    ? entries.map((entry) => (entry.id === saved.id ? saved : entry))
+    : [...entries, saved]
 }
 
 function toApiFields(person: PersonData): ApiPersonFields {
@@ -223,10 +268,8 @@ function validatePerson(
   const phone = cleanText(input.phone)
   if (!firstName) return { ok: false, error: 'errors.firstName' }
   if (!lastName) return { ok: false, error: 'errors.lastName' }
-  if (!isValidDocument(identificationDocument))
-    return { ok: false, error: 'errors.document' }
-  if (!isValidEmail(email))
-    return { ok: false, error: 'errors.email' }
+  if (!isValidDocument(identificationDocument)) return { ok: false, error: 'errors.document' }
+  if (!isValidEmail(email)) return { ok: false, error: 'errors.email' }
   if (birthDate && (!isValidDate(birthDate) || birthDate > today()))
     return { ok: false, error: 'errors.birthDate' }
   if (phone && !/^\+?[0-9 ]{6,20}$/.test(phone))
@@ -276,8 +319,7 @@ function validateCourse(
   )
   if (!teacher || !teacher.roles.includes('teacher') || teacher.roles.includes('student'))
     return { ok: false, error: 'errors.courseTeacher' }
-  if (!Array.isArray(input.studentIds))
-    return { ok: false, error: 'errors.courseStudents' }
+  if (!Array.isArray(input.studentIds)) return { ok: false, error: 'errors.courseStudents' }
   if (new Set(input.studentIds).size !== input.studentIds.length)
     return { ok: false, error: 'errors.repeatedStudents' }
   for (const studentId of input.studentIds) {
@@ -303,14 +345,10 @@ function validateSession(
     (entry) => entry.id === input.courseId && entry.organizationId === state.organization.id
   )
   if (!course) return { ok: false, error: 'errors.sessionCourse' }
-  if (!isValidDate(input.date))
-    return { ok: false, error: 'errors.sessionDate' }
-  if (!isValidTime(input.startsAt))
-    return { ok: false, error: 'errors.sessionStart' }
-  if (!isValidTime(input.endsAt))
-    return { ok: false, error: 'errors.sessionEnd' }
-  if (input.endsAt <= input.startsAt)
-    return { ok: false, error: 'errors.sessionOrder' }
+  if (!isValidDate(input.date)) return { ok: false, error: 'errors.sessionDate' }
+  if (!isValidTime(input.startsAt)) return { ok: false, error: 'errors.sessionStart' }
+  if (!isValidTime(input.endsAt)) return { ok: false, error: 'errors.sessionEnd' }
+  if (input.endsAt <= input.startsAt) return { ok: false, error: 'errors.sessionOrder' }
   const room = cleanText(input.room)
   if (!room) return { ok: false, error: 'errors.sessionRoom' }
   return {
@@ -334,8 +372,7 @@ export function previewRecurringSessions(
   if (error) return { ok: false, error }
   if (!isValidDate(input.startDate) || !isValidDate(input.endDate))
     return { ok: false, error: 'errors.recurringDates' }
-  if (input.endDate < input.startDate)
-    return { ok: false, error: 'errors.recurringOrder' }
+  if (input.endDate < input.startDate) return { ok: false, error: 'errors.recurringOrder' }
   if (
     !Array.isArray(input.weekdays) ||
     input.weekdays.length === 0 ||
@@ -359,8 +396,7 @@ export function previewRecurringSessions(
       ok: false,
       error: 'errors.recurringTooMany'
     }
-  if (candidateCount === 0)
-    return { ok: false, error: 'errors.recurringNoDates' }
+  if (candidateCount === 0) return { ok: false, error: 'errors.recurringNoDates' }
 
   const dates: string[] = []
   for (const offset of offsets) {
@@ -396,7 +432,7 @@ export const useAdminStore = create<AdminStore>((set, get) => {
     return `${prefix}-${number}`
   }
   function failed<T>(result: ApiFailure): MutationResult<T> {
-    if (result.unauthenticated) set({ ...emptyData(), loadState: 'signed-out' })
+    if (result.unauthenticated) loadFailed(result)
     return { ok: false, error: result.error }
   }
 
@@ -407,12 +443,33 @@ export const useAdminStore = create<AdminStore>((set, get) => {
   } as const
 
   function loadFailed(result: ApiFailure): void {
-    if (result.unauthenticated) set({ ...emptyData(), loadState: 'signed-out' })
-    else set({ ...emptyData(), loadState: 'unavailable' })
+    generation += 1
+    set({ ...emptyData(), loadState: result.unauthenticated ? 'signed-out' : 'unavailable' })
+  }
+
+  async function confirmPlanning<T, R>(
+    request: () => Promise<ApiResult<T>>,
+    apply: (confirmed: T) => R
+  ): Promise<MutationResult<R>> {
+    const started = generation
+    const confirmed = await request()
+    if (started !== generation) return closedResult
+    if (!confirmed.ok) return failed(confirmed)
+    return { ok: true, value: apply(confirmed.value) }
   }
 
   function replacePerson(person: Person): void {
     set({ people: get().people.map((entry) => (entry.id === person.id ? person : entry)) })
+  }
+
+  function saveCourse(course: Course): Course {
+    set({ courses: saveById(get().courses, course) })
+    return course
+  }
+
+  function saveSession(session: ClassSession): ClassSession {
+    set({ sessions: saveById(get().sessions, session) })
+    return session
   }
 
   return {
@@ -432,18 +489,36 @@ export const useAdminStore = create<AdminStore>((set, get) => {
         set({ ...emptyData(), loadState: 'without-organization' })
         return
       }
-      const [organization, people] = await Promise.all([
-        api.getOrganization(person.organization_id),
-        api.listPeople(person.organization_id)
+      const organizationId = person.organization_id
+      const planning = api.planning
+      const [organization, people, courses] = await Promise.all([
+        api.getOrganization(organizationId),
+        api.listPeople(organizationId),
+        planning?.listCourses(organizationId) ?? { ok: true as const, value: [] }
       ])
       if (started !== generation) return
       if (!organization.ok) return loadFailed(organization)
       if (!people.ok) return loadFailed(people)
+      if (!courses.ok) return loadFailed(courses)
+
+      const sessions: ClassSession[] = []
+      if (planning) {
+        const lists = await Promise.all(
+          courses.value.map((course) => planning.listSessions(organizationId, course.id))
+        )
+        if (started !== generation) return
+        for (const list of lists) {
+          if (!list.ok) return loadFailed(list)
+          sessions.push(...list.value.map(toSession))
+        }
+      }
+
       counters = { course: 0, session: 0 }
       set({
-        ...emptyData(),
         organization: toOrganization(organization.value),
         people: people.value.map(toPerson),
+        courses: courses.value.map(toCourse),
+        sessions,
         currentPersonId: person.id,
         loadState: 'ready'
       })
@@ -531,12 +606,10 @@ export const useAdminStore = create<AdminStore>((set, get) => {
           ok: false,
           error: 'errors.personMissing'
         }
-      if (typeof input.teaches !== 'boolean')
-        return { ok: false, error: 'errors.teaches' }
+      if (typeof input.teaches !== 'boolean') return { ok: false, error: 'errors.teaches' }
       const result = validatePerson(state, input, existing.id)
       if (!result.ok) return result
-      if (result.value.email !== existing.email)
-        return { ok: false, error: 'errors.ownEmail' }
+      if (result.value.email !== existing.email) return { ok: false, error: 'errors.ownEmail' }
       if (!input.teaches && state.courses.some((course) => course.teacherId === existing.id))
         return {
           ok: false,
@@ -561,8 +634,7 @@ export const useAdminStore = create<AdminStore>((set, get) => {
         (entry) => entry.id === id && entry.organizationId === state.organization.id
       )
       if (!person) return { ok: false, error: 'errors.personMissing' }
-      if (id === state.currentPersonId)
-        return { ok: false, error: 'errors.deleteOwnAdmin' }
+      if (id === state.currentPersonId) return { ok: false, error: 'errors.deleteOwnAdmin' }
       if (state.courses.some((course) => course.teacherId === id))
         return { ok: false, error: 'errors.reassignBeforeDelete' }
       if (
@@ -587,21 +659,28 @@ export const useAdminStore = create<AdminStore>((set, get) => {
       })
       return { ok: true, value: null }
     },
-    createCourse: (input) => {
+    createCourse: async (input) => {
       const state = get()
       const error = adminError(state)
       if (error) return { ok: false, error }
       const result = validateCourse(state, input)
       if (!result.ok) return result
-      const course: Course = {
-        id: nextId('course', state.courses),
-        organizationId: state.organization.id,
-        ...result.value
+      const organizationId = state.organization.id
+      const planning = api.planning
+      if (planning) {
+        return confirmPlanning(
+          () => planning.createCourse(organizationId, toApiCourseFields(result.value)),
+          (saved) => saveCourse(toCourse(saved))
+        )
       }
-      set({ courses: [...state.courses, course] })
+      const course = saveCourse({
+        id: nextId('course', state.courses),
+        organizationId,
+        ...result.value
+      })
       return { ok: true, value: course }
     },
-    updateCourse: (id, input) => {
+    updateCourse: async (id, input) => {
       const state = get()
       const error = adminError(state)
       if (error) return { ok: false, error }
@@ -611,11 +690,17 @@ export const useAdminStore = create<AdminStore>((set, get) => {
       if (!existing) return { ok: false, error: 'errors.courseMissing' }
       const result = validateCourse(state, input)
       if (!result.ok) return result
-      const course: Course = { ...existing, ...result.value }
-      set({ courses: state.courses.map((entry) => (entry.id === id ? course : entry)) })
+      const planning = api.planning
+      if (planning) {
+        return confirmPlanning(
+          () => planning.patchCourse(existing.organizationId, id, toApiCourseFields(result.value)),
+          (saved) => saveCourse(toCourse(saved))
+        )
+      }
+      const course = saveCourse({ ...existing, ...result.value })
       return { ok: true, value: course }
     },
-    deleteCourse: (id) => {
+    deleteCourse: async (id) => {
       const state = get()
       const error = adminError(state)
       if (error) return { ok: false, error }
@@ -629,34 +714,76 @@ export const useAdminStore = create<AdminStore>((set, get) => {
         )
       )
         return { ok: false, error: 'errors.sessionsElsewhere' }
-      set({
-        courses: state.courses.filter((entry) => entry.id !== id),
-        sessions: state.sessions.filter(
-          (session) => session.courseId !== id || session.organizationId !== state.organization.id
-        )
-      })
-      return { ok: true, value: null }
+      function removeCourse(): null {
+        const current = get()
+        set({
+          courses: current.courses.filter((entry) => entry.id !== id),
+          sessions: current.sessions.filter(
+            (session) =>
+              session.courseId !== id || session.organizationId !== current.organization.id
+          )
+        })
+        return null
+      }
+      const planning = api.planning
+      if (planning) {
+        return confirmPlanning(() => planning.deleteCourse(course.organizationId, id), removeCourse)
+      }
+      return { ok: true, value: removeCourse() }
     },
-    createSession: (input) => {
+    createSession: async (input) => {
       const state = get()
       const error = adminError(state)
       if (error) return { ok: false, error }
       const result = validateSession(state, input)
       if (!result.ok) return result
-      const session: ClassSession = {
+      const organizationId = state.organization.id
+      const planning = api.planning
+      if (planning) {
+        return confirmPlanning(
+          () =>
+            planning.createSession(
+              organizationId,
+              result.value.courseId,
+              toApiSessionFields(result.value)
+            ),
+          (saved) => saveSession(toSession(saved))
+        )
+      }
+      const session = saveSession({
         id: nextId('session', state.sessions),
-        organizationId: state.organization.id,
+        organizationId,
         ...result.value,
         state: 'scheduled'
-      }
-      set({ sessions: [...state.sessions, session] })
+      })
       return { ok: true, value: session }
     },
-    createRecurringSessions: (input) => {
+    createRecurringSessions: async (input) => {
       const state = get()
       const preview = previewRecurringSessions(state, input)
       if (!preview.ok) return preview
-      const { newDates, candidateCount, skippedCount } = preview.value
+      const { dates, newDates, candidateCount, skippedCount } = preview.value
+      const planning = api.planning
+      if (planning) {
+        return confirmPlanning(
+          () =>
+            planning.createSessionBatch(state.organization.id, input.courseId, {
+              dates,
+              starts_at: input.startsAt,
+              ends_at: input.endsAt,
+              room: cleanText(input.room)
+            }),
+          (saved) => {
+            const sessions = saved.sessions.map(toSession)
+            if (sessions.length > 0) set({ sessions: [...get().sessions, ...sessions] })
+            return {
+              sessions,
+              candidateCount: saved.candidate_count,
+              skippedCount: saved.skipped_count
+            }
+          }
+        )
+      }
       // Validate the complete batch before allocating IDs or writing anything.
       const validated: CreateSessionInput[] = []
       for (const date of newDates) {
@@ -673,7 +800,7 @@ export const useAdminStore = create<AdminStore>((set, get) => {
       if (sessions.length > 0) set({ sessions: [...state.sessions, ...sessions] })
       return { ok: true, value: { sessions, candidateCount, skippedCount } }
     },
-    updateSession: (id, input) => {
+    updateSession: async (id, input) => {
       const state = get()
       const error = adminError(state)
       if (error) return { ok: false, error }
@@ -685,11 +812,23 @@ export const useAdminStore = create<AdminStore>((set, get) => {
         return { ok: false, error: 'errors.sessionKeepsCourse' }
       const result = validateSession(state, input)
       if (!result.ok) return result
-      const session: ClassSession = { ...existing, ...result.value }
-      set({ sessions: state.sessions.map((entry) => (entry.id === id ? session : entry)) })
+      const planning = api.planning
+      if (planning) {
+        return confirmPlanning(
+          () =>
+            planning.patchSession(
+              existing.organizationId,
+              existing.courseId,
+              id,
+              toApiSessionFields(result.value)
+            ),
+          (saved) => saveSession(toSession(saved))
+        )
+      }
+      const session = saveSession({ ...existing, ...result.value })
       return { ok: true, value: session }
     },
-    deleteSession: (id) => {
+    deleteSession: async (id) => {
       const state = get()
       const error = adminError(state)
       if (error) return { ok: false, error }
@@ -704,8 +843,18 @@ export const useAdminStore = create<AdminStore>((set, get) => {
         )
       )
         return { ok: false, error: 'errors.sessionCourse' }
-      set({ sessions: state.sessions.filter((entry) => entry.id !== id) })
-      return { ok: true, value: null }
+      function removeSession(): null {
+        set({ sessions: get().sessions.filter((entry) => entry.id !== id) })
+        return null
+      }
+      const planning = api.planning
+      if (planning) {
+        return confirmPlanning(
+          () => planning.deleteSession(session.organizationId, session.courseId, id),
+          removeSession
+        )
+      }
+      return { ok: true, value: removeSession() }
     }
   }
 })

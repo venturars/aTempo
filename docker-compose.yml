@@ -76,6 +76,7 @@ services:
       AUTH0_AUDIENCE: ${AUTH0_AUDIENCE:-}
       ATEMPO_WEB_ORIGIN: ${ATEMPO_WEB_ORIGIN:-http://localhost:5191}
       API_POSTGRESQL_URL: http://api-postgresql:3001
+      ATEMPO_ADMIN_STATE_TOKEN: ${ATEMPO_ADMIN_STATE_TOKEN:-}
       GROQ_API_KEY: ${GROQ_API_KEY:-}
       GROQ_MODEL: ${GROQ_MODEL:-}
     volumes:
@@ -132,16 +133,30 @@ services:
       POSTGRES_PASSWORD: ${ATEMPO_POSTGRES_PASSWORD:-${POSTGRES_PASSWORD:?Define ATEMPO_POSTGRES_PASSWORD or POSTGRES_PASSWORD before starting Compose}}
       POSTGRES_DB: ${POSTGRES_DB:-atempo}
     ports:
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
       - ./postgres/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 5s
       retries: 10
       start_period: 10s
+
+  postgres-admin-migration:
+    image: postgres:17.12-trixie
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:-atempo}
+      PGPASSWORD: ${ATEMPO_POSTGRES_PASSWORD:-${POSTGRES_PASSWORD:?Define ATEMPO_POSTGRES_PASSWORD or POSTGRES_PASSWORD before starting Compose}}
+      PGDATABASE: ${POSTGRES_DB:-atempo}
+    volumes:
+      - ./postgres/init/03_admin_directory_state.sql:/migration.sql:ro
+    command: ["psql", "--set=ON_ERROR_STOP=1", "--single-transaction", "--file=/migration.sql"]
 
   # API REST de persistencia PostgreSQL para la SDK.
   api-postgresql:
@@ -151,6 +166,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      postgres-admin-migration:
+        condition: service_completed_successfully
     ports:
       # Sin autorización todavía: solo se publica en este ordenador.
       - "127.0.0.1:3001:3001"
@@ -158,6 +175,7 @@ services:
       PORT: "3001"
       DATABASE_URL: postgres://${POSTGRES_USER:-atempo}:${ATEMPO_POSTGRES_PASSWORD:-${POSTGRES_PASSWORD:?Define ATEMPO_POSTGRES_PASSWORD or POSTGRES_PASSWORD before starting Compose}}@postgres:5432/${POSTGRES_DB:-atempo}
       CHOKIDAR_USEPOLLING: "true"
+      ATEMPO_ADMIN_STATE_TOKEN: ${ATEMPO_ADMIN_STATE_TOKEN:-}
     volumes:
       - ./api-postgresql:/work/api-postgresql
       - api-postgresql-node-modules:/work/api-postgresql/node_modules

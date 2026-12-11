@@ -1,5 +1,15 @@
-import type { BrowserContext, Page } from '@playwright/test'
-import type { AdminApi, ApiOrganization, ApiPerson, ApiResult } from '../../web/src/admin/adminApi'
+import type { BrowserContext } from '@playwright/test'
+import type {
+  AdminApi,
+  ApiCourse,
+  ApiCourseFields,
+  ApiOrganization,
+  ApiPerson,
+  ApiResult,
+  ApiSession,
+  ApiSessionBatch,
+  ApiSessionFields
+} from '../../web/src/admin/adminApi'
 import type { ClassSession, Course } from '../../web/src/admin/adminStore'
 
 const organizationId = 'org-neoland'
@@ -114,19 +124,46 @@ export function localSeed(): { courses: Course[]; sessions: ClassSession[] } {
 }
 
 export type FakeRequest = { method: string; path: string; body?: unknown }
+type FakeResponse = { status: number; json?: unknown }
+
+function sessionMatches(session: ApiSession, fields: ApiSessionFields): boolean {
+  return (
+    session.date === fields.date &&
+    session.starts_at === fields.starts_at &&
+    session.ends_at === fields.ends_at
+  )
+}
 
 export class FakeAdminServer {
   organization: ApiOrganization = { id: organizationId, name: 'Neoland', tax_id: 'B87654321' }
   people: ApiPerson[] = seedPeople()
+  courses: ApiCourse[] = localSeed().courses.map((course) => ({
+    id: course.id,
+    organization_id: course.organizationId,
+    name: course.name,
+    teacher_id: course.teacherId,
+    student_ids: course.studentIds
+  }))
+  sessions: ApiSession[] = localSeed().sessions.map((session) => ({
+    id: session.id,
+    organization_id: session.organizationId,
+    course_id: session.courseId,
+    date: session.date,
+    starts_at: session.startsAt,
+    ends_at: session.endsAt,
+    room: session.room
+  }))
   requests: FakeRequest[] = []
   nextFailure: { status: number; message: string } | null = null
   private lastId = this.people.length
+  private lastCourseId = 0
+  private lastSessionId = 0
 
   sessionPerson(email: string): ApiPerson | null {
     return this.people.find((person) => person.email === email) ?? null
   }
 
-  handle(method: string, path: string, body?: unknown): { status: number; json?: unknown } {
+  handle(method: string, path: string, body?: unknown): FakeResponse {
     this.requests.push({ method, path, body })
     if (this.nextFailure !== null) {
       const failure = this.nextFailure
@@ -138,6 +175,20 @@ export class FakeAdminServer {
     }
     if (method === 'POST' && path === '/organizations')
       return this.createOrganization(body as Record<string, unknown>)
+    const coursePath = path.match(
+      /^\/organizations\/([^/]+)\/courses(?:\/([^/?]+))?\?view=planning$/
+    )
+    if (coursePath) {
+      if (coursePath[1] !== this.organization.id) return notFound('La organización no existe.')
+      return this.handleCourse(method, coursePath[2], body as ApiCourseFields)
+    }
+    const sessionPath = path.match(
+      /^\/organizations\/([^/]+)\/courses\/([^/]+)\/sessions(?:\/([^/]+))?$/
+    )
+    if (sessionPath) {
+      if (sessionPath[1] !== this.organization.id) return notFound('La organización no existe.')
+      return this.handleSession(method, sessionPath[2], sessionPath[3], body)
+    }
     const organizationPath = path.match(/^\/organizations\/([^/]+)(\/people)?$/)
     if (organizationPath) {
       if (organizationPath[1] !== this.organization.id)
@@ -150,6 +201,9 @@ export class FakeAdminServer {
     const index = this.people.findIndex((person) => person.id === personPath?.[1])
     if (!personPath || index === -1) return notFound('La persona no existe.')
     if (method === 'DELETE') {
+      for (const course of this.courses) {
+        course.student_ids = course.student_ids.filter((id) => id !== personPath[1])
+      }
       this.people.splice(index, 1)
       return { status: 204 }
     }
@@ -166,6 +220,94 @@ export class FakeAdminServer {
       }
     this.people[index] = { ...current, ...fields }
     return { status: 200, json: this.people[index] }
+  }
+
+  private handleCourse(
+    method: string,
+    id: string | undefined,
+    fields: ApiCourseFields
+  ): FakeResponse {
+    if (method === 'GET' && id === undefined) return { status: 200, json: this.courses }
+    if (method === 'POST' && id === undefined) {
+      const course = {
+        ...fields,
+        id: `course-${++this.lastCourseId}`,
+        organization_id: this.organization.id
+      }
+      this.courses.push(course)
+      return { status: 201, json: course }
+    }
+    const index = this.courses.findIndex((course) => course.id === id)
+    if (index === -1) return notFound('El curso no existe.')
+    if (method === 'GET') return { status: 200, json: this.courses[index] }
+    if (method === 'PATCH') {
+      const course = { ...this.courses[index], ...fields }
+      this.courses[index] = course
+      return { status: 200, json: course }
+    }
+    if (method === 'DELETE') {
+      this.courses.splice(index, 1)
+      this.sessions = this.sessions.filter((session) => session.course_id !== id)
+      return { status: 204 }
+    }
+    return notFound('Ruta de cursos no disponible.')
+  }
+
+  private handleSession(
+    method: string,
+    courseId: string,
+    id: string | undefined,
+    body: unknown
+  ): FakeResponse {
+    if (!this.courses.some((course) => course.id === courseId))
+      return notFound('El curso no existe.')
+    const sessions = this.sessions.filter((session) => session.course_id === courseId)
+    if (method === 'GET' && id === undefined) return { status: 200, json: sessions }
+    if (method === 'POST' && id === 'batch') {
+      const { dates, ...schedule } = body as Omit<ApiSessionFields, 'date'> & { dates: string[] }
+      const batch: ApiSessionBatch = {
+        sessions: [],
+        candidate_count: dates.length,
+        skipped_count: 0
+      }
+      for (const date of dates) {
+        const fields = { ...schedule, date }
+        if ([...sessions, ...batch.sessions].some((session) => sessionMatches(session, fields))) {
+          batch.skipped_count += 1
+        } else {
+          batch.sessions.push(this.createSession(courseId, fields))
+        }
+      }
+      return { status: 201, json: batch }
+    }
+    if (method === 'POST' && id === undefined) {
+      return { status: 201, json: this.createSession(courseId, body as ApiSessionFields) }
+    }
+    const index = this.sessions.findIndex(
+      (session) => session.id === id && session.course_id === courseId
+    )
+    if (index === -1) return notFound('La sesión no existe.')
+    if (method === 'PATCH') {
+      const session = { ...this.sessions[index], ...(body as ApiSessionFields) }
+      this.sessions[index] = session
+      return { status: 200, json: session }
+    }
+    if (method === 'DELETE') {
+      this.sessions.splice(index, 1)
+      return { status: 204 }
+    }
+    return notFound('Ruta de sesiones no disponible.')
+  }
+
+  private createSession(courseId: string, fields: ApiSessionFields): ApiSession {
+    const session = {
+      ...fields,
+      id: `session-${++this.lastSessionId}`,
+      organization_id: this.organization.id,
+      course_id: courseId
+    }
+    this.sessions.push(session)
+    return session
   }
 
   // Como createOrganization de la SDK: la organización nueva sustituye a la de demo y quien
@@ -201,6 +343,8 @@ export class FakeAdminServer {
     }
     this.organization = organization
     this.people = [person]
+    this.courses = []
+    this.sessions = []
     return { status: 201, json: { organization, person } }
   }
 
@@ -264,16 +408,9 @@ export async function routeAdminApi(
 ): Promise<void> {
   await context.route(/\/api\/(organizations|people)(\/|$)/, async (route) => {
     const request = route.request()
-    const path = new URL(request.url()).pathname.replace(/^\/api/, '')
+    const { pathname, search } = new URL(request.url())
+    const path = pathname.replace(/^\/api/, '') + search
     const response = server.handle(request.method(), path, request.postDataJSON() ?? undefined)
     await route.fulfill({ status: response.status, json: response.json })
   })
-}
-
-export async function seedLocalAdminData(page: Page): Promise<void> {
-  const seed = localSeed()
-  await page.evaluate(async (data) => {
-    const store = await import('/src/admin/adminStore.ts')
-    store.useAdminStore.setState(data)
-  }, seed)
 }

@@ -184,3 +184,12 @@ export { AppError } from './shared/app-error'
 export type { AppErrorCode } from './shared/app-error'
 export { err, ok } from './shared/result'
 export type { Result } from './shared/result'
+
+export type {
+  AdminDirectoryRevision,
+  AdminDirectoryState,
+  AdminDirectoryStore,
+} from './domain/admin-directory-state'
+export type { PlanningCourse, ScheduledSession } from './domain/planning'
+export type { SessionBatch } from './application/manage-scheduled-sessions'
+export { createPostgresAdminDirectoryStore } from './infrastructure/postgres-admin-directory-store'

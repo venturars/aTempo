@@ -1,9 +1,11 @@
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { randomBytes } from 'node:crypto'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
+import { parseEnv } from 'node:util'
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const webRoot = join(projectRoot, 'web')
@@ -54,6 +56,22 @@ function findEnvFile() {
   const envFile = envFiles.find((file) => existsSync(file))
   if (!envFile) throw new Error('Falta el .env con la configuracion de Auth0.')
   return envFile
+}
+
+function loadAdminStateToken(envFile) {
+  const key = 'ATEMPO_ADMIN_STATE_TOKEN'
+  const configured = process.env[key]?.trim() || parseEnv(readFileSync(envFile, 'utf8'))[key]?.trim()
+  if (configured) return configured
+
+  const tokenFile = join(dirname(envFile), '.env.admin-state')
+  try {
+    writeFileSync(tokenFile, randomBytes(32).toString('base64url'), { flag: 'wx', mode: 0o600 })
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error
+  }
+  const token = readFileSync(tokenFile, 'utf8').trim()
+  if (!token) throw new Error('Falta la credencial local de persistencia de la administración.')
+  return token
 }
 
 function dockerIsReady() {
@@ -197,6 +215,29 @@ export const apiSqliteInstallScript =
   '.venv/bin/python -m pip install --disable-pip-version-check --no-cache-dir ' +
   '-e /work/errors/python -e /work/data-access/sqlite .'
 
+export function startBackend(composeArgs, composeEnvironment, routerOnly, run = runDocker) {
+  // Incorpora la versión actual del SDK antes de instalar su copia local en el router.
+  run([
+    ...composeArgs, 'run', '--rm', '--no-deps', 'api-router', 'sh', '-ec',
+    'pnpm --dir ../sdk install --frozen-lockfile && pnpm --dir ../sdk build && pnpm install --frozen-lockfile --force'
+  ], composeEnvironment)
+  // La web aislada también necesita la API PostgreSQL para la administración.
+  run([
+    ...composeArgs, 'run', '--rm', '--no-deps', 'api-postgresql', 'pnpm', 'install', '--frozen-lockfile'
+  ], composeEnvironment)
+  const services = ['api-router', 'api-postgresql']
+  if (!routerOnly) {
+    run([
+      ...composeArgs, 'run', '--rm', '--no-deps', 'api-rustfs', 'pnpm', 'install', '--frozen-lockfile'
+    ], composeEnvironment)
+    run([
+      ...composeArgs, 'run', '--rm', '--no-deps', 'api-sqlite', 'sh', '-c', apiSqliteInstallScript
+    ], composeEnvironment)
+    services.push('api-sqlite', 'api-rustfs', 'datasette')
+  }
+  run([...composeArgs, 'up', '-d', '--wait', ...services], composeEnvironment)
+}
+
 export async function main() {
   const { port, routerOnly } = readOptions(process.argv.slice(2))
   if (!routerOnly) await ensureWebPortAvailable()
@@ -207,23 +248,10 @@ export async function main() {
   const composeArgs = ['compose', '--env-file', envFile, '-p', composeProjectName]
   const composeEnvironment = {
     ...process.env,
-    ATEMPO_API_ROUTER_PORT: String(port)
+    ATEMPO_API_ROUTER_PORT: String(port),
+    ATEMPO_ADMIN_STATE_TOKEN: loadAdminStateToken(envFile)
   }
-  // Reutiliza las dependencias del router del proyecto Compose principal.
-  runDocker([...composeArgs, 'run', '--rm', '--no-deps', 'api-router', 'pnpm', 'install', '--frozen-lockfile'], composeEnvironment)
-  if (!routerOnly) {
-    // Prepara los volúmenes de las APIs antes de iniciar sus servicios persistentes.
-    for (const service of ['api-postgresql', 'api-rustfs']) {
-      runDocker([...composeArgs, 'run', '--rm', '--no-deps', service, 'pnpm', 'install', '--frozen-lockfile'], composeEnvironment)
-    }
-    runDocker([
-      ...composeArgs, 'run', '--rm', '--no-deps', 'api-sqlite', 'sh', '-c', apiSqliteInstallScript
-    ], composeEnvironment)
-  }
-  const services = routerOnly
-    ? ['api-router']
-    : ['api-router', 'api-postgresql', 'api-sqlite', 'api-rustfs', 'datasette']
-  runDocker([...composeArgs, 'up', '-d', '--wait', ...services], composeEnvironment)
+  startBackend(composeArgs, composeEnvironment, routerOnly)
   await waitForRouter(port)
   console.log(`api-router listo en http://localhost:${port}`)
 

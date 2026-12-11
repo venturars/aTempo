@@ -50,7 +50,11 @@ Fija los tipos de `session` y `attendance`, las lecturas, las escrituras y las r
 - **pnpm** es el gestor de paquetes de `api-router/`. Las versiones van fijas, sin `^`.
 - **dependency-cruiser 18.7.2** comprueba las fronteras entre capas de `api-router/`.
 
-La SDK de lógica de negocio es el paquete `atempo-sdk` en `sdk/`, al mismo nivel que `desktop/` y `api-router/`. Capas: shared (`Result`, `AppError`), dominio, aplicación, infraestructura mock y composición. Expone `afterAuth({ email })`: el health de `api-postgresql` se inyecta (`fetch`); si no hay persona en el mock, el resultado es ok y no crea. Auth0 permanece en el módulo `auth/` del router: `AuthService` orquesta y las piezas `auth0-*` hablan con Auth0. Tras login, register o `me` correctos, el router llama a `afterAuth`. `GET /auth/me` devuelve `{ email, person }` (Bearer) o `{ email, profile, person }` (cookie de access; el perfil se deriva del JWT, no de `atempo_identity`); `person` es la persona que resuelve `afterAuth`, o `null`. 503 `POSTGRES_API_UNAVAILABLE` solo si `afterAuth` falla con `CONFIGURATION` o `PERSISTENCE`; `VALIDATION` → 400. El CRUD HTTP de organización y personas sale de módulos Nest `organization/` y `person/` (controller → service → SDK). Cursos y matrículas (`course/`) siguen el mismo patrón en memoria. No hay GET del Resumen. El API-router delega las reglas de negocio en esta SDK, también el perfil web y la normalización del correo, y las del mock de la pestaña Hoy en `src/mock-api/` (abrir y cerrar sesiones, código del QR, llegadas y correcciones); el mock conserva el estado en memoria.
+El paquete `atempo-sdk` en `sdk/` concentra la lógica de negocio. Sus capas son shared (`Result`, `AppError`), dominio, aplicación, infraestructura y composición. Los módulos Nest `organization/`, `person/` y `course/` traducen HTTP y llaman a la SDK. El adaptador HTTP del directorio guarda organizaciones, personas, cursos, asignaciones y sesiones programadas en PostgreSQL a través de `api-postgresql/`.
+
+Auth0 vive en el módulo `auth/`. `AuthService` orquesta los casos de uso de identidad y llama a `afterAuth({ email })` tras el login, el alta o una consulta `me` correctos. `GET /auth/me` devuelve `{ email, person }` con Bearer y `{ email, profile, person }` con la cookie de acceso. La SDK resuelve la persona por el correo verificado y usa `null` cuando el directorio no la conoce. El router traduce `CONFIGURATION` y `PERSISTENCE` a 503 `POSTGRES_API_UNAVAILABLE` y `VALIDATION` a 400.
+
+La SDK también decide el perfil web y las reglas de la pestaña Hoy. El módulo `src/mock-api/` conserva en memoria el estado de abrir y cerrar lista, el código del QR, las llegadas y las correcciones.
 
 ## 5. Stack de `api-postgresql/`
 
@@ -61,7 +65,7 @@ La SDK de lógica de negocio es el paquete `atempo-sdk` en `sdk/`, al mismo nive
 - **TypeScript** escribe el servicio.
 - **pnpm** es el gestor de paquetes de `api-postgresql/`. Las versiones van fijas, sin `^`.
 
-El flujo de producto previsto es Frontend → `api-postgresql` → `data-access/postgres` → PostgreSQL. Nest transforma HTTP y delega en `data-access/postgres`. Ese paquete abre la base. Nest no escribe SQL. Hoy el escritorio todavía no llama a este servicio: su login y la pestaña Hoy van al `api-router`.
+La administración usa el flujo frontend → `api-router` → `atempo-sdk` → `api-postgresql` → `data-access/postgres` → PostgreSQL. El endpoint de persistencia del directorio requiere una credencial interna y la confirmación de una revisión vigente. Nest transforma HTTP y delega en `data-access/postgres`, que abre la base y ejecuta las consultas.
 
 ## 6. Stack de `api-rustfs/`
 

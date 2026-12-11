@@ -14,6 +14,9 @@ export function mapAppError(error: AppError): ContractException {
       error.message,
     )
   }
+  if (error.code === 'FORBIDDEN') {
+    return new ContractException(403, 'Forbidden', 'FORBIDDEN', error.message)
+  }
   if (error.code === 'CONFLICT') {
     return conflict('CONFLICT', error.message)
   }

@@ -32,14 +32,28 @@ export function AdminLayout(): React.JSX.Element {
   const currentPerson = people.find((person) => person.id === currentPersonId)
 
   useEffect(() => {
+    const unsubscribe = useSessionStore.subscribe((session, previous) => {
+      if (
+        previous.profile === 'admin' &&
+        (session.profile !== 'admin' || session.email !== previous.email)
+      ) {
+        clearAdmin()
+      }
+    })
+    return () => {
+      unsubscribe()
+      clearAdmin()
+    }
+  }, [clearAdmin])
+
+  useEffect(() => {
     if (profile === 'admin' && loadState === 'idle') {
       void useAdminStore.getState().load()
     }
     if (loadState === 'signed-out') {
       useSessionStore.setState({ email: null, profile: null })
-      clearAdmin()
     }
-  }, [clearAdmin, loadState, profile])
+  }, [loadState, profile])
 
   function onTheme(): void {
     const next = theme === 'atempo-claro' ? 'atempo-oscuro' : 'atempo-claro'
@@ -49,7 +63,6 @@ export function AdminLayout(): React.JSX.Element {
 
   async function onExit(): Promise<void> {
     if (!(await endStudentSession())) return
-    clearAdmin()
     void navigate({ to: '/admin' })
   }
 

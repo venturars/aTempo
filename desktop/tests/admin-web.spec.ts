@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { pageSize } from '../../web/src/shared/pageSize'
-import { FakeAdminServer, routeAdminApi, seedLocalAdminData } from './adminApiFake'
+import { FakeAdminServer, routeAdminApi } from './adminApiFake'
 
 async function enterStudent(page: Page): Promise<void> {
   await page.goto('/')
@@ -81,7 +81,6 @@ async function enterAdmin(page: Page): Promise<void> {
   await page.goto('/admin')
   await logInAdmin(page)
   await expect(page.getByRole('navigation', { name: 'Administración', exact: true })).toBeVisible()
-  await seedLocalAdminData(page)
 }
 
 async function adminNav(page: Page, name: string): Promise<void> {
@@ -140,14 +139,9 @@ async function createCourse(
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(name)
 }
 
-test('invitation to course to session produces the exact pending roster and only invitations write to the API', async ({
+test('invitation to course to session sends the expected API writes and shows the pending roster', async ({
   page
 }) => {
-  const writes: string[] = []
-  page.on('request', (request) => {
-    if (!['GET', 'HEAD'].includes(request.method()))
-      writes.push(`${request.method()} ${new URL(request.url()).pathname}`)
-  })
   await enterAdmin(page)
   await invite(page, 'Elena Docente', 'elena@clase.test', 'teacher')
   await invite(page, 'Bruno Alumno', 'bruno@clase.test', 'student')
@@ -188,9 +182,19 @@ test('invitation to course to session produces the exact pending roster and only
     page.getByRole('table', { name: 'Sesiones del curso' }).getByRole('row')
   ).toHaveCount(2)
   await expect(page.getByRole('row').filter({ hasText: 'Aula nueva' })).toContainText('Programada')
-  expect(writes.filter((write) => !write.includes('/api/auth/'))).toEqual([
-    'POST /api/organizations/org-neoland/people',
-    'POST /api/organizations/org-neoland/people'
+  expect(api.requests.filter(({ method }) => method !== 'GET')).toMatchObject([
+    { method: 'POST', path: '/organizations/org-neoland/people' },
+    { method: 'POST', path: '/organizations/org-neoland/people' },
+    {
+      method: 'POST',
+      path: '/organizations/org-neoland/courses?view=planning',
+      body: { name: 'Curso de prueba', teacher_id: 'person-5', student_ids: ['person-6'] }
+    },
+    {
+      method: 'POST',
+      path: '/organizations/org-neoland/courses/course-1/sessions',
+      body: { date: '2026-11-21', starts_at: '09:00', ends_at: '11:00', room: 'Aula nueva' }
+    }
   ])
 })
 
@@ -468,16 +472,62 @@ test('admin logout ends the server session and protects student routes', async (
   await expect(page).toHaveURL(/\/$/)
 })
 
-test('reload keeps the people saved in the API and resets local courses', async ({ page }) => {
+test('reload recovers a course, its teacher and students, and a scheduled session from the API', async ({
+  page
+}) => {
   await enterAdmin(page)
   await invite(page, 'Temporal Prueba', 'temporal@clase.test', 'student')
+  await createCourse(page, 'Curso persistente', 'Ventura', 'Temporal Prueba')
+  await page.getByRole('button', { name: 'Programar sesión', exact: true }).click()
+  await page.getByLabel('Fecha', { exact: true }).fill('2026-11-21')
+  await page.getByLabel('Hora de inicio', { exact: true }).fill('09:30')
+  await page.getByLabel('Hora de fin', { exact: true }).fill('11:30')
+  await page.getByLabel('Aula', { exact: true }).fill('Aula persistente')
+  await page.getByRole('button', { name: 'Guardar sesión', exact: true }).click()
+  await expect(page).toHaveURL(/\/admin\/sessions\/session-1$/)
   await page.reload()
-  await expect(page.getByRole('navigation', { name: 'Administración', exact: true })).toBeVisible()
-  await adminNav(page, 'Personas')
-  await expect(page.getByRole('row')).toHaveCount(6)
-  await expect(page.getByText('temporal@clase.test', { exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Curso persistente')
+  await expect(page.locator('dd').filter({ hasText: 'Ventura Rodríguez' })).toBeVisible()
+  await expect(page.getByRole('row').filter({ hasText: 'Temporal Prueba' })).toBeVisible()
+  await expect(
+    page.getByText('21 de noviembre de 2026 · 09:30–11:30', { exact: true })
+  ).toBeVisible()
+  await expect(page.getByText('Aula persistente', { exact: true })).toBeVisible()
+})
+
+test('a failed course write keeps the confirmed course and allows a retry', async ({ page }) => {
+  await enterAdmin(page)
   await adminNav(page, 'Cursos')
-  await expect(page.getByText('AI Engineering', { exact: true })).toHaveCount(0)
+  await page.getByRole('link', { name: 'AI Engineering', exact: true }).click()
+  await page.getByRole('button', { name: 'Editar curso', exact: true }).click()
+  await page.getByLabel('Nombre del curso', { exact: true }).fill('Curso reintentado')
+  api.nextFailure = { status: 503, message: 'Servicio no disponible' }
+  await page.getByRole('button', { name: 'Guardar cambios', exact: true }).click()
+  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(page.getByLabel('Nombre del curso', { exact: true })).toHaveValue(
+    'Curso reintentado'
+  )
+  expect(api.courses.find((course) => course.id === 'course-web')?.name).toBe('AI Engineering')
+
+  await page.getByRole('button', { name: 'Guardar cambios', exact: true }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Curso reintentado')
+  await page.reload()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Curso reintentado')
+})
+
+test('an expired session during a course write clears the admin view and opens login', async ({
+  page
+}) => {
+  await enterAdmin(page)
+  await adminNav(page, 'Cursos')
+  await page.getByRole('link', { name: 'AI Engineering', exact: true }).click()
+  await page.getByRole('button', { name: 'Editar curso', exact: true }).click()
+  await page.getByLabel('Nombre del curso', { exact: true }).fill('Curso sin guardar')
+  api.nextFailure = { status: 401, message: 'La sesión no es válida o ha caducado.' }
+  await page.getByRole('button', { name: 'Guardar cambios', exact: true }).click()
+  await expect(adminEntry(page)).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Administración', exact: true })).toHaveCount(0)
+  expect(api.courses.find((course) => course.id === 'course-web')?.name).toBe('AI Engineering')
 })
 
 test('preserves student login, shared theme switch and logout', async ({ page }) => {
@@ -656,6 +706,7 @@ test('course edits update its session roster and course deletion removes its ses
   await page.getByRole('checkbox', { name: 'Ana López', exact: true }).uncheck()
   await page.getByRole('button', { name: 'Guardar cambios', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`${originalCoursePath}$`))
+  await page.reload()
   await page.getByRole('table', { name: 'Sesiones del curso' }).getByRole('link').click()
   const originalSessionPath = new URL(page.url()).pathname
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Curso editado')
@@ -671,6 +722,8 @@ test('course edits update its session roster and course deletion removes its ses
   await page.getByRole('button', { name: 'Eliminar curso', exact: true }).click()
   await dialog.getByRole('button', { name: 'Eliminar', exact: true }).click()
   await expect(page).toHaveURL(/\/admin\/courses\/?$/)
+  await page.reload()
+  await expect(page.getByRole('link', { name: 'Diseño UX/UI', exact: true })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Curso editado', exact: true })).toHaveCount(0)
   await page.getByRole('link', { name: 'Diseño UX/UI', exact: true }).click()
   await expect(
@@ -681,16 +734,13 @@ test('course edits update its session roster and course deletion removes its ses
   await page.getByLabel('Nombre del curso', { exact: true }).fill('Después del borrado')
   await page.getByLabel('Profesor', { exact: true }).selectOption('person-admin')
   await page.getByRole('button', { name: 'Guardar curso', exact: true }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Después del borrado')
   expect(new URL(page.url()).pathname).not.toBe(originalCoursePath)
-  await page.evaluate((path) => window.history.pushState({}, '', path), originalCoursePath)
-  await page.goBack()
-  await page.goForward()
+  await page.goto(originalCoursePath)
   await expect(
     page.getByRole('heading', { name: 'Curso no disponible', exact: true })
   ).toBeVisible()
-  await page.evaluate((path) => window.history.pushState({}, '', path), originalSessionPath)
-  await page.goBack()
-  await page.goForward()
+  await page.goto(originalSessionPath)
   await expect(
     page.getByRole('heading', { name: 'Sesión no disponible', exact: true })
   ).toBeVisible()
@@ -721,6 +771,8 @@ test('session editing is prefilled and validated; deleting it preserves its cour
   await page.getByRole('button', { name: 'Guardar cambios', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`${originalPath}$`))
   await expect(page.getByText('Aula editada', { exact: true })).toBeVisible()
+  await page.reload()
+  await expect(page.getByText('Aula editada', { exact: true })).toBeVisible()
   await expect(
     page.getByText('1 de diciembre de 2026 · 12:00–13:30', { exact: true })
   ).toBeVisible()
@@ -732,6 +784,7 @@ test('session editing is prefilled and validated; deleting it preserves its cour
   await page.getByRole('button', { name: 'Eliminar sesión', exact: true }).click()
   await dialog.getByRole('button', { name: 'Eliminar', exact: true }).click()
   await expect(page).toHaveURL(/\/admin\/courses\/course-web$/)
+  await page.reload()
   await expect(
     page.getByText('Todavía no hay sesiones programadas.', { exact: true })
   ).toBeVisible()
@@ -824,6 +877,7 @@ test('weekly preview creates four independent sessions and returns to course for
   await expect(page.getByRole('status')).toHaveText(
     '4 sesiones creadas de 4 coincidencias. 0 ya existentes omitidas.'
   )
+  await page.reload()
   const table = page.getByRole('table', { name: 'Sesiones del curso' })
   await expect(table.getByRole('row')).toHaveCount(6)
   const links = await table
@@ -845,7 +899,12 @@ test('weekly preview creates four independent sessions and returns to course for
   await page.getByRole('button', { name: 'Eliminar sesión', exact: true }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Eliminar', exact: true }).click()
   await expect(page).toHaveURL(/\/admin\/courses\/course-web$/)
+  await page.reload()
   await expect(table.getByRole('row')).toHaveCount(5)
+  await expect(table.getByRole('row').filter({ hasText: 'Solo esta ocurrencia' })).toHaveCount(1)
+  await expect(
+    table.getByRole('link', { name: '4 de noviembre de 2026', exact: true })
+  ).toHaveCount(0)
   await expect(
     table.getByRole('link', { name: '9 de noviembre de 2026', exact: true })
   ).toBeVisible()
@@ -1182,8 +1241,6 @@ test.describe('with an English browser', () => {
     await signIn(page)
     const nav = page.getByRole('navigation', { name: 'Administration', exact: true })
     await expect(nav.getByRole('link')).toHaveText(['Home', 'People', 'Courses', 'My classes'])
-    await seedLocalAdminData(page)
-
     await nav.getByRole('link', { name: 'Courses', exact: true }).click()
     await page.getByRole('link', { name: 'AI Engineering', exact: true }).click()
     await expect(page.getByRole('link', { name: 'November 19, 2026', exact: true })).toBeVisible()

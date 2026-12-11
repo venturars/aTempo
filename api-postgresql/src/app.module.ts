@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common'
+import { AdminDirectoryModule } from './admin-directory/admin-directory.module'
 import { CourseModule } from './course/course.module'
 import { HealthModule } from './health/health.module'
 import { OrganizationModule } from './organization/organization.module'
@@ -13,6 +14,7 @@ import { PostgresModule } from './postgres/postgres.module'
 @Module({
   imports: [
     PostgresModule,
+    AdminDirectoryModule,
     HealthModule,
     OrganizationModule,
     PersonModule,
