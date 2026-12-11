@@ -13,8 +13,12 @@ const maxWaitMilliseconds = 10 * 60 * 1000
 type PendingCheckIn = { code: string; scannedAt: number }
 
 export function rememberCheckIn(code: string, scannedAt: Date): void {
-  const pending: PendingCheckIn = { code, scannedAt: checkInScanTime(code, scannedAt).getTime() }
-  localStorage.setItem(pendingCheckInKey, JSON.stringify(pending))
+  try {
+    const pending = { code, scannedAt: firstScanTime(code, scannedAt, readPending()) }
+    localStorage.setItem(pendingCheckInKey, JSON.stringify(pending))
+  } catch {
+    // Si el almacén no responde, se conserva lo que ya hubiera guardado.
+  }
 }
 
 // El escaneo guardado, o null si no hay ninguno.
@@ -31,23 +35,37 @@ function readPending(): PendingCheckIn | null {
 }
 
 export function checkInScanTime(code: string, scannedAt = new Date()): Date {
-  const pending = readPending()
-  if (pending?.code === code && pending.scannedAt < scannedAt.getTime()) {
-    return new Date(pending.scannedAt)
+  try {
+    return new Date(firstScanTime(code, scannedAt, readPending()))
+  } catch {
+    return scannedAt
   }
-  return scannedAt
+}
+
+function firstScanTime(code: string, scannedAt: Date, pending: PendingCheckIn | null): number {
+  const current = scannedAt.getTime()
+  return pending?.code === code ? Math.min(pending.scannedAt, current) : current
 }
 
 // Hay un escaneo guardado y todavía cuenta.
 export function hasPendingCheckIn(now = new Date()): boolean {
-  const pending = readPending()
-  return pending !== null && now.getTime() - pending.scannedAt <= maxWaitMilliseconds
+  try {
+    const pending = readPending()
+    return pending !== null && now.getTime() - pending.scannedAt <= maxWaitMilliseconds
+  } catch {
+    return false
+  }
 }
 
 // El código del escaneo guardado, que se borra al leerlo. Si ya no cuenta, avisa y devuelve null.
 export function takePendingCheckIn(now = new Date()): string | null {
-  const pending = readPending()
-  localStorage.removeItem(pendingCheckInKey)
+  let pending: PendingCheckIn | null
+  try {
+    pending = readPending()
+    localStorage.removeItem(pendingCheckInKey)
+  } catch {
+    return null
+  }
   if (pending === null) return null
   if (now.getTime() - pending.scannedAt > maxWaitMilliseconds) {
     useFlashStore.getState().showFlash({ key: 'checkIn.errors.scanTooOld' })

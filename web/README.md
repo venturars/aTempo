@@ -77,6 +77,8 @@ Con sesión iniciada y el servidor de desarrollo en marcha, abre estas rutas a 3
 
 Los fixtures solo funcionan en desarrollo y no cambian las clases ni los avisos guardados. El historial sin parámetros muestra los datos de la cuenta.
 
+Si falla la lectura del historial local, la pantalla muestra un error de carga y permite volver a intentarlo. Si se pueden leer los datos pero falla el guardado de su migración, la pantalla muestra un aviso y conserva las filas y los totales recuperados.
+
 ## Comprobar los cambios
 
 Desde `web/`, `pnpm lint` pasa ESLint y `pnpm build` comprueba los tipos y genera `dist/`. Las pruebas de la web viven en `desktop/tests/` y reutilizan Playwright: las focales de administración y `web-student.spec.ts`, que captura las pantallas del alumno a 390 px en los dos temas. Desde la raíz, con las dependencias nativas de `desktop/` instaladas:

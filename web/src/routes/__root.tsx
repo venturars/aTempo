@@ -4,6 +4,7 @@ import { useText } from '../lang/useText'
 import { LoginScreen } from '../login/LoginScreen'
 import { subscribeToSessionChanges, useSessionStore } from '../session/sessionStore'
 import { hasPendingCheckIn } from '../student/checkIn/pendingCheckIn'
+import { useStudentAccountsStore } from '../student/studentAccounts'
 
 export const Route = createRootRoute({
   component: RootLayout,
@@ -16,7 +17,13 @@ function RootLayout(): React.JSX.Element {
   const isReady = useSessionStore((state) => state.isReady)
   const sessionRestoreFailed = useSessionStore((state) => state.sessionRestoreFailed)
   const profile = useSessionStore((state) => state.profile)
+  const email = useSessionStore((state) => state.email)
   const revalidateSession = useSessionStore((state) => state.revalidateSession)
+  const canOpenStudentPortal = useStudentAccountsStore(
+    (state) =>
+      email !== null &&
+      (state.historyLoadStatus === 'readError' || state.findByEmail(email) !== undefined)
+  )
   const pathname = useRouterState({
     select: (state) => state.location.pathname
   })
@@ -53,10 +60,15 @@ function RootLayout(): React.JSX.Element {
       void navigate({ to: '/admin', replace: true })
     } else if (profile === 'student' && pathname.startsWith('/admin')) {
       void navigate({ to: '/student/dashboard', replace: true })
-    } else if (profile === 'student' && pathname === '/' && !hasPendingCheckIn()) {
+    } else if (
+      profile === 'student' &&
+      canOpenStudentPortal &&
+      pathname === '/' &&
+      !hasPendingCheckIn()
+    ) {
       void navigate({ to: '/student/dashboard', replace: true })
     }
-  }, [isReady, navigate, pathname, profile])
+  }, [canOpenStudentPortal, isReady, navigate, pathname, profile])
 
   if (!isReady) {
     return (
