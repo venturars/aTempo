@@ -38,7 +38,7 @@ jobs:
         run: |
           for path in desktop/node_modules docs/storybook/node_modules sdk/node_modules ui/node_modules api-router/node_modules \
             api-postgresql/node_modules api-rustfs/node_modules api-sqlite/.venv \
-            data-access/postgres/node_modules errors/node/node_modules; do
+            data-access/postgres/node_modules data-access/rustfs/node_modules errors/node/node_modules; do
             if [[ -d "$path" ]]; then
               contents="$(find "$path" -mindepth 1 -print -quit)"
               [[ -z "$contents" ]] || { echo "Host dependency found under $path" >&2; exit 1; }
@@ -100,6 +100,7 @@ jobs:
           address=$(docker compose port api-postgresql 3001)
           [[ "$address" == "127.0.0.1:3001" ]]
 
+      # El health de api-rustfs (200) ya comprueba RustFS y el bucket con check() de data-access/rustfs.
       - name: Check PostgreSQL and RustFS connections and write probe data
         run: |
           docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U atempo -d atempo \
@@ -107,9 +108,7 @@ jobs:
           docker compose exec -T api-sqlite /work/api-sqlite/.venv/bin/python -c \
             "import sqlite3; db=sqlite3.connect('/var/lib/atempo/api-sqlite.sqlite'); db.execute('CREATE TABLE compose_persistence_probe (value text)'); db.execute(\"INSERT INTO compose_persistence_probe VALUES ('persisted')\"); db.commit()"
           docker compose exec -T api-rustfs node -e \
-            "require('./dist/rustfs/check-rustfs').checkRustfsWithDefaultClient().then(()=>console.log('RustFS S3 connection ok')).catch(error=>{console.error(error);process.exit(1)})"
-          docker compose exec -T api-rustfs node -e \
-            "const {Client}=require('minio'); const client=new Client({endPoint:'rustfs',port:9000,useSSL:false,accessKey:process.env.RUSTFS_ACCESS_KEY,secretKey:process.env.RUSTFS_SECRET_KEY}); (async()=>{await client.makeBucket('ci-persistence'); await client.putObject('ci-persistence','probe.txt','persisted');})().catch(error=>{console.error(error);process.exit(1)})"
+            "const {submitJustification}=require('@atempo/data-access-rustfs'); submitJustification({justification:{document_id:'5f0c2a3e-9b1d-4c7e-8a2f-3d6b9e1c0383',content_type:'text/plain',body:Buffer.from('persisted')}}).then(()=>console.log('RustFS probe written')).catch(error=>{console.error(error);process.exit(1)})"
 
       - name: Recreate services and verify persistent data
         run: |
@@ -128,7 +127,7 @@ jobs:
           docker compose exec -T api-sqlite /work/api-sqlite/.venv/bin/python -c \
             "import sqlite3; assert sqlite3.connect('/var/lib/atempo/api-sqlite.sqlite').execute('SELECT value FROM compose_persistence_probe').fetchone() == ('persisted',)"
           docker compose exec -T api-rustfs node -e \
-            "const {Client}=require('minio'); const client=new Client({endPoint:'rustfs',port:9000,useSSL:false,accessKey:process.env.RUSTFS_ACCESS_KEY,secretKey:process.env.RUSTFS_SECRET_KEY}); client.getObject('ci-persistence','probe.txt').then(stream=>{let value='';stream.setEncoding('utf8');stream.on('data',chunk=>value+=chunk);stream.on('end',()=>{if(value!=='persisted')process.exit(1);console.log('RustFS data persisted')})}).catch(error=>{console.error(error);process.exit(1)})"
+            "const {retrieveJustification}=require('@atempo/data-access-rustfs'); retrieveJustification({id:'5f0c2a3e-9b1d-4c7e-8a2f-3d6b9e1c0383'}).then(({justification})=>{if(Buffer.from(justification?.body??[]).toString('utf8')!=='persisted')process.exit(1);console.log('RustFS data persisted')}).catch(error=>{console.error(error);process.exit(1)})"
 
       - name: Show service logs after failure
         if: failure()

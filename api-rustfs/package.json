@@ -11,11 +11,13 @@
     "lint": "eslint \"{src,test}/**/*.ts\"",
     "start:prod": "node dist/main.js",
     "typecheck": "tsc --noEmit -p tsconfig.json",
+    "prepare": "pnpm --dir ../data-access/rustfs install --frozen-lockfile && pnpm --dir ../data-access/rustfs build",
     "test": "jest --config ./test/jest-e2e.json"
   },
   "dependencies": {
+    "@atempo/data-access-rustfs": "link:../data-access/rustfs",
+    "@atempo/errors": "link:../errors/node",
     "express": "5.2.1",
-    "minio": "8.0.6",
     "swagger-ui-express": "5.0.1"
   },
   "devDependencies": {
