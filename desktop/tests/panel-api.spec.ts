@@ -184,6 +184,248 @@ function presentRecord(studentId: string): AttendanceRecord {
   }
 }
 
+function cancelledRead(): ApiError {
+  return new ApiError(0, 'Request Cancelled', 'REQUEST_CANCELLED', 'Se canceló la petición.')
+}
+
+test('refreshAttendances retains the same pending notice across background failures', async () => {
+  await freshToday()
+  await store().openSession()
+  const client = getApiClient()
+  const listAttendances = client.listAttendances
+  const previous = store().records
+  const notices: Store['attendanceRefreshPending'][] = []
+  const unsubscribe = usePanelStore.subscribe((next, old) => {
+    if (next.attendanceRefreshPending !== old.attendanceRefreshPending) {
+      notices.push(next.attendanceRefreshPending)
+    }
+  })
+
+  try {
+    client.listAttendances = async () => {
+      throw noResponse()
+    }
+    await store().refreshAttendances()
+    await store().refreshAttendances()
+    expect(store().records).toBe(previous)
+    expect(store().todayError).toBeNull()
+    expect(notices).toEqual(['attendances'])
+
+    await getDemoControls()!.arrive(sessionId(), diegoMolero, '09:05')
+    client.listAttendances = listAttendances
+    await store().refreshAttendances()
+    expect(store().records[diegoMolero]?.status).toBe('present')
+    expect(notices).toEqual(['attendances', null])
+  } finally {
+    unsubscribe()
+  }
+})
+
+test('recovers a scheduled session only after both session and attendance reads succeed', async () => {
+  await freshToday()
+  const client = getApiClient()
+  const previous = store().session
+  const students = store().students
+  const record = presentRecord(diegoMolero)
+  client.openSession = async () => {
+    throw new ApiError(409, 'Conflict', 'SESSION_NOT_SCHEDULED', 'La clase ya está abierta.')
+  }
+  client.getSession = async () => {
+    throw noResponse()
+  }
+  await store().openSession()
+  expect(store().session).toBe(previous)
+  expect(store().students).toBe(students)
+  expect(store().todayError).toBe('panel.errors.sessionNotScheduled')
+  expect(store().attendanceRefreshPending).toBe('session')
+
+  const open = { ...previous!, state: 'open' as const }
+  client.getSession = async () => open
+  client.listAttendances = async () => {
+    throw noResponse()
+  }
+  await store().refreshAttendances()
+  expect(store().session).toBe(previous)
+  expect(store().students).toBe(students)
+  expect(store().attendanceRefreshPending).toBe('session')
+
+  client.listAttendances = async () => [record]
+  client.getCheckInCode = async () => {
+    throw new Error('Unexpected QR rejection')
+  }
+  await store().refreshAttendances()
+  expect(store().session).toEqual(open)
+  expect(store().records[diegoMolero]).toEqual(record)
+  expect(store().attendanceRefreshPending).toBeNull()
+  expect(store().todayError).toBe('panel.errors.sessionNotScheduled')
+})
+
+test('keeps the correction and its error when its follow-up session read fails', async () => {
+  await freshToday()
+  await store().openSession()
+  await store().closeSession()
+  const client = getApiClient()
+  const getSession = client.getSession
+  const previous = store().records
+  client.correctAttendance = async () => {
+    throw noResponse()
+  }
+  client.getSession = async () => {
+    throw new ApiError(503, 'Unavailable', 'SERVICE_UNAVAILABLE', 'No disponible.')
+  }
+
+  store().requestMark(diegoMolero, 'presente')
+  const correction = store().pendingCorrection
+  expect(correction?.studentId).toBe(diegoMolero)
+  await store().saveCorrection('Corrección en clase')
+  expect(store().records).toBe(previous)
+  expect(store().pendingCorrection).toBe(correction)
+  expect(store().correctionError).toEqual({ key: 'panel.errors.network' })
+  expect(store().todayError).toBeNull()
+  expect(store().attendanceRefreshPending).toBe('session')
+
+  client.getSession = getSession
+  await store().refreshAttendances()
+  expect(store().pendingCorrection).toBe(correction)
+  expect(store().correctionError).toEqual({ key: 'panel.errors.network' })
+  expect(store().attendanceRefreshPending).toBeNull()
+})
+
+test('keeps the prior notice after a background read is cancelled', async () => {
+  await freshToday()
+  await store().openSession()
+  const client = getApiClient()
+  const previous = store().records
+  client.listAttendances = async () => {
+    throw cancelledRead()
+  }
+  await store().refreshAttendances()
+  expect(store().attendanceRefreshPending).toBeNull()
+
+  client.listAttendances = async () => {
+    throw new Error('Unexpected client rejection')
+  }
+  await store().refreshAttendances()
+  expect(store().attendanceRefreshPending).toBe('attendances')
+
+  client.listAttendances = async () => {
+    throw cancelledRead()
+  }
+  await store().refreshAttendances()
+  expect(store().attendanceRefreshPending).toBe('attendances')
+  expect(store().records).toBe(previous)
+  expect(store().todayError).toBeNull()
+})
+
+test('cancelling the follow-up read keeps the operation error without a pending notice', async () => {
+  await freshToday()
+  const client = getApiClient()
+  client.openSession = async () => {
+    throw noResponse()
+  }
+  client.getSession = async () => {
+    throw cancelledRead()
+  }
+  await store().openSession()
+  expect(store().todayError).toBe('panel.errors.network')
+  expect(store().attendanceRefreshPending).toBeNull()
+  expect(store().session?.state).toBe('scheduled')
+})
+
+test('keeps the existing generic operation error for an unexpected rejection', async () => {
+  await freshToday()
+  getApiClient().openSession = async () => {
+    throw new Error('Unexpected client rejection')
+  }
+  await store().openSession()
+  expect(store().todayError).toBe('panel.errors.generic')
+  expect(store().attendanceRefreshPending).toBeNull()
+  expect(store().busy).toBe(false)
+  expect(store().session?.state).toBe('scheduled')
+})
+
+test('ignores a late attendance response after resetting Today and loading a different session', async () => {
+  await freshToday()
+  await store().openSession()
+  const { promise, resolve } = Promise.withResolvers<AttendanceRecord[]>()
+  const client = getApiClient()
+  let attempts = 0
+  client.listAttendances = () => {
+    attempts += 1
+    return promise
+  }
+  const oldRefresh = store().refreshAttendances()
+  await store().refreshAttendances()
+  expect(attempts).toBe(1)
+
+  store().resetToday()
+  const next = { ...sampleSession(localDay()), id: 'another-session', state: 'closed' as const }
+  const nextRecords = [presentRecord(diegoTorres)]
+  resetApiClient('success', routerWith(next, nextRecords, { status: 500, body: {} }))
+  await store().loadToday()
+  resolve([presentRecord(diegoMolero)])
+  await oldRefresh
+  expect(store().session?.id).toBe(next.id)
+  expect(Object.values(store().records)).toEqual(nextRecords)
+  expect(store().attendanceRefreshPending).toBeNull()
+})
+
+test('resetting Today cancels the old load without discarding the new load', async () => {
+  type Sessions = Awaited<ReturnType<ApiClient['listSessions']>>
+  const oldRead = Promise.withResolvers<Sessions>()
+  const nextRead = Promise.withResolvers<Sessions>()
+  const oldSession = sampleSession(localDay())
+  const nextSession = { ...oldSession, id: 'next-account-session', state: 'closed' as const }
+  const nextRecords = [presentRecord(diegoTorres)]
+  let oldSignal: AbortSignal | undefined
+  getApiClient().listSessions = (_date, options) => {
+    oldSignal = options?.signal
+    return oldRead.promise
+  }
+  const oldLoad = store().loadToday()
+  expect(oldSignal?.aborted).toBe(false)
+
+  store().resetToday()
+  expect(oldSignal?.aborted).toBe(true)
+  const nextClient = resetApiClient(
+    'success',
+    routerWith(nextSession, nextRecords, { status: 500, body: {} })
+  )
+  let newReads = 0
+  nextClient.listSessions = () => {
+    newReads += 1
+    return nextRead.promise
+  }
+  const nextLoad = store().loadToday()
+  expect(newReads).toBe(1)
+
+  oldRead.resolve([oldSession])
+  await oldLoad
+  expect(store().session).toBeNull()
+  const sameLoad = store().loadToday()
+  expect(newReads).toBe(1)
+
+  nextRead.resolve([nextSession])
+  await Promise.all([nextLoad, sameLoad])
+  expect(store().session?.id).toBe(nextSession.id)
+  expect(Object.values(store().records)).toEqual(nextRecords)
+  expect(store().attendanceRefreshPending).toBeNull()
+})
+
+test('ignores a late refresh failure after a correction saves newer data', async () => {
+  await freshToday()
+  await store().openSession()
+  const { promise, reject } = Promise.withResolvers<AttendanceRecord[]>()
+  getApiClient().listAttendances = () => promise
+  const oldRefresh = store().refreshAttendances()
+  store().requestMark(diegoMolero, 'ausente')
+  await store().saveCorrection('Corrección en clase')
+  reject(noResponse())
+  await oldRefresh
+  expect(store().records[diegoMolero]?.status).toBe('absent')
+  expect(store().attendanceRefreshPending).toBeNull()
+})
+
 test('keeps the reason dialog and its error when saving fails', async () => {
   const session = { ...sampleSession(localDay()), state: 'closed' as const }
   resetApiClient(
