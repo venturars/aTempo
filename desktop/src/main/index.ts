@@ -4,6 +4,7 @@ import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { closeDatabase, openDatabase } from './database'
 import { isContractRequest, sendWithRefresh } from './routerRequest'
+import type { AuthLogoutResult } from '../preload/auth'
 import type { RouterResponse } from '../preload/router'
 
 type LoginCredentials = { email: string; password: string }
@@ -272,21 +273,34 @@ function registerAuthHandlers(): void {
     return requestCurrentUser(accessToken)
   })
 
-  ipcMain.handle('auth:logout', async () => {
-    const refreshToken = readRefreshToken()
-    if (refreshToken !== null) {
+  ipcMain.handle('auth:logout', async (): Promise<AuthLogoutResult> => {
+    try {
+      let refreshToken: string | null
       try {
-        await fetch(`${resolveApiRouterUrl()}/auth/logout`, {
+        refreshToken = readRefreshToken()
+      } catch {
+        return 'refresh-token-read-failed'
+      }
+      if (refreshToken === null) return
+
+      const url = `${resolveApiRouterUrl()}/auth/logout`
+      let response: Response
+      try {
+        response = await fetch(url, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ refreshToken }),
           signal: AbortSignal.timeout(requestTimeout)
         })
       } catch {
-        // Local session still has to disappear if Auth0 cannot be reached.
+        console.error('AUTH_LOGOUT_NETWORK_ERROR')
+        return
       }
+
+      if (!response.ok) console.error('AUTH_LOGOUT_HTTP_ERROR')
+    } finally {
+      clearAuthSession()
     }
-    clearAuthSession()
   })
 }
 

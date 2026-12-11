@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
+import type { AuthLogoutResult } from './auth'
 import type { RouterRequest, RouterResponse } from './router'
 
 const api = {
@@ -10,7 +11,10 @@ const api = {
     register: (credentials: { email: string; password: string }) =>
       ipcRenderer.invoke('auth:register', credentials),
     me: () => ipcRenderer.invoke('auth:me'),
-    logout: (): Promise<void> => ipcRenderer.invoke('auth:logout')
+    logout: async (): Promise<void> => {
+      const result: AuthLogoutResult = await ipcRenderer.invoke('auth:logout')
+      if (result === 'refresh-token-read-failed') throw new Error('AUTH_LOGOUT_BRIDGE_ERROR')
+    }
   },
   router: {
     request: (request: RouterRequest): Promise<RouterResponse> =>

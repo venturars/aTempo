@@ -75,22 +75,52 @@ test.describe('Auth0 login store', () => {
     expect(useLoginStore.getState()).toMatchObject({ email: '', password: '', isSubmitting: false })
   })
 
-  test('waits for the previous logout before logging in again', async () => {
-    let finishLogout = (): void => undefined
-    const auth = (globalThis as unknown as { window: TestWindow }).window.api.auth
-    auth.logout = () => new Promise<void>((resolve) => (finishLogout = resolve))
-    useSessionStore.getState().endSession()
-    useLoginStore.getState().setEmail('profesor@atempo.test')
-    useLoginStore.getState().setPassword('auth0-test-password')
+  for (const logoutResult of ['resolves', 'rejects'] as const) {
+    test(`clears the session immediately and queues login while the logout bridge ${logoutResult}`, async () => {
+      const logoutStarted = Promise.withResolvers<void>()
+      const logout = Promise.withResolvers<void>()
+      const auth = (globalThis as unknown as { window: TestWindow }).window.api.auth
+      auth.logout = () => {
+        logoutStarted.resolve()
+        return logout.promise
+      }
 
-    const login = useLoginStore.getState().submitWithAuth()
-    await new Promise((resolve) => setTimeout(resolve, 20))
-    expect(loginRequest).toBeNull()
+      const errors: unknown[][] = []
+      const originalConsoleError = console.error
+      console.error = (...args: unknown[]): void => {
+        errors.push(args)
+      }
 
-    finishLogout()
-    await expect(login).resolves.toBe(true)
-    expect(loginRequest).not.toBeNull()
-  })
+      try {
+        useSessionStore.getState().startTeacherSession('previous@atempo.test', 'Previous teacher')
+        useSessionStore.getState().endSession()
+        const closedSession = useSessionStore.getState()
+
+        useLoginStore.getState().setEmail('profesor@atempo.test')
+        useLoginStore.getState().setPassword('auth0-test-password')
+        const login = useLoginStore.getState().submitWithAuth()
+
+        await logoutStarted.promise
+        const loginBeforeLogoutFinished = loginRequest
+        if (logoutResult === 'rejects') {
+          logout.reject(new Error('mock-bridge-error-that-must-not-be-logged'))
+        } else {
+          logout.resolve()
+        }
+
+        await expect(login).resolves.toBe(true)
+        expect(loginBeforeLogoutFinished).toBeNull()
+        expect(closedSession).toMatchObject({ profile: null, email: null, name: null })
+        expect(useSessionStore.getState()).toMatchObject({
+          profile: 'teacher',
+          email: 'profesor@atempo.test'
+        })
+        expect(errors).toEqual(logoutResult === 'rejects' ? [['AUTH_LOGOUT_BRIDGE_ERROR']] : [])
+      } finally {
+        console.error = originalConsoleError
+      }
+    })
+  }
 
   test('routes a known student account through the auth bridge', async () => {
     useLoginStore.getState().setEmail('ada.lopez@clase.test')
