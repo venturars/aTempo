@@ -1,10 +1,8 @@
 """Health endpoint and its input/output validation models."""
 
+from data_access_sqlite import ConfigurationError, PersistenceError, check
 from flask import Blueprint, current_app, jsonify, request
 from pydantic import BaseModel, ConfigDict, ValidationError
-from sqlalchemy.exc import SQLAlchemyError
-
-from api_sqlite.database import check_database
 
 health_blueprint = Blueprint("health", __name__)
 
@@ -19,6 +17,11 @@ class HealthResponse(BaseModel):
     """Validated response returned when SQLite is reachable."""
 
     status: str
+
+
+def log_unavailable(error: ConfigurationError | PersistenceError) -> None:
+    """Log that SQLite is unavailable with only the aTempo error id."""
+    current_app.logger.error("SQLite health unavailable: código %s", error.id)
 
 
 @health_blueprint.get("/health")
@@ -46,12 +49,13 @@ def health_check():
     if request.is_json:
         try:
             HealthRequest.model_validate(request.get_json())
-        except (ValidationError, ValueError) as error:
+        except (ValidationError, ValueError):
             return jsonify({"error": "invalid health request"}), 400
 
     try:
-        check_database(current_app.extensions["sqlite_engine"])
-    except SQLAlchemyError:
+        check()
+    except (ConfigurationError, PersistenceError) as error:
+        log_unavailable(error)
         return jsonify({"error": "database unavailable"}), 503
 
     response = HealthResponse(status="ok")
