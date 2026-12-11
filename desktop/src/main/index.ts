@@ -273,20 +273,28 @@ function registerAuthHandlers(): void {
   })
 
   ipcMain.handle('auth:logout', async () => {
-    const refreshToken = readRefreshToken()
-    if (refreshToken !== null) {
+    try {
+      const refreshToken = readRefreshToken()
+      if (refreshToken === null) return
+
+      const url = `${resolveApiRouterUrl()}/auth/logout`
+      let response: Response
       try {
-        await fetch(`${resolveApiRouterUrl()}/auth/logout`, {
+        response = await fetch(url, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ refreshToken }),
           signal: AbortSignal.timeout(requestTimeout)
         })
       } catch {
-        // Local session still has to disappear if Auth0 cannot be reached.
+        console.error('AUTH_LOGOUT_NETWORK_ERROR')
+        return
       }
+
+      if (!response.ok) console.error('AUTH_LOGOUT_HTTP_ERROR')
+    } finally {
+      clearAuthSession()
     }
-    clearAuthSession()
   })
 }
 

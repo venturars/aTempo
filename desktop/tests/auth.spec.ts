@@ -12,6 +12,7 @@ type MockAuthServer = {
 
 const accessToken = 'mock-access-token-that-must-not-reach-the-renderer'
 const refreshToken = 'mock-refresh-token-that-must-not-reach-the-renderer'
+const logoutErrorBody = 'mock-logout-response-body-that-must-not-be-logged'
 
 type AuthBridge = {
   auth: {
@@ -34,7 +35,7 @@ function sendJson(response: ServerResponse, status: number, body: unknown): void
   response.end(JSON.stringify(body))
 }
 
-async function createMockAuthServer(): Promise<MockAuthServer> {
+async function createMockAuthServer(logoutStatus: number | null): Promise<MockAuthServer> {
   const requests: MockAuthServer['requests'] = []
   let unauthorized = false
   let meEmailOverride: string | null = null
@@ -80,7 +81,9 @@ async function createMockAuthServer(): Promise<MockAuthServer> {
     }
 
     if (request.method === 'POST' && request.url === '/auth/logout') {
-      sendJson(response, 200, { success: true })
+      if (logoutStatus === null) response.destroy()
+      else if (logoutStatus === 200) sendJson(response, 200, { success: true })
+      else sendJson(response, logoutStatus, { detail: logoutErrorBody })
       return
     }
 
@@ -89,8 +92,7 @@ async function createMockAuthServer(): Promise<MockAuthServer> {
         sendJson(response, 401, { code: 'UNAUTHORIZED' })
         return
       }
-      const email =
-        meEmailOverride ?? lastLoginEmail ?? 'profesor@atempo.test'
+      const email = meEmailOverride ?? lastLoginEmail ?? 'profesor@atempo.test'
       sendJson(response, 200, { email })
       return
     }
@@ -118,8 +120,11 @@ async function createMockAuthServer(): Promise<MockAuthServer> {
   }
 }
 
-async function withRouter<T>(run: (router: MockAuthServer) => Promise<T>): Promise<T> {
-  const router = await createMockAuthServer()
+async function withRouter<T>(
+  run: (router: MockAuthServer) => Promise<T>,
+  logoutStatus: number | null = 200
+): Promise<T> {
+  const router = await createMockAuthServer(logoutStatus)
   const originalUrl = process.env.ATEMPO_API_ROUTER_URL
   process.env.ATEMPO_API_ROUTER_URL = router.url
   try {
@@ -295,6 +300,51 @@ test.describe('Auth0 desktop session bridge', () => {
       })
     )
   })
+
+  for (const { outcome, status, diagnostics } of [
+    { outcome: 'a successful response', status: 200, diagnostics: [] },
+    { outcome: 'an HTTP error', status: 503, diagnostics: [['AUTH_LOGOUT_HTTP_ERROR']] },
+    { outcome: 'a connection reset', status: null, diagnostics: [['AUTH_LOGOUT_NETWORK_ERROR']] }
+  ]) {
+    test(`clears both tokens after ${outcome} and records the expected logout diagnostics`, async () => {
+      await withRouter(
+        async (router) =>
+          withElectron(async (app, page) => {
+            await page.evaluate(() =>
+              (window as unknown as { api: AuthBridge }).api.auth.login({
+                email: 'profesor@atempo.test',
+                password: 'auth0-test-password'
+              })
+            )
+
+            const logs: Array<Promise<unknown[]>> = []
+            app.on('console', (message) => {
+              logs.push(Promise.all(message.args().map((argument) => argument.jsonValue())))
+            })
+
+            const user = await page.evaluate(async () => {
+              const { auth } = (window as unknown as { api: AuthBridge }).api
+              await auth.logout()
+              const userAfterLogout = await auth.me()
+              await auth.logout()
+              return userAfterLogout
+            })
+            // Read the logs after a round trip on the main debugger connection.
+            await app.evaluate(() => undefined)
+
+            expect(user).toBeNull()
+            expect(router.requests.map(({ path }) => path)).toEqual([
+              '/auth/login',
+              '/auth/me',
+              '/auth/logout'
+            ])
+            expect(router.requests[2]?.body).toEqual({ refreshToken })
+            expect(await Promise.all(logs)).toEqual(diagnostics)
+          }),
+        status
+      )
+    })
+  }
 
   test('starts without an authenticated session after restarting Electron', async () => {
     await withRouter(async () => {
