@@ -135,7 +135,7 @@ grep -rniE "${PY[@]}" 'sample|seed|fixture|faker|demo' "$SRC"
 
 | Proyecto | Comando en [ARCHITECTURE.md](ARCHITECTURE.md#verificación-de-fronteras) |
 | --- | --- |
-| `sdk` | Declarado; sin configuración instalada: no disponible |
+| `sdk` | Disponible con dependency-cruiser `18.7.2` |
 | `api-router` | Declarado; configuración instalada (`dependency-cruiser` 18.7.2): disponible |
 | `api-rustfs`, `api-sqlite` | Sin apartado: no disponible |
 | `desktop`, `web` | No aplica |

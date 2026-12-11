@@ -465,13 +465,14 @@ Los 400, 404 y 409 que vienen de la SDK no dejan línea.
 
 ## Verificación de fronteras
 
-La herramienta es dependency-cruiser, una por paquete, con la versión fijada y sin `^`, como el resto de `devDependencies`. Hoy la tienen `api-router/` y `api-postgresql/`. [REVIEW_CHECKLIST.md](REVIEW_CHECKLIST.md) es la lista para revisar un proyecto contra estas reglas.
+Cada paquete que usa dependency-cruiser fija su versión sin `^`, como el resto de `devDependencies`. [REVIEW_CHECKLIST.md](REVIEW_CHECKLIST.md) recoge los controles disponibles por proyecto.
 
 ### `sdk/`
 
-- Herramienta: dependency-cruiser, todavía sin instalar. `sdk/` no tiene la dependencia ni `.dependency-cruiser.cjs` (excepción R-EST-06 en «Excepciones y decisiones»).
-- Comando: no hay. Las fronteras de `sdk/` no se comprueban.
-- Contrato que tendrá que comprobar: `application` importa `domain` y `shared`. `domain` importa `shared`. `infrastructure` importa `domain` y `shared`. `shared` no importa otras capas. `composition` es la raíz y puede importarlas. `application` no importa `infrastructure`.
+- **Herramienta** dependency-cruiser `18.7.2`, con reglas en `sdk/.dependency-cruiser.cjs`.
+- **Comando** `docker compose run --rm sdk pnpm exec depcruise --config .dependency-cruiser.cjs src`.
+- **Contrato** Dentro de `src/`, cada capa puede importar sus propios módulos. Aplicación e infraestructura pueden importar dominio y shared. Dominio puede importar shared. Shared solo importa sus propios módulos. La composición conecta las capas y `src/index.ts` reexporta la API pública.
+- **Alcance** Se comprueban los ciclos y los imports de producción, incluidos los de tipo. Los `*.spec.ts` quedan fuera del grafo. `Code: check` aplica el control al SDK (R-EST-06).
 
 ### `api-router/`
 
@@ -492,7 +493,6 @@ La herramienta es dependency-cruiser, una por paquete, con la versión fijada y 
 | --- | --- | --- | --- |
 | 2026-11-27 | R-GEN-01 | `api-router` y `api-postgresql` no tienen carpeta de dominio | La constitución deja las reglas de negocio en la SDK |
 | 2026-11-27 | R-GEN-05 | Escritorio y web conservan el mapa ya escrito en este documento | Proceso principal, preload, renderer y el portal no siguen las cuatro carpetas de `sdk/` |
-| 2026-11-27 | R-EST-06 | `sdk` todavía no tiene dependency-cruiser; `api-router` ya la tiene en `18.7.2` | `api-router` dispone de reglas propias; `sdk` conserva la excepción hasta que se incorpore su configuración |
 | 2026-12-04 | R-ERR-01, R-INF-03 | Las piezas `auth0-*`, `auth.service.ts`, `web-session.service.ts` y `after-auth-result.ts` de `api-router` lanzan excepciones de NestJS con los códigos del contrato (`AUTH_PROVIDER_UNAVAILABLE`, `INVALID_TOKEN`…), no errores del catálogo de dominio | Es la forma de entregar errores que el router declara en «Errores de dominio», y Auth0 no forma parte del dominio de la SDK |
 | 2026-12-04 | R-GEN-06 | `WebSessionService` llama a `AuthService`, dos unidades de la aplicación; en la infraestructura, `Auth0IdentityProvider` llama a `Auth0TokenVerifier` y este a `Auth0SigningKeys` | La sesión web se construye sobre los casos de uso de autenticación; la verificación del token y la caché de claves son piezas separadas del cliente de Auth0 para que cada fichero haga una cosa |
 | 2026-12-04 | R-FLU-02 | `auth.service.ts` devuelve los DTOs de respuesta de `/auth` y usa `toPersonJson` de `person/person-response.dto.ts`; `web-session.service.ts` devuelve `WebSessionDto`; `after-auth-result.ts` importa `describeUnavailable` de `contract/describe-failure.ts` para su línea de log | `AuthService` conserva sus métodos públicos y sus firmas, que devuelven esos DTOs |
