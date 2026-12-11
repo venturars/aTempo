@@ -22,13 +22,15 @@ module.exports = {
     {
       name: 'sdk-solo-como-tipo-fuera-de-la-composicion',
       comment:
-        'Solo la raíz de composición y el mapeo de errores usan la SDK como valor.',
+        'Solo la raíz de composición, el mapeo de errores y los datos de ejemplo del mock usan la SDK como valor.',
       severity: 'error',
       from: {
         path: '^src/',
         pathNot: [
           '^src/shared/atempo-sdk\\.module\\.ts$',
           '^src/contract/map-app-error\\.ts$',
+          // Reexporta el código del QR de la SDK para la prueba e2e del mock.
+          '^src/mock-api/sample-data\\.ts$',
         ],
       },
       to: {
@@ -57,6 +59,23 @@ module.exports = {
         pathNot: ['^src/mock-api/', '^src/app\\.module\\.ts$'],
       },
       to: { path: '^src/mock-api/' },
+    },
+    {
+      name: 'auth0-solo-desde-su-modulo',
+      comment:
+        'La infraestructura de Auth0 se usa a través de IdentityProvider; solo auth.module.ts la importa.',
+      severity: 'error',
+      from: {
+        path: '^src/',
+        pathNot: ['^src/auth/auth\\.module\\.ts$', '^src/auth/auth0-'],
+      },
+      to: { path: '^src/auth/auth0-' },
+    },
+    {
+      name: 'auth0-sin-controllers-services-ni-dtos',
+      severity: 'error',
+      from: { path: '^src/auth/auth0-' },
+      to: { path: '\\.(controller|service|dto)\\.ts$' },
     },
   ],
   options: {

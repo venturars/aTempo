@@ -27,6 +27,7 @@ services:
       - data-access-postgres-node-modules:/work/data-access/postgres/node_modules
       - errors-node-node-modules:/work/errors/node/node_modules
       - api-rustfs-node-modules:/work/api-rustfs/node_modules
+      - data-access-rustfs-node-modules:/work/data-access/rustfs/node_modules
       - api-sqlite-venv:/work/api-sqlite/.venv
       - blockend-node-modules:/work/blockend/node_modules
       - postgres-node-modules:/work/postgres/node_modules
@@ -151,7 +152,8 @@ services:
       postgres:
         condition: service_healthy
     ports:
-      - "3001:3001"
+      # Sin autorización todavía: solo se publica en este ordenador.
+      - "127.0.0.1:3001:3001"
     environment:
       PORT: "3001"
       DATABASE_URL: postgres://${POSTGRES_USER:-atempo}:${ATEMPO_POSTGRES_PASSWORD:-${POSTGRES_PASSWORD:?Define ATEMPO_POSTGRES_PASSWORD or POSTGRES_PASSWORD before starting Compose}}@postgres:5432/${POSTGRES_DB:-atempo}
@@ -180,6 +182,9 @@ services:
       - ./api-sqlite:/work/api-sqlite
       - api-sqlite-venv:/work/api-sqlite/.venv
       - api-sqlite-data:/var/lib/atempo
+      # Paquetes que setup instala como editables en el venv de api-sqlite.
+      - ./data-access/sqlite:/work/data-access/sqlite
+      - ./errors/python:/work/errors/python
 
   # Drizzle Studio: visor de las tablas de postgres/. Va detrás del perfil db.
   # Se abre desde https://local.drizzle.studio y habla con http://localhost:4983.
@@ -249,9 +254,9 @@ services:
     depends_on:
       - anvil
 
-  # RustFS conserva los objetos de justificantes; la API lo usa y el perfil permite crear el bucket.
+  # RustFS conserva los objetos de justificantes. api-rustfs arranca después de create-bucket.
   # Consola: http://localhost:9001/rustfs/console/
-  # docker compose --profile rustfs up -d rustfs create-bucket
+  # docker compose up -d rustfs create-bucket
   rustfs:
     image: rustfs/rustfs:1.0.3
     command: ["/data"]
@@ -274,7 +279,7 @@ services:
       retries: 12
       start_period: 20s
 
-  # La API conserva /health HTTP; el cliente S3 comprueba el almacén aparte.
+  # /health comprueba RustFS y el bucket con check() de data-access/rustfs.
   api-rustfs:
     <<: *base
     working_dir: /work/api-rustfs
@@ -282,6 +287,8 @@ services:
     depends_on:
       rustfs:
         condition: service_healthy
+      create-bucket:
+        condition: service_completed_successfully
     ports:
       - "3003:3003"
     environment:
@@ -295,11 +302,16 @@ services:
     volumes:
       - ./api-rustfs:/work/api-rustfs
       - api-rustfs-node-modules:/work/api-rustfs/node_modules
+      # Paquetes enlazados con link: desde api-rustfs/package.json.
+      - ./data-access/rustfs:/work/data-access/rustfs
+      - data-access-rustfs-node-modules:/work/data-access/rustfs/node_modules
+      - ./errors/node:/work/errors/node
+      - errors-node-node-modules:/work/errors/node/node_modules
       - pnpm-store:/pnpm-store
 
-# Espera a que la API S3 responda y crea el bucket si no existe. Usa la CLI de Amazon.
+  # Crea el bucket justifications si no existe y termina. Usa la CLI de Amazon.
+  # Sin perfil: Compose no arranca el perfil de una dependencia, y api-rustfs lo necesita.
   create-bucket:
-    profiles: [rustfs]
     image: amazon/aws-cli:2.40.4
     environment:
       AWS_ACCESS_KEY_ID: ${RUSTFS_ACCESS_KEY:-atempo}
@@ -307,7 +319,8 @@ services:
       AWS_DEFAULT_REGION: us-east-1
       ENDPOINT: http://rustfs:9000
     depends_on:
-      - rustfs
+      rustfs:
+        condition: service_healthy
     volumes:
       - ./rustfs/create-bucket.sh:/create-bucket.sh:ro
     entrypoint: ["/bin/sh", "/create-bucket.sh"]
@@ -401,6 +414,7 @@ volumes:
   data-access-postgres-node-modules:
   errors-node-node-modules:
   api-rustfs-node-modules:
+  data-access-rustfs-node-modules:
   api-sqlite-venv:
   api-sqlite-data:
   blockend-node-modules:

@@ -10,7 +10,7 @@ import {
   UseGuards,
 } from '@nestjs/common'
 import { ApiBearerAuth, ApiOkResponse, ApiTags } from '@nestjs/swagger'
-import { BearerGuard } from './bearer.guard'
+import { BearerGuard } from '../shared/bearer.guard'
 import {
   AttendanceCorrectionDto,
   AttendanceRecordDto,

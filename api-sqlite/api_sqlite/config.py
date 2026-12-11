@@ -4,12 +4,9 @@ import os
 
 
 def load_settings() -> dict[str, object]:
-    """Return Flask settings, keeping this database separate from Electron."""
+    """Return the Flask settings: the port and the Swagger documentation."""
     return {
         "PORT": int(os.getenv("PORT", "3002")),
-        "SQLITE_DATABASE_URL": os.getenv(
-            "SQLITE_DATABASE_URL", "sqlite:///./api-sqlite.sqlite"
-        ),
         "SWAGGER": {
             "title": "aTempo SQLite API",
             "uiversion": 3,

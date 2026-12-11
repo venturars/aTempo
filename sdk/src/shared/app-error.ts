@@ -11,5 +11,7 @@ export class AppError {
     readonly code: AppErrorCode,
     readonly message: string,
     readonly cause?: unknown,
+    // Código estable de la regla que falla, cuando el error sale de una regla con catálogo.
+    readonly reason?: string,
   ) {}
 }

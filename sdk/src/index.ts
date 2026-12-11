@@ -127,6 +127,7 @@ export {
 } from './domain/text'
 export type { NonEmptyText, Phone } from './domain/text'
 export type { PersonRepository } from './domain/person-repository'
+export type { WebProfile } from './domain/web-profile'
 export { InMemoryCourseRepository } from './infrastructure/in-memory-course-repository'
 export { InMemoryPersonRepository } from './infrastructure/in-memory-person-repository'
 export {
@@ -154,6 +155,31 @@ export type {
   GroqFetch,
   GroqTrendsClientInput,
 } from './infrastructure/groq-trends-client'
+export type { Arrival, RegisterArrivalInput } from './domain/arrival'
+export type {
+  AttendanceCorrection,
+  CorrectAttendanceInput,
+  CorrectedStatus,
+} from './domain/attendance-correction'
+export type { AttendanceErrorReason } from './domain/attendance-errors'
+export type {
+  AttendanceRecord,
+  AttendanceStatus,
+  ClassStudent,
+} from './domain/attendance-record'
+export { codeForPeriod, codePeriodOf } from './domain/check-in-code'
+export type {
+  CheckInCode,
+  GetCheckInCodeInput,
+  ValidateCheckInCodeInput,
+} from './domain/check-in-code'
+export type {
+  ClassSession,
+  CloseSessionInput,
+  OpenSessionInput,
+  SessionState,
+  SessionWithRecords,
+} from './domain/class-session'
 export { AppError } from './shared/app-error'
 export type { AppErrorCode } from './shared/app-error'
 export { err, ok } from './shared/result'

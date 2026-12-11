@@ -336,9 +336,12 @@ sdk/
     index.ts
     shared/
       result.ts          # Result ok | err
-      app-error.ts       # VALIDATION, CONFIGURATION, PERSISTENCE, CONFLICT, NOT_FOUND, AI_UNAVAILABLE
+      app-error.ts       # VALIDATION, CONFIGURATION, PERSISTENCE, CONFLICT, NOT_FOUND, AI_UNAVAILABLE; reason opcional
     domain/
-      email.ts             # Email
+      email.ts             # Email, normalizeEmail
+      email.spec.ts
+      web-profile.ts       # WebProfile: perfil de la demo, admin por rol, alta web
+      web-profile.spec.ts
       identifier.ts        # TaxId, IdentificationDocument
       text.ts              # NonEmptyText, Phone
       invitation-status.ts
@@ -353,6 +356,22 @@ sdk/
       course-repository.ts
       enrollment-repository.ts
       contract-address.ts
+      assigned-course-count.ts   # puerto AssignedCourseCount: cursos asignados a una persona
+      instant.ts                 # parseInstant: fecha ISO 8601
+      organization-repository.ts
+      person-fields.ts           # normalizePersonFields: campos de una persona
+      roles.ts                   # combinaciones de roles válidas y comprobación de cada rol
+      uniqueness.ts              # unicidad del TaxId de la organización y de las claves de la persona (correo y documento)
+      attendance-errors.ts       # códigos de sesión y asistencia y fábrica attendanceError
+      attendance-record.ts       # registro de asistencia y registro pendiente
+      class-session.ts           # abrir y cerrar la sesión
+      class-session.spec.ts
+      check-in-code.ts           # código del QR: periodos de 30 s y FNV-1a
+      check-in-code.spec.ts
+      arrival.ts                 # llegada de un alumno: presente o tarde
+      arrival.spec.ts
+      attendance-correction.ts   # corrección desde el panel
+      attendance-correction.spec.ts
       attendance-trends.ts   # TrendInput, TrendPattern, AttendanceTrends y su validación
       trends-detector.ts     # puerto TrendsDetector
     application/
@@ -423,10 +442,10 @@ api-sqlite/
     __main__.py
     app.py
     config.py
-    database.py
     health.py
   tests/
     test_health.py
+    test_structure.py
 ```
 
 # Árbol de `api-postgresql/`
@@ -487,10 +506,13 @@ api-postgresql/
       create-person-course.dto.ts
     organization/
       organization.module.ts
-      organization.controller.ts
+      organization.controller.ts   # GET, POST /organization y GET, PATCH, DELETE /organization/:id
       organization.service.ts
       organization.repository.ts   # contrato
       organization-response.dto.ts
+      create-organization.dto.ts
+      patch-organization.dto.ts
+      register-organization-response.dto.ts
     postgres/
       postgres.module.ts
       postgres-connection.ts   # cierra las conexiones del paquete
@@ -550,13 +572,15 @@ api-rustfs/
     health/
       health-router.ts
       health-response.ts
-    rustfs/
-      rustfs-config.ts
-      check-rustfs.ts
+      storage-check.ts
+    shared/
+      describe-error.ts
     openapi/
       document.ts
   test/
+    describe-error.e2e-spec.ts
     health.e2e-spec.ts
+    structure.e2e-spec.ts
     swagger.e2e-spec.ts
     jest-e2e.json
 ```
@@ -582,6 +606,8 @@ api-router/
     contract/
       contract-exception.ts        # errores con el formato del contrato
       contract-exception.filter.ts # responde con ese formato
+      map-app-error.ts             # AppError de la SDK a error del contrato; registra los 503 que produce
+      describe-failure.ts          # texto del registro de un 503 o un 500, sin mensajes
     health/
       health.module.ts
       health.controller.ts
@@ -590,13 +616,22 @@ api-router/
       cookies.ts             # lectura, atributos y borrado de cookies Auth0
       atempo-sdk.token.ts
       atempo-sdk.module.ts   # createSdk() global; ATEMPO_SDK
-      bearer.guard.ts        # Bearer no vacío (admin y mock-api)
+      bearer.guard.ts        # Bearer no vacío o cookie atempo_access del origen web (admin y mock-api)
     auth/
-      auth.module.ts
-      auth.controller.ts
-      auth.service.ts        # Auth0; afterAuth tras login, register y me; 503 solo CONFIGURATION/PERSISTENCE; VALIDATION → 400
-      web-session.dto.ts     # perfil web público
-      web-session.service.ts # allowlist web y perfil; tokens en cookies HttpOnly
+      auth.module.ts               # conecta IdentityProvider con Auth0IdentityProvider
+      auth.controller.ts           # elige web o Electron, escribe cookies y responde
+      auth-api-docs.ts             # textos de OpenAPI de /auth
+      web-origin.ts                # isWebOrigin y rejectForeignOrigin
+      auth.service.ts              # casos de uso de Auth0; afterAuth tras login, register y me
+      after-auth-result.ts         # resultado de afterAuth: persona o null; 503 solo CONFIGURATION/PERSISTENCE, y lo registra; VALIDATION → 400
+      identity-provider.ts         # puerto IdentityProvider
+      auth0-identity-provider.ts   # alta, tokens, renovación y revocación en Auth0
+      auth0-config.ts              # variables AUTH0_* y tiempo máximo de 10 s
+      auth0-token-verifier.ts      # firma, emisor, audiencia, exp, nbf y correo del access token
+      auth0-signing-keys.ts        # claves del JWKS, guardadas 5 minutos
+      auth0-shapes.ts              # comprobación de la forma de JWT y JWKS
+      web-session.dto.ts           # perfil web público
+      web-session.service.ts       # allowlist web y perfil; login, alta, refresh y me de la web
       login-request.dto.ts
       login-response.dto.ts
       register-request.dto.ts
@@ -634,18 +669,23 @@ api-router/
       mock-api.module.ts
       sessions.controller.ts # /sessions del contrato API v1
       courses.controller.ts  # /courses/:courseId/students
-      mock-api.service.ts    # estado en memoria y reglas del contrato
+      check-ins.controller.ts # POST /check-ins, valida el token contra Auth0
+      mock-api.service.ts    # estado en memoria; las reglas las pide a la SDK
+      map-attendance-error.ts # errores de sesión y asistencia de la SDK a la respuesta del contrato
       dto.ts
-      sample-data.ts         # clase y alumnos de ejemplo
+      sample-data.ts         # clase y alumnos de ejemplo; reexporta el código del QR de la SDK
   test/
     health.e2e-spec.ts
     mock-api.e2e-spec.ts
+    mock-api-errors.e2e-spec.ts # errores del mock y límites de la llegada y la corrección
     trends.e2e-spec.ts
     swagger.e2e-spec.ts
     auth.e2e-spec.ts
     auth-web.e2e-spec.ts
+    auth-provider.e2e-spec.ts   # caché de claves del JWKS y 503 de Auth0
     organizations.e2e-spec.ts
     courses.e2e-spec.ts
+    failure-log.e2e-spec.ts
     jest-e2e.json
 ```
 
