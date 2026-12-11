@@ -125,16 +125,15 @@ export type CheckInResult =
 // Apunta en el historial la llegada que ya aceptó el servidor (POST /check-ins), con su hora y
 // su estado: el servidor comprueba el código, la sesión abierta y la matrícula, y decide si es
 // presente o tarde. Quien ya entró hoy no se apunta dos veces.
-export function recordConfirmedArrival(at: Date, status: 'present' | 'late'): CheckInResult {
-  // Sin sesión no se apunta nada: la entrada siempre es de quien ha entrado.
-  const email = useSessionStore.getState().email
-  const signInFirst: CheckInResult = {
-    registered: false,
-    message: { key: 'checkIn.errors.signInFirst' }
-  }
-  if (email === null) return signInFirst
+export function recordConfirmedArrival(
+  email: string,
+  at: Date,
+  status: 'present' | 'late'
+): CheckInResult {
   const account = useStudentAccountsStore.getState().findByEmail(email)
-  if (account === undefined) return signInFirst
+  if (account === undefined) {
+    return { registered: false, message: { key: 'checkIn.errors.signInFirst' } }
+  }
   const today = dateKey(at)
   const previous = account.history.find((entry) => entry.date === today)
   if (previous) {

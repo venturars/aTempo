@@ -7,6 +7,7 @@ import { unwrapSdk } from '../contract/map-app-error'
 import { ATEMPO_SDK } from '../shared/atempo-sdk.token'
 import type {
   PatchPlanningCourseDto,
+  PatchScheduledSessionDto,
   PlanningCourseDto,
   PlanningCourseResponseDto,
   ScheduledSessionBatchDto,
@@ -144,7 +145,7 @@ export class PlanningService {
     organizationId: string,
     courseId: string,
     sessionId: string,
-    body: ScheduledSessionDto,
+    body: PatchScheduledSessionDto,
     request: Credentials,
   ): Promise<ScheduledSessionResponseDto> {
     const actorEmail = await this.actorEmail(request)
@@ -156,6 +157,7 @@ export class PlanningService {
           sessionId,
           actorEmail,
           date: body.date,
+          version: body.version,
           ...sessionFields(body),
         }),
       ),
@@ -244,5 +246,6 @@ function toSessionJson(session: ScheduledSession): ScheduledSessionResponseDto {
     starts_at: session.startsAt,
     ends_at: session.endsAt,
     room: session.room,
+    version: session.version,
   }
 }

@@ -3,6 +3,7 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import type { TextKey } from '../../lang/messages'
 import { useText } from '../../lang/useText'
 import { RequireStudent } from '../../session/RequireStudent'
+import { getSessionGeneration } from '../../session/sessionStore'
 import { flowTopBelowHeader } from '../flowLayout'
 import { checkInWithCode, type CheckInProblem } from '../checkIn/checkInApi'
 import { rememberCheckIn } from '../checkIn/pendingCheckIn'
@@ -94,7 +95,9 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
     if (sendingRef.current) return
     sendingRef.current = true
     setSending(true)
+    const started = getSessionGeneration()
     const outcome = await checkInWithCode(payload)
+    if (started !== getSessionGeneration()) return
     sendingRef.current = false
     setSending(false)
     if (!('problem' in outcome)) {

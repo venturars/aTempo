@@ -16,9 +16,9 @@ export async function retrieveAdminDirectoryState(
     WITH collections AS (
       SELECT collection, jsonb_agg(
         CASE
-          WHEN collection <> 'planningCourses' THEN data
-          WHEN NOT $1::boolean THEN data - 'version'
-          ELSE jsonb_build_object('version', 1) || data
+          WHEN NOT $1::boolean AND collection IN ('planningCourses', 'sessions') THEN data - 'version'
+          WHEN collection = 'planningCourses' THEN jsonb_build_object('version', 1) || data
+          ELSE data
         END
         ORDER BY record_key
       ) AS records

@@ -166,6 +166,13 @@ describe('Authentication (e2e)', () => {
         email: '  ADA.LOPEZ@CLASE.TEST ',
       }
       const token = createAccessToken(claims)
+      const cookie = `atempo_access=${token}`
+      const adminCookie = `atempo_access=${createAccessToken({
+        ...claims,
+        sub: 'auth0|test-admin',
+        email: 'profesor@atempo.test',
+      })}`
+      const origin = 'http://localhost:5191'
       const api = request(app.getHttpServer())
       await api
         .get('/auth/me')
@@ -174,15 +181,62 @@ describe('Authentication (e2e)', () => {
         .expect(({ body }) =>
           expect(body.code).toBe('POSTGRES_API_UNAVAILABLE'),
         )
-      expect(directory).toHaveBeenCalledTimes(1)
+      await api
+        .get('/auth/me')
+        .set('Cookie', cookie)
+        .expect(503)
+        .expect(({ body }) =>
+          expect(body.code).toBe('POSTGRES_API_UNAVAILABLE'),
+        )
+      expect(directory).toHaveBeenCalledTimes(2)
       directory.mockClear()
+
+      await api
+        .post('/auth/check-in-session')
+        .set('Cookie', cookie)
+        .set('Origin', origin)
+        .expect('Cache-Control', 'no-store')
+        .expect(200, {
+          email: 'ada.lopez@clase.test',
+          profile: 'student',
+          person: null,
+        })
+      for (const foreignOrigin of ['https://other.example.test', null]) {
+        const check = api.post('/auth/check-in-session').set('Cookie', cookie)
+        if (foreignOrigin !== null) check.set('Origin', foreignOrigin)
+        await check
+          .expect(403)
+          .expect(({ body }) =>
+            expect(body.code).toBe('WEB_ORIGIN_NOT_ALLOWED'),
+          )
+      }
+      await api
+        .post('/auth/check-in-session')
+        .set('Origin', origin)
+        .set('Authorization', `Bearer ${token}`)
+        .expect(401)
+        .expect(({ body }) => expect(body.code).toBe('INVALID_TOKEN'))
+      await api
+        .post('/auth/check-in-session')
+        .set('Origin', origin)
+        .set('Cookie', 'atempo_access=invalid')
+        .expect(401)
+        .expect(({ body }) => expect(body.code).toBe('INVALID_TOKEN'))
+      await api
+        .post('/auth/check-in-session')
+        .set('Origin', origin)
+        .set('Cookie', adminCookie)
+        .expect(403)
+        .expect(({ body }) =>
+          expect(body.code).toBe('CHECK_IN_STUDENT_REQUIRED'),
+        )
 
       await api
         .post('/sessions/session-2026-11-30/open')
         .set('Authorization', `Bearer ${token}`)
         .expect(200)
       const code = { code: codeForPeriod(codePeriodOf(now)) }
-      const cookie = `atempo_access=${token}`
+      const webCheckIn = { ...code, expected_email: 'ada.lopez@clase.test' }
       await api
         .post('/check-ins')
         .set('Cookie', cookie)
@@ -190,6 +244,30 @@ describe('Authentication (e2e)', () => {
         .send(code)
         .expect(403)
         .expect(({ body }) => expect(body.code).toBe('WEB_ORIGIN_NOT_ALLOWED'))
+      await api
+        .post('/check-ins')
+        .set('Authorization', `Bearer ${token}`)
+        .set('Origin', origin)
+        .send(webCheckIn)
+        .expect(401)
+      await api
+        .post('/check-ins')
+        .set('Cookie', cookie)
+        .set('Origin', origin)
+        .send({ ...webCheckIn, expected_email: 'otra@clase.test' })
+        .expect(409)
+        .expect(({ body }) =>
+          expect(body.code).toBe('CHECK_IN_SESSION_CHANGED'),
+        )
+      await api
+        .post('/check-ins')
+        .set('Cookie', adminCookie)
+        .set('Origin', origin)
+        .send(webCheckIn)
+        .expect(403)
+        .expect(({ body }) =>
+          expect(body.code).toBe('CHECK_IN_STUDENT_REQUIRED'),
+        )
       await api
         .post('/check-ins')
         .set('Authorization', 'Bearer invalid')
@@ -207,6 +285,14 @@ describe('Authentication (e2e)', () => {
         .expect(400)
         .expect(({ body }) => expect(body.code).toBe('VALIDATION'))
       postgresAvailable = false
+      await api
+        .post('/auth/check-in-session')
+        .set('Cookie', cookie)
+        .set('Origin', origin)
+        .expect(503)
+        .expect(({ body }) =>
+          expect(body.code).toBe('POSTGRES_API_UNAVAILABLE'),
+        )
       await api
         .post('/check-ins')
         .set('Authorization', `Bearer ${token}`)
@@ -230,13 +316,25 @@ describe('Authentication (e2e)', () => {
       const first = await api
         .post('/check-ins')
         .set('Cookie', cookie)
-        .set('Origin', 'http://localhost:5191')
-        .send(code)
+        .set('Origin', origin)
+        .send(webCheckIn)
         .expect(201)
       expect(first.body).toMatchObject({
         studentId: 'student-ada-lopez',
         status: 'present',
       })
+      await api
+        .post('/check-ins')
+        .set('Cookie', cookie)
+        .set('Origin', origin)
+        .send(webCheckIn)
+        .expect(200, first.body)
+      await api
+        .post('/check-ins')
+        .set('Cookie', cookie)
+        .set('Origin', origin)
+        .send(code)
+        .expect(200, first.body)
       await api
         .post('/check-ins')
         .set('Authorization', `Bearer ${token}`)

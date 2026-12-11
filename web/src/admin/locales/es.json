@@ -169,6 +169,7 @@
     "new": "Nuevo curso",
     "name": "Nombre del curso",
     "chooseTeacher": "Selecciona un profesor",
+    "ineligibleEnrollment": "Matrícula no elegible",
     "save": "Guardar curso"
   },
   "course": {
@@ -296,6 +297,7 @@
     "courseCreationPending": "No se pudo confirmar el alta. Pulsa Guardar de nuevo para comprobar el mismo intento.",
     "sessionsElsewhere": "El curso tiene sesiones fuera de esta organización.",
     "sessionMissing": "No se encuentra la sesión en la organización.",
+    "sessionVersionConflict": "La sesión cambió desde que abriste la ficha. Recarga la página para consultar la versión actual.",
     "sessionKeepsCourse": "La sesión debe conservar su curso.",
     "signInAsAdmin": "Entra con una cuenta administradora de esta organización.",
     "studentToTeacher": "Un alumno no puede pasar a profesor. Elimínalo e invítalo como profesor.",

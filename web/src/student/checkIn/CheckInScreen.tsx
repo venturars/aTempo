@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import type { TextKey } from '../../lang/messages'
 import { useText } from '../../lang/useText'
-import { useSessionStore } from '../../session/sessionStore'
+import { getSessionGeneration, useSessionStore } from '../../session/sessionStore'
 import { useFlashStore } from '../flashStore'
 import { flowTopWithoutHeader } from '../flowLayout'
 import { checkInWithCode, type CheckInProblem } from './checkInApi'
@@ -25,31 +25,36 @@ const problemText: Record<Exclude<CheckInProblem, 'signed-out'>, { title: TextKe
 export function CheckInScreen({ code }: { code: string }): React.JSX.Element | null {
   const t = useText()
   const navigate = useNavigate()
+  const checkInUnavailable = useSessionStore((state) => state.checkInUnavailable)
   // En desarrollo, React ejecuta los efectos dos veces: cada código se atiende una sola vez.
   // Si llega otro enlace a la misma pantalla, el código cambia y se atiende de nuevo.
   const handledCode = useRef<string | null>(null)
-  const [problem, setProblem] = useState<Exclude<CheckInProblem, 'signed-out'> | null>(null)
+  const [failure, setFailure] = useState<{
+    code: string
+    problem: Exclude<CheckInProblem, 'signed-out'>
+  } | null>(null)
 
   useEffect(() => {
-    if (handledCode.current === code) return
+    if (checkInUnavailable || handledCode.current === code) return
+    const { email, profile } = useSessionStore.getState()
+    if (profile === 'admin') return
     handledCode.current = code
-    setProblem(null)
 
     function signInFirst(): void {
       rememberCheckIn(code, new Date())
       void navigate({ to: '/', replace: true })
     }
 
-    if (useSessionStore.getState().email === null) {
+    if (email === null) {
       signInFirst()
       return
     }
+    const started = getSessionGeneration()
     void checkInWithCode(code).then((outcome) => {
-      // Si mientras tanto llegó otro enlace, esta respuesta ya no cuenta.
-      if (handledCode.current !== code) return
+      if (handledCode.current !== code || started !== getSessionGeneration()) return
       if ('problem' in outcome) {
         if (outcome.problem === 'signed-out') signInFirst()
-        else setProblem(outcome.problem)
+        else setFailure({ code, problem: outcome.problem })
         return
       }
       if (outcome.result.registered) {
@@ -59,16 +64,20 @@ export function CheckInScreen({ code }: { code: string }): React.JSX.Element | n
       useFlashStore.getState().showFlash(outcome.result.message)
       void navigate({ to: '/student/dashboard', replace: true })
     })
-  }, [code, navigate])
+  }, [checkInUnavailable, code, navigate])
 
-  if (problem === null) return null
+  const problem = failure?.code === code ? failure.problem : null
+  const visibleProblem = checkInUnavailable ? 'unavailable' : problem
+  if (visibleProblem === null) return null
 
   return (
     <main
       className={`page-enter flex min-h-screen flex-col items-center justify-center gap-3 p-6 text-center ${flowTopWithoutHeader}`}
     >
-      <h1 className="text-2xl font-semibold tracking-tight">{t(problemText[problem].title)}</h1>
-      <p className="max-w-xs text-base text-base-content/60">{t(problemText[problem].body)}</p>
+      <h1 className="text-2xl font-semibold tracking-tight">
+        {t(problemText[visibleProblem].title)}
+      </h1>
+      <p className="max-w-xs text-base text-base-content/60">{t(problemText[visibleProblem].body)}</p>
       <Link
         className="btn btn-primary btn-lg mt-5 w-full max-w-xs"
         to="/student/scan"

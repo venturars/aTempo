@@ -4,7 +4,7 @@ import type { OrganizationPerson } from './person'
 import type {
   PlanningCourse,
   PlanningCourseReceipt,
-  ScheduledSession,
+  ScheduledSessionRecord,
 } from './planning'
 import type { Uuid } from './scalars'
 import type { Result } from '../shared/result'
@@ -16,7 +16,7 @@ export type AdminDirectoryState = {
   courses: Course[]
   enrollments: AdminDirectoryEnrollment[]
   planningCourses: PlanningCourse[]
-  sessions: ScheduledSession[]
+  sessions: ScheduledSessionRecord[]
   planningCourseReceipts?: PlanningCourseReceipt[]
 }
 
@@ -38,8 +38,8 @@ export type AdminDirectoryChanges = {
     sessionsByCourse?: Uuid[]
     planningStudents?: { organizationId: Uuid; personId: Uuid }[]
   }
-  sessionBatch?: Omit<ScheduledSession, 'date' | 'id'> & {
-    sessions: Pick<ScheduledSession, 'date' | 'id'>[]
+  sessionBatch?: Omit<ScheduledSessionRecord, 'date' | 'id'> & {
+    sessions: Pick<ScheduledSessionRecord, 'date' | 'id'>[]
   }
 }
 

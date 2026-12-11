@@ -16,7 +16,7 @@ export async function saveAdminDirectoryState(
       `
       WITH desired AS MATERIALIZED (
         SELECT collection, admin_directory_record_key(collection, item) AS record_key,
-          CASE WHEN collection = 'planningCourses' THEN item - 'version' ELSE item END AS data
+          CASE WHEN collection IN ('planningCourses', 'sessions') THEN item - 'version' ELSE item END AS data
         FROM jsonb_each($1::jsonb - 'version') AS collections(collection, records)
         CROSS JOIN LATERAL jsonb_array_elements(records) AS items(item)
       ), removed AS (
@@ -28,16 +28,16 @@ export async function saveAdminDirectoryState(
           )
       )
       INSERT INTO admin_directory_record AS current (collection, data)
-      SELECT collection, CASE WHEN collection = 'planningCourses' THEN
+      SELECT collection, CASE WHEN collection IN ('planningCourses', 'sessions') THEN
         data || '{"version":1}'::jsonb ELSE data END
       FROM desired
       ON CONFLICT (collection, record_key) DO UPDATE SET data =
-        CASE WHEN current.collection = 'planningCourses' THEN
+        CASE WHEN current.collection IN ('planningCourses', 'sessions') THEN
           (excluded.data - 'version') || jsonb_build_object(
             'version', coalesce((current.data->>'version')::bigint, 1) + 1
           )
         ELSE excluded.data END
-      WHERE CASE WHEN current.collection = 'planningCourses' THEN
+      WHERE CASE WHEN current.collection IN ('planningCourses', 'sessions') THEN
         (current.data - 'version') IS DISTINCT FROM (excluded.data - 'version')
       ELSE current.data IS DISTINCT FROM excluded.data END
     `,

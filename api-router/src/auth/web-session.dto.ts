@@ -11,3 +11,14 @@ export class WebSessionDto {
   @ApiProperty({ type: PersonResponseDto, nullable: true })
   person!: PersonResponseDto | null
 }
+
+export class CheckInSessionDto {
+  @ApiProperty({ example: 'ada.lopez@clase.test' })
+  email!: string
+
+  @ApiProperty({ enum: ['student'] })
+  profile!: 'student'
+
+  @ApiProperty({ type: PersonResponseDto, nullable: true })
+  person!: null
+}

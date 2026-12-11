@@ -4,7 +4,7 @@ import type {
   AdminDirectoryEnrollment,
   AdminDirectoryState,
 } from '../domain/admin-directory-state'
-import type { PlanningCourse, ScheduledSession } from '../domain/planning'
+import type { PlanningCourse, ScheduledSessionRecord } from '../domain/planning'
 import type { Uuid } from '../domain/scalars'
 
 function byId<T extends { id: Uuid }>(record: T): Uuid {
@@ -70,12 +70,13 @@ function findChangedPlanningCourses(
 }
 
 function compactSessions(
-  sessions: ScheduledSession[],
+  sessions: ScheduledSessionRecord[],
 ): AdminDirectoryChanges['sessionBatch'] {
   if (sessions.length < 2) return undefined
 
-  const { courseId, organizationId, startsAt, endsAt, room } = sessions[0]!
-  const shared = { courseId, organizationId, startsAt, endsAt, room }
+  const { courseId, organizationId, startsAt, endsAt, room, version } =
+    sessions[0]!
+  const shared = { courseId, organizationId, startsAt, endsAt, room, version }
   if (
     !sessions.every(
       (session) =>
@@ -83,7 +84,8 @@ function compactSessions(
         session.organizationId === organizationId &&
         session.startsAt === startsAt &&
         session.endsAt === endsAt &&
-        session.room === room,
+        session.room === room &&
+        session.version === version,
     )
   )
     return undefined

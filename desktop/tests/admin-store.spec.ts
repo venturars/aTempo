@@ -708,6 +708,7 @@ test('session edits keep their course and deleting one leaves courses and other 
   const edited = await valueOf(
     useAdminStore.getState().updateSession('session-web', {
       ...validSession,
+      version: before.sessions[0].version,
       date: '2026-12-01',
       startsAt: '12:00',
       endsAt: '13:30',
@@ -719,8 +720,16 @@ test('session edits keep their course and deleting one leaves courses and other 
     date: '2026-12-01',
     startsAt: '12:00',
     endsAt: '13:30',
-    room: 'Aula 8'
+    room: 'Aula 8',
+    version: 2
   })
+  expect(
+    await useAdminStore.getState().updateSession('session-web', {
+      ...validSession,
+      version: before.sessions[0].version
+    })
+  ).toEqual({ ok: false, error: 'errors.sessionVersionConflict' })
+  expect(useAdminStore.getState().sessions[0]).toEqual(edited)
   for (const patch of [
     { courseId: 'course-design' },
     { date: '2026-02-29' },
@@ -731,6 +740,7 @@ test('session edits keep their course and deleting one leaves courses and other 
     await expectRejectedWithoutWrite(() =>
       useAdminStore.getState().updateSession('session-web', {
         ...validSession,
+        version: edited.version,
         ...patch
       })
     )
@@ -777,7 +787,7 @@ for (const currentPersonId of [null, 'missing', 'person-student-ana', 'person-te
     )
     await expectRejectedWithoutWrite(() => useAdminStore.getState().deleteCourse('course-web'))
     await expectRejectedWithoutWrite(() =>
-      useAdminStore.getState().updateSession('session-web', validSession)
+      useAdminStore.getState().updateSession('session-web', { ...validSession, version: 1 })
     )
     await expectRejectedWithoutWrite(() => useAdminStore.getState().deleteSession('session-web'))
   })
@@ -812,7 +822,9 @@ test('unknown and foreign entity IDs cannot be updated or deleted', async () => 
       useAdminStore.getState().updateCourse(id, validCourseEdit)
     )
     await expectRejectedWithoutWrite(() => useAdminStore.getState().deleteCourse(id))
-    await expectRejectedWithoutWrite(() => useAdminStore.getState().updateSession(id, validSession))
+    await expectRejectedWithoutWrite(() =>
+      useAdminStore.getState().updateSession(id, { ...validSession, version: 1 })
+    )
     await expectRejectedWithoutWrite(() => useAdminStore.getState().deleteSession(id))
   }
 })
@@ -879,6 +891,7 @@ test('weekly preview is read-only and one atomic batch creates independent occur
     await valueOf(
       useAdminStore.getState().updateSession(first.id, {
         ...validSession,
+        version: first.version,
         date: first.date,
         room: 'Cambio individual'
       })

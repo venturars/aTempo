@@ -1,3 +1,4 @@
+import { getSessionGeneration, useSessionStore } from '../../session/sessionStore'
 import { readClassCode } from '../classCode'
 import { todayClass } from '../studentExample'
 import { recordConfirmedArrival, type CheckInResult } from '../studentAccounts'
@@ -16,7 +17,8 @@ export type CheckInOutcome = { result: CheckInResult } | { problem: CheckInProbl
 // POST /check-ins (contrato v1): el servidor comprueba el código, la sesión abierta y la
 // matrícula, y decide si es presente o tarde. La cookie de la sesión web identifica al alumno.
 async function sendCheckIn(
-  code: string
+  code: string,
+  email: string
 ): Promise<{ checkedInAt: string; status: 'present' | 'late' } | CheckInProblem> {
   let response: Response
   try {
@@ -24,7 +26,7 @@ async function sendCheckIn(
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code })
+      body: JSON.stringify({ code, expected_email: email })
     })
   } catch {
     return 'unavailable'
@@ -50,7 +52,14 @@ async function sendCheckIn(
 export async function checkInWithCode(payload: string): Promise<CheckInOutcome> {
   const code = readClassCode(payload, todayClass.id)
   if (code === null) return { problem: 'wrong-class' }
-  const sent = await sendCheckIn(code)
+  const { email, profile, isLoggingOut } = useSessionStore.getState()
+  if (email === null || profile !== 'student') return { problem: 'signed-out' }
+  if (isLoggingOut) return { problem: 'unavailable' }
+  const started = getSessionGeneration()
+  const sent = await sendCheckIn(code, email)
+  if (started !== getSessionGeneration() || useSessionStore.getState().isLoggingOut) {
+    return { problem: 'unavailable' }
+  }
   if (typeof sent === 'string') return { problem: sent }
-  return { result: recordConfirmedArrival(new Date(sent.checkedInAt), sent.status) }
+  return { result: recordConfirmedArrival(email, new Date(sent.checkedInAt), sent.status) }
 }

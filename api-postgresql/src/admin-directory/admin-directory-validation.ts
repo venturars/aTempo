@@ -57,6 +57,10 @@ function isStringArray(value: unknown): boolean {
   return Array.isArray(value) && value.every(isText)
 }
 
+function isVersion(value: unknown): boolean {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0
+}
+
 function hasStrings(
   value: unknown,
   fields: readonly string[],
@@ -90,13 +94,14 @@ function isRecordList(name: string, value: unknown, legacy = false): boolean {
     if (name === 'people' && !isStringArray(item.roles)) return false
     if (
       name === 'planningCourses' &&
-      (!isStringArray(item.studentIds) ||
-        (!legacy &&
-          !(
-            typeof item.version === 'number' &&
-            Number.isSafeInteger(item.version) &&
-            item.version > 0
-          )))
+      (!isStringArray(item.studentIds) || (!legacy && !isVersion(item.version)))
+    )
+      return false
+    if (
+      name === 'sessions' &&
+      !legacy &&
+      item.version !== undefined &&
+      !isVersion(item.version)
     )
       return false
 
@@ -168,8 +173,10 @@ function isSessionBatch(value: unknown, upserts: unknown): boolean {
       'startsAt',
       'endsAt',
       'room',
+      'version',
       'sessions',
     ]) ||
+    (value.version !== undefined && !isVersion(value.version)) ||
     !Array.isArray(value.sessions) ||
     value.sessions.length < 1 ||
     value.sessions.length > 366

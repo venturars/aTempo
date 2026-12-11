@@ -6,6 +6,7 @@ import {
   validateSchedule,
   type PlanningCourse,
   type ScheduledSession,
+  type ScheduledSessionRecord,
   type SessionSchedule,
 } from '../domain/planning'
 import type { PlanningRepository } from '../domain/planning-repository'
@@ -43,7 +44,12 @@ function newSession(
     id: asUuid(randomUUID()),
     organizationId: course.organizationId,
     courseId: course.id,
+    version: 1,
   }
+}
+
+function withVersion(session: ScheduledSessionRecord): ScheduledSession {
+  return { ...session, version: session.version ?? 1 }
 }
 
 function duplicateSession(): Result<never> {
@@ -69,7 +75,7 @@ export function createScheduledSessions({ persons, planning }: SessionDeps) {
     if (!session || session.courseId !== course.value.id) {
       return err(new AppError('NOT_FOUND', 'La sesión no existe.'))
     }
-    return ok(session)
+    return ok(withVersion(session))
   }
 
   return {
@@ -77,7 +83,9 @@ export function createScheduledSessions({ persons, planning }: SessionDeps) {
       input: PlanningCourseAccess,
     ): Promise<Result<ScheduledSession[]>> {
       const course = await requireCourse(input)
-      return course.ok ? ok(planning.listSessions(course.value.id)) : course
+      return course.ok
+        ? ok(planning.listSessions(course.value.id).map(withVersion))
+        : course
     },
     async createScheduledSession(
       input: PlanningCourseAccess & SessionFields,
@@ -99,10 +107,28 @@ export function createScheduledSessions({ persons, planning }: SessionDeps) {
       return ok(session)
     },
     async modifyScheduledSession(
-      input: SessionAccess & SessionFields,
+      input: SessionAccess & SessionFields & { version: number },
     ): Promise<Result<ScheduledSession>> {
       const current = await requireSession(input)
       if (!current.ok) return current
+      if (!Number.isSafeInteger(input.version) || input.version < 1) {
+        return err(
+          new AppError(
+            'VALIDATION',
+            'La versión de la sesión debe ser un entero positivo.',
+          ),
+        )
+      }
+      if (current.value.version !== input.version) {
+        return err(
+          new AppError(
+            'CONFLICT',
+            'La sesión cambió. Consulta la ficha actualizada.',
+            undefined,
+            'SCHEDULED_SESSION_VERSION_CONFLICT',
+          ),
+        )
+      }
       const schedule = validateSchedule(input)
       if (!schedule.ok) return schedule
       const key = scheduleKey(schedule.value)
@@ -116,7 +142,11 @@ export function createScheduledSessions({ persons, planning }: SessionDeps) {
       ) {
         return duplicateSession()
       }
-      const next = { ...current.value, ...schedule.value }
+      const next = {
+        ...current.value,
+        ...schedule.value,
+        version: current.value.version + 1,
+      }
       planning.saveSessions([next])
       return ok(next)
     },

@@ -36,6 +36,7 @@ export function SessionForm({
   const [weekly, setWeekly] = useState(false)
   const [endDate, setEndDate] = useState('')
   const [weekdays, setWeekdays] = useState<number[]>([])
+  const [editing] = useState(() => session && { id: session.id, version: session.version })
   const [date, setDate] = useState(session?.date ?? '')
   const [startsAt, setStartsAt] = useState(session?.startsAt ?? '09:00')
   const [endsAt, setEndsAt] = useState(session?.endsAt ?? '10:00')
@@ -57,7 +58,7 @@ export function SessionForm({
     setNotice([])
     setIsSaving(true)
     try {
-      if (weekly && !session) {
+      if (weekly && !editing) {
         const result = await state.createRecurringSessions(recurrenceInput)
         if (!result.ok) {
           setError(result.error)
@@ -74,7 +75,9 @@ export function SessionForm({
         return
       }
       const input = { courseId, date, startsAt, endsAt, room }
-      const result = session ? await updateSession(session.id, input) : await createSession(input)
+      const result = editing
+        ? await updateSession(editing.id, { ...input, version: editing.version })
+        : await createSession(input)
       if (!result.ok) {
         setError(result.error)
         return

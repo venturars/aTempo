@@ -1,6 +1,6 @@
-import { useRef, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { useNavigate } from '@tanstack/react-router'
-import { useAdminStore, type Course, type CreateCourseInput } from './adminStore'
+import { isCourseStudent, useAdminStore, type Course, type CreateCourseInput } from './adminStore'
 import { useAdminText, type AdminError } from './adminText'
 import { FormError } from './adminUi'
 
@@ -29,17 +29,18 @@ export function CourseForm({
   const [teacherId, setTeacherId] = useState(course?.teacherId ?? '')
   const [studentIds, setStudentIds] = useState<string[]>(course?.studentIds ?? [])
   const [editing] = useState(() => course ? { id: course.id, version: course.version } : null)
-  const creationKey = useRef<string | null>(null)
-  const [pendingCreation, setPendingCreation] = useState<CreateCourseInput | null>(null)
+  const [pendingCreation, setPendingCreation] = useState<{
+    key: string
+    input: CreateCourseInput
+  } | null>(null)
   const [error, setError] = useState<AdminError | ''>('')
   const [isSaving, setIsSaving] = useState(false)
   const t = useAdminText()
-  const teachers = people.filter(
-    (person) => person.organizationId === organization.id && person.roles.includes('teacher')
-  )
-  const students = people.filter(
-    (person) => person.organizationId === organization.id && person.roles.includes('student')
-  )
+  const organizationPeople = people.filter((person) => person.organizationId === organization.id)
+  const teachers = organizationPeople.filter((person) => person.roles.includes('teacher'))
+  const students = people.filter((person) => isCourseStudent(person, organization.id))
+  const eligibleStudentIds = new Set(students.map((person) => person.id))
+  const ineligibleStudentIds = studentIds.filter((id) => !eligibleStudentIds.has(id))
 
   async function onSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
@@ -52,15 +53,18 @@ export function CourseForm({
       if (editing) {
         result = await updateCourse(editing.id, { ...input, version: editing.version })
       } else {
-        const key = creationKey.current ?? newCreationKey()
-        creationKey.current = key
-        const submitted = pendingCreation ?? input
-        const creation = await createCourse(submitted, { key, retry: pendingCreation !== null })
+        const submitted = pendingCreation ?? { key: newCreationKey(), input }
+        const creation = await createCourse(submitted.input, {
+          key: submitted.key,
+          retry: pendingCreation !== null
+        })
         if (!creation.ok && creation.confirmationPending) {
           setPendingCreation(submitted)
           setError('errors.courseCreationPending')
           return
         }
+        if (creation.ok) setPendingCreation(submitted)
+        if (!creation.ok && creation.validationRejected) setPendingCreation(null)
         result = creation
       }
     } finally {
@@ -146,6 +150,24 @@ export function CourseForm({
                     {t('common.pendingInvitation')}
                   </span>
                 ) : null}
+              </span>
+            </label>
+          ))}
+          {ineligibleStudentIds.map((id) => (
+            <label className="flex items-start gap-3 text-sm" key={id}>
+              <input
+                className="checkbox checkbox-sm mt-0.5"
+                type="checkbox"
+                checked
+                onChange={() =>
+                  setStudentIds((current) => current.filter((studentId) => studentId !== id))
+                }
+              />
+              <span>
+                {organizationPeople.find((person) => person.id === id)?.name ?? id}
+                <span className="block text-xs text-base-content/60">
+                  {t('courseForm.ineligibleEnrollment')}
+                </span>
               </span>
             </label>
           ))}

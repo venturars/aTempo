@@ -5,6 +5,8 @@
   },
   "app": {
     "checkingSession": "Comprobando sesión",
+    "sessionRestoreFailed": "No se pudo comprobar la sesión.",
+    "retrySession": "Reintentar",
     "darkTheme": "Tema oscuro",
     "dayLabel": "{weekday} {date}"
   },
@@ -33,7 +35,8 @@
       "emailRequired": "El correo es obligatorio.",
       "emailInvalid": "El correo no tiene una forma válida.",
       "passwordRequired": "La contraseña es obligatoria.",
-      "wrongCredentials": "El correo o la contraseña no son correctos. Revísalos y prueba otra vez."
+      "wrongCredentials": "El correo o la contraseña no son correctos. Revísalos y prueba otra vez.",
+      "unavailable": "No se pudo iniciar sesión. Inténtalo otra vez en un momento."
     }
   },
   "account": {

@@ -1,5 +1,13 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
-import { IsIn, IsISO8601, IsOptional, IsString, Matches } from 'class-validator'
+import {
+  IsEmail,
+  IsIn,
+  IsISO8601,
+  IsOptional,
+  IsString,
+  Matches,
+  ValidateIf,
+} from 'class-validator'
 
 export const sessionStates = ['scheduled', 'open', 'closed', 'cancelled']
 export const attendanceStatuses = ['pending', 'present', 'late', 'absent']
@@ -85,6 +93,14 @@ export class CheckInRequestDto {
   @IsString()
   @Matches(/^\d{6}$/, { message: 'El código tiene 6 cifras.' })
   code!: string
+
+  @ApiPropertyOptional({
+    example: 'ada.lopez@clase.test',
+    description: 'Correo verificado de la sesión web desde la que se ficha',
+  })
+  @ValidateIf((_body, email: unknown) => email !== undefined)
+  @IsEmail()
+  expected_email?: string
 }
 
 export class SessionsQueryDto {

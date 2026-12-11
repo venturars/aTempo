@@ -21,6 +21,7 @@ import {
 import type { Request } from 'express'
 import { BearerGuard } from '../shared/bearer.guard'
 import {
+  PatchScheduledSessionDto,
   ScheduledSessionBatchDto,
   ScheduledSessionBatchResponseDto,
   ScheduledSessionDto,
@@ -78,7 +79,7 @@ export class OrganizationCourseSessionsController {
     @Param('organizationId') organizationId: string,
     @Param('courseId') courseId: string,
     @Param('sessionId') sessionId: string,
-    @Body() body: ScheduledSessionDto,
+    @Body() body: PatchScheduledSessionDto,
     @Req() request: Request,
   ) {
     return this.planning.patchSession(

@@ -111,6 +111,9 @@ selectedSuite('Directorio v1 migrado con más de 10 MiB', () => {
         .expect(({ body }) => {
           expect(body).toMatchObject({ candidate_count: 366, skipped_count: 0 })
           expect(body.sessions).toHaveLength(366)
+          expect(
+            body.sessions.map(({ version }: { version: number }) => version),
+          ).toEqual(Array(366).fill(1))
         })
     } finally {
       await router.close()
@@ -130,6 +133,7 @@ selectedSuite('Directorio v1 migrado con más de 10 MiB', () => {
               startsAt: '09:00',
               endsAt: '10:00',
               room: schedule.room,
+              version: 1,
             },
           ],
         },
@@ -144,6 +148,7 @@ selectedSuite('Directorio v1 migrado con más de 10 MiB', () => {
           startsAt: '09:00',
           endsAt: '10:00',
           room: schedule.room,
+          version: 1,
           sessions: dates.map((date) => ({ id: expect.any(String), date })),
         },
       },
@@ -164,6 +169,9 @@ selectedSuite('Directorio v1 migrado con más de 10 MiB', () => {
         .expect(200)
         .expect(({ body }) => {
           expect(body).toHaveLength(367)
+          expect(
+            body.map(({ version }: { version: number }) => version),
+          ).toEqual(Array(367).fill(1))
         })
 
       // Ambos routers leen la revisión 43 antes de enviar el PATCH a PostgreSQL.

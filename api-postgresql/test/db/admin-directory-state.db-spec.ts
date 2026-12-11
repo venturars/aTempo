@@ -257,4 +257,83 @@ describe('Directorio admin contra PostgreSQL', () => {
         },
       })
   })
+
+  it('proyecta sesiones v1 y avanza la versión solo para sesiones modificadas por PUT', async () => {
+    const api = request(app!.getHttpServer())
+    const session = {
+      id: '497f515e-7359-423a-bacb-d06037b8c2c1',
+      organizationId,
+      courseId: planningCourse.id,
+      date: '2026-04-05',
+      startsAt: '09:00',
+      endsAt: '10:00',
+      room: 'Aula 1',
+    }
+    const legacy = {
+      ...session,
+      id: '497f515e-7359-423a-bacb-d06037b8c2c2',
+      date: '2026-04-12',
+    }
+    const state = { ...directoryState('Academia'), sessions: [session, legacy] }
+    await api
+      .patch(statePath)
+      .set(serviceHeaders)
+      .send({
+        revision: 0,
+        changes: {
+          upserts: {
+            organizations: state.organizations,
+            sessions: [{ ...session, version: 4 }, legacy],
+          },
+        },
+      })
+      .expect(204)
+    await api
+      .get(statePath)
+      .set(serviceHeaders)
+      .expect(200, { revision: 1, state })
+    await api
+      .put(statePath)
+      .set(serviceHeaders)
+      .send({ revision: 1, state })
+      .expect(204)
+    await api
+      .get(`${statePath}?format=2`)
+      .set(serviceHeaders)
+      .expect(200)
+      .expect(({ body }) =>
+        expect(body.state.sessions).toEqual([
+          { ...session, version: 4 },
+          legacy,
+        ]),
+      )
+
+    const moved = { ...session, room: 'Aula 2' }
+    const legacyMoved = { ...legacy, room: 'Aula 3' }
+    const updatedState = { ...state, sessions: [moved, legacyMoved] }
+    await api
+      .put(statePath)
+      .set(serviceHeaders)
+      .send({ revision: 2, state: updatedState })
+      .expect(204)
+    await api
+      .put(statePath)
+      .set(serviceHeaders)
+      .send({ revision: 2, state })
+      .expect(409)
+    await api
+      .get(statePath)
+      .set(serviceHeaders)
+      .expect(200, { revision: 3, state: updatedState })
+    await api
+      .get(`${statePath}?format=2`)
+      .set(serviceHeaders)
+      .expect(200)
+      .expect(({ body }) =>
+        expect(body.state.sessions).toEqual([
+          { ...moved, version: 5 },
+          { ...legacyMoved, version: 2 },
+        ]),
+      )
+  })
 })

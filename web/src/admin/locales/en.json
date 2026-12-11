@@ -169,6 +169,7 @@
     "new": "New course",
     "name": "Course name",
     "chooseTeacher": "Choose a teacher",
+    "ineligibleEnrollment": "Ineligible enrollment",
     "save": "Save course"
   },
   "course": {
@@ -296,6 +297,7 @@
     "courseCreationPending": "The course creation could not be confirmed. Select Save again to check the same attempt.",
     "sessionsElsewhere": "The course has sessions outside this organization.",
     "sessionMissing": "The session can't be found in the organization.",
+    "sessionVersionConflict": "The session changed after you opened it. Reload the page to see the current version.",
     "sessionKeepsCourse": "The session must keep its course.",
     "signInAsAdmin": "Sign in with an administrator account of this organization.",
     "studentToTeacher": "A student can't become a teacher. Delete them and invite them as a teacher.",

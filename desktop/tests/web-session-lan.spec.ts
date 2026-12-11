@@ -1,0 +1,188 @@
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { FakeAdminServer, routeAdminApi } from './adminApiFake'
+import { lanAddress, lanAdminEmail, lanStudentEmail, startLanCookieServer } from './lanCookieServer'
+
+const adminEntry = (page: Page): Locator =>
+  page.getByRole('heading', { level: 1, name: 'Administración', exact: true })
+const adminNavigation = (page: Page): Locator =>
+  page.getByRole('navigation', { name: 'Administración', exact: true })
+
+test.use({
+  launchOptions: {
+    args: [`--host-resolver-rules=MAP ${lanAddress} 127.0.0.1`, '--no-proxy-server']
+  }
+})
+
+test.describe('session cookies on HTTP LAN without Web Locks', () => {
+  test('a failed cookie lock shows a recoverable session warning and retries without losing the account', async ({
+    page,
+    context,
+    baseURL
+  }) => {
+    const api = new FakeAdminServer()
+    await routeAdminApi(context, api)
+    const server = await startLanCookieServer(baseURL!, api.sessionPerson(lanAdminEmail))
+    try {
+      await context.addCookies([
+        {
+          url: server.origin,
+          name: 'atempo_access',
+          value: 'expired-admin-access',
+          httpOnly: true
+        },
+        { url: server.origin, name: 'atempo_refresh', value: 'admin-refresh', httpOnly: true }
+      ])
+      await page.addInitScript(() => {
+        const open = IDBFactory.prototype.open
+        IDBFactory.prototype.open = () => {
+          throw new DOMException('IndexedDB temporarily unavailable', 'SecurityError')
+        }
+        window.addEventListener('restore-indexed-db', () => {
+          IDBFactory.prototype.open = open
+        })
+      })
+      await page.goto(`${server.origin}/admin/courses`)
+      const warning = page.getByRole('alert').filter({ hasText: 'No se pudo comprobar la sesión.' })
+      await expect(warning).toBeVisible()
+      expect(server.refreshRequests).toBe(0)
+      expect(server.writes).toEqual([])
+
+      await page.evaluate(() => window.dispatchEvent(new Event('restore-indexed-db')))
+      await page.getByRole('button', { name: 'Reintentar', exact: true }).click()
+      const refresh = await server.refreshRequested
+      server.startRefreshResponse(refresh)
+      refresh.end('}')
+      await expect(page.getByRole('link', { name: 'AI Engineering', exact: true })).toBeVisible()
+      await expect(warning).toHaveCount(0)
+      expect(server.refreshRequests).toBe(1)
+      expect(server.writes).toEqual([])
+    } finally {
+      await server.close()
+    }
+  })
+
+  for (const scenario of [
+    'successful refresh',
+    '401 that clears cookies',
+    'logout',
+    'closed tab'
+  ] as const) {
+    test(`a later cookie change wins over a ${scenario} on HTTP LAN`, async ({
+      page,
+      context,
+      baseURL
+    }) => {
+      const api = new FakeAdminServer()
+      await routeAdminApi(context, api)
+      const server = await startLanCookieServer(baseURL!, api.sessionPerson(lanAdminEmail))
+      const changingTab = await context.newPage()
+      await changingTab.addInitScript(() => {
+        window.addEventListener('focus', (event) => event.stopImmediatePropagation(), true)
+      })
+      const logout = scenario === 'logout'
+      const loginField = changingTab.getByLabel('Correo', { exact: true })
+      const oldCourse = page.getByRole('link', { name: 'AI Engineering', exact: true })
+      const accessCookie = async (): Promise<string | undefined> =>
+        (await context.cookies(server.origin)).find(({ name }) => name === 'atempo_access')?.value
+      async function seedAccess(value: string): Promise<void> {
+        await context.addCookies([
+          { url: server.origin, name: 'atempo_access', value, httpOnly: true, sameSite: 'Lax' },
+          {
+            url: server.origin,
+            name: 'atempo_refresh',
+            value: 'admin-refresh',
+            httpOnly: true,
+            sameSite: 'Lax'
+          }
+        ])
+      }
+
+      try {
+        if (logout) await seedAccess('admin-access')
+        await changingTab.goto(`${server.origin}${logout ? '/admin' : '/'}`)
+        if (logout) await expect(adminNavigation(changingTab)).toBeVisible()
+        else await expect(loginField).toBeVisible()
+        await seedAccess('admin-access')
+        await page.goto(`${server.origin}/admin/courses`)
+        await expect(oldCourse).toBeVisible()
+        for (const tab of [page, changingTab]) {
+          expect(await tab.evaluate(() => [isSecureContext, typeof navigator.locks])).toEqual([
+            false,
+            'undefined'
+          ])
+        }
+
+        await seedAccess('expired-admin-access')
+        await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+        const refresh = await server.refreshRequested
+        await changingTab.evaluate(() => {
+          // Observa la petición de la transacción real, sin sustituir el bloqueo de IndexedDB.
+          const transaction = IDBDatabase.prototype.transaction
+          IDBDatabase.prototype.transaction = function (...args) {
+            if (args[1] === 'readwrite') document.documentElement.dataset.cookieWriteQueued = 'true'
+            return transaction.apply(this, args)
+          }
+        })
+        if (logout) {
+          await changingTab.getByRole('button', { name: 'Cerrar sesión', exact: true }).click()
+        } else {
+          await loginField.fill(lanStudentEmail)
+          await changingTab.getByLabel('Contraseña', { exact: true }).fill('auth0-password')
+          await changingTab.getByRole('button', { name: 'Entrar', exact: true }).click()
+        }
+        await expect(changingTab.locator('html')).toHaveAttribute(
+          'data-cookie-write-queued',
+          'true'
+        )
+        expect(server.writes).toEqual([])
+
+        if (scenario === 'closed tab') {
+          await page.close()
+          await server.refreshClosed
+        } else if (scenario === '401 that clears cookies') {
+          server.rejectRefresh(refresh)
+        } else {
+          server.startRefreshResponse(refresh)
+          await expect.poll(accessCookie).toBe('renewed-admin')
+          expect(server.writes).toEqual([])
+          refresh.end('}')
+        }
+
+        if (logout) {
+          await expect(adminEntry(changingTab)).toBeVisible()
+          await expect(adminEntry(page)).toBeVisible()
+          await expect(oldCourse).toHaveCount(0)
+          expect(server.writes).toEqual([{ operation: 'logout', access: 'renewed-admin' }])
+          await expect.poll(accessCookie).toBeUndefined()
+        } else {
+          await expect(changingTab.getByRole('heading', { level: 1 })).toContainText('Ada')
+          if (scenario === 'closed tab') {
+            server.startRefreshResponse(refresh)
+            refresh.end('}')
+          } else {
+            await expect(page.getByRole('heading', { level: 1 })).toContainText('Ada')
+            await expect(oldCourse).toHaveCount(0)
+          }
+          const access =
+            scenario === 'successful refresh'
+              ? 'renewed-admin'
+              : scenario === 'closed tab'
+                ? 'expired-admin-access'
+                : undefined
+          expect(server.writes).toEqual([{ operation: 'login', access }])
+          await expect.poll(accessCookie).toBe('student-access')
+        }
+
+        for (const tab of [changingTab, page]) {
+          if (tab.isClosed()) continue
+          await tab.reload()
+          if (logout) await expect(adminEntry(tab)).toBeVisible()
+          else await expect(tab.getByRole('heading', { level: 1 })).toContainText('Ada')
+        }
+        expect(await accessCookie()).toBe(logout ? undefined : 'student-access')
+      } finally {
+        await server.close()
+      }
+    })
+  }
+})

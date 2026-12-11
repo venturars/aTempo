@@ -3,6 +3,7 @@ import type {
   PlanningCourseReceipt,
   PlanningCourseReceiptScope,
   ScheduledSession,
+  ScheduledSessionRecord,
 } from './planning'
 import type { Uuid } from './scalars'
 
@@ -15,8 +16,8 @@ export type PlanningRepository = {
     scope: PlanningCourseReceiptScope,
   ): PlanningCourseReceipt | undefined
   saveCourseReceipt(receipt: PlanningCourseReceipt): void
-  listSessions(courseId: Uuid): ScheduledSession[]
-  findSession(sessionId: Uuid): ScheduledSession | undefined
+  listSessions(courseId: Uuid): ScheduledSessionRecord[]
+  findSession(sessionId: Uuid): ScheduledSessionRecord | undefined
   saveSessions(sessions: readonly ScheduledSession[]): void
   removeSession(sessionId: Uuid): void
   countTeachingAssignments(personId: Uuid): number

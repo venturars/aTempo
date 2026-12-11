@@ -1,4 +1,5 @@
 import {
+  ForbiddenException,
   Inject,
   Injectable,
   Logger,
@@ -83,6 +84,16 @@ export class AuthService {
     const { email } = await this.verifyAccessToken(authorization)
     const result = await this.sdk.getAuthenticatedEmail({ email })
     assertAfterAuthAvailable(result, this.logger)
+    return email
+  }
+
+  async getCheckInStudentEmail(authorization: string): Promise<string> {
+    const email = this.sdk.normalizeEmail(
+      await this.getCheckInEmail(authorization),
+    )
+    if (this.sdk.findDemoWebProfile(email) !== 'student') {
+      throw new ForbiddenException({ code: 'CHECK_IN_STUDENT_REQUIRED' })
+    }
     return email
   }
 

@@ -22,6 +22,7 @@ export type AdminDirectoryChanges = {
     startsAt: string
     endsAt: string
     room: string
+    version?: number
     sessions: { id: string; date: string }[]
   }
 }

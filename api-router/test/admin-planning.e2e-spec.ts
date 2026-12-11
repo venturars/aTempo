@@ -107,6 +107,7 @@ function makeSharedStorage() {
           startsAt: sessionBatch.startsAt,
           endsAt: sessionBatch.endsAt,
           room: sessionBatch.room,
+          version: sessionBatch.version,
         }))
       : []
     const planningCourses = current?.planningCourses.map((course) => {
@@ -173,6 +174,16 @@ function makeSharedStorage() {
     fetch,
     failWrites: () => (writeFailure = true),
     loseNextResponse: () => (loseWriteResponse = true),
+    useLegacySession: (id: string) => {
+      const state = committed.state
+      const session = state?.sessions.find((entry) => entry.id === id)
+      if (!state || !session)
+        throw new Error('No existe la sesión que se quiere sembrar.')
+      const index = state.sessions.indexOf(session)
+      const legacy = { ...session }
+      delete legacy.version
+      state.sessions[index] = legacy
+    },
     onNextSave: (callback: () => Promise<void>) => {
       beforeNextSave = callback
     },
@@ -282,6 +293,7 @@ describe('Planificación de cursos y sesiones (HTTP)', () => {
       date: '2026-03-29',
       organization_id: organizationId,
       course_id: course.id,
+      version: 1,
     }
     const single = await request(app.getHttpServer())
       .post(sessionsPath)
@@ -311,13 +323,14 @@ describe('Planificación de cursos y sesiones (HTTP)', () => {
     const edited = await request(app.getHttpServer())
       .patch(`${sessionsPath}/${april5.id}`)
       .set(credentials())
-      .send({ ...schedule, date: '2026-04-06', room: 'Aula 2' })
+      .send({ ...schedule, date: '2026-04-06', room: 'Aula 2', version: 1 })
       .expect(200)
     expect(edited.body).toEqual({
       ...original,
       date: '2026-04-06',
       room: 'Aula 2',
       id: april5.id,
+      version: 2,
     })
     await request(app.getHttpServer())
       .delete(`${sessionsPath}/${april12.id}`)
@@ -517,6 +530,7 @@ describe('Planificación de cursos y sesiones (HTTP)', () => {
             id: expect.any(String),
             course_id: course.id,
             organization_id: organizationId,
+            version: 1,
           },
         ]),
       )
@@ -561,6 +575,97 @@ describe('Planificación de cursos y sesiones (HTTP)', () => {
       .send({ ...originalFields, student_ids: [], version: originalVersion })
       .expect(409)
     await second.get(path).set(credentials()).expect(200, renamed)
+  })
+
+  it('conserva el aula confirmada cuando reaplica una edición de la misma sesión', async () => {
+    const course = await createCourse()
+    const sessionsPath = `${coursesPath}/${course.id}/sessions`
+    const first = request((await startApp()).getHttpServer())
+    const second = request(app.getHttpServer())
+    const fields = { ...schedule, date: '2026-04-05' }
+    const { body: original } = await first
+      .post(sessionsPath)
+      .set(credentials())
+      .send(fields)
+      .expect(201)
+    const path = `${sessionsPath}/${original.id}`
+    storage.useLegacySession(original.id as string)
+    for (const router of [first, second])
+      await router.get(sessionsPath).set(credentials()).expect(200, [original])
+    for (const version of [undefined, 0, '1', 1.5, Number.MAX_SAFE_INTEGER + 1])
+      await second
+        .patch(path)
+        .set(credentials())
+        .send({ ...fields, version })
+        .expect(400)
+
+    const moved = { ...original, room: 'Aula 2', version: 2 }
+    storage.onNextSave(async () => {
+      await first
+        .patch(path)
+        .set(credentials())
+        .send({ ...fields, room: moved.room, version: 1 })
+        .expect(200, moved)
+    })
+    await second
+      .patch(path)
+      .set(credentials())
+      .send({ ...fields, ends_at: '11:00', version: 1 })
+      .expect(409)
+      .expect(({ body }) =>
+        expect(body.code).toBe('SCHEDULED_SESSION_VERSION_CONFLICT'),
+      )
+    await second.get(sessionsPath).set(credentials()).expect(200, [moved])
+  })
+
+  it('reintenta la edición de una sesión si solo cambió otra y conserva el conflicto de duplicado', async () => {
+    const course = await createCourse()
+    const sessionsPath = `${coursesPath}/${course.id}/sessions`
+    const first = request(app.getHttpServer())
+    const second = request((await startApp()).getHttpServer())
+    const fields = { ...schedule, date: '2026-04-05' }
+    const otherFields = { ...schedule, date: '2026-04-12' }
+    const { body: session } = await first
+      .post(sessionsPath)
+      .set(credentials())
+      .send(fields)
+      .expect(201)
+    const { body: otherSession } = await second
+      .post(sessionsPath)
+      .set(credentials())
+      .send(otherFields)
+      .expect(201)
+    const path = `${sessionsPath}/${session.id}`
+    const otherPath = `${sessionsPath}/${otherSession.id}`
+    const moved = { ...session, room: 'Aula 2', version: 2 }
+    const otherMoved = { ...otherSession, room: 'Aula 3', version: 2 }
+    storage.onNextSave(async () => {
+      await second
+        .patch(otherPath)
+        .set(credentials())
+        .send({ ...otherFields, room: otherMoved.room, version: 1 })
+        .expect(200, otherMoved)
+    })
+    await first
+      .patch(path)
+      .set(credentials())
+      .send({ ...fields, room: moved.room, version: 1 })
+      .expect(200, moved)
+    await first
+      .patch(path)
+      .set(credentials())
+      .send({ ...otherFields, version: 2 })
+      .expect(409)
+      .expect(({ body }) =>
+        expect(body).toMatchObject({
+          code: 'CONFLICT',
+          message: 'Ya existe una sesión con ese horario en el curso.',
+        }),
+      )
+    await first
+      .get(sessionsPath)
+      .set(credentials())
+      .expect(200, [moved, otherMoved])
   })
 
   it('reintenta la edición si la revisión cambió por otro curso', async () => {

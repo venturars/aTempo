@@ -2,13 +2,14 @@ import { Body, Controller, Headers, Post, Res } from '@nestjs/common'
 import type { Response } from 'express'
 import {
   ApiBearerAuth,
+  ApiConflictResponse,
   ApiCreatedResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger'
 import { AuthService } from '../auth/auth.service'
-import { ContractException } from '../contract/contract-exception'
+import { conflict, ContractException } from '../contract/contract-exception'
 import {
   accessCookieName,
   configuredWebOrigin,
@@ -40,6 +41,7 @@ export class CheckInsController {
     type: AttendanceRecordDto,
     description: 'Ya estaba registrado',
   })
+  @ApiConflictResponse({ description: 'Cambió la cuenta de la sesión web' })
   async checkIn(
     @Body() body: CheckInRequestDto,
     @Headers('authorization') authorization: string | undefined,
@@ -47,22 +49,30 @@ export class CheckInsController {
     @Headers('origin') origin: string | undefined,
     @Res({ passthrough: true }) response: Response,
   ): Promise<AttendanceRecordDto> {
-    const email = await this.authService.getCheckInEmail(
-      this.bearerOf(authorization, cookieHeader, origin),
-    )
+    const expectedEmail = body.expected_email
+    const email =
+      expectedEmail === undefined
+        ? await this.authService.getCheckInEmail(
+            authorization || this.cookieBearer(cookieHeader, origin),
+          )
+        : await this.authService.getCheckInStudentEmail(
+            this.cookieBearer(cookieHeader, origin),
+          )
+    if (expectedEmail !== undefined && expectedEmail !== email) {
+      throw conflict(
+        'CHECK_IN_SESSION_CHANGED',
+        'La cuenta de la sesión cambió.',
+      )
+    }
     const { record, created } = await this.mockApi.checkIn(email, body.code)
     response.status(created ? 201 : 200)
     return record
   }
 
-  private bearerOf(
-    authorization: string | undefined,
+  private cookieBearer(
     cookieHeader: string | undefined,
     origin: string | undefined,
   ): string {
-    if (authorization !== undefined && authorization.length > 0) {
-      return authorization
-    }
     const accessToken = readCookie(cookieHeader, accessCookieName)
     if (accessToken === undefined) {
       throw new ContractException(

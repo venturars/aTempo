@@ -21,13 +21,14 @@ export type ApiPersonFields = {
 
 export type ApiResult<T> =
   | { ok: true; value: T }
-  | { ok: false; error: AdminError; unauthenticated: boolean; status?: number }
+  | { ok: false; error: AdminError; unauthenticated: boolean; status?: number; code?: string }
 
 export type ApiCourseFields = { name: string; teacher_id: string; student_ids: string[] }
 type ApiCoursePatch = ApiCourseFields & { version: number }
 export type ApiCourse = ApiCoursePatch & { id: string; organization_id: string }
 export type ApiSessionFields = { date: string; starts_at: string; ends_at: string; room: string }
-export type ApiSession = ApiSessionFields & {
+export type ApiSessionPatch = ApiSessionFields & { version: number }
+export type ApiSession = ApiSessionPatch & {
   id: string
   organization_id: string
   course_id: string
@@ -67,7 +68,7 @@ export type AdminPlanningApi = {
     organizationId: string,
     courseId: string,
     sessionId: string,
-    fields: ApiSessionFields
+    fields: ApiSessionPatch
   ) => Promise<ApiResult<ApiSession>>
   deleteSession: (
     organizationId: string,
@@ -120,7 +121,7 @@ async function request<T>(
   if (!response.ok)
     return {
       ok: false,
-      error: await errorMessage(response),
+      ...(await errorDetails(response)),
       unauthenticated: false,
       status: response.status
     }
@@ -131,16 +132,22 @@ async function request<T>(
   }
 }
 
-async function errorMessage(response: Response): Promise<AdminError> {
-  if (![400, 404, 409].includes(response.status)) return connectionError
+async function errorDetails(response: Response): Promise<{ error: AdminError; code?: string }> {
+  if (![400, 404, 409].includes(response.status)) return { error: connectionError }
   try {
-    const body = (await response.json()) as { message?: unknown }
-    return typeof body.message === 'string' && body.message !== ''
-      ? { server: body.message }
-      : connectionError
+    const body = (await response.json()) as { code?: unknown; message?: unknown } | null
+    if (response.status === 409 && body?.code === 'SCHEDULED_SESSION_VERSION_CONFLICT')
+      return { error: 'errors.sessionVersionConflict' }
+    if (typeof body?.message === 'string' && body.message !== '') {
+      return {
+        error: { server: body.message },
+        code: typeof body.code === 'string' ? body.code : undefined
+      }
+    }
   } catch {
-    return connectionError
+    return { error: connectionError }
   }
+  return { error: connectionError }
 }
 
 function coursesPath(organizationId: string): string {

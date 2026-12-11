@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { loginWebSession } from '../auth/webSession'
+import { invalidLoginErrorCode, loginWebSession } from '../auth/webSession'
 import type { TextKey } from '../lang/messages'
 import { getSessionGeneration, notifySessionChanged, useSessionStore } from '../session/sessionStore'
 import { validateLogin } from './validateLogin'
@@ -57,11 +57,12 @@ export const useLoginStore = create<LoginState>((set, get) => ({
         isSubmitting: false
       })
       return true
-    } catch {
+    } catch (error) {
+      const invalidCredentials = error instanceof Error && error.message === invalidLoginErrorCode
       set({
         emailError: '',
         passwordError: '',
-        loginError: 'login.errors.wrongCredentials',
+        loginError: invalidCredentials ? 'login.errors.wrongCredentials' : 'login.errors.unavailable',
         isSubmitting: false
       })
       return false

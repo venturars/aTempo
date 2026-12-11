@@ -1,5 +1,5 @@
-import { useEffect } from 'react'
-import { createRootRoute, Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
+import { useCallback, useEffect } from 'react'
+import { createRootRoute, Outlet, useNavigate, useRouter, useRouterState } from '@tanstack/react-router'
 import { useText } from '../lang/useText'
 import { LoginScreen } from '../login/LoginScreen'
 import { subscribeToSessionChanges, useSessionStore } from '../session/sessionStore'
@@ -14,26 +14,38 @@ export const Route = createRootRoute({
 function RootLayout(): React.JSX.Element {
   const t = useText()
   const isReady = useSessionStore((state) => state.isReady)
+  const sessionRestoreFailed = useSessionStore((state) => state.sessionRestoreFailed)
   const profile = useSessionStore((state) => state.profile)
   const revalidateSession = useSessionStore((state) => state.revalidateSession)
   const pathname = useRouterState({
     select: (state) => state.location.pathname
   })
   const navigate = useNavigate()
+  const router = useRouter()
+
+  const restoreSession = useCallback(
+    (invalidate = false): void => {
+      const currentPath = router.state.location.pathname
+      const checkIn = currentPath === '/student/check-in' || currentPath === '/student/check-in/'
+      void revalidateSession(invalidate, { checkIn })
+    },
+    [revalidateSession, router]
+  )
 
   useEffect(() => {
-    const unsubscribe = subscribeToSessionChanges(() => void revalidateSession(true))
+    const unsubscribe = subscribeToSessionChanges(() => restoreSession(true))
     function onFocus(): void {
-      if (useSessionStore.getState().profile !== null) void revalidateSession()
+      const { profile, checkInUnavailable, sessionRestoreFailed } = useSessionStore.getState()
+      if (profile !== null || checkInUnavailable || sessionRestoreFailed) restoreSession()
     }
 
     window.addEventListener('focus', onFocus)
-    void revalidateSession()
+    restoreSession()
     return () => {
       unsubscribe()
       window.removeEventListener('focus', onFocus)
     }
-  }, [revalidateSession])
+  }, [restoreSession])
 
   useEffect(() => {
     if (!isReady || profile === null) return
@@ -57,5 +69,19 @@ function RootLayout(): React.JSX.Element {
     )
   }
 
-  return <Outlet />
+  return (
+    <>
+      {sessionRestoreFailed ? (
+        <div className="mx-auto flex max-w-lg flex-wrap items-center gap-3 p-4">
+          <p className="alert alert-soft alert-error min-w-0 flex-1" role="alert">
+            {t('app.sessionRestoreFailed')}
+          </p>
+          <button className="btn btn-ghost" type="button" onClick={() => restoreSession()}>
+            {t('app.retrySession')}
+          </button>
+        </div>
+      ) : null}
+      <Outlet />
+    </>
+  )
 }

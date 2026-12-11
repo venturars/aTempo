@@ -34,6 +34,11 @@ export type ScheduledSession = SessionSchedule & {
   readonly id: Uuid
   readonly organizationId: Uuid
   readonly courseId: Uuid
+  readonly version: number
+}
+
+export type ScheduledSessionRecord = Omit<ScheduledSession, 'version'> & {
+  readonly version?: number
 }
 
 export const maxSessionOccurrences = 366

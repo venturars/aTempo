@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { useAdminStore } from '../admin/adminStore'
+import { SessionCoordinationError } from '../auth/sessionCookieLock'
 import { logoutWebSession, readWebSession, type WebProfile } from '../auth/webSession'
 import type { TextKey } from '../lang/messages'
 import { storageKeys } from '../storageKeys'
@@ -35,11 +36,13 @@ type SessionState = {
   email: string | null
   profile: WebProfile | null
   isReady: boolean
+  sessionRestoreFailed: boolean
+  checkInUnavailable: boolean
   isLoggingOut: boolean
   logoutError: TextKey | ''
   setSession: (email: string, profile: WebProfile) => void
   clearSession: () => void
-  revalidateSession: (invalidate?: boolean) => Promise<void>
+  revalidateSession: (invalidate?: boolean, options?: { checkIn?: boolean }) => Promise<void>
   endStudentSession: () => Promise<boolean>
 }
 
@@ -62,6 +65,8 @@ export const useSessionStore = create<SessionState>((set, get) => {
   const signedOut = {
     email: null,
     profile: null,
+    sessionRestoreFailed: false,
+    checkInUnavailable: false,
     isLoggingOut: false,
     logoutError: ''
   } as const
@@ -84,7 +89,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
       invalidateSession()
       set({ ...signedOut, isReady: true })
     },
-    revalidateSession: async (invalidate = false) => {
+    revalidateSession: async (invalidate = false, { checkIn = false } = {}) => {
       if (invalidate) {
         invalidateSession()
         set({ ...signedOut, isReady: false })
@@ -96,14 +101,34 @@ export const useSessionStore = create<SessionState>((set, get) => {
       const request = new AbortController()
       identityRequest = request
       // Tras una notificación, solo lee la cookie. Durante un registro aún puede faltar la organización.
-      const session = await readWebSession({ signal: request.signal, refresh: !invalidate })
-        .catch(() => null)
-      if (started !== generation) return
-      identityRequest = null
-      if (session === null) {
-        get().clearSession()
-      } else if (get().email !== normalizeEmail(session.email) || get().profile !== session.profile) {
-        get().setSession(session.email, session.profile)
+      try {
+        const session = await readWebSession({
+          signal: request.signal,
+          refresh: !invalidate,
+          checkIn
+        })
+        if (started !== generation) return
+        if (session === null) {
+          get().clearSession()
+        } else if (get().email !== normalizeEmail(session.email) || get().profile !== session.profile) {
+          get().setSession(session.email, session.profile)
+        } else {
+          set({ isReady: true, sessionRestoreFailed: false, checkInUnavailable: false })
+        }
+      } catch (error) {
+        if (started !== generation || request.signal.aborted) return
+        const coordinationFailed = error instanceof SessionCoordinationError
+        if (!checkIn && !coordinationFailed) {
+          get().clearSession()
+          return
+        }
+        set({
+          isReady: true,
+          sessionRestoreFailed: !checkIn,
+          checkInUnavailable: checkIn
+        })
+      } finally {
+        if (identityRequest === request) identityRequest = null
       }
     },
     endStudentSession: async () => {

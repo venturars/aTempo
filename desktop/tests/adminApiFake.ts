@@ -8,7 +8,8 @@ import type {
   ApiResult,
   ApiSession,
   ApiSessionBatch,
-  ApiSessionFields
+  ApiSessionFields,
+  ApiSessionPatch
 } from '../../web/src/admin/adminApi'
 import type { ClassSession, Course } from '../../web/src/admin/adminStore'
 
@@ -109,6 +110,7 @@ export function localSeed(): { courses: Course[]; sessions: ClassSession[] } {
         startsAt: '09:00',
         endsAt: '11:00',
         room: 'Aula 1',
+        version: 1,
         state: 'scheduled'
       },
       {
@@ -119,6 +121,7 @@ export function localSeed(): { courses: Course[]; sessions: ClassSession[] } {
         startsAt: '10:00',
         endsAt: '12:00',
         room: 'Aula 2',
+        version: 1,
         state: 'scheduled'
       }
     ]
@@ -154,7 +157,8 @@ export class FakeAdminServer {
     date: session.date,
     starts_at: session.startsAt,
     ends_at: session.endsAt,
-    room: session.room
+    room: session.room,
+    version: session.version
   }))
   requests: FakeRequest[] = []
   nextFailure: { status: number; message: string } | null = null
@@ -311,7 +315,20 @@ export class FakeAdminServer {
     )
     if (index === -1) return notFound('La sesión no existe.')
     if (method === 'PATCH') {
-      const session = { ...this.sessions[index], ...(body as ApiSessionFields) }
+      const current = this.sessions[index]
+      const fields = body as ApiSessionPatch
+      if (!Number.isSafeInteger(fields.version) || fields.version < 1)
+        return { status: 400, json: { statusCode: 400, message: 'La versión es obligatoria.' } }
+      if (fields.version !== current.version)
+        return {
+          status: 409,
+          json: {
+            statusCode: 409,
+            code: 'SCHEDULED_SESSION_VERSION_CONFLICT',
+            message: 'La sesión cambió. Consulta la ficha actualizada.'
+          }
+        }
+      const session = { ...current, ...fields, version: current.version + 1 }
       this.sessions[index] = session
       return { status: 200, json: session }
     }
@@ -327,7 +344,8 @@ export class FakeAdminServer {
       ...fields,
       id: `session-${++this.lastSessionId}`,
       organization_id: this.organization.id,
-      course_id: courseId
+      course_id: courseId,
+      version: 1
     }
     this.sessions.push(session)
     return session

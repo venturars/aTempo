@@ -66,6 +66,18 @@ export class ScheduledSessionDto extends SessionTimesDto {
   date!: string
 }
 
+export class PatchScheduledSessionDto extends ScheduledSessionDto {
+  @ApiProperty({
+    type: 'integer',
+    minimum: 1,
+    maximum: Number.MAX_SAFE_INTEGER,
+  })
+  @IsInt()
+  @Min(1)
+  @Max(Number.MAX_SAFE_INTEGER)
+  version!: number
+}
+
 export class ScheduledSessionBatchDto extends SessionTimesDto {
   @ApiProperty({ type: [String], format: 'date', minItems: 1, maxItems: 366 })
   @IsArray()
@@ -75,7 +87,7 @@ export class ScheduledSessionBatchDto extends SessionTimesDto {
   dates!: string[]
 }
 
-export class ScheduledSessionResponseDto extends ScheduledSessionDto {
+export class ScheduledSessionResponseDto extends PatchScheduledSessionDto {
   @ApiProperty({ format: 'uuid' })
   id!: string
 

@@ -3,18 +3,19 @@ import type {
   PlanningCourseReceipt,
   PlanningCourseReceiptScope,
   ScheduledSession,
+  ScheduledSessionRecord,
 } from '../domain/planning'
 import type { PlanningRepository } from '../domain/planning-repository'
 import type { Uuid } from '../domain/scalars'
 
 export class InMemoryPlanningRepository implements PlanningRepository {
   private readonly courses: Map<Uuid, PlanningCourse>
-  private readonly sessions: Map<Uuid, ScheduledSession>
+  private readonly sessions: Map<Uuid, ScheduledSessionRecord>
   private readonly courseReceipts: Map<string, PlanningCourseReceipt>
 
   constructor(
     courses: PlanningCourse[] = [],
-    sessions: ScheduledSession[] = [],
+    sessions: ScheduledSessionRecord[] = [],
     courseReceipts: PlanningCourseReceipt[] = [],
   ) {
     this.courses = new Map(courses.map((course) => [course.id, course]))
@@ -55,13 +56,13 @@ export class InMemoryPlanningRepository implements PlanningRepository {
     this.courseReceipts.set(receiptKey(receipt), receipt)
   }
 
-  listSessions(courseId: Uuid): ScheduledSession[] {
+  listSessions(courseId: Uuid): ScheduledSessionRecord[] {
     return [...this.sessions.values()].filter(
       (session) => session.courseId === courseId,
     )
   }
 
-  findSession(sessionId: Uuid): ScheduledSession | undefined {
+  findSession(sessionId: Uuid): ScheduledSessionRecord | undefined {
     return this.sessions.get(sessionId)
   }
 
@@ -113,7 +114,7 @@ export class InMemoryPlanningRepository implements PlanningRepository {
 
   snapshot(): {
     planningCourses: PlanningCourse[]
-    sessions: ScheduledSession[]
+    sessions: ScheduledSessionRecord[]
     planningCourseReceipts: PlanningCourseReceipt[]
   } {
     return {

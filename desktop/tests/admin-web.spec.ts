@@ -885,6 +885,114 @@ test('a lost course creation response can be confirmed with the same UUID and pa
   expect(api.courses.filter(({ name }) => name === courseName)).toHaveLength(2)
 })
 
+test('a validation response to a course retry lets the administrator correct the same form', async ({
+  page
+}) => {
+  const name = 'Curso recuperado después del rechazo'
+  const writes: { body: unknown; key: string }[] = []
+  const originalTeacher = api.people.find(({ id }) => id === 'person-teacher')!
+  await enterAdmin(page)
+  await adminNav(page, 'Cursos')
+  await page.getByRole('button', { name: 'Crear curso', exact: true }).click()
+  const nameField = page.getByLabel('Nombre del curso', { exact: true })
+  const teacherField = page.getByLabel('Profesor', { exact: true })
+  const student = page.getByRole('checkbox', { name: 'Ana López', exact: true })
+  await nameField.fill(name)
+  await teacherField.selectOption(originalTeacher.id)
+  await student.check()
+
+  await page.route(
+    (url) => url.pathname + url.search === `/api${planningCoursesPath}`,
+    async (route) => {
+      const request = route.request()
+      if (request.method() !== 'POST') return route.fallback()
+      const body = request.postDataJSON() as { teacher_id: string }
+      writes.push({ body, key: request.headers()['idempotency-key'] })
+      if (writes.length === 1) return route.abort('failed')
+      if (body.teacher_id === originalTeacher.id && !originalTeacher.roles.includes('teacher')) {
+        return route.fulfill({
+          status: 400,
+          json: { code: 'VALIDATION', message: 'El profesor ya no puede impartir el curso.' }
+        })
+      }
+      return route.fallback()
+    }
+  )
+
+  const save = page.getByRole('button', { name: 'Guardar curso', exact: true })
+  await save.click()
+  await expect(page.getByRole('alert')).toContainText(/confirmar el alta/i)
+  await expect(teacherField).toBeDisabled()
+  await expect(nameField).toBeDisabled()
+  await expect(student).toBeDisabled()
+  expect(api.courses.filter((course) => course.name === name)).toHaveLength(0)
+  originalTeacher.roles = ['student']
+
+  const rejected = page.waitForResponse(
+    (response) => response.url().endsWith(planningCoursesPath) && response.status() === 400
+  )
+  await save.click()
+  expect(await (await rejected).json()).toMatchObject({ code: 'VALIDATION' })
+  await expect(nameField).toBeEnabled()
+  await expect(nameField).toHaveValue(name)
+  await expect(teacherField).toHaveValue(originalTeacher.id)
+  await expect(student).toBeChecked()
+  expect(writes[1]).toEqual(writes[0])
+
+  await teacherField.selectOption('person-admin')
+  await save.click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(name)
+  expect(writes).toHaveLength(3)
+  expect(writes[2].key).toMatch(/^[\da-f-]{36}$/i)
+  expect(writes[2].key).not.toBe(writes[0].key)
+  expect(writes[2].body).toEqual({
+    name,
+    teacher_id: 'person-admin',
+    student_ids: ['person-student-ana']
+  })
+  await page.reload()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(name)
+  expect(api.courses.filter((course) => course.name === name)).toHaveLength(1)
+})
+
+test('a course editor can remove historical enrollments that are ineligible or missing', async ({
+  page
+}) => {
+  const formerStudent = api.people.find(({ id }) => id === 'person-student-luis')!
+  formerStudent.roles = ['teacher']
+  const course = api.courses.find(({ id }) => id === 'course-web')!
+  const missingStudentId = 'person-no-longer-in-directory'
+  course.student_ids.push(missingStudentId)
+
+  await enterAdmin(page)
+  await page.goto('/admin/courses/course-web')
+  await page.getByRole('button', { name: 'Editar curso', exact: true }).click()
+  const eligible = page.getByRole('checkbox', { name: 'Ana López', exact: true })
+  const ineligible = page.getByRole('checkbox', { name: /Luis Martín.*Matrícula no elegible/ })
+  const missing = page.getByRole('checkbox', {
+    name: /person-no-longer-in-directory.*Matrícula no elegible/
+  })
+  for (const student of [eligible, ineligible, missing]) await expect(student).toBeChecked()
+  await ineligible.click()
+  await missing.click()
+  await expect(ineligible).toHaveCount(0)
+  await expect(missing).toHaveCount(0)
+  await page.getByLabel('Nombre del curso', { exact: true }).fill('Curso con matrícula corregida')
+  await page.getByRole('button', { name: 'Guardar cambios', exact: true }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Curso con matrícula corregida')
+  expect(api.courses.find(({ id }) => id === course.id)?.student_ids).toEqual([
+    'person-student-ana'
+  ])
+
+  await page.reload()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Curso con matrícula corregida')
+  await page.getByRole('button', { name: 'Editar curso', exact: true }).click()
+  await expect(eligible).toBeChecked()
+  await expect(
+    page.getByRole('checkbox', { name: /Luis Martín|person-no-longer-in-directory/ })
+  ).toHaveCount(0)
+})
+
 test('an expired session during a course write clears the admin view and opens login', async ({
   page
 }) => {
@@ -1165,6 +1273,49 @@ test('session editing is prefilled and validated; deleting it preserves its cour
     page.getByText('Todavía no hay sesiones programadas.', { exact: true })
   ).toBeVisible()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('AI Engineering')
+})
+
+test('a stale scheduled session sends its original version and keeps the unsaved fields', async ({
+  page,
+  context
+}) => {
+  const scheduledSessionPath = '/admin/sessions/session-web'
+  const patchPath = `${courseSessionsPath('course-web')}/session-web`
+  await enterAdmin(page)
+  const second = await openBackgroundTab(context)
+  for (const tab of [page, second]) {
+    await tab.goto(scheduledSessionPath)
+    await tab.getByRole('button', { name: 'Editar sesión', exact: true }).click()
+    await expect(tab.getByLabel('Aula', { exact: true })).toHaveValue('Aula 1')
+  }
+
+  await page.getByLabel('Aula', { exact: true }).fill('Aula confirmada')
+  const saved = page.waitForResponse((response) => response.url().endsWith(patchPath))
+  await page.getByRole('button', { name: 'Guardar cambios', exact: true }).click()
+  expect(await (await saved).json()).toMatchObject({ room: 'Aula confirmada', version: 2 })
+  await expect(page.getByText('Aula confirmada', { exact: true })).toBeVisible()
+
+  const start = second.getByLabel('Hora de inicio', { exact: true })
+  await start.fill('10:30')
+  const conflicted = second.waitForResponse((response) => response.url().endsWith(patchPath))
+  await second.getByRole('button', { name: 'Guardar cambios', exact: true }).click()
+  const response = await conflicted
+  expect(response.status()).toBe(409)
+  expect(await response.json()).toMatchObject({ code: 'SCHEDULED_SESSION_VERSION_CONFLICT' })
+  await expect(second.getByRole('alert')).toContainText(/recarga.*versión actual/i)
+  await expect(start).toHaveValue('10:30')
+  await expect(second.getByLabel('Aula', { exact: true })).toHaveValue('Aula 1')
+  expect(
+    api.requests.filter(({ method, path }) => method === 'PATCH' && path === patchPath)
+  ).toMatchObject([
+    { body: { starts_at: '09:00', room: 'Aula confirmada', version: 1 } },
+    { body: { starts_at: '10:30', room: 'Aula 1', version: 1 } }
+  ])
+
+  await second.reload()
+  await expect(second.getByText('Aula confirmada', { exact: true })).toBeVisible()
+  await second.getByRole('button', { name: 'Editar sesión', exact: true }).click()
+  await expect(start).toHaveValue('09:00')
 })
 
 for (const theme of ['atempo-oscuro', 'atempo-claro']) {
