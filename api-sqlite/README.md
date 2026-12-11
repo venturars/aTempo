@@ -56,7 +56,7 @@ La suite cubre el health con SQLite, los 503 sin variable, con una base que no s
 docker compose run --rm --no-deps api-sqlite .venv/bin/lint-imports --no-cache
 ```
 
-Para ejecutarlo con un entorno virtual local, instala `'.[dev]'` en lugar de `.` en la orden de instalación. El control detecta ciclos y prohíbe el acceso directo a SQLite. `health.py` conserva su import a `data_access_sqlite` para `check()` y sus errores. `Code: check` ejecuta los mismos contratos para los cambios en `api-sqlite/`. [Mapa de capas y reglas](../docs/ARCHITECTURE.md#verificación-de-fronteras).
+Para ejecutarlo con un entorno virtual local, instala `'.[dev]'` en lugar de `.` en la orden de instalación. Import Linter detecta ciclos entre módulos hermanos de `api_sqlite` y prohíbe que la API importe `sqlite3`, `sqlalchemy` o cualquier submódulo de `data_access_sqlite`. El grafo distingue esos submódulos del módulo público `data_access_sqlite`. Solo `api_sqlite.health` puede importar ese módulo público, del que toma `check`, `ConfigurationError` y `PersistenceError`. `Code: check` ejecuta los mismos contratos para los cambios en `api-sqlite/`. [Mapa de capas y reglas](../docs/ARCHITECTURE.md#verificación-de-fronteras).
 
 ## Health y Swagger
 

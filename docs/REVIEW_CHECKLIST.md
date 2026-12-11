@@ -64,7 +64,7 @@ grep -rnE "${TS[@]}" "from '(\.\./)+rustfs" "$SRC/health"
 grep -rnE "${PY[@]}" '^(from|import) .*(sqlalchemy|sqlite3|data_access_sqlite)' "$SRC"
 ```
 
-En `api-sqlite`, el import de `ConfigurationError`, `PersistenceError` y `check` desde `data_access_sqlite` en `health.py` es el uso previsto (excepción R-PRE-04 de [ARCHITECTURE.md](ARCHITECTURE.md#excepciones-y-decisiones)): se descarta por escrito. Un import de `sqlalchemy` o `sqlite3` es un hallazgo.
+En `api-sqlite`, se descarta por escrito el import de `ConfigurationError`, `PersistenceError` y `check` desde el módulo público `data_access_sqlite` en `health.py`. Los imports de cualquier submódulo del paquete, de `sqlalchemy` o de `sqlite3` son hallazgos, también en `health.py`. Los demás imports del módulo público desde la API también son hallazgos. [Excepción R-PRE-04](ARCHITECTURE.md#excepciones-y-decisiones).
 
 ### 3. Dependencias de services
 

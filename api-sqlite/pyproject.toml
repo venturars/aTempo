@@ -21,7 +21,7 @@ dev = ["import-linter==2.17"]
 include = ["api_sqlite*"]
 
 [tool.importlinter]
-root_package = "api_sqlite"
+root_packages = ["api_sqlite", "data_access_sqlite"]
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
