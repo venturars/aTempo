@@ -12,6 +12,8 @@ import { dateKey, dateKeyFromOldLabel } from './studentDate'
 import type { StudentMessage } from './studentMessage'
 
 const accountsKey = storageKeys.accounts
+// Se conserva la versión aunque Reintentar ya haya guardado el fichaje.
+const confirmedArrivalVersions = new Map<string, number>()
 
 type HistoryLoadStatus = 'empty' | 'ready' | 'readError' | 'migrationError'
 
@@ -216,7 +218,8 @@ export type CheckInResult =
 export function recordConfirmedArrival(
   at: Date,
   status: 'present' | 'late',
-  email: string | null
+  email: string | null,
+  updatedAt: number | null
 ): CheckInResult {
   const session = useSessionStore.getState()
   const signInFirst: CheckInResult = {
@@ -234,18 +237,28 @@ export function recordConfirmedArrival(
   const pending = pendingArrivals.find(
     (item) => item.email === wanted && item.entry.date === today
   )?.entry
-  const correctsPending =
-    pending !== undefined && (pending.arrival !== arrival || pending.status !== arrivalStatus)
   const previous = pending ?? findEntry(email, today)
-  if (
-    previous &&
-    !correctsPending &&
+  const arrivalKey = `${wanted}:${today}`
+  const previousVersion = confirmedArrivalVersions.get(arrivalKey)
+  const hasNewerVersion =
+    updatedAt !== null && (previousVersion === undefined || updatedAt > previousVersion)
+  const hasStaleVersion = previousVersion !== undefined && !hasNewerVersion
+  const matchesPrevious = previous?.arrival === arrival && previous.status === arrivalStatus
+  const correctsArrival =
+    !matchesPrevious && (pending !== undefined || previousVersion !== undefined)
+  const alreadyRecorded =
+    previous !== undefined &&
+    !correctsArrival &&
     (historyLoadStatus !== 'readError' || previous.arrival !== null)
-  ) {
+  const keepPrevious = hasStaleVersion || alreadyRecorded
+  if (hasNewerVersion && (!keepPrevious || matchesPrevious)) {
+    confirmedArrivalVersions.set(arrivalKey, updatedAt)
+  }
+  if (keepPrevious) {
     return {
       registered: false,
       message:
-        previous.arrival === null
+        previous === undefined || previous.arrival === null
           ? { key: 'checkIn.errors.alreadyInside' }
           : {
               key: 'checkIn.errors.alreadyInsideSince',

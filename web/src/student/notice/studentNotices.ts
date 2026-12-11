@@ -3,6 +3,8 @@ import { dateFromKey, dateKey, dateKeyFromOldLabel } from '../studentDate'
 import { normalizeEmail } from '../studentExample'
 
 const noticesKey = storageKeys.notices
+const noticeDatePattern = /^\d{4}-\d{2}-\d{2}$/
+const oldNoticeDayPattern = /^\S+ \d{1,2} \S+$/
 const noticeTimePattern = /^(?:[01]\d|2[0-3]):[0-5]\d$/
 
 export type NoticeKind = 'retraso' | 'ausencia'
@@ -18,12 +20,17 @@ export type StudentNotice = {
   attachmentName: string
 }
 
+function isNoticeDate(date: string): boolean {
+  return noticeDatePattern.test(date) && dateKey(dateFromKey(date)) === date
+}
+
 function noticeDate(notice: Record<string, unknown>): string | null {
-  if (typeof notice.date === 'string') {
-    const date = notice.date
-    return /^\d{4}-\d{2}-\d{2}$/.test(date) && dateKey(dateFromKey(date)) === date ? date : null
-  }
-  return typeof notice.day === 'string' ? dateKeyFromOldLabel(notice.day) : null
+  if (typeof notice.date === 'string') return isNoticeDate(notice.date) ? notice.date : null
+  if (typeof notice.day !== 'string') return null
+
+  const label = notice.day.trim().replace(/\s+/g, ' ')
+  if (isNoticeDate(label)) return label
+  return oldNoticeDayPattern.test(label) ? dateKeyFromOldLabel(label) : null
 }
 
 function readNotice(value: unknown): StudentNotice | null {

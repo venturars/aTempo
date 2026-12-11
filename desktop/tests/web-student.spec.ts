@@ -257,7 +257,13 @@ test.describe('student notice storage', () => {
     await expectNoticeSaveFailure(page, 'ausencia', previous)
   })
 
-  const unreadableNotices: Record<string, StudentNotice> = {
+  const unreadableNotices: Record<
+    string,
+    Omit<StudentNotice, 'date'> & {
+      date?: string
+      day?: string
+    }
+  > = {
     'an impossible date': {
       ...previousNotice,
       date: '2026-02-31',
@@ -278,6 +284,18 @@ test.describe('student notice storage', () => {
       ...previousNotice,
       arrival: '09:30',
       reason: 'Ausencia con hora de llegada'
+    },
+    'a legacy date followed by another day': {
+      ...previousNotice,
+      date: undefined,
+      day: 'Lun 9 nov - Mar 10 nov',
+      reason: 'Aviso con varios días en la etiqueta'
+    },
+    'a legacy date followed by a year': {
+      ...previousNotice,
+      date: undefined,
+      day: 'Lun 9 nov 2025',
+      reason: 'Aviso con año en la etiqueta'
     }
   }
 
@@ -371,15 +389,21 @@ const legacyAccounts = JSON.stringify([
 async function seedHistory(
   page: Page,
   accounts: string,
-  failure?: 'read' | 'write'
+  failure?: 'read' | 'read-all' | 'write',
+  otherValues: Record<string, string> = {}
 ): Promise<void> {
   await page.addInitScript(
-    ({ key, accounts, failure }) => {
+    ({ key, accounts, failure, otherValues }) => {
       localStorage.setItem(key, accounts)
-      if (failure === 'read') {
+      for (const [otherKey, value] of Object.entries(otherValues)) {
+        localStorage.setItem(otherKey, value)
+      }
+      if (failure === 'read' || failure === 'read-all') {
         const getItem = Storage.prototype.getItem
         Storage.prototype.getItem = function (this: Storage, itemKey: string): string | null {
-          if (this === localStorage && itemKey === key) throw new DOMException('Fallo de lectura')
+          if (this === localStorage && (failure === 'read-all' || itemKey === key)) {
+            throw new DOMException('Fallo de lectura')
+          }
           return getItem.call(this, itemKey)
         }
         document.addEventListener(
@@ -398,7 +422,7 @@ async function seedHistory(
         }
       }
     },
-    { key: storageKeys.accounts, accounts, failure }
+    { key: storageKeys.accounts, accounts, failure, otherValues }
   )
 }
 
@@ -415,6 +439,12 @@ async function retryHistoryRead(page: Page): Promise<void> {
     document.dispatchEvent(new Event('restore-student-storage'))
   })
   await page.getByRole('button', { name: 'Reintentar' }).click()
+}
+
+async function submitManualCheckIn(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Escribir el código' }).click()
+  await page.getByRole('textbox', { name: 'Código de la clase' }).fill('123456')
+  await page.getByRole('button', { name: 'Registrar', exact: true }).click()
 }
 
 test.describe('student history storage', () => {
@@ -488,6 +518,51 @@ test.describe('student history storage', () => {
     await expect(page.getByRole('cell', { name: '08:42', exact: true })).toHaveCount(0)
     await expect(page.getByRole('cell', { name: '08:57', exact: true })).toHaveCount(0)
   })
+
+  for (const path of ['/', '/student/history']) {
+    test(`recovers from ${path} when all local storage reads fail`, async ({ page }) => {
+      await page.route(/\/api\/auth\/me$/, async (route) => {
+        await route.fulfill({ json: { email: storedStudent.email, profile: 'student' } })
+      })
+      const savedTheme = 'atempo-claro'
+      const savedQr = JSON.stringify({
+        code: 'ATEMPO-CLASE-1109-123456',
+        scannedAt: classMorning.getTime()
+      })
+      await seedHistory(page, storedAccounts, 'read-all', {
+        [storageKeys.theme]: savedTheme,
+        [storageKeys.pendingCheckIn]: savedQr
+      })
+      await page.goto(path)
+      if (path === '/') {
+        await expect(page).toHaveURL(/\/student\/dashboard$/)
+        await page.getByRole('link', { name: 'Resumen' }).click()
+      }
+
+      await expect(page.getByRole('alert')).toContainText(/no hemos podido cargar.*asistencia/i)
+      await expect(page.getByRole('table')).toHaveCount(0)
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'atempo-oscuro')
+      expect(
+        await page.evaluate(
+          (keys) => ({
+            accounts: localStorage[keys.accounts],
+            theme: localStorage[keys.theme],
+            pendingCheckIn: localStorage[keys.pendingCheckIn]
+          }),
+          storageKeys
+        )
+      ).toEqual({
+        accounts: storedAccounts,
+        theme: savedTheme,
+        pendingCheckIn: savedQr
+      })
+
+      await retryHistoryRead(page)
+      await expect(page.getByRole('alert')).toHaveCount(0)
+      await expect(page.getByRole('cell', { name: '08:42', exact: true })).toBeVisible()
+      await expect(page.getByRole('cell', { name: '18:47', exact: true })).toHaveCount(0)
+    })
+  }
 
   const historiesBeforeCheckIn = {
     'with no arrival for the day': storedStudent.history,
@@ -578,12 +653,7 @@ test.describe('student history storage', () => {
     await signIn(page, 'Entrar')
     await page.getByRole('link', { name: 'Registrar asistencia' }).click()
 
-    const submitCode = async (): Promise<void> => {
-      await page.getByRole('button', { name: 'Escribir el código' }).click()
-      await page.getByRole('textbox', { name: 'Código de la clase' }).fill('123456')
-      await page.getByRole('button', { name: 'Registrar', exact: true }).click()
-    }
-    await submitCode()
+    await submitManualCheckIn(page)
     await expect(page.getByRole('heading', { name: 'Disfruta la clase' })).toBeVisible()
     await expect(page.getByText(/has entrado a las 0?8:40/i)).toBeVisible()
     expect(await page.evaluate((key) => localStorage[key], storageKeys.accounts)).toBe(previous)
@@ -591,13 +661,13 @@ test.describe('student history storage', () => {
     corrected = true
     await page.clock.setFixedTime(new Date('2026-11-11T09:20:00+01:00'))
     await page.goBack()
-    await submitCode()
+    await submitManualCheckIn(page)
     await expect(page.getByRole('heading', { name: 'Disfruta la clase' })).toBeVisible()
     await expect(page.getByText(/has entrado a las 0?9:16/i)).toBeVisible()
     expect(await page.evaluate((key) => localStorage[key], storageKeys.accounts)).toBe(previous)
 
     await page.goBack()
-    await submitCode()
+    await submitManualCheckIn(page)
     await expect(page.getByRole('alert')).toContainText(/ya estás dentro desde las 0?9:16/i)
     expect(await page.evaluate((key) => localStorage[key], storageKeys.accounts)).toBe(previous)
 
@@ -624,6 +694,114 @@ test.describe('student history storage', () => {
       otherStudent
     ])
   })
+
+  for (const timing of ['before', 'after'] as const) {
+    test(`keeps the newest server check-in when an older response arrives ${timing} recovery`, async ({
+      page
+    }) => {
+      await mockStudentSession(page.context())
+      await page.clock.setFixedTime(new Date('2026-11-11T09:20:00+01:00'))
+      await seedHistory(page, storedAccounts, 'read')
+      await page.addInitScript(() => {
+        const readJson = Response.prototype.json
+        Response.prototype.json = async function (this: Response): Promise<unknown> {
+          const result: unknown = await readJson.call(this)
+          if (this.status === 201 && this.url.endsWith('/api/check-ins')) {
+            // El aviso llega después de que la aplicación procese el cuerpo de la respuesta.
+            setTimeout(() => {
+              document.documentElement.dataset.olderCheckInRead = 'true'
+            }, 0)
+          }
+          return result
+        }
+      })
+      const olderResponse = Promise.withResolvers<void>()
+      const checkInUrl = /\/api\/check-ins$/
+      let requests = 0
+      await page.context().route(checkInUrl, async (route) => {
+        requests += 1
+        if (requests === 1) {
+          await olderResponse.promise
+          await route.fulfill({
+            status: 201,
+            json: {
+              status: 'late',
+              checkedInAt: '2026-11-11T08:16:00.000Z',
+              updatedAt: '2026-11-11T08:16:00.000Z'
+            }
+          })
+          return
+        }
+        await route.fulfill({
+          status: 200,
+          json: {
+            status: 'present',
+            checkedInAt: '2026-11-11T08:00:00.000Z',
+            updatedAt: '2026-11-11T08:19:00.000Z'
+          }
+        })
+      })
+
+      async function sendOlderResponse(): Promise<void> {
+        olderResponse.resolve()
+        await expect(page.locator('html')).toHaveAttribute('data-older-check-in-read', 'true')
+      }
+
+      try {
+        await page.goto('/')
+        await useCamera(page, 'waiting')
+        await signIn(page, 'Entrar')
+        const register = page.getByRole('link', { name: 'Registrar asistencia' })
+        await register.click()
+        const firstPost = page.waitForRequest(checkInUrl)
+        await submitManualCheckIn(page)
+        await firstPost
+        await page.getByRole('link', { name: 'Cerrar', exact: true }).click()
+        await register.click()
+        await submitManualCheckIn(page)
+        await expect(page.getByText(/has entrado a las 0?9:00/i)).toBeVisible()
+        expect(await page.evaluate((key) => localStorage[key], storageKeys.accounts)).toBe(
+          storedAccounts
+        )
+
+        if (timing === 'before') {
+          await sendOlderResponse()
+          await expect(page.getByText(/has entrado a las 0?9:00/i)).toBeVisible()
+          expect(await page.evaluate((key) => localStorage[key], storageKeys.accounts)).toBe(
+            storedAccounts
+          )
+        }
+
+        await page.getByRole('link', { name: 'Volver al inicio' }).click()
+        await page.getByRole('link', { name: 'Resumen' }).click()
+        await expect(page.getByRole('alert')).toContainText(/no hemos podido cargar.*asistencia/i)
+        await retryHistoryRead(page)
+
+        if (timing === 'after') await sendOlderResponse()
+        const confirmedArrival = page.getByRole('cell', { name: '09:00', exact: true })
+        await expect(confirmedArrival).toHaveCount(1)
+        await expect(page.getByRole('row').filter({ has: confirmedArrival })).toContainText(
+          /presente/i
+        )
+        await expect(page.getByRole('cell', { name: '09:16', exact: true })).toHaveCount(0)
+        await expect(page.getByRole('cell', { name: '08:42', exact: true })).toBeVisible()
+        expect(
+          await page.evaluate((key) => JSON.parse(localStorage[key]), storageKeys.accounts)
+        ).toEqual([
+          {
+            ...storedStudent,
+            history: [
+              { date: '2026-11-11', arrival: '09:00', status: 'presente' },
+              ...storedStudent.history
+            ]
+          },
+          otherStudent
+        ])
+      } finally {
+        olderResponse.resolve()
+      }
+    })
+  }
 
   test('requires a student session even if loading the local accounts fails', async ({ page }) => {
     await mockStudentSession(page.context())
