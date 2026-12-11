@@ -119,11 +119,11 @@ Abre <http://localhost:5191/> para el alumno o <http://localhost:5191/admin> par
 | `api-router/` | API REST con NestJS entre los frontends y `atempo-sdk`. Auth0 vive en `src/auth/`, orquestado por `AuthService`; tras login, register y `me` llama a `afterAuth`. |
 | `sdk/` | Paquete `atempo-sdk`: capas shared, dominio, aplicación, infraestructura mock y composición. Expone `afterAuth({ email })` y las reglas de sesión y asistencia de la pestaña Hoy (abrir y cerrar la sesión, código del QR, llegada y corrección). No expone rutas HTTP: el CRUD HTTP vive en `api-router/` y `api-postgresql/`, y el GET del Resumen aún no está. |
 | `ui/` | Paquete `atempo-ui`: componentes de interfaz compartidos por `desktop/`, `web/` y Storybook. Tiene los estilos compartidos (tokens, temas y fuentes) y la paginación. |
-| `data-access/` | Acceso a datos. `postgres/` (TypeScript, `@atempo/data-access-postgres`) es la SDK de PostgreSQL, `sqlite/` (Python, `atempo-data-access-sqlite`) la de SQLite de fichaje y `rustfs/` (TypeScript, `@atempo/data-access-rustfs`) la de justificantes en RustFS. No es un servicio HTTP. `api-postgresql/` usa `postgres/`. Ningún servicio importa `rustfs/` todavía. |
-| `errors/` | `node/` es el paquete local `@atempo/errors` (clases de error y fábrica `createErrorFactory`); lo enlazan `data-access/postgres/` y `data-access/rustfs/` con `link:../../errors/node`, y `api-postgresql/` con `link:../errors/node`, y no se publica en npm. `python/` es el paquete local `atempo-errors` (clases de error y fábrica `create_error_factory`); lo enlaza `data-access/sqlite/` con uv (`[tool.uv.sources]`) y no se publica en PyPI. |
+| `data-access/` | Acceso a datos. `postgres/` (TypeScript, `@atempo/data-access-postgres`) es la SDK de PostgreSQL, `sqlite/` (Python, `atempo-data-access-sqlite`) la de SQLite de fichaje y `rustfs/` (TypeScript, `@atempo/data-access-rustfs`) la de justificantes en RustFS. No es un servicio HTTP. `api-postgresql/` usa `postgres/` y `api-sqlite/` usa `sqlite/` para el health. Ningún servicio importa `rustfs/` todavía. |
+| `errors/` | `node/` es el paquete local `@atempo/errors` (clases de error y fábrica `createErrorFactory`); lo enlazan `data-access/postgres/` y `data-access/rustfs/` con `link:../../errors/node`, y `api-postgresql/` con `link:../errors/node`, y no se publica en npm. `python/` es el paquete local `atempo-errors` (clases de error y fábrica `create_error_factory`); lo enlaza `data-access/sqlite/` con uv (`[tool.uv.sources]`), el entorno virtual de `api-sqlite/` lo instala editable desde su carpeta junto a `data-access/sqlite/`, y no se publica en PyPI. |
 | `api-postgresql/` | API REST con NestJS entre la SDK y PostgreSQL. El flujo es Frontend → `api-postgresql` → `data-access/postgres` → PostgreSQL. |
 | `api-rustfs/` | API REST con Express entre la SDK y RustFS (persistencia de objetos). Aún no importa `data-access/rustfs/`. |
-| `api-sqlite/` | Servicio Flask con Pydantic y SQLAlchemy Core entre la SDK y SQLite. Delegará en `data-access/sqlite/` el acceso a SQLite. Aún no hay integración. |
+| `api-sqlite/` | Servicio Flask con Pydantic entre la SDK y SQLite. Abre SQLite a través de `data-access/sqlite/`, que ya usa para el health. |
 | `postgres/` | Core PostgreSQL y Drizzle Studio para ver sus tablas. No se abre desde el escritorio ni desde el API-router. |
 | `sqlite/` | SQLite operativo de fichaje y Datasette. Distinto del `atempo.sqlite` del escritorio. |
 | `rustfs/` | Justificantes (bucket `justifications`) y consola de RustFS. |
@@ -169,9 +169,9 @@ docker compose run --rm setup
 
 La primera vez, `setup` construye la imagen de Docker: tarda unos minutos. Las siguientes, unos segundos.
 
-`setup` instala delivery-workflow para OpenCode, Codex y Claude Code en la raíz del proyecto, las dependencias Node de `ui/`, `desktop/`, `docs/storybook/`, `sdk/`, `api-router/`, `api-postgresql/`, `api-rustfs/`, `blockend/` y `postgres/` en volúmenes Docker (con `api-postgresql/` también las de `data-access/postgres/` y `errors/node/`), y `api-sqlite/` en un entorno virtual Linux. `data-access/rustfs/` se instala en el ordenador. Los paquetes Node, el entorno Python y los datos de las APIs viven en volúmenes; las dependencias Linux no llegan a tu carpeta.
+`setup` instala delivery-workflow para OpenCode, Codex y Claude Code en la raíz del proyecto, las dependencias Node de `ui/`, `desktop/`, `docs/storybook/`, `sdk/`, `api-router/`, `api-postgresql/`, `api-rustfs/`, `blockend/` y `postgres/` en volúmenes Docker (con `api-postgresql/` también las de `data-access/postgres/` y `errors/node/`), y `api-sqlite/` en un entorno virtual Linux, junto con `data-access/sqlite/` y `errors/python/` como editables. `data-access/rustfs/` se instala en el ordenador. Los paquetes Node, el entorno Python y los datos de las APIs viven en volúmenes; las dependencias Linux no llegan a tu carpeta.
 
-Desde entonces, git lanza `setup` después de `git pull`, de cambiar de rama o de un rebase si cambió `apm.yml`, `apm.lock.yaml`, un lockfile de pnpm, `api-sqlite/pyproject.toml`, el script de setup, el entrypoint o el `Dockerfile`. Si cambió el `Dockerfile` o el entrypoint, reconstruye la imagen antes de instalar:
+Desde entonces, git lanza `setup` después de `git pull`, de cambiar de rama o de un rebase si cambió `apm.yml`, `apm.lock.yaml`, un lockfile de pnpm, `api-sqlite/pyproject.toml`, `data-access/sqlite/pyproject.toml`, `errors/python/pyproject.toml`, el script de setup, el entrypoint o el `Dockerfile`. Si cambió el `Dockerfile` o el entrypoint, reconstruye la imagen antes de instalar:
 
 ```sh
 docker compose build
@@ -473,7 +473,7 @@ La API queda en <http://localhost:3001> y PostgreSQL en <http://localhost:5433> 
 
 ## API-sqlite
 
-`api-sqlite/` es el servicio de persistencia local previsto para la SDK e importará `data-access/sqlite/` para leer y escribir en SQLite. `sdk/` (`atempo-sdk`) y `data-access/` ya existen; ninguno está integrado con este servicio. Su base SQLite es distinta de la base local de Electron.
+`api-sqlite/` es el servicio de persistencia local previsto para la SDK. Importa `data-access/sqlite/`, que abre SQLite; hoy solo lo usa para el health y más adelante leerá y escribirá con él. `sdk/` (`atempo-sdk`) todavía no llama a este servicio. Su base SQLite es distinta de la base local de Electron.
 
 Para usar el servicio en Docker, primero ejecuta `docker compose run --rm setup` y después:
 
@@ -487,18 +487,19 @@ La API queda en <http://localhost:3002>; `/docs` y `/docs-json` documentan el he
 docker compose run --rm api-sqlite /work/api-sqlite/.venv/bin/python -m unittest discover -s tests -v
 ```
 
-También puedes ejecutarla localmente desde `api-sqlite/`, creando un entorno virtual, instalando el paquete editable y arrancándolo:
+También puedes ejecutarla localmente desde `api-sqlite/`: crea un entorno virtual, instala en una sola orden `../errors/python`, `../data-access/sqlite` y el propio paquete, editables (no están en PyPI, y `pip install -e .` solo no los encuentra), define `SQLITE_DATABASE_URL` y arranca:
 
 ```powershell
 py -m venv .venv
 .\.venv\Scripts\Activate.ps1
-python -m pip install -e .
+python -m pip install -e ../errors/python -e ../data-access/sqlite -e .
+$env:SQLITE_DATABASE_URL = "sqlite:///./api-sqlite.sqlite"
 python -m api_sqlite
 ```
 
-En macOS/Linux usa `python3 -m venv .venv`, `source .venv/bin/activate` y después los mismos comandos `python -m pip` y `python -m api_sqlite`. El servicio escucha en `http://127.0.0.1:3002`; `PORT` cambia el puerto y `SQLITE_DATABASE_URL` cambia la URL SQLAlchemy de SQLite. Por defecto usa `sqlite:///./api-sqlite.sqlite`.
+En macOS/Linux usa `python3 -m venv .venv`, `source .venv/bin/activate`, la misma orden `python -m pip`, `export SQLITE_DATABASE_URL=sqlite:///./api-sqlite.sqlite` y `python -m api_sqlite`. El servicio escucha en `http://127.0.0.1:3002`; `PORT` cambia el puerto. `SQLITE_DATABASE_URL` no tiene valor por defecto: sin ella, el health responde `503`.
 
-`GET /health` ejecuta `SELECT 1` y responde `{ "status": "ok" }` si SQLite está disponible. Swagger UI está en <http://localhost:3002/docs> y el documento JSON en <http://localhost:3002/docs-json>. No se anuncia cuerpo para el GET. Si se envía JSON, solo se acepta `{}`; campos extra producen `400` antes del acceso a SQLite.
+`GET /health` llama a `check()` de `data-access/sqlite`, que ejecuta `SELECT 1`, y responde `{ "status": "ok" }` si SQLite está disponible. Si no, responde `503` y deja en el log una línea `ERROR` con `código <id>`, sin el mensaje del error ni la URL; el detalle está en el [README de `api-sqlite`](api-sqlite/README.md#health-y-swagger). Swagger UI está en <http://localhost:3002/docs> y el documento JSON en <http://localhost:3002/docs-json>. No se anuncia cuerpo para el GET. Si se envía JSON, solo se acepta `{}`; campos extra producen `400` antes del acceso a SQLite.
 
 Más detalle en [api-sqlite/README.md](api-sqlite/README.md).
 

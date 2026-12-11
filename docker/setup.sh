@@ -25,8 +25,11 @@ if [[ ! -x "${python_venv}/bin/python" ]]; then
   echo "Python: creando entorno virtual para api-sqlite."
   python3.13 -m venv "$python_venv"
 fi
-echo "Python: instalando api-sqlite desde pyproject.toml."
-"${python_venv}/bin/python" -m pip install --disable-pip-version-check --no-cache-dir /work/api-sqlite
+# atempo-errors y atempo-data-access-sqlite no están en PyPI: van en la misma orden que api-sqlite,
+# editables, para que pip resuelva sus dependencias con las carpetas del repositorio.
+echo "Python: instalando errors/python, data-access/sqlite y api-sqlite desde sus pyproject.toml."
+"${python_venv}/bin/python" -m pip install --disable-pip-version-check --no-cache-dir \
+  -e /work/errors/python -e /work/data-access/sqlite /work/api-sqlite
 
 
 echo "Listo."

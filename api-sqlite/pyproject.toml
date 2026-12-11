@@ -10,8 +10,8 @@ requires-python = ">=3.11"
 dependencies = [
     "Flask==3.1.2",
     "Flasgger==0.9.7.1",
-    "pydantic==2.12.4",
-    "SQLAlchemy==2.0.44",
+    "pydantic==2.14.4",
+    "atempo-data-access-sqlite",
 ]
 
 [tool.setuptools.packages.find]

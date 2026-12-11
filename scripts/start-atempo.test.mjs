@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { createServer } from 'node:net'
 import {
+  apiSqliteInstallScript,
   ensureWebPortAvailable,
   installDependencies,
   prepareDependencies,
@@ -259,4 +260,12 @@ test('cierra web y Electron si la supervisión de la web rechaza', async () => {
 
   assert.deepEqual(webSignals, ['SIGTERM'])
   assert.deepEqual(electronSignals, ['SIGTERM'])
+})
+
+test('la preparación de api-sqlite instala errors/python, data-access/sqlite y el servicio en una sola orden de pip', () => {
+  const pipInstalls = apiSqliteInstallScript.match(/pip install/g) ?? []
+  assert.equal(pipInstalls.length, 1)
+  assert.match(apiSqliteInstallScript, /-e \/work\/errors\/python -e \/work\/data-access\/sqlite \.$/)
+  assert.match(apiSqliteInstallScript, /test -x \.venv\/bin\/python \|\| python3\.13 -m venv \.venv/)
+  assert.match(apiSqliteInstallScript, /--disable-pip-version-check --no-cache-dir/)
 })

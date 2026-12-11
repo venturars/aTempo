@@ -433,10 +433,10 @@ api-sqlite/
     __main__.py
     app.py
     config.py
-    database.py
     health.py
   tests/
     test_health.py
+    test_structure.py
 ```
 
 # Árbol de `api-postgresql/`
