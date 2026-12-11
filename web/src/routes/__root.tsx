@@ -3,7 +3,7 @@ import { createRootRoute, Outlet, useNavigate, useRouter, useRouterState } from 
 import { useText } from '../lang/useText'
 import { LoginScreen } from '../login/LoginScreen'
 import { subscribeToSessionChanges, useSessionStore } from '../session/sessionStore'
-import { hasPendingCheckIn } from '../student/checkIn/pendingCheckIn'
+import { finishCheckIn, hasPendingCheckIn } from '../student/checkIn/pendingCheckIn'
 import { useStudentAccountsStore } from '../student/studentAccounts'
 
 export const Route = createRootRoute({
@@ -53,6 +53,11 @@ function RootLayout(): React.JSX.Element {
       window.removeEventListener('focus', onFocus)
     }
   }, [restoreSession])
+
+  useEffect(() => {
+    const studentCheckIn = /^\/student\/(check-in|scan)\/?$/.test(pathname)
+    if (!studentCheckIn) finishCheckIn()
+  }, [pathname])
 
   useEffect(() => {
     if (!isReady || profile === null) return

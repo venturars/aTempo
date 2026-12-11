@@ -1,6 +1,12 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { FakeAdminServer, routeAdminApi } from './adminApiFake'
-import { lanAddress, lanAdminEmail, lanStudentEmail, startLanCookieServer } from './lanCookieServer'
+import {
+  lanAddress,
+  lanAdminEmail,
+  lanRegisteredEmail,
+  lanStudentEmail,
+  startLanCookieServer
+} from './lanCookieServer'
 
 const adminEntry = (page: Page): Locator =>
   page.getByRole('heading', { level: 1, name: 'Administración', exact: true })
@@ -107,6 +113,114 @@ test.describe('session cookies on HTTP LAN without Web Locks', () => {
       await server.close()
     }
   })
+
+  for (const scenario of ['login', 'register', 'rejected login'] as const) {
+    test(`${scenario} reconciles the other HTTP LAN tab according to the response headers`, async ({
+      page,
+      context,
+      baseURL
+    }) => {
+      const api = new FakeAdminServer()
+      await routeAdminApi(context, api)
+      const operation = scenario === 'register' ? 'register' : 'login'
+      const rejected = scenario === 'rejected login'
+      const server = await startLanCookieServer(baseURL!, api.sessionPerson(lanAdminEmail), {
+        holdAuthenticationBody: operation,
+        rejectLogin: rejected,
+        registeredSessionPerson: () => api.sessionPerson(lanRegisteredEmail)
+      })
+      const saveOrganization = Promise.withResolvers<void>()
+      try {
+        const changingTab = await context.newPage()
+        await changingTab.goto(`${server.origin}${operation === 'register' ? '/admin' : '/'}`)
+        if (operation === 'register') {
+          await changingTab.getByRole('button', { name: 'Crear cuenta', exact: true }).click()
+          await changingTab
+            .getByLabel('Nombre de la organización', { exact: true })
+            .fill('Escuela Nueva')
+          await changingTab
+            .getByLabel('Documento de identidad (CIF, NIF, NIE o pasaporte)')
+            .fill('B12345678')
+          await changingTab.getByLabel('Nombre', { exact: true }).fill('Nora')
+          await changingTab.getByLabel('Apellidos', { exact: true }).fill('Vidal')
+          await changingTab.getByLabel('Correo', { exact: true }).fill(lanRegisteredEmail)
+          await changingTab.getByLabel('Contraseña', { exact: true }).fill('texto-visible')
+          await changingTab.route('**/api/organizations', async (route) => {
+            if (route.request().method() === 'POST') await saveOrganization.promise
+            await route.fallback()
+          })
+        } else {
+          await changingTab.getByLabel('Correo', { exact: true }).fill(lanStudentEmail)
+          await changingTab.getByLabel('Contraseña', { exact: true }).fill('auth0-password')
+        }
+
+        await context.addCookies([
+          { url: server.origin, name: 'atempo_access', value: 'admin-access', httpOnly: true },
+          { url: server.origin, name: 'atempo_refresh', value: 'admin-refresh', httpOnly: true }
+        ])
+        await page.addInitScript(() => {
+          window.addEventListener('focus', (event) => event.stopImmediatePropagation(), true)
+        })
+        await page.goto(`${server.origin}/admin/courses`)
+        const oldCourse = page.getByRole('link', { name: 'AI Engineering', exact: true })
+        await expect(oldCourse).toBeVisible()
+
+        const refreshesBeforeAuthentication = server.refreshRequests
+        const confirmation = changingTab.waitForResponse(`**/api/auth/${operation}`)
+        const revalidation = rejected ? null : page.waitForResponse('**/api/auth/me')
+        await changingTab
+          .getByRole('button', {
+            name: operation === 'register' ? 'Crear cuenta' : 'Entrar',
+            exact: true
+          })
+          .click()
+        const response = await confirmation
+        if (rejected) {
+          expect(response.status()).toBe(401)
+          await expect(changingTab.getByRole('alert')).toContainText(/correo o la contraseña/i)
+          await expect(oldCourse).toBeVisible()
+          expect(await context.cookies(server.origin)).toContainEqual(
+            expect.objectContaining({ name: 'atempo_access', value: 'admin-access' })
+          )
+        } else {
+          expect(response.status()).toBe(operation === 'register' ? 201 : 200)
+          const held = await server.authenticationRequested
+          const identity = await revalidation!
+          await expect(oldCourse).toHaveCount(0)
+          expect(held.writableEnded).toBe(false)
+          if (operation === 'register') {
+            expect(identity.status()).toBe(401)
+            await expect(adminEntry(page)).toBeVisible()
+            expect(server.refreshRequests).toBe(refreshesBeforeAuthentication)
+            expect(await context.cookies(server.origin)).toContainEqual(
+              expect.objectContaining({ name: 'atempo_access', value: 'registered-access' })
+            )
+            const organization = changingTab.waitForResponse(
+              (response) =>
+                response.url().endsWith('/api/organizations') &&
+                response.request().method() === 'POST'
+            )
+            saveOrganization.resolve()
+            expect((await organization).ok()).toBe(true)
+            await expect(page.getByText('Escuela Nueva', { exact: true })).toBeVisible()
+          } else {
+            expect(identity.status()).toBe(200)
+            expect(await identity.json()).toMatchObject({
+              email: lanStudentEmail,
+              profile: 'student'
+            })
+            await expect(page.getByRole('heading', { level: 1 })).toContainText('Ada')
+            held.destroy()
+            await expect(changingTab.getByRole('heading', { level: 1 })).toContainText('Ada')
+          }
+        }
+        expect(server.writes).toEqual([{ operation, access: 'admin-access' }])
+      } finally {
+        saveOrganization.resolve()
+        await server.close()
+      }
+    })
+  }
 
   for (const scenario of [
     'successful refresh',

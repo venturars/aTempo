@@ -2,6 +2,7 @@ import { getSessionGeneration, useSessionStore } from '../../session/sessionStor
 import { readClassCode } from '../classCode'
 import { todayClass } from '../studentExample'
 import { recordConfirmedArrival, type CheckInResult } from '../studentAccounts'
+import { isActiveCheckIn, type CheckInAttempt } from './pendingCheckIn'
 
 // Por qué no se ha podido registrar la llegada.
 export type CheckInProblem =
@@ -60,15 +61,24 @@ async function sendCheckIn(code: string, email: string): Promise<ConfirmedCheckI
 }
 
 // Lo leído del QR o lo escrito a mano: lo registra el servidor y después se apunta en el historial.
-export async function checkInWithCode(payload: string): Promise<CheckInOutcome> {
-  const code = readClassCode(payload, todayClass.id)
+export function checkInWithCode(attempt: CheckInAttempt): Promise<CheckInOutcome> {
+  attempt.response ??= submitCheckIn(attempt)
+  return attempt.response
+}
+
+async function submitCheckIn(attempt: CheckInAttempt): Promise<CheckInOutcome> {
+  const code = readClassCode(attempt.code, todayClass.id)
   if (code === null) return { problem: 'wrong-class' }
   const { email, profile, isLoggingOut } = useSessionStore.getState()
   if (email === null || profile !== 'student') return { problem: 'signed-out' }
   if (isLoggingOut) return { problem: 'unavailable' }
   const started = getSessionGeneration()
   const sent = await sendCheckIn(code, email)
-  if (started !== getSessionGeneration() || useSessionStore.getState().isLoggingOut) {
+  if (
+    !isActiveCheckIn(attempt) ||
+    started !== getSessionGeneration() ||
+    useSessionStore.getState().isLoggingOut
+  ) {
     return { problem: 'unavailable' }
   }
   if (typeof sent === 'string') return { problem: sent }

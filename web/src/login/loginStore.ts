@@ -40,14 +40,27 @@ export const useLoginStore = create<LoginState>((set, get) => ({
     set({ isSubmitting: true, loginError: '' })
     const started = getSessionGeneration()
     try {
-      const session = await loginWebSession(email, password)
-      notifySessionChanged()
-      if (started !== getSessionGeneration()) {
-        await useSessionStore.getState().revalidateSession(true)
-        set({ password: '', isSubmitting: false })
-        return false
+      const session = await loginWebSession(email, password, notifySessionChanged)
+      const sessionStore = useSessionStore.getState()
+      const generationChanged = started !== getSessionGeneration()
+      if (generationChanged || session === null) {
+        await sessionStore.revalidateSession(true)
+        const current = useSessionStore.getState()
+        if (
+          generationChanged ||
+          current.email !== email.trim().toLowerCase() ||
+          current.profile === null
+        ) {
+          set({
+            password: '',
+            loginError: !generationChanged && current.profile === null ? 'login.errors.unavailable' : '',
+            isSubmitting: false
+          })
+          return false
+        }
+      } else {
+        sessionStore.setSession(session.email, session.profile)
       }
-      useSessionStore.getState().setSession(session.email, session.profile)
       set({
         email: '',
         password: '',

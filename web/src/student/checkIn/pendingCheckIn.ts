@@ -4,6 +4,7 @@
 // código ha caducado y escribe el que se ve en la pantalla de clase.
 import { storageKeys } from '../../storageKeys'
 import { useFlashStore } from '../flashStore'
+import type { CheckInOutcome } from './checkInApi'
 
 const pendingCheckInKey = storageKeys.pendingCheckIn
 
@@ -11,13 +12,41 @@ const pendingCheckInKey = storageKeys.pendingCheckIn
 const maxWaitMilliseconds = 10 * 60 * 1000
 
 type PendingCheckIn = { code: string; scannedAt: number }
+export type CheckInAttempt = PendingCheckIn & { response?: Promise<CheckInOutcome> }
 
-export function rememberCheckIn(code: string, scannedAt: Date): void {
+// Los cambios de sesión pueden desmontar la pantalla mientras el servidor responde.
+let activeAttempt: CheckInAttempt | null = null
+let pendingInTab: PendingCheckIn | null = null
+let consumedPending: PendingCheckIn | null = null
+
+export function startCheckIn(code: string, scannedAt = Date.now()): CheckInAttempt {
+  const pending = availablePending()
+  activeAttempt = { code, scannedAt: firstScanTime(code, scannedAt, pending) }
+  return activeAttempt
+}
+
+export function currentOrNewCheckIn(code: string): CheckInAttempt {
+  return activeAttempt?.code === code ? activeAttempt : startCheckIn(code)
+}
+
+export function isActiveCheckIn(attempt: CheckInAttempt): boolean {
+  return activeAttempt === attempt
+}
+
+export function finishCheckIn(attempt = activeAttempt): void {
+  if (activeAttempt === attempt) activeAttempt = null
+}
+
+export function keepCheckInForLogin(attempt = activeAttempt): void {
+  if (attempt === null || activeAttempt !== attempt) return
+  activeAttempt = null
+  const { code, scannedAt } = attempt
+  pendingInTab = { code, scannedAt }
   try {
-    const pending = { code, scannedAt: firstScanTime(code, scannedAt, readPending()) }
-    localStorage.setItem(pendingCheckInKey, JSON.stringify(pending))
+    pendingInTab.scannedAt = firstScanTime(code, scannedAt, readPending())
+    localStorage.setItem(pendingCheckInKey, JSON.stringify(pendingInTab))
   } catch {
-    // Si el almacén no responde, se conserva lo que ya hubiera guardado.
+    // El intento sigue en esta pestaña aunque el almacén no responda.
   }
 }
 
@@ -27,49 +56,60 @@ function readPending(): PendingCheckIn | null {
   if (raw === null) return null
   try {
     const parsed = JSON.parse(raw) as Partial<PendingCheckIn>
-    if (typeof parsed.code !== 'string' || typeof parsed.scannedAt !== 'number') return null
+    if (
+      typeof parsed.code !== 'string' ||
+      typeof parsed.scannedAt !== 'number' ||
+      !Number.isFinite(parsed.scannedAt)
+    ) return null
     return { code: parsed.code, scannedAt: parsed.scannedAt }
   } catch {
     return null
   }
 }
 
-export function checkInScanTime(code: string, scannedAt = new Date()): Date {
+function availablePending(): PendingCheckIn | null {
+  if (pendingInTab !== null) return pendingInTab
   try {
-    return new Date(firstScanTime(code, scannedAt, readPending()))
+    const stored = readPending()
+    return sameCheckIn(stored, consumedPending) ? null : stored
   } catch {
-    return scannedAt
+    return null
   }
 }
 
-function firstScanTime(code: string, scannedAt: Date, pending: PendingCheckIn | null): number {
-  const current = scannedAt.getTime()
-  return pending?.code === code ? Math.min(pending.scannedAt, current) : current
+function firstScanTime(code: string, scannedAt: number, pending: PendingCheckIn | null): number {
+  return pending?.code === code ? Math.min(pending.scannedAt, scannedAt) : scannedAt
+}
+
+function sameCheckIn(left: PendingCheckIn | null, right: PendingCheckIn | null): boolean {
+  return (
+    left !== null &&
+    right !== null &&
+    left.code === right.code &&
+    left.scannedAt === right.scannedAt
+  )
 }
 
 // Hay un escaneo guardado y todavía cuenta.
 export function hasPendingCheckIn(now = new Date()): boolean {
-  try {
-    const pending = readPending()
-    return pending !== null && now.getTime() - pending.scannedAt <= maxWaitMilliseconds
-  } catch {
-    return false
-  }
+  const pending = availablePending()
+  return pending !== null && now.getTime() - pending.scannedAt <= maxWaitMilliseconds
 }
 
-// El código del escaneo guardado, que se borra al leerlo. Si ya no cuenta, avisa y devuelve null.
-export function takePendingCheckIn(now = new Date()): string | null {
-  let pending: PendingCheckIn | null
-  try {
-    pending = readPending()
-    localStorage.removeItem(pendingCheckInKey)
-  } catch {
-    return null
-  }
+// Recupera el escaneo con su hora original una sola vez. Si ya no cuenta, avisa antes de salir.
+export function takePendingCheckIn(now = new Date()): PendingCheckIn | null {
+  const pending = availablePending()
   if (pending === null) return null
+  try {
+    if (sameCheckIn(readPending(), pending)) localStorage.removeItem(pendingCheckInKey)
+  } catch {
+    if (pendingInTab === null) return null
+  }
+  pendingInTab = null
+  consumedPending = pending
   if (now.getTime() - pending.scannedAt > maxWaitMilliseconds) {
     useFlashStore.getState().showFlash({ key: 'checkIn.errors.scanTooOld' })
     return null
   }
-  return pending.code
+  return pending
 }

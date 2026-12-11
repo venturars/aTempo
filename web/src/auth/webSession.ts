@@ -37,25 +37,47 @@ async function consumeResponse(response: Response): Promise<void> {
   await response.arrayBuffer().catch(() => undefined)
 }
 
-export function loginWebSession(email: string, password: string): Promise<WebSession> {
-  return withSessionCookieLock(async (signal) => {
-    const response = await jsonRequest(
-      '/api/auth/login', 'POST', { email: email.trim().toLowerCase(), password }, signal
-    )
-    if (response.ok) return (await response.json()) as WebSession
-    await consumeResponse(response)
-    throw new Error(response.status === 401 ? invalidLoginErrorCode : 'WEB_LOGIN_FAILED')
-  })
+export async function loginWebSession(
+  email: string,
+  password: string,
+  onCookieChange: () => void
+): Promise<WebSession | null> {
+  let cookiesConfirmed = false
+  try {
+    return await withSessionCookieLock(async (signal) => {
+      const response = await jsonRequest(
+        '/api/auth/login', 'POST', { email: email.trim().toLowerCase(), password }, signal
+      )
+      if (!response.ok) {
+        await consumeResponse(response)
+        throw new Error(response.status === 401 ? invalidLoginErrorCode : 'WEB_LOGIN_FAILED')
+      }
+      cookiesConfirmed = true
+      onCookieChange()
+      const session = (await response.json()) as WebSession | null
+      if (typeof session?.email !== 'string') return null
+      return session.profile === 'admin' || session.profile === 'student' ? session : null
+    })
+  } catch (error) {
+    // Las cookies ya cambiaron aunque se pierda el cuerpo. El llamador comprueba la identidad vigente.
+    if (cookiesConfirmed) return null
+    throw error
+  }
 }
 
 // Crear cuenta: Auth0 crea el acceso y el router deja la sesión web abierta, como en el login.
-export function registerWebSession(email: string, password: string): Promise<WebSession> {
+export function registerWebSession(
+  email: string,
+  password: string,
+  onCookieChange: () => void
+): Promise<void> {
   return withSessionCookieLock(async (signal) => {
     const response = await jsonRequest(
       '/api/auth/register', 'POST', { email: email.trim().toLowerCase(), password }, signal
     )
-    if (response.ok) return (await response.json()) as WebSession
-    await consumeResponse(response)
+    if (response.ok) onCookieChange()
+    await response.body?.cancel().catch(() => undefined)
+    if (response.ok) return
     if (response.status === 409) throw new Error(registerErrorCodes.existingAccount)
     if (response.status === 400) throw new Error(registerErrorCodes.weakPassword)
     throw new Error(registerErrorCodes.failed)

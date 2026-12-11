@@ -82,7 +82,7 @@ export const useSignUpStore = create<SignUpState>((set, get) => ({
 
     if (registration?.email !== email || registration.generation !== started) {
       try {
-        await registerWebSession(email, values.password)
+        await registerWebSession(email, values.password, notifySessionChanged)
       } catch (error) {
         const code = error instanceof Error ? error.message : ''
         if (code === registerErrorCodes.existingAccount)
@@ -94,7 +94,6 @@ export const useSignUpStore = create<SignUpState>((set, get) => ({
           })
         return false
       }
-      notifySessionChanged()
       if (started !== getSessionGeneration()) {
         await useSessionStore.getState().revalidateSession(true)
         set({ formError: 'errors.closed', isSubmitting: false })

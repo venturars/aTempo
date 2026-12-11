@@ -6,7 +6,12 @@ import { RequireStudent } from '../../session/RequireStudent'
 import { getSessionGeneration } from '../../session/sessionStore'
 import { flowTopBelowHeader } from '../flowLayout'
 import { checkInWithCode, type CheckInProblem } from '../checkIn/checkInApi'
-import { checkInScanTime, rememberCheckIn } from '../checkIn/pendingCheckIn'
+import {
+  finishCheckIn,
+  isActiveCheckIn,
+  keepCheckInForLogin,
+  startCheckIn
+} from '../checkIn/pendingCheckIn'
 import type { CheckInResult } from '../studentAccounts'
 import { messageText, type StudentMessage } from '../studentMessage'
 
@@ -95,23 +100,24 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
     if (sendingRef.current) return
     sendingRef.current = true
     setSending(true)
-    const scannedAt = checkInScanTime(payload)
+    const attempt = startCheckIn(payload)
     const started = getSessionGeneration()
-    const outcome = await checkInWithCode(payload)
-    if (started !== getSessionGeneration()) return
+    const outcome = await checkInWithCode(attempt)
+    if (!isActiveCheckIn(attempt) || started !== getSessionGeneration()) return
     sendingRef.current = false
     setSending(false)
-    if (!('problem' in outcome)) {
-      finish(outcome.result)
+    if ('problem' in outcome) {
+      if (outcome.problem === 'signed-out') {
+        keepCheckInForLogin(attempt)
+        void navigate({ to: '/', replace: true })
+      } else {
+        finishCheckIn(attempt)
+        finish({ registered: false, message: { key: scanProblemMessage[outcome.problem] } })
+      }
       return
     }
-    if (outcome.problem === 'signed-out') {
-      // La sesión caducó: se entra otra vez y el código se manda al volver.
-      rememberCheckIn(payload, scannedAt)
-      void navigate({ to: '/', replace: true })
-      return
-    }
-    finish({ registered: false, message: { key: scanProblemMessage[outcome.problem] } })
+    finishCheckIn(attempt)
+    finish(outcome.result)
   }
 
   async function watch(detector: BarcodeDetector): Promise<void> {

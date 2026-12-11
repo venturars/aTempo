@@ -6,7 +6,13 @@ import { getSessionGeneration, useSessionStore } from '../../session/sessionStor
 import { useFlashStore } from '../flashStore'
 import { flowTopWithoutHeader } from '../flowLayout'
 import { checkInWithCode, type CheckInProblem } from './checkInApi'
-import { checkInScanTime, rememberCheckIn } from './pendingCheckIn'
+import {
+  currentOrNewCheckIn,
+  finishCheckIn,
+  isActiveCheckIn,
+  keepCheckInForLogin,
+  type CheckInAttempt
+} from './pendingCheckIn'
 
 // Aquí llega el alumno al escanear el QR de clase con la cámara del móvil:
 // /student/check-in?code=ATEMPO-CLASE-1109-123456
@@ -27,11 +33,8 @@ export function CheckInScreen({ code }: { code: string }): React.JSX.Element | n
   const navigate = useNavigate()
   const profile = useSessionStore((state) => state.profile)
   const checkInUnavailable = useSessionStore((state) => state.checkInUnavailable)
-  const attempt = useRef<{
-    code: string
-    scannedAt: Date
-    action: 'check-in' | 'sign-in'
-  } | null>(null)
+  const submitted = useRef<CheckInAttempt | null>(null)
+  const redirectedCode = useRef<string | null>(null)
   const [failure, setFailure] = useState<{
     code: string
     problem: Exclude<CheckInProblem, 'signed-out'>
@@ -40,29 +43,31 @@ export function CheckInScreen({ code }: { code: string }): React.JSX.Element | n
   useEffect(() => {
     if (checkInUnavailable || profile === 'admin') return
 
-    function signInFirst(scannedAt: Date): void {
-      if (attempt.current?.code === code && attempt.current.action === 'sign-in') return
-      attempt.current = { code, scannedAt, action: 'sign-in' }
-      rememberCheckIn(code, scannedAt)
+    function signInFirst(attempt: CheckInAttempt): void {
+      redirectedCode.current = code
+      keepCheckInForLogin(attempt)
       void navigate({ to: '/', replace: true })
     }
 
     if (profile === null) {
-      const current = attempt.current
-      signInFirst(current?.code === code ? current.scannedAt : checkInScanTime(code))
+      if (redirectedCode.current !== code) signInFirst(currentOrNewCheckIn(code))
       return
     }
-    if (attempt.current?.code === code) return
-    const pending = { code, scannedAt: checkInScanTime(code), action: 'check-in' } as const
-    attempt.current = pending
+    if (submitted.current?.code === code) return
+    const attempt = currentOrNewCheckIn(code)
+    submitted.current = attempt
     const started = getSessionGeneration()
-    void checkInWithCode(code).then((outcome) => {
-      if (attempt.current !== pending || started !== getSessionGeneration()) return
+    void checkInWithCode(attempt).then((outcome) => {
+      if (!isActiveCheckIn(attempt) || started !== getSessionGeneration()) return
       if ('problem' in outcome) {
-        if (outcome.problem === 'signed-out') signInFirst(pending.scannedAt)
-        else setFailure({ code, problem: outcome.problem })
+        if (outcome.problem === 'signed-out') signInFirst(attempt)
+        else {
+          finishCheckIn(attempt)
+          setFailure({ code, problem: outcome.problem })
+        }
         return
       }
+      finishCheckIn(attempt)
       if (outcome.result.registered) {
         void navigate({ to: '/student/registered', replace: true })
         return

@@ -4,13 +4,22 @@ import type { AddressInfo } from 'node:net'
 export const lanAddress = '192.0.2.1'
 export const lanAdminEmail = 'profesor@atempo.test'
 export const lanStudentEmail = 'ada.lopez@clase.test'
+export const lanRegisteredEmail = 'nora@escuela.example'
 
-type CookieWrite = { operation: 'login' | 'logout'; access: string | undefined }
+type Authentication = 'login' | 'register'
+type CookieWrite = { operation: Authentication | 'logout'; access: string | undefined }
+type LanCookieOptions = {
+  holdLogoutBody?: boolean
+  holdAuthenticationBody?: Authentication
+  rejectLogin?: boolean
+  registeredSessionPerson?: () => unknown
+}
 type LanCookieServer = {
   origin: string
   refreshRequested: Promise<ServerResponse>
   refreshClosed: Promise<void>
   logoutRequested: Promise<ServerResponse>
+  authenticationRequested: Promise<ServerResponse>
   refreshRequests: number
   writes: CookieWrite[]
   startRefreshResponse: (response: ServerResponse) => void
@@ -35,11 +44,17 @@ function send(
 export async function startLanCookieServer(
   webUrl: string,
   adminPerson: unknown,
-  { holdLogoutBody = false }: { holdLogoutBody?: boolean } = {}
+  {
+    holdLogoutBody,
+    holdAuthenticationBody,
+    rejectLogin,
+    registeredSessionPerson
+  }: LanCookieOptions = {}
 ): Promise<LanCookieServer> {
   const heldRefresh = Promise.withResolvers<ServerResponse>()
   const closedRefresh = Promise.withResolvers<void>()
   const heldLogout = Promise.withResolvers<ServerResponse>()
+  const heldAuthentication = Promise.withResolvers<ServerResponse>()
   let refreshRequests = 0
   const writes: CookieWrite[] = []
   const admin = { email: lanAdminEmail, profile: 'admin', person: adminPerson }
@@ -51,7 +66,11 @@ export async function startLanCookieServer(
       case '/api/auth/me':
         if (access === 'student-access') send(response, 200, student)
         else if (access === 'admin-access' || access === 'renewed-admin') send(response, 200, admin)
-        else send(response, 401, { code: 'INVALID_TOKEN' })
+        else if (access === 'registered-access') {
+          const person = registeredSessionPerson?.()
+          if (person) send(response, 200, { email: lanRegisteredEmail, profile: 'admin', person })
+          else send(response, 401, { code: 'INVALID_CREDENTIALS' })
+        } else send(response, 401, { code: 'INVALID_TOKEN' })
         return
       case '/api/auth/refresh':
         request.resume()
@@ -64,13 +83,35 @@ export async function startLanCookieServer(
         heldRefresh.resolve(response)
         return
       case '/api/auth/login':
+      case '/api/auth/register': {
         request.resume()
-        writes.push({ operation: 'login', access })
-        send(response, 200, student, [
-          cookie('atempo_access', 'student-access'),
-          cookie('atempo_refresh', 'student-refresh')
-        ])
+        const operation = url.pathname.endsWith('/register') ? 'register' : 'login'
+        writes.push({ operation, access })
+        if (operation === 'login' && rejectLogin) {
+          send(response, 401, { code: 'INVALID_CREDENTIALS' })
+          return
+        }
+        const registration = operation === 'register'
+        const status = registration ? 201 : 200
+        const account = registration ? 'registered' : 'student'
+        const cookies = [
+          cookie('atempo_access', `${account}-access`),
+          cookie('atempo_refresh', `${account}-refresh`)
+        ]
+        if (holdAuthenticationBody === operation) {
+          response.writeHead(status, { 'Content-Type': 'application/json', 'Set-Cookie': cookies })
+          response.write('{')
+          heldAuthentication.resolve(response)
+        } else {
+          send(
+            response,
+            status,
+            registration ? { ...admin, email: lanRegisteredEmail, person: null } : student,
+            cookies
+          )
+        }
         return
+      }
       case '/api/auth/logout': {
         request.resume()
         writes.push({ operation: 'logout', access })
@@ -113,6 +154,7 @@ export async function startLanCookieServer(
     refreshRequested: heldRefresh.promise,
     refreshClosed: closedRefresh.promise,
     logoutRequested: heldLogout.promise,
+    authenticationRequested: heldAuthentication.promise,
     get refreshRequests(): number {
       return refreshRequests
     },

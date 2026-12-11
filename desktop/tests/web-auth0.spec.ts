@@ -159,6 +159,46 @@ async function localArrivals(page: Page): Promise<unknown[]> {
   )
 }
 
+async function savedCheckIn(page: Page): Promise<unknown> {
+  return page.evaluate(
+    (key) => JSON.parse(localStorage.getItem(key) ?? 'null'),
+    storageKeys.pendingCheckIn
+  )
+}
+
+type HeldCheckIn = {
+  requested: PromiseWithResolvers<void>
+  release: PromiseWithResolvers<void>
+}
+
+async function delayCheckIns(
+  page: Page,
+  count: number,
+  scannedAt: Date
+): Promise<{ requests: unknown[]; held: HeldCheckIn[] }> {
+  const requests: unknown[] = []
+  const held = Array.from({ length: count }, () => ({
+    requested: Promise.withResolvers<void>(),
+    release: Promise.withResolvers<void>()
+  }))
+  await page.route('**/api/check-ins', async (route) => {
+    const attempt = held[requests.length]
+    requests.push(route.request().postDataJSON())
+    if (attempt) {
+      attempt.requested.resolve()
+      await attempt.release.promise
+    }
+    await route.fulfill(checkInRecord('present', scannedAt))
+  })
+  return { requests, held }
+}
+
+async function signOutStudent(page: Page): Promise<void> {
+  await page.getByLabel('Cuenta', { exact: true }).click()
+  await page.getByRole('button', { name: 'Cerrar sesión', exact: true }).click()
+  await expect(page).toHaveURL(/\/$/)
+}
+
 test.beforeEach(async ({ context }) => {
   await mockWebSession(context)
 })
@@ -526,12 +566,7 @@ test.describe('class QR check-in through the router', () => {
       expect(response.status()).toBe(401)
       expect(await response.json()).toMatchObject({ code: 'INVALID_CREDENTIALS' })
       await expect(page.getByText('Entra para registrar tu asistencia.')).toBeVisible()
-      expect(
-        await page.evaluate(
-          (key) => JSON.parse(localStorage.getItem(key) ?? 'null'),
-          storageKeys.pendingCheckIn
-        )
-      ).toEqual({ code: qrCode, scannedAt: scannedAt.getTime() })
+      expect(await savedCheckIn(page)).toEqual({ code: qrCode, scannedAt: scannedAt.getTime() })
       expect(received).toEqual([checkInRequest])
     } finally {
       release.resolve()
@@ -548,6 +583,120 @@ test.describe('class QR check-in through the router', () => {
     expect(await localArrivals(page)).toEqual([
       { date: '2026-11-25', arrival: '09:04', status: 'presente' }
     ])
+  })
+
+  for (const mode of ['camera', 'manual code'] as const) {
+    test(`the integrated scanner preserves a ${mode} attempt through session expiration`, async ({
+      context,
+      page,
+      baseURL
+    }) => {
+      const code = mode === 'camera' ? new URL(qr, baseURL!).href : '123456'
+      if (mode === 'camera') {
+        await page.addInitScript((rawValue) => {
+          Object.defineProperty(window, 'BarcodeDetector', {
+            value: class {
+              async detect(): Promise<{ rawValue: string }[]> {
+                return [{ rawValue }]
+              }
+            }
+          })
+          Object.defineProperty(navigator, 'mediaDevices', {
+            value: { getUserMedia: async () => new MediaStream() }
+          })
+          Object.defineProperty(HTMLVideoElement.prototype, 'readyState', { get: () => 2 })
+          HTMLVideoElement.prototype.play = async () => {}
+        }, code)
+      }
+
+      const {
+        requests,
+        held: [attempt]
+      } = await delayCheckIns(page, 1, scannedAt)
+      const original = page.waitForResponse('**/api/check-ins')
+      const expected = { code: '123456', expected_email: studentEmail }
+      await page.clock.setFixedTime(scannedAt)
+      try {
+        if (mode === 'camera') {
+          await page.goto('/student/scan')
+          await expect(page.getByRole('heading', { name: 'Escanea el QR' })).toBeVisible()
+        } else {
+          await page.goto('/student/scan?escribir=true')
+          await page.getByRole('textbox', { name: 'Código de la clase' }).fill(code)
+          await page.getByRole('button', { name: 'Registrar', exact: true }).click()
+        }
+        await attempt.requested.promise
+        await page.clock.setFixedTime(new Date(scannedAt.getTime() + 4 * 60_000))
+        await context.clearCookies({ name: 'atempo_access' })
+        const identity = page.waitForResponse('**/api/auth/me')
+        await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+        expect((await identity).status()).toBe(401)
+        await expect(page.getByText('Entra para registrar tu asistencia.')).toBeVisible()
+        expect(await savedCheckIn(page)).toEqual({ code, scannedAt: scannedAt.getTime() })
+        expect(requests).toEqual([expected])
+      } finally {
+        attempt.release.resolve()
+      }
+
+      expect(await (await original).finished()).toBeNull()
+      expect(await localArrivals(page)).toEqual([])
+      await signIn(page, studentEmail)
+      await expect(page.getByRole('heading', { level: 1, name: 'Disfruta la clase' })).toBeVisible()
+      expect(requests).toEqual([expected, expected])
+      expect(await localArrivals(page)).toEqual([
+        { date: '2026-11-25', arrival: '09:04', status: 'presente' }
+      ])
+    })
+  }
+
+  test('two cross-tab logouts preserve the first scan time through QR sign-in and retry', async ({
+    context,
+    page
+  }) => {
+    const qrTab = await context.newPage()
+    await qrTab.clock.setFixedTime(scannedAt)
+    const {
+      requests,
+      held: [first, retried]
+    } = await delayCheckIns(qrTab, 2, scannedAt)
+    const pending = { code: qrCode, scannedAt: scannedAt.getTime() }
+    const expected = { code: '123456', expected_email: studentEmail }
+    const loginHint = qrTab.getByText('Entra para registrar tu asistencia.')
+
+    try {
+      const firstResponse = qrTab.waitForResponse('**/api/check-ins')
+      await qrTab.goto(qr)
+      await first.requested.promise
+      await qrTab.clock.setFixedTime(new Date(scannedAt.getTime() + 4 * 60_000))
+      await signOutStudent(page)
+      await expect(loginHint).toBeVisible()
+      expect(await savedCheckIn(qrTab)).toEqual(pending)
+      first.release.resolve()
+      expect(await (await firstResponse).finished()).toBeNull()
+
+      const retriedResponse = qrTab.waitForResponse('**/api/check-ins')
+      await signIn(qrTab, studentEmail)
+      await retried.requested.promise
+      await page.goto('/student/dashboard')
+      await expect(page.getByRole('heading', { level: 1 })).toContainText('Ada')
+      await qrTab.clock.setFixedTime(new Date(scannedAt.getTime() + 8 * 60_000))
+      await signOutStudent(page)
+      await expect(loginHint).toBeVisible()
+      expect(await savedCheckIn(qrTab)).toEqual(pending)
+      retried.release.resolve()
+      expect(await (await retriedResponse).finished()).toBeNull()
+      expect(await localArrivals(qrTab)).toEqual([])
+
+      await qrTab.clock.setFixedTime(new Date(scannedAt.getTime() + 11 * 60_000))
+      await signIn(qrTab, studentEmail)
+      await expect(qrTab).toHaveURL(/\/student\/dashboard/)
+      await expect(qrTab.getByText(/pasaron más de 10 minutos/i)).toBeVisible()
+      expect(requests).toEqual([expected, expected])
+      expect(await localArrivals(qrTab)).toEqual([])
+    } finally {
+      first.release.resolve()
+      retried.release.resolve()
+    }
   })
 
   for (const [code, status, heading] of [

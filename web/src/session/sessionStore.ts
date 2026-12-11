@@ -4,6 +4,7 @@ import { SessionCoordinationError } from '../auth/sessionCookieLock'
 import { logoutWebSession, readWebSession, type WebProfile } from '../auth/webSession'
 import type { TextKey } from '../lang/messages'
 import { storageKeys } from '../storageKeys'
+import { keepCheckInForLogin } from '../student/checkIn/pendingCheckIn'
 import { normalizeEmail } from '../student/studentExample'
 
 const themeKey = storageKeys.theme
@@ -117,6 +118,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
         })
         if (started !== generation) return
         if (session === null) {
+          keepCheckInForLogin()
           get().clearSession()
         } else if (get().email !== normalizeEmail(session.email) || get().profile !== session.profile) {
           get().setSession(session.email, session.profile)
