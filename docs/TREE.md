@@ -216,6 +216,7 @@ data-access/
     README.md
     data_access_sqlite/
       __init__.py           # API pública
+      teacher_sessions.py   # estado del panel y escrituras condicionadas a la revisión
       shared/
         errors.py           # catálogo (reasons, labels, mensajes), build_error() y fail()
         types/              # contratos: modelos Pydantic estrictos e inmutables y alias Literal
@@ -233,6 +234,7 @@ data-access/
         check.py            # check(): SELECT 1
         map_error.py        # UNIQUE/FK a errores de aTempo
         queries/            # SQL por entidad
+          teacher_sessions.py # tabla del contrato HTTP del panel
         executors/          # Ejecutan las queries
         rows/               # session_from_row, attendance_from_row: forma de la fila leída
       session/
@@ -247,6 +249,7 @@ data-access/
       test_writes.py
       test_rules.py
       test_structure.py     # shared/types solo con modelos y alias; API pública
+      test_teacher_sessions.py
   rustfs/                         # @atempo/data-access-rustfs; @aws-sdk/client-s3 3.943.0
     package.json
     pnpm-lock.yaml
@@ -372,6 +375,7 @@ sdk/
       arrival.spec.ts
       attendance-correction.ts   # corrección desde el panel
       attendance-correction.spec.ts
+      teacher-session-repository.ts # puerto para leer y guardar el estado del panel
       attendance-trends.ts   # TrendInput, TrendPattern, AttendanceTrends y su validación
       trends-detector.ts     # puerto TrendsDetector
     application/
@@ -387,6 +391,7 @@ sdk/
       list-course-people.ts
       list-course-students.ts
       detect-attendance-trends.ts
+      teacher-sessions.ts # operaciones del panel sobre el repositorio de sesiones
       invite-person.ts
       directory.spec.ts
       after-auth.spec.ts
@@ -394,6 +399,7 @@ sdk/
       detect-attendance-trends.spec.ts
     infrastructure/
       postgres-health-client.ts
+      sqlite-teacher-session-client.ts # acceso HTTP a api-sqlite
       in-memory-person-repository.ts
       in-memory-course-repository.ts
       groq-trends-client.ts  # TrendsDetector con la API de Groq
@@ -443,9 +449,11 @@ api-sqlite/
     app.py
     config.py
     health.py
+    teacher_sessions.py   # rutas internas para la SDK
   tests/
     test_health.py
     test_structure.py
+    test_teacher_sessions.py
 ```
 
 # Árbol de `api-postgresql/`
@@ -670,7 +678,7 @@ api-router/
       sessions.controller.ts # /sessions del contrato API v1
       courses.controller.ts  # /courses/:courseId/students
       check-ins.controller.ts # POST /check-ins, valida el token contra Auth0
-      mock-api.service.ts    # estado en memoria; las reglas las pide a la SDK
+      mock-api.service.ts    # adaptador de las operaciones del panel a la SDK
       map-attendance-error.ts # errores de sesión y asistencia de la SDK a la respuesta del contrato
       dto.ts
       sample-data.ts         # clase y alumnos de ejemplo; reexporta el código del QR de la SDK
@@ -678,6 +686,9 @@ api-router/
     health.e2e-spec.ts
     mock-api.e2e-spec.ts
     mock-api-errors.e2e-spec.ts # errores del mock y límites de la llegada y la corrección
+    teacher-session-persistence.e2e-spec.ts # reinicio, revisiones y fallos de SQLite
+    support/
+      teacher-session-repository.ts # doble de persistencia del panel
     trends.e2e-spec.ts
     swagger.e2e-spec.ts
     auth.e2e-spec.ts

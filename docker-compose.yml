@@ -64,6 +64,8 @@ services:
     <<: *base
     working_dir: /work/api-router
     command: pnpm dev
+    depends_on:
+      - api-sqlite
     ports:
       - "127.0.0.1:${ATEMPO_API_ROUTER_PORT:-3000}:3000"
     environment:
@@ -76,6 +78,7 @@ services:
       AUTH0_AUDIENCE: ${AUTH0_AUDIENCE:-}
       ATEMPO_WEB_ORIGIN: ${ATEMPO_WEB_ORIGIN:-http://localhost:5191}
       API_POSTGRESQL_URL: http://api-postgresql:3001
+      API_SQLITE_URL: http://api-sqlite:3002
       GROQ_API_KEY: ${GROQ_API_KEY:-}
       GROQ_MODEL: ${GROQ_MODEL:-}
     volumes:
@@ -174,7 +177,7 @@ services:
     working_dir: /work/api-sqlite
     command: /work/api-sqlite/.venv/bin/python -m flask --app api_sqlite.app:create_app run --host 0.0.0.0 --port 3002
     ports:
-      - "3002:3002"
+      - "127.0.0.1:3002:3002"
     environment:
       PORT: "3002"
       SQLITE_DATABASE_URL: sqlite:////var/lib/atempo/api-sqlite.sqlite

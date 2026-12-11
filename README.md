@@ -14,7 +14,7 @@ Necesitas Node 24, pnpm 10.33.0, Docker disponible y un `.env` local con la conf
 pnpm run atempo
 ```
 
-El comando instala automáticamente las dependencias de `web/` y `desktop/` si faltan, prepara los volúmenes Docker de las APIs y arranca en el único proyecto Compose `atempo` el router, `api-postgresql`, `api-sqlite`, `api-rustfs` y Datasette, con sus dependencias: los almacenes PostgreSQL y RustFS, `create-bucket` e `init-db`. `create-bucket` crea el bucket de justificantes e `init-db` prepara SQLite; los dos terminan con código 0. El router escucha en el puerto 3000, la web en <http://localhost:5191> y Electron usa ese mismo router. Puedes cambiar el puerto del router con `pnpm run atempo --port 3005`; la web y Electron usarán ese puerto. En un worktree dentro de `.worktrees/`, el script usa el `.env` de la copia principal si no hay uno en el worktree. Los servicios Docker quedan arrancados al cerrar Electron. `pnpm run atempo --router-only` arranca solo el router. Usa las cuentas y contraseñas configuradas en Auth0 para este modo.
+El comando instala automáticamente las dependencias de `web/` y `desktop/` si faltan, prepara los volúmenes Docker de las APIs y arranca en el único proyecto Compose `atempo` el router, `api-postgresql`, `api-sqlite`, `api-rustfs` y Datasette, con sus dependencias: los almacenes PostgreSQL y RustFS, `create-bucket` e `init-db`. `create-bucket` crea el bucket de justificantes e `init-db` prepara SQLite; los dos terminan con código 0. El router escucha en el puerto 3000, la web en <http://localhost:5191> y Electron usa ese mismo router. Puedes cambiar el puerto del router con `pnpm run atempo --port 3005`; la web y Electron usarán ese puerto. En un worktree dentro de `.worktrees/`, el script usa el `.env` de la copia principal si no hay uno en el worktree. Los servicios Docker quedan arrancados al cerrar Electron. `pnpm run atempo --router-only` prepara e inicia el router con su servicio SQLite. Usa las cuentas y contraseñas configuradas en Auth0 para este modo.
 
 ## Desarrollo aislado de Electron
 
@@ -42,7 +42,7 @@ Desde un arranque nuevo, usa el formulario **Entrar** con una de estas cuentas p
 
 La pestaña Hoy usa un cliente de la API con datos simulados. Para depurar otro escenario con Electron aislado, arranca desde la raíz con `pnpm run demo:desktop -- --api-fixture=<nombre>`: `empty` (sin clases hoy), `denied` (sin acceso), `unauthenticated` (sesión caducada: vuelve al login), `network` (las escrituras no llegan), `timeout` (las escrituras no responden en 10 segundos), `server-error` (las escrituras responden 500), `conflict` (la clase se abrió desde otro sitio), `expired-code` (el primer código del QR llega caducado) o `code-unavailable` (las dos primeras peticiones del código fallan).
 
-Para que la pestaña Hoy hable HTTP con `api-router`, arráncalo con `docker compose up api-router` y la app, desde `desktop/`, con `ATEMPO_API_ROUTER_URL=http://localhost:3000 pnpm exec electron-vite dev -- --api-transport=http`. Las peticiones pasan por el proceso principal, que añade el Access Token del login. El mock del router pide ese token: sin login contra el router responde `401` y la pestaña vuelve al login. El router responde con datos en memoria; para empezar de cero, reinícialo. Con el transporte HTTP, «Simular llegada» y «Volver a abrir» quedan desactivados: no están en el contrato.
+Para que la pestaña Hoy hable HTTP con `api-router`, arráncalo con `docker compose up api-router` y la app, desde `desktop/`, con `ATEMPO_API_ROUTER_URL=http://localhost:3000 pnpm exec electron-vite dev -- --api-transport=http`. Las peticiones pasan por el proceso principal, que añade el Access Token del login. El mock del router pide ese token: sin login contra el router responde `401` y la pestaña vuelve al login. Las sesiones, los fichajes y sus correcciones se guardan en la base de `api-sqlite` y se recuperan al reiniciar el router. Con el transporte HTTP, «Simular llegada» y «Volver a abrir» quedan desactivados: no están en el contrato.
 
 ### Probar la invitación de profesor
 
@@ -117,13 +117,13 @@ Abre <http://localhost:5191/> para el alumno o <http://localhost:5191/admin> par
 | `desktop/` | Prototipo para profesor y alumno con Electron y React; las demos usan datos en memoria. La pantalla de arranque es el login. Cada pantalla tiene su dirección en el hash, por ejemplo `#/student/dashboard` para el dashboard del alumno. |
 | `web/` | Web del alumno y demo de administración con Vite y React, en el puerto 5191. |
 | `api-router/` | API REST con NestJS entre los frontends y `atempo-sdk`. Auth0 vive en `src/auth/`, orquestado por `AuthService`; tras login, register y `me` llama a `afterAuth`. |
-| `sdk/` | Paquete `atempo-sdk`: capas shared, dominio, aplicación, infraestructura mock y composición. Expone `afterAuth({ email })` y las reglas de sesión y asistencia de la pestaña Hoy (abrir y cerrar la sesión, código del QR, llegada y corrección). No expone rutas HTTP: el CRUD HTTP vive en `api-router/` y `api-postgresql/`, y el GET del Resumen aún no está. |
+| `sdk/` | Paquete `atempo-sdk`: capas shared, dominio, aplicación, infraestructura y composición. Expone `afterAuth({ email })` y las reglas de sesión y asistencia de la pestaña Hoy (abrir y cerrar la sesión, código del QR, llegada y corrección), con persistencia en `api-sqlite`. No expone rutas HTTP: el CRUD HTTP vive en `api-router/` y `api-postgresql/`, y el GET del Resumen aún no está. |
 | `ui/` | Paquete `atempo-ui`: componentes de interfaz compartidos por `desktop/`, `web/` y Storybook. Tiene los estilos compartidos (tokens, temas y fuentes) y la paginación. |
-| `data-access/` | Acceso a datos. `postgres/` (TypeScript, `@atempo/data-access-postgres`) es la SDK de PostgreSQL, `sqlite/` (Python, `atempo-data-access-sqlite`) la de SQLite de fichaje y `rustfs/` (TypeScript, `@atempo/data-access-rustfs`) la de justificantes en RustFS. No es un servicio HTTP. `api-postgresql/` usa `postgres/`, `api-sqlite/` usa `sqlite/` para el health y `api-rustfs/` usa `rustfs/`. |
+| `data-access/` | Acceso a datos. `postgres/` (TypeScript, `@atempo/data-access-postgres`) es la SDK de PostgreSQL, `sqlite/` (Python, `atempo-data-access-sqlite`) la de SQLite de fichaje y `rustfs/` (TypeScript, `@atempo/data-access-rustfs`) la de justificantes en RustFS. No es un servicio HTTP. `api-postgresql/` usa `postgres/`, `api-sqlite/` usa `sqlite/` para el health y las sesiones del panel y `api-rustfs/` usa `rustfs/`. |
 | `errors/` | `node/` es el paquete local `@atempo/errors` (clases de error y fábrica `createErrorFactory`); lo enlazan `data-access/postgres/` y `data-access/rustfs/` con `link:../../errors/node`, y `api-postgresql/` y `api-rustfs/` con `link:../errors/node`, y no se publica en npm. `python/` es el paquete local `atempo-errors` (clases de error y fábrica `create_error_factory`); lo enlaza `data-access/sqlite/` con uv (`[tool.uv.sources]`), el entorno virtual de `api-sqlite/` lo instala editable desde su carpeta junto a `data-access/sqlite/`, y no se publica en PyPI. |
 | `api-postgresql/` | API REST con NestJS entre la SDK y PostgreSQL. El flujo es Frontend → `api-postgresql` → `data-access/postgres` → PostgreSQL. |
 | `api-rustfs/` | API REST con Express entre la SDK y RustFS (persistencia de objetos). Abre RustFS a través de `data-access/rustfs/`. |
-| `api-sqlite/` | Servicio Flask con Pydantic entre la SDK y SQLite. Abre SQLite a través de `data-access/sqlite/`, que ya usa para el health. |
+| `api-sqlite/` | Servicio Flask con Pydantic entre la SDK y SQLite. Abre SQLite a través de `data-access/sqlite/`, que usa para el health y las sesiones del panel. |
 | `postgres/` | Core PostgreSQL y Drizzle Studio para ver sus tablas. No se abre desde el escritorio ni desde el API-router. |
 | `sqlite/` | SQLite operativo de fichaje y Datasette. Distinto del `atempo.sqlite` del escritorio. |
 | `rustfs/` | Justificantes (bucket `justifications`) y consola de RustFS. |
@@ -447,7 +447,7 @@ docker compose run --rm ui pnpm test
 docker compose up api-router
 ```
 
-El servicio queda en <http://localhost:3000>. `GET /health` debe devolver `{ "status": "ok" }`. Compose lo arranca con `API_MOCK=true`: sirve además, con datos en memoria, los ocho endpoints del contrato API v1 que usa la pestaña Hoy del panel. La documentación interactiva está en <http://localhost:3000/docs>. El servicio `api-router` del proyecto `atempo` monta `./api-router` y `./sdk`, usa `file:../sdk` y recibe `API_POSTGRESQL_URL`, `GROQ_API_KEY` y `GROQ_MODEL`; el `.env` de la raíz no queda disponible dentro del servicio. `GROQ_API_KEY` es la clave de Groq que usa `POST /trends` para detectar tendencias de asistencia; sin ella el endpoint responde 502 `AI_UNAVAILABLE`. `GROQ_MODEL` es opcional: vacío, el router usa el modelo por defecto de `api-router/src/config/groq.config.ts`. Los nombres están en `api-router/.env.example`, sin valores; la clave solo vive en el servidor. Para pararlo, `Ctrl+C` o `docker compose stop api-router`.
+El servicio queda en <http://localhost:3000>. `GET /health` debe devolver `{ "status": "ok" }`. Compose arranca también `api-sqlite` y activa `API_MOCK=true` para servir los ocho endpoints del contrato API v1 que usa Hoy. El curso y los alumnos son de ejemplo. Las sesiones y sus asistencias persisten en SQLite. La documentación interactiva está en <http://localhost:3000/docs>. El servicio `api-router` del proyecto `atempo` monta `./api-router` y `./sdk`, usa `file:../sdk` y recibe `API_POSTGRESQL_URL`, `API_SQLITE_URL`, `GROQ_API_KEY` y `GROQ_MODEL`; el `.env` de la raíz no queda disponible dentro del servicio. `GROQ_API_KEY` es la clave de Groq que usa `POST /trends` para detectar tendencias de asistencia; sin ella el endpoint responde 502 `AI_UNAVAILABLE`. `GROQ_MODEL` es opcional: vacío, el router usa el modelo por defecto de `api-router/src/config/groq.config.ts`. Los nombres están en `api-router/.env.example`, sin valores; la clave solo vive en el servidor. Para pararlo, `Ctrl+C` o `docker compose stop api-router`.
 
 Las comprobaciones se lanzan en Docker:
 
@@ -473,7 +473,7 @@ La API queda en <http://localhost:3001> y PostgreSQL en <http://localhost:5433> 
 
 ## API-sqlite
 
-`api-sqlite/` es el servicio de persistencia local previsto para la SDK. Importa `data-access/sqlite/`, que abre SQLite; hoy solo lo usa para el health y más adelante leerá y escribirá con él. `sdk/` (`atempo-sdk`) todavía no llama a este servicio. Su base SQLite es distinta de la base local de Electron.
+`api-sqlite/` es el servicio de persistencia local que usa la SDK para las sesiones y asistencias del panel por HTTP. Delega el health y el acceso a la base en `data-access/sqlite/`. Su SQLite es independiente de la base local de Electron y del fichero operativo de `sqlite/`.
 
 Para usar el servicio en Docker, primero ejecuta `docker compose run --rm setup` y después:
 
@@ -481,7 +481,7 @@ Para usar el servicio en Docker, primero ejecuta `docker compose run --rm setup`
 docker compose up api-sqlite
 ```
 
-La API queda en <http://localhost:3002>; `/docs` y `/docs-json` documentan el health. Su entorno virtual Linux y la base SQLite persisten en volúmenes separados. Para ejecutar sus pruebas en el contenedor:
+La API queda en <http://127.0.0.1:3002>. `/docs` y `/docs-json` documentan el health. Su entorno virtual Linux y la base SQLite persisten en volúmenes separados. Para ejecutar sus pruebas en el contenedor:
 
 ```sh
 docker compose run --rm api-sqlite /work/api-sqlite/.venv/bin/python -m unittest discover -s tests -v

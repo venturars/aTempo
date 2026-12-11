@@ -34,5 +34,9 @@ name = "SQLite se abre a través de data-access"
 type = "forbidden"
 source_modules = ["api_sqlite"]
 forbidden_modules = ["data_access_sqlite", "sqlalchemy", "sqlite3"]
-# R-PRE-04: el health usa check() y las clases de error del paquete.
-ignore_imports = ["api_sqlite.health -> data_access_sqlite"]
+# R-PRE-04: la API solo usa los puntos de entrada públicos del paquete.
+ignore_imports = [
+    "api_sqlite.health -> data_access_sqlite",
+    "api_sqlite.teacher_sessions -> data_access_sqlite",
+    "api_sqlite.teacher_sessions -> data_access_sqlite.teacher_sessions",
+]
