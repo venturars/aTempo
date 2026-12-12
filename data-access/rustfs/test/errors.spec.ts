@@ -17,6 +17,8 @@ import { endpointFromEnv } from '../src/rustfs/client'
 import {
   DOCUMENT_ID,
   fillEnv,
+  missingBucketError,
+  missingKeyError,
   mockSend,
   resetDriver,
   validJustification,
@@ -123,16 +125,11 @@ describe('catálogo de errores', () => {
   })
 
   it('reports a missing bucket on HeadObject as rustfs.bucket.missing_bucket', async () => {
-    const notFound = (name: string): Error =>
-      Object.assign(new Error(name), {
-        name,
-        $metadata: { httpStatusCode: 404 },
-      })
     mockSend(async (command) => {
       if (command.constructor.name === 'HeadObjectCommand') {
-        throw notFound('NotFound')
+        throw missingKeyError()
       }
-      throw notFound('NoSuchBucket')
+      throw missingBucketError()
     })
 
     const error = await checkDocumentIdTaken({ id: DOCUMENT_ID }).catch(
