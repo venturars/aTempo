@@ -152,11 +152,12 @@ export function verifyMismatchedWebSession(): void {
   requireWebSessionVerification('identity-mismatch')
 }
 
-export function verifyRestoredWebSession(): void {
-  if (useSessionStore.getState().requiredVerification === null) {
-    requireWebSessionVerification('restored')
+export function verifyRestoredWebSession(options: SessionReadOptions): void {
+  const reason = useSessionStore.getState().requiredVerification?.reason
+  if (reason === undefined) {
+    requireWebSessionVerification('restored', options)
   } else {
-    void rehydrateWebSession()
+    void rehydrateWebSession(reason === 'identity-mismatch' ? undefined : options)
   }
 }
 

@@ -46,6 +46,8 @@ function RegisteredView(): React.JSX.Element | null {
       : null
   const arrival = confirmedArrival ?? saved?.arrival ?? null
   const hasArrival = arrival !== null
+  const historyPending = status === 'idle' || status === 'loading'
+  const historyNeedsRetry = confirmation !== null && status === 'error'
 
   useEffect(() => {
     if (status === 'idle') void loadAttendances()
@@ -56,20 +58,44 @@ function RegisteredView(): React.JSX.Element | null {
     if (hasArrival) return fireSideCannons()
   }, [hasArrival])
 
-  // Sin entrada de hoy no hay nada que celebrar: vuelve al inicio.
-  if (arrival === null && (status === 'idle' || status === 'loading')) return null
-  if (arrival === null) return <Navigate to="/student/dashboard" replace />
+  if (arrival === null && confirmation === null && historyPending) return null
+  // La consulta válida decide si se retiró la marca de una confirmación vinculada.
+  if (arrival === null && (confirmation === null || status === 'ready')) {
+    return <Navigate to="/student/dashboard" replace />
+  }
 
   return (
     <main
       className={`page-enter flex min-h-screen flex-col items-center justify-center gap-3 p-6 text-center ${flowTopWithoutHeader}`}
     >
-      <Tempito mood="happy" className="mb-1 w-44 sm:w-48" />
-      <h1 className="text-2xl font-semibold tracking-tight">{t('registered.title')}</h1>
-      <p className="text-base text-base-content/60">
-        {t('registered.arrivedAt')}{' '}
-        <span className="font-medium tabular-nums text-base-content">{formatTime(arrival)}</span>
-      </p>
+      {arrival !== null && (
+        <>
+          <Tempito mood="happy" className="mb-1 w-44 sm:w-48" />
+          <h1 className="text-2xl font-semibold tracking-tight">{t('registered.title')}</h1>
+          <p className="text-base text-base-content/60">
+            {t('registered.arrivedAt')}{' '}
+            <span className="font-medium tabular-nums text-base-content">
+              {formatTime(arrival)}
+            </span>
+          </p>
+        </>
+      )}
+      {!hasArrival && historyPending && (
+        <p className="flex items-center gap-3" role="status">
+          <span className="loading loading-spinner motion-reduce:animate-none" aria-hidden="true" />
+          {t('history.loading')}
+        </p>
+      )}
+      {historyNeedsRetry && (
+        <>
+          <p className="alert alert-soft alert-error w-full max-w-xs" role="alert">
+            {t('history.loadError')}
+          </p>
+          <button className="btn btn-ghost" type="button" onClick={() => void loadAttendances()}>
+            {t('history.retry')}
+          </button>
+        </>
+      )}
       <Link className="btn btn-primary btn-lg mt-5 w-full max-w-xs" to="/student/dashboard">
         {t('registered.backHome')}
       </Link>

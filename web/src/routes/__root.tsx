@@ -23,6 +23,10 @@ export const Route = createRootRoute({
   notFoundComponent: LoginScreen
 })
 
+function isCheckInPath(pathname: string): boolean {
+  return pathname === '/student/check-in' || pathname === '/student/check-in/'
+}
+
 // Restaura la cookie antes de montar pantallas privadas y mantiene cada perfil en su área.
 function RootLayout(): React.JSX.Element {
   const t = useText()
@@ -35,16 +39,15 @@ function RootLayout(): React.JSX.Element {
   const navigate = useNavigate()
   const router = useRouter()
   const restoreSession = useCallback((): void => {
-    const currentPath = router.state.location.pathname
-    const checkIn = currentPath === '/student/check-in' || currentPath === '/student/check-in/'
-    void rehydrateWebSession({ checkIn })
+    void rehydrateWebSession({ checkIn: isCheckInPath(router.state.location.pathname) })
   }, [router])
 
   useEffect(() => {
     const unsubscribe = subscribeToWebSessionChanges(() => {
-      const currentPath = router.state.location.pathname
-      const checkIn = currentPath === '/student/check-in' || currentPath === '/student/check-in/'
-      invalidateWebSession({ checkIn, refresh: false })
+      invalidateWebSession({
+        checkIn: isCheckInPath(router.state.location.pathname),
+        refresh: false
+      })
     })
     const unsubscribeHistory = router.history.subscribe(({ location }) => {
       discardCheckInOutside(location.pathname)
@@ -63,7 +66,9 @@ function RootLayout(): React.JSX.Element {
       }
     }
     const onPageShow = (event: PageTransitionEvent): void => {
-      if (event.persisted) verifyRestoredWebSession()
+      if (event.persisted) {
+        verifyRestoredWebSession({ checkIn: isCheckInPath(router.state.location.pathname) })
+      }
     }
     window.addEventListener('focus', revalidate)
     window.addEventListener('pageshow', onPageShow)

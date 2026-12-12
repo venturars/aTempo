@@ -476,6 +476,60 @@ test.describe('class QR check-in through the router', () => {
     await expectHistoryMark(qrTab, '08:04')
   })
 
+  test('a restored QR page registers while the directory is unavailable', async ({
+    context,
+    page
+  }) => {
+    const state = mockSessions.get(context)!
+    const { requests, held } = await delayCheckIns(page, 1, scannedAt)
+    const pending = held[0]
+    const releaseVerification = Promise.withResolvers<void>()
+    let receiptReads = 0
+    await page.route('**/api/check-ins/receipt', (route) => {
+      receiptReads += 1
+      return fulfillCheckIn(route, { ...checkInRecord('present', scannedAt), status: 200 })
+    })
+
+    try {
+      await page.goto(qr)
+      await pending.requested.promise
+      await expect(page).toHaveURL(new URL(qr, page.url()).href)
+      state.directoryUnavailable = true
+      await page.route('**/api/auth/check-in-session', async (route) => {
+        await releaseVerification.promise
+        await route.fallback()
+      })
+      const sessionPath = /\/api\/auth\/(me|check-in-session)$/
+      const firstSessionRead = page.waitForRequest(sessionPath)
+      // Simula la restauración del documento mientras sigue abierta la ruta del QR.
+      await page.evaluate(() => {
+        window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+        window.dispatchEvent(new Event('focus'))
+      })
+      expect(new URL((await firstSessionRead).url()).pathname).toBe('/api/auth/check-in-session')
+      await expect(page.getByLabel('Comprobando sesión', { exact: true })).toBeVisible()
+      await expect(page).toHaveURL(new URL(qr, page.url()).href)
+      expect(receiptReads).toBe(0)
+      const sessionRead = page.waitForResponse(sessionPath)
+      releaseVerification.resolve()
+      const verified = await sessionRead
+      expect([new URL(verified.url()).pathname, verified.status()]).toEqual([
+        '/api/auth/check-in-session',
+        200
+      ])
+      expect(verified.request().method()).toBe('POST')
+      pending.release.resolve()
+
+      await expect(page).toHaveURL(/\/student\/registered$/)
+      await expect(page.getByRole('heading', { name: 'Disfruta la clase' })).toBeVisible()
+      await expect(page.getByText('08:04', { exact: true })).toBeVisible()
+      expect(requests).toHaveLength(1)
+    } finally {
+      releaseVerification.resolve()
+      pending.release.resolve()
+    }
+  })
+
   test('a QR tab restores an expired access cookie after INVALID_TOKEN', async ({ context }) => {
     const received = await mockCheckIns(context, () => checkInRecord('present', scannedAt))
     const qrTab = await context.newPage()
