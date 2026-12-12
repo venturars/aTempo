@@ -9,7 +9,12 @@ from sqlite3 import complete_statement
 from atempo_errors import AtempoError
 
 from data_access_sqlite.shared.errors import fail
-from data_access_sqlite.sqlite.pool import SqliteQuery, with_transaction
+from data_access_sqlite.sqlite.pool import (
+    SqliteQuery,
+    is_memory_url,
+    read_configured_sqlite_url,
+    with_transaction,
+)
 
 
 def _statements(script: str) -> Iterator[str]:
@@ -47,6 +52,13 @@ def main() -> int:
     args = parser.parse_args()
 
     try:
+        if is_memory_url(read_configured_sqlite_url()):
+            print(
+                "SQLITE_DATABASE_URL debe apuntar a una base en disco "
+                "para compartirla con Flask.",
+                file=sys.stderr,
+            )
+            return 1
         bootstrap_operational_schema(args.schema)
     except (OSError, UnicodeError):
         print("No se pudo leer el esquema operativo de SQLite.", file=sys.stderr)

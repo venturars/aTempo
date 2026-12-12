@@ -32,7 +32,7 @@ El servicio monta `data-access/sqlite/` y `errors/python/` como editables. Ejecu
 
 ## Arranque y configuración
 
-Desde `api-sqlite/`, con el entorno virtual activado, define `SQLITE_DATABASE_URL` para ambos comandos. Para un fichero local puedes usar `sqlite:///./api-sqlite.sqlite`. En macOS/Linux usa `export SQLITE_DATABASE_URL=sqlite:///./api-sqlite.sqlite` y en PowerShell usa `$env:SQLITE_DATABASE_URL = "sqlite:///./api-sqlite.sqlite"`. Compose ya define su propia URL.
+Desde `api-sqlite/`, con el entorno virtual activado, define `SQLITE_DATABASE_URL` para ambos comandos. El inicializador requiere una base en disco para compartirla con Flask. Para un fichero local puedes usar `sqlite:///./api-sqlite.sqlite`. En macOS/Linux usa `export SQLITE_DATABASE_URL=sqlite:///./api-sqlite.sqlite` y en PowerShell usa `$env:SQLITE_DATABASE_URL = "sqlite:///./api-sqlite.sqlite"`. Compose ya define su propia URL.
 
 ```sh
 python -m data_access_sqlite.sqlite.bootstrap ../sqlite/schema.sql
@@ -92,7 +92,7 @@ Las ocho operaciones de alta, consulta y sustitución requieren el encabezado `A
 | `PUT /sessions/{session_id}/attendances/{student_id}` | `200` con `{attendance}` y el estado, el método y el instante sustituidos |
 | `GET /attendances` | `200` con `{attendances}` de todas las sesiones |
 
-Los cuerpos de escritura son objetos JSON con campos del modelo operativo en `snake_case`. Las rutas de modificación toman sus identificadores de la URL. Cada marca se identifica por `(session_id, student_id)`. El paquete `data-access/sqlite` normaliza los UUID de entrada a minúsculas al validar altas, cambios y consultas. Al validar escrituras normaliza los instantes a UTC con milisegundos. Las lecturas serializan los valores guardados. Las respuestas de estas operaciones llevan `Cache-Control: no-store`.
+Los cuerpos de escritura son objetos JSON con campos del modelo operativo en `snake_case`. Las rutas de modificación toman sus identificadores de la URL. Cada marca se identifica por `(session_id, student_id)`. El paquete `data-access/sqlite` normaliza los UUID de entrada a minúsculas al validar altas, cambios y consultas. Al validar escrituras normaliza los instantes a UTC con milisegundos. Las lecturas serializan los valores guardados. Los esquemas de respuesta de Swagger también admiten identificadores históricos, fechas históricas legibles y enteros con signo. Las respuestas de estas operaciones llevan `Cache-Control: no-store`.
 
 | Estado | Significado |
 | --- | --- |
@@ -101,7 +101,7 @@ Los cuerpos de escritura son objetos JSON con campos del modelo operativo en `sn
 | `404` | Recurso ausente (`session.missing` o `attendance.missing`) |
 | `409` | Conflicto, por ejemplo una marca duplicada (`attendance.taken`) |
 | `500` | Fallo inesperado (`internal_error`) |
-| `503` | Credencial de servicio sin configuración válida (`service_unavailable`) o base inaccesible (`database unavailable`) |
+| `503` | Credencial de servicio sin configuración válida (`service_unavailable`), base inaccesible o fila operativa ilegible (`database unavailable`) |
 
 Los errores devuelven un objeto JSON con una clave `error`. Flask valida la credencial antes de abrir SQLite. El `401` lleva `WWW-Authenticate: Bearer`. Para fallos de SQLite, el diagnóstico usa un texto fijo y el código del paquete. El registro de acceso de Werkzeug conserva la colección, el estado y el tamaño de respuesta y omite identificadores y parámetros de las rutas operativas.
 

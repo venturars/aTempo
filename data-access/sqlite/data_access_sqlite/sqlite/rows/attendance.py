@@ -1,5 +1,8 @@
 from typing import cast
 
+from atempo_errors import ValidationError
+
+from data_access_sqlite.shared.errors import fail
 from data_access_sqlite.shared.types.attendance import (
     Attendance,
     AttendanceStatus,
@@ -20,23 +23,26 @@ def attendance_from_row(value: object) -> Attendance:
     rompe el listado entero y sale tal como está guardado. `model_construct`
     crea el modelo sin volver a validarlo.
     """
-    row = assert_row(value, "attendance")
-    return Attendance.model_construct(
-        session_id=assert_string(row.get("session_id"), "attendance.session_id"),
-        student_id=assert_string(row.get("student_id"), "attendance.student_id"),
-        status=cast(
-            AttendanceStatus,
-            assert_string(row.get("status"), "attendance.status"),
-        ),
-        check_in_method=cast(
-            CheckInMethod | None,
-            assert_nullable_string(
-                row.get("check_in_method"),
-                "attendance.check_in_method",
+    try:
+        row = assert_row(value, "attendance")
+        return Attendance.model_construct(
+            session_id=assert_string(row.get("session_id"), "attendance.session_id"),
+            student_id=assert_string(row.get("student_id"), "attendance.student_id"),
+            status=cast(
+                AttendanceStatus,
+                assert_string(row.get("status"), "attendance.status"),
             ),
-        ),
-        checked_in_at=assert_nullable_string(
-            row.get("checked_in_at"),
-            "attendance.checked_in_at",
-        ),
-    )
+            check_in_method=cast(
+                CheckInMethod | None,
+                assert_nullable_string(
+                    row.get("check_in_method"),
+                    "attendance.check_in_method",
+                ),
+            ),
+            checked_in_at=assert_nullable_string(
+                row.get("checked_in_at"),
+                "attendance.checked_in_at",
+            ),
+        )
+    except ValidationError as error:
+        fail("attendance", "unreadable_row", cause=error)

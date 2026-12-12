@@ -2,11 +2,13 @@
 
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
 from contextlib import closing, contextmanager
+from datetime import datetime
 from http.client import HTTPConnection
 from pathlib import Path
 from time import monotonic, sleep
@@ -15,6 +17,7 @@ from uuid import UUID, uuid4
 
 from data_access_sqlite import reset_pool
 from data_access_sqlite.sqlite.bootstrap import bootstrap_operational_schema
+from jsonschema import Draft4Validator, FormatChecker
 
 from api_sqlite.app import create_app
 
@@ -42,6 +45,30 @@ ATTENDANCE_CORRECTION = {
     "checked_in_at": "2026-09-01T10:25:00+02:00",
 }
 
+SWAGGER_FORMATS = FormatChecker()
+
+
+@SWAGGER_FORMATS.checks("date-time", raises=ValueError)
+def has_valid_zoned_date_time(value):
+    # jsonschema's built-in date-time checker requires an optional dependency.
+    return not isinstance(value, str) or datetime.fromisoformat(value).tzinfo is not None
+
+
+def json_schema_with_nullable_fields(value):
+    """Translate Swagger 2.0's x-nullable extension for JSON Schema validation."""
+    if isinstance(value, list):
+        return [json_schema_with_nullable_fields(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    schema = {
+        key: json_schema_with_nullable_fields(item)
+        for key, item in value.items()
+        if key != "x-nullable"
+    }
+    if value.get("x-nullable") is True:
+        return {"anyOf": [schema, {"type": "null"}]}
+    return schema
+
 FLASK_SERVER = """
 import sys
 from pathlib import Path
@@ -61,11 +88,12 @@ class OperationalSessionTests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.directory = Path(directory.name)
+        self.database_path = self.directory / "operational.sqlite"
         self.token = uuid4().hex
         self.headers = {"Authorization": f"Bearer {self.token}"}
         environment = patch.dict(os.environ, {
             "ATEMPO_SQLITE_SERVICE_TOKEN": self.token,
-            "SQLITE_DATABASE_URL": f"sqlite:///{self.directory / 'operational.sqlite'}",
+            "SQLITE_DATABASE_URL": f"sqlite:///{self.database_path}",
         })
         environment.start()
         self.addCleanup(environment.stop)
@@ -295,6 +323,113 @@ class OperationalSessionTests(unittest.TestCase):
         self.assertEqual(result, {"error": "session.id.uuid"})
         self.assertEqual(self.request("GET", "/sessions", 200), {"sessions": []})
 
+    def test_historical_read_responses_match_the_published_schemas(self) -> None:
+        session = self.create_session()
+        legacy_session = {
+            "id": "LEGACY-1",
+            "course_id": "legacy-course",
+            "professor_id": "legacy-professor",
+            "start_at": "2026-02-30T10:00:00.000Z",
+            "end_at": "2026-02-30T11:00:00.000Z",
+            "status": "open",
+            "closed_at": None,
+            "late_after_minutes": -1,
+            "expected_count": -2,
+        }
+        legacy_absence = {
+            "session_id": session["id"],
+            "student_id": "legacy-student",
+            "status": "absent",
+            "check_in_method": None,
+            "checked_in_at": None,
+        }
+        legacy_check_in = {
+            "session_id": session["id"],
+            "student_id": "legacy-visitor",
+            "status": "present",
+            "check_in_method": "qr",
+            "checked_in_at": legacy_session["start_at"],
+        }
+        with closing(sqlite3.connect(self.database_path)) as database, database:
+            database.execute(
+                """INSERT INTO session (id, course_id, professor_id, start_at, end_at,
+                status, closed_at, late_after_minutes, expected_count)
+                VALUES (:id, :course_id, :professor_id, :start_at, :end_at,
+                :status, :closed_at, :late_after_minutes, :expected_count)""",
+                legacy_session,
+            )
+            database.executemany(
+                """INSERT INTO attendance (session_id, student_id, status,
+                check_in_method, checked_in_at) VALUES (:session_id, :student_id,
+                :status, :check_in_method, :checked_in_at)""",
+                [legacy_absence, legacy_check_in],
+            )
+
+        docs = self.client.get("/docs-json")
+        self.assertEqual(docs.status_code, 200)
+        document = docs.get_json()
+        detail_path = f"/sessions/{session['id']}"
+        for template, path, expected in (
+            ("/sessions", "/sessions", {"sessions": [session, legacy_session]}),
+            ("/attendances", "/attendances", {"attendances": [legacy_absence, legacy_check_in]}),
+            ("/sessions/{session_id}/attendances", f"{detail_path}/attendances",
+             {"attendances": [legacy_absence, legacy_check_in]}),
+            ("/sessions/{session_id}", detail_path,
+             {"session": session, "attendances": [legacy_absence, legacy_check_in]}),
+        ):
+            with self.subTest(path=template):
+                body = self.request("GET", path, 200)
+                response_schema = document["paths"][template]["get"]["responses"]["200"]["schema"]
+                schema = json_schema_with_nullable_fields({
+                    **response_schema, "definitions": document["definitions"],
+                })
+                Draft4Validator(schema, format_checker=SWAGGER_FORMATS).validate(body)
+                self.assertEqual(set(body), set(expected))
+                for key, value in expected.items():
+                    if isinstance(value, list):
+                        self.assertCountEqual(body[key], value)
+                    else:
+                        self.assertEqual(body[key], value)
+
+    def test_unreadable_stored_rows_return_a_generic_503_and_safe_log(self) -> None:
+        session = self.create_session()
+        bad_threshold = "unreadable-threshold-fixture"
+        bad_student = b"unreadable-student-fixture"
+        with closing(sqlite3.connect(self.database_path)) as database, database:
+            database.execute(
+                "UPDATE session SET late_after_minutes = ? WHERE id = ?",
+                (bad_threshold, session["id"]),
+            )
+            database.execute(
+                "INSERT INTO attendance VALUES (?, ?, 'absent', NULL, NULL)",
+                (session["id"], bad_student),
+            )
+
+        for path, code in (
+            ("/sessions", "session.unreadable_row"),
+            ("/attendances", "attendance.unreadable_row"),
+        ):
+            with self.subTest(path=path):
+                with self.assertLogs(self.app.logger, level="ERROR") as errors:
+                    response = self.request("GET", path, 503)
+                self.assertEqual(response, {"error": "database unavailable"})
+                record, = errors.records
+                self.assertIsNone(record.exc_info)
+                self.assertIsNone(record.stack_info)
+                message = record.getMessage()
+                self.assertIn(f"código {code}", message)
+                self.assertEqual(len(message.splitlines()), 1)
+                for value in (
+                    bad_threshold, bad_student.decode(), self.token, session["id"],
+                    os.environ["SQLITE_DATABASE_URL"], "Traceback",
+                    "session.late_after_minutes", "attendance.student_id",
+                ):
+                    self.assertNotIn(value, message)
+
+        with self.assertNoLogs(self.app.logger, level="ERROR"):
+            response = self.request("GET", "/sessions/invalid", 400)
+        self.assertEqual(response, {"error": "session.id.uuid"})
+
     def test_authorization_and_database_failures(self) -> None:
         reset_pool()
         session_path = f"/sessions/{uuid4()}"
@@ -375,8 +510,18 @@ class OperationalSessionTests(unittest.TestCase):
                 body, = [item for item in paths[path][method]["parameters"] if item["in"] == "body"]
                 self.assertTrue(body["required"])
                 schema = document["definitions"][body["schema"]["$ref"].split("/")[-1]]
-                self.assertEqual(set(schema["properties"]), fields)
-                self.assertEqual(schema["properties"][time_field]["format"], "date-time")
+                properties = schema["properties"]
+                self.assertEqual(set(properties), fields)
+                self.assertEqual(properties[time_field]["format"], "date-time")
+                for field in fields & {"course_id", "professor_id", "student_id"}:
+                    self.assertEqual(properties[field]["format"], "uuid")
+                for field in fields & {"end_at", "closed_at"}:
+                    self.assertEqual(properties[field]["format"], "date-time")
+                for field in fields & {"late_after_minutes", "expected_count"}:
+                    self.assertEqual(properties[field]["type"], "integer")
+                    self.assertEqual(properties[field]["minimum"], 0)
+                if "check_in_method" in fields:
+                    self.assertCountEqual(properties["check_in_method"]["enum"], ["button", "qr"])
 
         self.assertIn("/health", paths)
         docs = self.client.get("/docs", follow_redirects=True)

@@ -152,6 +152,17 @@ INSTANT_SCHEMA = {
     "description": "Supply a time zone. Responses use UTC with milliseconds.",
 }
 NON_NEGATIVE_INTEGER = {"type": "integer", "format": "int64", "minimum": 0}
+STORED_TEXT = {"type": "string"}
+STORED_INSTANT = {
+    **STORED_TEXT,
+    "description": "Timestamp as stored, including historical values.",
+}
+SQLITE_INTEGER = {
+    "type": "integer",
+    "format": "int64",
+    "minimum": -(2**63),
+    "maximum": 2**63 - 1,
+}
 SESSION_PROPERTIES = {
     "course_id": UUID_SCHEMA,
     "professor_id": UUID_SCHEMA,
@@ -174,12 +185,13 @@ SESSION_REQUIRED = [
     "status",
     "late_after_minutes",
 ]
+CHECK_IN_METHODS = ["button", "qr"]
 ATTENDANCE_PROPERTIES = {
     "status": {
         "type": "string",
         "enum": ["present", "present_late", "absent", "notified_absence"],
     },
-    "check_in_method": {"type": "string", "enum": ["button", "qr"], "x-nullable": True},
+    "check_in_method": {"type": "string", "enum": CHECK_IN_METHODS, "x-nullable": True},
     "checked_in_at": {**INSTANT_SCHEMA, "x-nullable": True},
 }
 OPERATIONAL_OPENAPI = {
@@ -209,7 +221,16 @@ OPERATIONAL_OPENAPI = {
             },
         },
         "Session": _object_schema(
-            ["id", *SESSION_PROPERTIES], id=UUID_SCHEMA, **SESSION_PROPERTIES
+            ["id", *SESSION_PROPERTIES],
+            id=STORED_TEXT,
+            course_id=STORED_TEXT,
+            professor_id=STORED_TEXT,
+            start_at={**STORED_INSTANT, "minLength": 1},
+            end_at={**STORED_INSTANT, "minLength": 1},
+            status=SESSION_PROPERTIES["status"],
+            closed_at={**STORED_INSTANT, "x-nullable": True},
+            late_after_minutes=SQLITE_INTEGER,
+            expected_count={**SQLITE_INTEGER, "x-nullable": True},
         ),
         "AttendanceCreate": {
             **_object_schema(
@@ -232,9 +253,15 @@ OPERATIONAL_OPENAPI = {
         },
         "Attendance": _object_schema(
             ["session_id", "student_id", *ATTENDANCE_PROPERTIES],
-            session_id=UUID_SCHEMA,
-            student_id=UUID_SCHEMA,
-            **ATTENDANCE_PROPERTIES,
+            session_id=STORED_TEXT,
+            student_id=STORED_TEXT,
+            status=ATTENDANCE_PROPERTIES["status"],
+            check_in_method={
+                "type": "string",
+                "enum": [*CHECK_IN_METHODS, None],
+                "x-nullable": True,
+            },
+            checked_in_at={**STORED_INSTANT, "x-nullable": True},
         ),
     },
 }

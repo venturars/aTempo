@@ -1,6 +1,6 @@
 import unittest
 
-from atempo_errors import ValidationError
+from atempo_errors import PersistenceError, ValidationError
 
 from data_access_sqlite.attendance.retrieve_all_attendances_by_session import (
     retrieve_all_attendances_by_session,
@@ -105,15 +105,31 @@ class StoredRowReadTests(unittest.TestCase):
         [session] = retrieve_all_sessions()["sessions"]
         self.assertEqual(session.start_at, "2026-02-30T10:00:00.000Z")
 
-    def test_still_rejects_a_row_with_the_wrong_shape(self) -> None:
+    def test_classifies_an_unreadable_session_as_a_persistence_error(self) -> None:
         insert_raw_session(
             SESSION_ID,
             "2026-01-01T10:00:00.000Z",
             "2026-01-01T11:00:00.000Z",
             "x",
         )
-        with self.assertRaisesRegex(ValidationError, "late_after_minutes"):
+        with self.assertRaises(PersistenceError) as error:
             retrieve_all_sessions()
+        self.assertEqual(error.exception.id, "session.unreadable_row")
+        self.assertIsInstance(error.exception.__cause__, ValidationError)
+
+    def test_classifies_an_unreadable_attendance_as_a_persistence_error(self) -> None:
+        session = add_session({"session": valid_session_input})["session"]
+        query(
+            """INSERT INTO attendance (session_id, student_id, status,
+            check_in_method, checked_in_at)
+            VALUES (:session_id, X'FF', 'absent', NULL, NULL)""",
+            {"session_id": session.id},
+        )
+
+        with self.assertRaises(PersistenceError) as error:
+            retrieve_all_attendances_by_session({"session_id": session.id})
+        self.assertEqual(error.exception.id, "attendance.unreadable_row")
+        self.assertIsInstance(error.exception.__cause__, ValidationError)
 
     def test_lists_an_attendance_with_a_legacy_student_id(self) -> None:
         created = add_session({"session": valid_session_input})["session"]

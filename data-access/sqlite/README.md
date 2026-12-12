@@ -49,10 +49,10 @@ Una `SQLITE_DATABASE_URL` que no se puede leer o que no es de SQLite produce un 
 
 La conexión usa `SQLITE_DATABASE_URL`. `check()` lee el catálogo principal de SQLite y devuelve `{ "ok": True }` si la lectura tiene éxito, también cuando el catálogo está vacío. La comprobación conserva las tablas y filas existentes.
 
-Para preparar la base de Flask en local, activa su entorno virtual, define la misma `SQLITE_DATABASE_URL` que usará el servicio y ejecuta desde `api-sqlite/`.
+Para preparar la base de Flask en local, activa su entorno virtual y configura `SQLITE_DATABASE_URL` para usar la misma base en disco que Flask. Ejecuta desde `api-sqlite/`.
 
 ```sh
 python -m data_access_sqlite.sqlite.bootstrap ../sqlite/schema.sql
 ```
 
-El comando aplica `sqlite/schema.sql` en una transacción de escritura y verifica la creación de `session` y `attendance`. Conserva las tablas y filas existentes, incluidas las del panel. Si falla, revierte la transacción y termina con un código distinto de cero. Compose ejecuta este paso con `api-sqlite-init`.
+El comando aplica `sqlite/schema.sql` en una transacción de escritura y verifica la creación de `session` y `attendance`. Conserva las tablas y filas existentes, incluidas las del panel. Si falla al aplicar el esquema, revierte la transacción y termina con un código distinto de cero. Compose ejecuta este paso con `api-sqlite-init`.

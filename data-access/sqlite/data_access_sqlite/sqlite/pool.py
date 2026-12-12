@@ -69,8 +69,11 @@ def _on_begin(connection: object) -> None:
     connection.exec_driver_sql(sql)  # type: ignore[attr-defined]
 
 
-def read_sqlite_url(url: str) -> URL:
+def read_configured_sqlite_url() -> URL:
     """Una URL que no se puede leer o que no es de SQLite es un fallo de config."""
+    url = os.environ.get("SQLITE_DATABASE_URL")
+    if not url:
+        fail("sqlite.SQLITE_DATABASE_URL", "missing_env")
     try:
         parsed = make_url(url)
     except ArgumentError as error:
@@ -106,10 +109,7 @@ def _get_database() -> _Database:
 
 def _open_database() -> None:
     global _database
-    url = os.environ.get("SQLITE_DATABASE_URL")
-    if not url:
-        fail("sqlite.SQLITE_DATABASE_URL", "missing_env")
-    parsed = read_sqlite_url(url)
+    parsed = read_configured_sqlite_url()
 
     lock: AbstractContextManager[object]
     try:

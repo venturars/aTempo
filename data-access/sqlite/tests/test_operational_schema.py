@@ -17,6 +17,7 @@ from data_access_sqlite import (
     reset_pool,
     retrieve_session_with_attendances,
 )
+from data_access_sqlite.sqlite.bootstrap import bootstrap_operational_schema
 from data_access_sqlite.sqlite.pool import get_engine, query
 from data_access_sqlite.teacher_sessions import (
     find_check_in_receipt,
@@ -75,13 +76,38 @@ class OperationalSchemaTests(unittest.TestCase):
             "attendance": {**valid_attendance, "session_id": session.id},
         })["attendance"]
         reset_pool()
-        self.bootstrap()
+        file_url = f"sqlite:///{self.database_path.as_uri()}?mode=rw&uri=true"
+        with patch.dict(os.environ, {"SQLITE_DATABASE_URL": file_url}):
+            self.bootstrap()
 
         self.assertEqual(self.table_definitions(), definitions)
         self.assertEqual(
             retrieve_session_with_attendances({"id": session.id}),
             {"session": session, "attendances": [attendance]},
         )
+
+    def test_cli_rejects_in_memory_database_urls(self) -> None:
+        for url in (
+            "sqlite://",
+            "sqlite:///:memory:",
+            "sqlite:///file::memory:?cache=shared&uri=true",
+            "sqlite:///file:operational-test?mode=memory&uri=true",
+        ):
+            with self.subTest(url=url):
+                with patch.dict(os.environ, {"SQLITE_DATABASE_URL": url}):
+                    result = self.run_bootstrap()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("base en disco", result.stderr)
+                self.assertIn("Flask", result.stderr)
+
+    def test_in_process_bootstrap_keeps_the_in_memory_database_readable(self) -> None:
+        with patch.dict(os.environ, {"SQLITE_DATABASE_URL": "sqlite:///:memory:"}):
+            bootstrap_operational_schema(SCHEMA_PATH)
+            session = add_session({"session": valid_session_input})["session"]
+            self.assertEqual(
+                retrieve_session_with_attendances({"id": session.id}),
+                {"session": session, "attendances": []},
+            )
 
     def test_bootstrap_reuses_existing_service_database(self) -> None:
         session_id = "panel-session"
