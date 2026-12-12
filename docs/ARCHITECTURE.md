@@ -10,7 +10,9 @@ El router llama a `afterAuth({ email })` tras un login, registro o consulta `me`
 
 La **SDK de lógica de negocio** es `atempo-sdk` en `sdk/`. Sus capas son shared (`Result`, `AppError`), dominio, aplicación, infraestructura y composición. En el router, `organization/`, `person/`, `course/`, `trends/` y `mock-api/` traducen las solicitudes HTTP y llaman a casos de uso de la SDK.
 
-El directorio persistente sigue el flujo web → `api-router` → `atempo-sdk` → `api-postgresql` → `data-access/postgres` → PostgreSQL. El router verifica la identidad de Auth0 y la pertenencia administrativa al resolver el acceso. El alta inicial acepta la identidad autenticada para el mismo correo. Las rutas de cursos admiten `?view=planning` y la programación de sesiones anidada por curso. [Administración HTTP](../api-router/README.md#administración-http).
+El directorio persistente sigue el flujo del frontend → `api-router` → `atempo-sdk` → `api-postgresql` → `data-access/postgres` → PostgreSQL. En las operaciones de gestión, el router verifica la identidad de Auth0 y la pertenencia administrativa. El alta inicial acepta la identidad autenticada para el mismo correo. Las rutas de cursos admiten `?view=planning` y la programación de sesiones anidada por curso. [Administración HTTP](../api-router/README.md#administración-http).
+
+El módulo `course/` sirve la consulta autenticada de próxima clase de Electron también con `API_MOCK=false`. El router verifica el Bearer de Auth0 y pasa el correo verificado a la SDK. La SDK comprueba el rol de alumno, filtra los cursos de su organización por matrícula y lee su planificación en la misma revisión del directorio. [Consulta de próxima clase](../api-router/README.md#próxima-clase-del-alumno).
 
 `AtempoSdkModule` configura el adaptador HTTP del directorio con `API_POSTGRESQL_URL` y `ATEMPO_ADMIN_STATE_TOKEN`. La API de persistencia valida esa credencial interna y delega en `data-access/postgres`. La SDK lee el directorio en una revisión coherente y envía los cambios por registro. PostgreSQL confirma esos cambios y el avance de la revisión en una sola transacción. Si la revisión está obsoleta, la SDK vuelve a leer y ejecuta de nuevo el comando. [Contrato interno del directorio](../api-postgresql/README.md#directorio-de-administración).
 
@@ -145,7 +147,7 @@ Sin ninguno de esos flags, carga el renderer sin hash y muestra el login. En des
 
 `--api-fixture=<nombre>` elige los datos del mock de la API y `--api-transport=http` cambia el mock por el transporte HTTP. main los pasa en la dirección como `?apiFixture=<nombre>` y `?apiTransport=http`: en desarrollo, detrás de `ELECTRON_RENDERER_URL`; en la app empaquetada, en la opción `query` de `loadFile`.
 
-El handler `api:request` hace las peticiones del cliente de la API al router de `ATEMPO_API_ROUTER_URL`, con las mismas reglas de URL que el login. `routerRequest.ts` admite las rutas del contrato que usa la pestaña Hoy, `POST /trends` y `GET /students/me/attendances` sin parámetros. Añade `Authorization: Bearer` con el Access Token guardado y responde en menos de 9,5 segundos, antes de que el renderer deje de esperar. Devuelve el estado y el cuerpo, o que no hubo respuesta. Ante un `401`, pide un token nuevo con el refresh token y repite la petición una vez. Si la renovación falla o el reintento devuelve `401`, borra la sesión. Comprueba la ruta tal como la normaliza `URL.parse`, la misma que usará `fetch`, y rechaza los segmentos que, decodificados, son `.` o `..` o llevan `/` o `\`. Si la URL falta o no es segura, responde como si no hubiera respuesta.
+El handler `api:request` hace las peticiones del cliente de la API al router de `ATEMPO_API_ROUTER_URL`, con las mismas reglas de URL que el login. `routerRequest.ts` admite las rutas del contrato que usa la pestaña Hoy, `POST /trends`, `GET /students/me/attendances` sin parámetros y `GET /students/me/next-scheduled-session` con un único `time_zone` codificado. Añade `Authorization: Bearer` con el Access Token guardado y responde en menos de 9,5 segundos, antes de que el renderer deje de esperar. Devuelve el estado y el cuerpo, o que no hubo respuesta. Ante un `401`, pide un token nuevo con el refresh token y repite la petición una vez. Si la renovación falla o el reintento devuelve `401`, borra la sesión. Comprueba la ruta tal como la normaliza `URL.parse`, la misma que usará `fetch`, y rechaza los segmentos que, decodificados, son `.` o `..` o llevan `/` o `\`. Si la URL falta o no es segura, responde como si no hubiera respuesta.
 
 Tras el arranque normal, el login valida la cuenta del profesor o del alumno y TanStack Router abre el dashboard de su perfil al pulsar «Entrar». `--organization-dashboard` abre el Resumen de la organización.
 
@@ -163,12 +165,13 @@ Es el puente entre el proceso principal y la pantalla.
 
 Carpeta: `desktop/src/renderer/`.
 
-Es React. Pinta las pantallas de la app (login y activación de invitaciones, dashboards, escaneo e historial del alumno, el panel del profesor y la administración) y guarda su estado en Zustand.
+Es React. Pinta las pantallas de la app (login y activación de invitaciones, dashboards, escaneo, historial y próxima clase del alumno, el panel del profesor y la administración) y guarda su estado en Zustand.
 
 El enrutado es TanStack Router con hash history. `main.tsx` crea el router con `createHashHistory` y `caseSensitive: true`, y pinta `RouterProvider`. Con `caseSensitive: true` las rutas distinguen mayúsculas: `#/Student/Dashboard` no es `/student/dashboard` y muestra el login. Cada pantalla tiene su archivo en `routes/`:
 
 - `routes/index.tsx` → `/`: el login.
 - `routes/student/dashboard.tsx` → `/student/dashboard`: el dashboard del alumno (`DashboardScreen`).
+- `routes/student/next-class.tsx` → `/student/next-class`: la próxima clase del alumno (`NextClassScreen`).
 - `routes/student/scan.tsx` → `/student/scan`: el registro de asistencia del alumno (`ScanScreen`).
 - `routes/student/history.tsx` → `/student/history`: el historial del alumno (`HistoryScreen`).
 - `routes/organization/dashboard.tsx` → `/organization/dashboard`: el Resumen de la organización (`OrganizationDashboardScreen`).
@@ -243,20 +246,21 @@ La única métrica global es el número de estudiantes distintos con al menos 3 
 
 Las cuentas de alumno de la demo aislada viven en `student/studentAccounts.ts`, en el store de Zustand `useStudentAccountsStore`. Al arrancar tiene la cuenta de ejemplo de `student/studentExample.ts`, Ada López, con su historial de clases. `findByEmail` y `recordEntry` comparan el correo sin espacios a los lados y sin distinguir mayúsculas (`normalizeEmail`). `addAccount` crea una cuenta sin clases. `recordEntry` pone una clase la primera del historial y no repite una clase que ya está. Nada de esto sale de la base.
 
-`useCurrentStudent()`, en `student/studentAccounts.ts`, busca en el store la cuenta asociada al correo de la sesión con `normalizeEmail`. En la demo aislada (`authConfigured === false`), `#/student/dashboard`, `#/student/scan` y `#/student/history` muestran la cuenta de ejemplo de Ada López si se abren sin sesión. Con Auth0 configurado, la restauración vuelve al login si falta una sesión. Si el perfil activo es de profesor o el correo carece de cuenta de alumno, el selector da `null` y esas pantallas muestran `NoStudentSession` («No hay una sesión de alumno»).
+`useCurrentStudent()`, en `student/studentAccounts.ts`, busca en el store la cuenta asociada al correo de la sesión con `normalizeEmail`. En la demo aislada (`authConfigured === false`), `#/student/dashboard`, `#/student/next-class`, `#/student/scan` y `#/student/history` permiten entrar con la cuenta de ejemplo de Ada López si se abren sin sesión. Con Auth0 configurado, la restauración vuelve al login si falta una sesión. Si el perfil activo es de profesor o el correo carece de cuenta de alumno, el selector da `null` y esas pantallas muestran `NoStudentSession` («No hay una sesión de alumno»).
 
 `student/studentExample.ts` también tiene la clase de hoy (Mié 11 nov, 09:00), el margen de tarde (`lateMinutes`, 10 minutos) y las lecturas de ejemplo del QR. `student/attendanceStatus.ts` define el tipo `AttendanceStatus` (`'presente'`, `'tarde'`, `'ausente'` o `'justificado'`), sus textos en `statusLabelKey` y `statusForArrival(arrival, start, lateMinutes)`, que da `'presente'` si la llegada es como mucho `start` más el margen y `'tarde'` si es después.
 
 Las pantallas del alumno viven en `student/` y usan `useCurrentStudent()`:
 
-- `student/dashboard/DashboardScreen.tsx` saluda con «Bienvenido» y el nombre de la cuenta. «Salir» cierra la sesión y vuelve al login. «Registrar asistencia» navega a `/student/scan` y «Resumen de asistencia» a `/student/history`, con `navigate()` de `useNavigate()`. «Próxima clase» y «Avisar de retrasos o ausencias» no hacen nada.
+- `student/dashboard/DashboardScreen.tsx` saluda con «Bienvenido» y el nombre de la cuenta. «Salir» cierra la sesión y vuelve al login. «Registrar asistencia» navega a `/student/scan`, «Resumen de asistencia» a `/student/history` y «Próxima clase» a `/student/next-class`, con `navigate()` de `useNavigate()`. «Avisar de retrasos o ausencias» es un botón provisional.
+- `student/next-class/NextClassScreen.tsx` consulta la planificación mediante `api:request` al abrirse y muestra el curso, el día y la hora de inicio. Anuncia la carga, ofrece un reintento si falla la lectura y descarta las respuestas pendientes al salir, cambiar de sesión o volver a consultar. En la demo aislada muestra el estado vacío.
 - `student/scan/ScanScreen.tsx` ofrece al alumno autenticado un enlace al portal web para registrar su asistencia. En la demo aislada muestra la clase de hoy y el botón «Escanear», que abre el lector en un `dialog` de daisyUI. El lector no usa la cámara: ofrece las lecturas de ejemplo y «Cerrar»; «Cerrar» o el fondo lo cierran sin cambiar nada. Al elegir una lectura se cierra el lector y la pantalla muestra el resultado en un `alert` con `role="status"`:
   - Código de otra clase: «Este código no es de esta clase.» El historial no cambia.
   - La clase de hoy ya está en el historial: «Ya registraste tu entrada a las HH:MM.», con la hora de la primera lectura.
   - Si no: calcula el estado con `statusForArrival`, guarda la clase con `recordEntry` y muestra el estado y la hora, por ejemplo «Presente · 08:58».
 - `student/history/HistoryScreen.tsx` consulta el historial autenticado a través de `api:request` al abrirse y al recuperar el foco. Descarta las respuestas de una sesión anterior y vuelve al login si el router termina con `401`. En la demo aislada toma las clases de ejemplo del store. La vista muestra una lista con la fecha de cada clase, la hora de entrada («—» cuando falta) y el estado con un indicador de color. Si la lista está vacía, muestra «Todavía no tienes clases.»
 
-Escaneo e historial tienen un enlace «Volver» a `/student/dashboard`.
+Próxima clase, escaneo e historial tienen un enlace «Volver» a `/student/dashboard`.
 
 ## Pruebas de escritorio
 

@@ -14,6 +14,20 @@ Los módulos `organization/`, `person/` y `course/` delegan en `atempo-sdk`. La 
 
 El router verifica el JWT de Auth0 y exige ser administrador de la organización en las operaciones de gestión. El alta inicial acepta una identidad de Auth0 que registre su propio correo. El cliente usa `Authorization: Bearer` o la cookie web `atempo_access`. Para la cookie, el origen debe coincidir con `ATEMPO_WEB_ORIGIN`. Una lectura `GET` también admite que falte el origen. Un origen distinto devuelve 403 `WEB_ORIGIN_NOT_ALLOWED`. La falta de autorización devuelve 401 o 403 según la causa. Si falla la persistencia, la petición devuelve 503 `POSTGRES_API_UNAVAILABLE` y la web conserva el último resultado confirmado. Si se agotan los reintentos ante un conflicto de revisión, devuelve 409.
 
+## Próxima clase del alumno
+
+`GET /students/me/next-scheduled-session?time_zone=Europe%2FMadrid` exige `Authorization: Bearer <accessToken>` de Auth0. `time_zone` es el único parámetro admitido y debe contener una zona horaria IANA. El router usa esa zona para convertir el instante de recepción al día y minuto civiles del cliente. El correo del token verificado identifica al alumno. La SDK lee sus matrículas y el calendario de planificación persistido en PostgreSQL y elige el primer inicio posterior a ese minuto.
+
+La respuesta `200` lleva `Cache-Control: no-store` y devuelve `{ "session": { "date": "2026-12-15", "starts_at": "09:00", "course_name": "Matemáticas" } }`. `date` usa `YYYY-MM-DD` y `starts_at` usa `HH:mm`. Si el alumno carece de matrícula o de sesiones futuras, devuelve `{ "session": null }`.
+
+| Estado | Código | Causa |
+| --- | --- | --- |
+| `400` | `VALIDATION_FAILED` | Zona ausente, inválida o repetida, o un parámetro adicional. |
+| `401` | `INVALID_TOKEN` | Bearer ausente, inválido o caducado. |
+| `403` | `FORBIDDEN` | La identidad carece de perfil de alumno en el directorio. |
+| `503` | `AUTH_PROVIDER_UNAVAILABLE` | Auth0 falla o falta su configuración. |
+| `503` | `POSTGRES_API_UNAVAILABLE` | Falla la lectura del directorio o falta su configuración. |
+
 ## Sesión y autenticación
 
 Expone `GET /health`, `POST /auth/register`, `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout` y `GET /auth/me`. Electron y web usan los mismos paths. Electron intercambia tokens en JSON; la web, con origen `ATEMPO_WEB_ORIGIN`, guarda access y refresh en cookies HttpOnly. `POST /auth/register` desde la web es el alta de una organización: fija las cookies del alta y devuelve `profile: admin` y `person: null` en la respuesta de registro. `POST /organizations` crea la organización y su persona administradora. `GET /auth/me` con Bearer devuelve `{ "email", "person" }`; con cookie de access, `{ "email", "profile", "person" }`, con el perfil derivado del JWT verificado (no de `atempo_identity`) que decide `findWebProfile` de la SDK: el de la demo para sus dos correos y, fuera de ella, `admin` si la persona es `organization_admin`. `person` es la persona de la SDK con ese correo, con la forma de `GET /people/:personId`, o `null`. `afterAuth` usa el claim `email`; si no hay persona, el resultado es ok y no crea. `CONFIGURATION` o `PERSISTENCE` → 503 `POSTGRES_API_UNAVAILABLE`. `VALIDATION` → 400, no 503. Logout no llama a la SDK, y `afterAuth` solo se llama después de un login o una verificación del token correctos; refresh solo la llama con una cuenta fuera de la demo, para saber su perfil. Una petición puede acabar en error de Auth0 con la SDK ya llamada: el login web llama a `afterAuth` y después comprueba el token, y si en ese paso Auth0 no entrega sus claves de firma, responde 503 `AUTH_PROVIDER_UNAVAILABLE`.
@@ -67,7 +81,7 @@ Un `200` devuelve el mismo array con cookie o Bearer. Cada objeto contiene `sess
 
 Los errores siguen la sección «Errores» del contrato: `statusCode`, `error`, `code`, `message` y, en validación, `details`. Lo hacen `src/contract/` y el `exceptionFactory` del `ValidationPipe`, que valen también para los endpoints reales.
 
-Compose arranca el router con `API_MOCK=true` y solo lo publica en `127.0.0.1`. Los ocho endpoints de la lista, `POST /check-ins`, `POST /check-ins/receipt` y `GET /students/me/attendances` requieren esa variable. Sin ella, sirve `/health`, `/auth`, `/docs` y las rutas de organización, personas y cursos.
+Compose arranca el router con `API_MOCK=true` y solo lo publica en `127.0.0.1`. Los ocho endpoints de la lista, `POST /check-ins`, `POST /check-ins/receipt` y `GET /students/me/attendances` requieren esa variable. Con `API_MOCK=false`, el router sirve `/health`, `/auth`, `/docs`, las rutas de organización, personas y cursos y la [consulta de próxima clase](#próxima-clase-del-alumno).
 
 ## Arranque
 

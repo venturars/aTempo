@@ -70,6 +70,17 @@ El comando simula el enlace de invitación. El envío de correo y la apertura de
 
 Las invitaciones activadas y los cambios de contraseña duran hasta que recargas el renderer o reinicias Electron.
 
+## Probar Próxima clase en Electron
+
+1. Arranca `pnpm run atempo` con la configuración de [Auth0 de prueba](#arranque-rápido-con-auth0). Entra en la [administración web](http://localhost:5191/admin) con la cuenta administradora de una organización de prueba.
+2. En **Personas**, da de alta a un profesor. Da de alta como alumno a `ada.lopez@clase.test`, el correo de la cuenta de prueba de Auth0 que usarás en Electron. En **Cursos**, crea tres cursos con ese profesor y selecciona al alumno al guardar dos de ellos.
+3. En la ficha de cada curso, usa **Programar sesión**. Programa una sesión pasada y dos futuras entre los cursos con matrícula. En el curso sin matrícula, programa una sesión futura que empiece antes que las otras dos. Usa la fecha y hora locales del equipo que ejecuta Electron.
+4. En Electron, inicia sesión con la cuenta Auth0 del alumno y abre **Próxima clase** desde `#/student/dashboard`. Comprueba que muestra el curso, la fecha y la hora de inicio de la primera sesión futura de sus cursos. Pulsa **Volver** para regresar al dashboard.
+5. En administración, reprograma la primera sesión para que empiece después de la segunda. Abre de nuevo **Próxima clase** y comprueba que muestra la segunda. Pulsa **Volver**.
+6. Cambia las fechas u horas de las sesiones de los cursos del alumno para que todas hayan empezado. Abre **Próxima clase**, comprueba el estado vacío y pulsa **Volver**. Después, quita al alumno de los cursos desde **Editar curso** y comprueba el vacío y el regreso con la sesión futura del otro curso todavía en el calendario.
+
+La demo aislada muestra el estado vacío con su cuenta de ejemplo. Para consultar el calendario persistido, usa el arranque integrado con Auth0 y la cuenta de prueba matriculada.
+
 ## Probar el QR, el historial y las correcciones
 
 1. Arranca `pnpm run atempo`. Como profesor en Electron, entra en **Hoy** y pulsa **Abrir lista**. El QR y el código de seis cifras cambian cada 30 segundos.

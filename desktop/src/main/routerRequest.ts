@@ -8,7 +8,8 @@ const contractRoutes: Record<RouterRequest['method'], RegExp[]> = {
     RegExp(`^/sessions/${segment}/attendances$`),
     RegExp(`^/sessions/${segment}/check-in-code$`),
     RegExp(`^/courses/${segment}/students$`),
-    /^\/students\/me\/attendances$/
+    /^\/students\/me\/attendances$/,
+    /^\/students\/me\/next-scheduled-session\?time_zone=[A-Za-z][A-Za-z\d_.-]*(?:(?:%2[Ff]|%2[Bb])[A-Za-z\d_.-]+)*$/
   ],
   POST: [
     RegExp(`^/sessions/${segment}/open$`),
