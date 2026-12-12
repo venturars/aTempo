@@ -1,17 +1,11 @@
-import { INestApplication, ValidationPipe } from '@nestjs/common'
+import { INestApplication } from '@nestjs/common'
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger'
-import { fieldErrors, validationFailed } from './contract/contract-exception'
+import { createContractValidationPipe } from './contract/contract-validation.pipe'
 import { ContractExceptionFilter } from './contract/contract-exception.filter'
 
 export function configureApp(app: INestApplication): void {
   app.enableCors()
-  app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true,
-      transform: true,
-      exceptionFactory: (errors) => validationFailed(fieldErrors(errors)),
-    }),
-  )
+  app.useGlobalPipes(createContractValidationPipe())
   app.useGlobalFilters(new ContractExceptionFilter(app.getHttpAdapter()))
 
   const documentConfig = new DocumentBuilder()

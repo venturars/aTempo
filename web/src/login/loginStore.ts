@@ -1,7 +1,7 @@
 import { create } from 'zustand'
-import { loginWebSession } from '../auth/webSession'
+import { invalidLoginErrorCode, loginWebSession } from '../auth/webSession'
 import type { TextKey } from '../lang/messages'
-import { useSessionStore } from '../session/sessionStore'
+import { getSessionGeneration, notifySessionChanged, useSessionStore } from '../session/sessionStore'
 import { validateLogin } from './validateLogin'
 
 type LoginState = {
@@ -38,9 +38,29 @@ export const useLoginStore = create<LoginState>((set, get) => ({
     }
 
     set({ isSubmitting: true, loginError: '' })
+    const started = getSessionGeneration()
     try {
-      const session = await loginWebSession(email, password)
-      useSessionStore.getState().setSession(session.email, session.profile)
+      const session = await loginWebSession(email, password, notifySessionChanged)
+      const sessionStore = useSessionStore.getState()
+      const generationChanged = started !== getSessionGeneration()
+      if (generationChanged || session === null) {
+        await sessionStore.revalidateSession(true)
+        const current = useSessionStore.getState()
+        if (
+          generationChanged ||
+          current.email !== email.trim().toLowerCase() ||
+          current.profile === null
+        ) {
+          set({
+            password: '',
+            loginError: !generationChanged && current.profile === null ? 'login.errors.unavailable' : '',
+            isSubmitting: false
+          })
+          return false
+        }
+      } else {
+        sessionStore.setSession(session.email, session.profile)
+      }
       set({
         email: '',
         password: '',
@@ -50,11 +70,12 @@ export const useLoginStore = create<LoginState>((set, get) => ({
         isSubmitting: false
       })
       return true
-    } catch {
+    } catch (error) {
+      const invalidCredentials = error instanceof Error && error.message === invalidLoginErrorCode
       set({
         emailError: '',
         passwordError: '',
-        loginError: 'login.errors.wrongCredentials',
+        loginError: invalidCredentials ? 'login.errors.wrongCredentials' : 'login.errors.unavailable',
         isSubmitting: false
       })
       return false

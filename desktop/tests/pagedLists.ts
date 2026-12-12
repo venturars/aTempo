@@ -112,6 +112,7 @@ const courseSessions = ids.map((date, index) => ({
   startsAt: '09:00',
   endsAt: '10:00',
   room: 'Aula 1',
+  version: 1,
   state: 'scheduled' as const
 }))
 

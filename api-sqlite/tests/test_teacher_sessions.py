@@ -1,6 +1,7 @@
 """HTTP contract tests with a temporary SQLite database on disk."""
 
 import os
+import sqlite3
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -91,6 +92,50 @@ class TeacherSessionEndpointTests(unittest.TestCase):
         self.assertEqual(by_id.status_code, 200)
         self.assertEqual(by_id.get_json(), snapshot)
         self.assertEqual(first_open.get_json(), snapshot)
+
+    def test_receipt_is_atomic_private_and_survives_restart(self) -> None:
+        lookup_path = "/teacher-sessions/check-in-receipts/lookup"
+        body = session_write()
+        arrival = body["records"][0]
+        confirmed = {
+            "status": arrival["status"],
+            "checkedInAt": arrival["checkedInAt"],
+            "updatedAt": arrival["checkedInAt"],
+        }
+        lookup = {"studentId": arrival["studentId"], "attemptId": "attempt-a"}
+        receipt = {**confirmed, **lookup}
+
+        # Una sesión guardada en el formato anterior carece de recibo.
+        self.assertEqual(self.client.put(SESSION_PATH, json=body).status_code, 200)
+        with sqlite3.connect(self.database_path) as db:
+            tables_before = db.execute("SELECT name FROM sqlite_schema").fetchall()
+            self.assertIsNone(self.client.post(lookup_path, json=lookup).get_json())
+            self.assertEqual(db.execute("SELECT name FROM sqlite_schema").fetchall(), tables_before)
+
+        stale = {**body, "revision": 0, "receipt": receipt}
+        self.assertEqual(self.client.put(SESSION_PATH, json=stale).status_code, 409)
+        self.assertIsNone(self.client.post(lookup_path, json=lookup).get_json())
+        saved = self.client.put(SESSION_PATH, json={**stale, "revision": 1})
+        self.assertEqual(saved.get_json(), {**body, "revision": 2})
+        corrected = {**body, "revision": 2, "records": []}
+        self.assertEqual(self.client.put(SESSION_PATH, json=corrected).status_code, 200)
+
+        reset_pool()
+        restarted = create_app({"TESTING": True}).test_client()
+        self.assertEqual(restarted.post(lookup_path, json=lookup).get_json(), confirmed)
+        for different in [{"attemptId": "another"}, {"studentId": "another"}, {"sessionId": "another"}]:
+            with self.subTest(different=different):
+                result = restarted.post(lookup_path, json={**lookup, **different})
+                self.assertEqual(result.status_code, 200)
+                self.assertIsNone(result.get_json())
+
+        another = session_write("session-2026-12-12")
+        another_path = "/teacher-sessions/session-2026-12-12"
+        collision = restarted.put(another_path, json={**another, "receipt": receipt})
+        self.assertEqual(collision.status_code, 409)
+        self.assertEqual(restarted.get(another_path).status_code, 404)
+        self.assertEqual(restarted.get(SESSION_PATH).get_json(), {**corrected, "revision": 3})
+        self.assertEqual(restarted.post(lookup_path, json=lookup).get_json(), confirmed)
 
     def test_first_open_session_follows_insertion_order_until_closed(self) -> None:
         first_id = "session-2026-12-12"

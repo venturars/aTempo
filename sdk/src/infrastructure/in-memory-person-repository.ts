@@ -15,7 +15,10 @@ export class InMemoryPersonRepository implements PersonRepository {
   private readonly organizations = new Map<string, Organization>()
   private readonly byTaxId = new Map<string, string>()
 
-  constructor(people: OrganizationPerson[] = [], organizations: Organization[] = []) {
+  constructor(
+    people: OrganizationPerson[] = [],
+    organizations: Organization[] = [],
+  ) {
     for (const organization of organizations) {
       this.indexOrganization(organization)
     }
@@ -76,11 +79,15 @@ export class InMemoryPersonRepository implements PersonRepository {
     this.byDocument.delete(previous.identificationDocument)
   }
 
-  async findOrganizationById(organizationId: Uuid): Promise<Organization | null> {
+  async findOrganizationById(
+    organizationId: Uuid,
+  ): Promise<Organization | null> {
     return this.organizations.get(organizationId) ?? null
   }
 
-  async findByTaxId(taxId: Organization['taxId']): Promise<Organization | null> {
+  async findByTaxId(
+    taxId: Organization['taxId'],
+  ): Promise<Organization | null> {
     const id = this.byTaxId.get(taxId)
     return id ? (this.organizations.get(id) ?? null) : null
   }
@@ -91,6 +98,15 @@ export class InMemoryPersonRepository implements PersonRepository {
       this.byTaxId.delete(previous.taxId)
     }
     this.indexOrganization(organization)
+  }
+
+  snapshot(): { organizations: Organization[]; people: OrganizationPerson[] } {
+    return {
+      organizations: [...this.organizations.values()],
+      people: [...this.records.values()].map((record) =>
+        this.composePerson(record),
+      ),
+    }
   }
 
   private loadPerson(personId: string): Person | null {

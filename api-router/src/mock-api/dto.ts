@@ -1,5 +1,14 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
-import { IsIn, IsISO8601, IsOptional, IsString, Matches } from 'class-validator'
+import {
+  IsEmail,
+  IsIn,
+  IsISO8601,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Matches,
+  ValidateIf,
+} from 'class-validator'
 
 export const sessionStates = ['scheduled', 'open', 'closed', 'cancelled']
 export const attendanceStatuses = ['pending', 'present', 'late', 'absent']
@@ -85,6 +94,50 @@ export class CheckInRequestDto {
   @IsString()
   @Matches(/^\d{6}$/, { message: 'El código tiene 6 cifras.' })
   code!: string
+
+  @ApiPropertyOptional({
+    example: 'ada.lopez@clase.test',
+    description: 'Correo verificado de la sesión web desde la que se ficha',
+  })
+  @ValidateIf(
+    (body: CheckInRequestDto, email: unknown) =>
+      body.attempt_id !== undefined || email !== undefined,
+  )
+  @IsEmail()
+  expected_email?: string
+
+  @ApiPropertyOptional({ format: 'uuid' })
+  @ValidateIf((_body, attempt: unknown) => attempt !== undefined)
+  @IsUUID('4')
+  attempt_id?: string
+}
+
+export class CheckInReceiptRequestDto {
+  @ApiProperty()
+  @IsEmail()
+  expected_email!: string
+
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID('4')
+  attempt_id!: string
+
+  @ApiPropertyOptional({
+    description: 'Si se conoce, exigir esta sesión de clase',
+  })
+  @ValidateIf((_body, id: unknown) => id !== undefined)
+  @IsString()
+  session_id?: string
+}
+
+export class CheckInReceiptDto {
+  @ApiProperty({ enum: ['present', 'late'] })
+  status!: 'present' | 'late'
+
+  @ApiProperty()
+  checkedInAt!: string
+
+  @ApiProperty()
+  updatedAt!: string
 }
 
 export class SessionsQueryDto {

@@ -2,7 +2,7 @@
 
 import json
 from dataclasses import dataclass
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 from data_access_sqlite.shared.errors import fail
 from data_access_sqlite.sqlite.pool import (
@@ -12,9 +12,13 @@ from data_access_sqlite.sqlite.pool import (
     with_transaction,
 )
 from data_access_sqlite.sqlite.queries.teacher_sessions import (
+    CHECK_IN_RECEIPTS_EXIST,
+    CREATE_CHECK_IN_RECEIPTS,
     CREATE_TEACHER_SESSIONS,
+    GET_CHECK_IN_RECEIPT,
     GET_FIRST_OPEN_TEACHER_SESSION,
     GET_TEACHER_SESSION,
+    INSERT_CHECK_IN_RECEIPT,
     INSERT_TEACHER_SESSION,
     UPDATE_TEACHER_SESSION,
 )
@@ -30,11 +34,29 @@ class FindTeacherSessionInput(TypedDict):
     session_id: str
 
 
+class FindCheckInReceiptInput(TypedDict):
+    student_id: str
+    attempt_id: str
+    session_id: str | None
+
+
+class CheckInReceipt(TypedDict):
+    status: str
+    checked_in_at: str
+    updated_at: str
+
+
+class CheckInReceiptWrite(CheckInReceipt):
+    student_id: str
+    attempt_id: str
+
+
 class SaveTeacherSessionInput(TypedDict):
     session_id: str
     state: str
     revision: int | None
     payload: dict[str, object]
+    receipt: NotRequired[CheckInReceiptWrite | None]
 
 
 def _read_teacher_session(
@@ -67,6 +89,26 @@ def find_first_open_teacher_session() -> StoredTeacherSession | None:
     return _read_teacher_session(GET_FIRST_OPEN_TEACHER_SESSION)
 
 
+def find_check_in_receipt(input: FindCheckInReceiptInput) -> CheckInReceipt | None:
+    # Antes del primer fichaje con recibo, incluso una base antigua puede estar sin tabla.
+    if not query(CHECK_IN_RECEIPTS_EXIST).rows:
+        return None
+    rows = query(GET_CHECK_IN_RECEIPT, {**input}).rows
+    if not rows:
+        return None
+    row = rows[0]
+    status = row["status"]
+    checked_in_at = row["checked_in_at"]
+    updated_at = row["updated_at"]
+    if (
+        not isinstance(status, str)
+        or not isinstance(checked_in_at, str)
+        or not isinstance(updated_at, str)
+    ):
+        fail("sqlite", "unmapped")
+    return {"status": status, "checked_in_at": checked_in_at, "updated_at": updated_at}
+
+
 def save_teacher_session(input: SaveTeacherSessionInput) -> StoredTeacherSession:
     """Insert a session or replace it when the stored revision matches."""
     revision = input["revision"]
@@ -84,10 +126,16 @@ def save_teacher_session(input: SaveTeacherSessionInput) -> StoredTeacherSession
         statement = UPDATE_TEACHER_SESSION
         params["revision"] = revision
 
-    def write(run: SqliteQuery) -> int:
+    def write(run: SqliteQuery) -> None:
         run(CREATE_TEACHER_SESSIONS)
-        return run(statement, params).rowcount
+        if run(statement, params).rowcount != 1:
+            fail("teacher_session.revision", "stale")
+        receipt = input.get("receipt")
+        if receipt is not None:
+            run(CREATE_CHECK_IN_RECEIPTS)
+            receipt_params: SqliteParams = {**receipt, "session_id": input["session_id"]}
+            if run(INSERT_CHECK_IN_RECEIPT, receipt_params).rowcount != 1:
+                fail("teacher_session.revision", "stale")
 
-    if with_transaction(write) != 1:
-        fail("teacher_session.revision", "stale")
+    with_transaction(write)
     return StoredTeacherSession(next_revision, payload)

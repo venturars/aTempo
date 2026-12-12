@@ -2,6 +2,7 @@ import type {
   StoredTeacherSession,
   TeacherSessionRepository,
 } from '../domain/teacher-session-repository'
+import type { CheckInReceipt } from '../domain/arrival'
 import { AppError } from '../shared/app-error'
 import { err, ok, type Result } from '../shared/result'
 
@@ -169,6 +170,39 @@ export function createSqliteTeacherSessionClient(
             return err(unavailable('SQLITE_API_INVALID_RESPONSE'))
           }
           return ok(body)
+        },
+      )
+    },
+
+    findCheckInReceipt(lookup) {
+      return request<CheckInReceipt | null>(
+        'check-in-receipts/lookup',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(lookup),
+        },
+        async (response) => {
+          if (response.status !== 200) {
+            return err(
+              unavailable('SQLITE_API_RESPONSE_FAILED', response.status),
+            )
+          }
+          const body: unknown = await response.json()
+          if (body === null) return ok(null)
+          if (
+            !isObject(body) ||
+            (body.status !== 'present' && body.status !== 'late') ||
+            typeof body.checkedInAt !== 'string' ||
+            typeof body.updatedAt !== 'string'
+          ) {
+            return err(unavailable('SQLITE_API_INVALID_RESPONSE'))
+          }
+          return ok({
+            status: body.status,
+            checkedInAt: body.checkedInAt,
+            updatedAt: body.updatedAt,
+          })
         },
       )
     },

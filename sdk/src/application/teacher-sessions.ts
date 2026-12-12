@@ -39,6 +39,7 @@ type SessionInput = {
 type SessionChange<T> = {
   readonly value: T
   readonly snapshot?: TeacherSessionSnapshot
+  readonly receipt?: TeacherSessionWrite['receipt']
 }
 
 function sessionNotFound() {
@@ -121,6 +122,7 @@ export function createTeacherSessions(repository: TeacherSessionRepository) {
       }
       const saved = await repository.save({
         ...change.value.snapshot,
+        receipt: change.value.receipt,
         revision: current.value.revision,
       })
       if (!saved.ok) {
@@ -231,7 +233,23 @@ export function createTeacherSessions(repository: TeacherSessionRepository) {
         : stored
     },
 
+    async getCheckInReceipt(input: {
+      readonly students: readonly ClassStudent[]
+      readonly email: string
+      readonly attemptId: string
+      readonly sessionId?: string
+    }) {
+      const student = findStudentByEmail(input.students, input.email)
+      if (student === undefined) return ok(null)
+      return repository.findCheckInReceipt({
+        studentId: student.studentId,
+        attemptId: input.attemptId,
+        sessionId: input.sessionId,
+      })
+    },
+
     checkIn(input: {
+      readonly attemptId?: string
       readonly students: readonly ClassStudent[]
       readonly email: string
       readonly code: string
@@ -279,8 +297,20 @@ export function createTeacherSessions(repository: TeacherSessionRepository) {
           if (!arrival.value.created) {
             return ok({ value: arrival.value })
           }
+          const { studentId, checkedInAt, status, updatedAt } =
+            arrival.value.record
           return ok({
             value: arrival.value,
+            receipt:
+              input.attemptId === undefined
+                ? undefined
+                : {
+                    attemptId: input.attemptId,
+                    studentId,
+                    checkedInAt,
+                    status,
+                    updatedAt,
+                  },
             snapshot: {
               session: current.session,
               openedAt: current.openedAt,

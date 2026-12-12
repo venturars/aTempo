@@ -5,6 +5,8 @@
   },
   "app": {
     "checkingSession": "Checking your session",
+    "sessionRestoreFailed": "We couldn't check your session.",
+    "retrySession": "Try again",
     "darkTheme": "Dark theme",
     "dayLabel": "{weekday}, {date}"
   },
@@ -33,7 +35,8 @@
       "emailRequired": "Enter your email.",
       "emailInvalid": "That email doesn't look right.",
       "passwordRequired": "Enter your password.",
-      "wrongCredentials": "The email or password isn't right. Check them and try again."
+      "wrongCredentials": "The email or password isn't right. Check them and try again.",
+      "unavailable": "We couldn't sign you in. Try again in a moment."
     }
   },
   "account": {

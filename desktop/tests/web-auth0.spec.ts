@@ -1,19 +1,37 @@
-import { expect, test, type BrowserContext, type Page, type Route } from '@playwright/test'
+import { expect, type BrowserContext, type Page, type Route } from '@playwright/test'
 import { storageKeys } from '../../web/src/storageKeys'
 import { codeForPeriod } from '../../web/src/student/classCode'
 import { exampleStudent } from '../../web/src/student/studentExample'
+import { test } from './browserCheckInRouter'
 import { FakeAdminServer, routeAdminApi } from './adminApiFake'
 
-const apiPath = /\/api\/auth\/(login|me|refresh|logout)$/
+const apiPath = /\/api\/auth\/(login|me|check-in-session|refresh|logout)$/
+const attemptId = expect.stringMatching(
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+)
+const studentEmail = 'ada.lopez@clase.test'
+const studentSession = { email: studentEmail, profile: 'student', person: null } as const
 
 type WebProfile = 'admin' | 'student'
 type WebSession = { email: string; profile: WebProfile }
-type MockSessionState = { session: WebSession | null; logoutFails: boolean }
+type MockSessionState = {
+  session: WebSession | null
+  directoryUnavailable: boolean
+  checkInSessionUnavailable: boolean
+  logoutFails: boolean
+  logoutRequests: number
+}
 
 const mockSessions = new WeakMap<BrowserContext, MockSessionState>()
 
 async function mockWebSession(context: BrowserContext): Promise<MockSessionState> {
-  const state: MockSessionState = { session: null, logoutFails: false }
+  const state: MockSessionState = {
+    session: null,
+    directoryUnavailable: false,
+    checkInSessionUnavailable: false,
+    logoutFails: false,
+    logoutRequests: 0
+  }
   mockSessions.set(context, state)
   const adminApi = new FakeAdminServer()
   await routeAdminApi(context, adminApi)
@@ -27,11 +45,7 @@ async function mockWebSession(context: BrowserContext): Promise<MockSessionState
       const credentials = route.request().postDataJSON() as { email?: string; password?: string }
       const email = credentials.email?.trim().toLowerCase()
       const profile =
-        email === 'profesor@atempo.test'
-          ? 'admin'
-          : email === 'ada.lopez@clase.test'
-            ? 'student'
-            : null
+        email === 'profesor@atempo.test' ? 'admin' : email === studentEmail ? 'student' : null
       if (profile === null || credentials.password !== 'auth0-password') {
         await route.fulfill({ status: 401, json: { code: 'INVALID_CREDENTIALS' } })
         return
@@ -41,34 +55,44 @@ async function mockWebSession(context: BrowserContext): Promise<MockSessionState
         status: 200,
         json: withPerson(state.session),
         headers: {
-          'set-cookie':
-            'atempo_access=test-access; Path=/; HttpOnly; SameSite=Lax, atempo_refresh=test-refresh; Path=/; HttpOnly; SameSite=Lax, atempo_identity=test-identity; Path=/; HttpOnly; SameSite=Lax'
+          'set-cookie': 'atempo_access=test-access; Path=/; HttpOnly; SameSite=Lax'
         }
       })
       return
     }
-    if (pathname.endsWith('/me')) {
+    if (pathname.endsWith('/check-in-session') || pathname.endsWith('/me')) {
       const cookie = route.request().headers().cookie ?? ''
       const hasSessionCookie = /(?:^|;\s*)atempo_access=test-access(?:;|$)/.test(cookie)
-      await route.fulfill({
-        status: state.session === null || !hasSessionCookie ? 401 : 200,
-        json: state.session === null || !hasSessionCookie ? {} : withPerson(state.session)
-      })
+      if (pathname.endsWith('/check-in-session')) {
+        expect(route.request().method()).toBe('POST')
+        if (state.checkInSessionUnavailable)
+          return route.fulfill(checkInError(503, 'SERVICE_UNAVAILABLE'))
+        if (state.session === null || !hasSessionCookie)
+          return route.fulfill(checkInError(401, 'INVALID_TOKEN'))
+        if (state.session.profile !== 'student')
+          return route.fulfill(checkInError(403, 'CHECK_IN_STUDENT_REQUIRED'))
+        return route.fulfill({ status: 200, json: { ...state.session, person: null } })
+      }
+      if (state.directoryUnavailable) return route.fulfill(checkInError(503, 'SERVICE_UNAVAILABLE'))
+      if (state.session === null || !hasSessionCookie)
+        return route.fulfill(checkInError(401, 'INVALID_TOKEN'))
+      await route.fulfill({ status: 200, json: withPerson(state.session) })
       return
     }
     if (pathname.endsWith('/refresh')) {
       const cookie = route.request().headers().cookie ?? ''
       const hasRefresh = /(?:^|;\s*)atempo_refresh=test-refresh(?:;|$)/.test(cookie)
+      const canRefresh = state.session !== null && hasRefresh
       await route.fulfill({
-        status: state.session === null || !hasRefresh ? 401 : 200,
-        json: {},
-        headers: {
-          'set-cookie':
-            'atempo_access=test-access; Path=/; HttpOnly; SameSite=Lax, atempo_refresh=test-refresh; Path=/; HttpOnly; SameSite=Lax'
-        }
+        status: canRefresh ? 200 : 401,
+        json: canRefresh ? {} : { code: 'INVALID_CREDENTIALS' },
+        headers: canRefresh
+          ? { 'set-cookie': 'atempo_access=test-access; Path=/; HttpOnly; SameSite=Lax' }
+          : undefined
       })
       return
     }
+    state.logoutRequests += 1
     if (state.logoutFails) {
       await route.abort('failed')
       return
@@ -85,23 +109,57 @@ async function signIn(page: Page, email: string): Promise<void> {
   await page.getByRole('button', { name: 'Entrar', exact: true }).click()
 }
 
+async function openSignInTab(context: BrowserContext): Promise<Page> {
+  const access = (await context.cookies()).find(({ name }) => name === 'atempo_access')!
+  const signInTab = await context.newPage()
+  await context.clearCookies({ name: 'atempo_access' })
+  await signInTab.goto('/')
+  await expect(signInTab.getByLabel('Correo', { exact: true })).toBeVisible()
+  await context.addCookies([access])
+  return signInTab
+}
+
+async function readCodeOnceWithCamera(page: Page, code: string): Promise<void> {
+  await page.addInitScript((rawValue) => {
+    let read = false
+    Object.defineProperty(window, 'BarcodeDetector', {
+      value: class {
+        async detect(): Promise<{ rawValue: string }[]> {
+          if (read) return []
+          read = true
+          return [{ rawValue }]
+        }
+      }
+    })
+    Object.defineProperty(navigator, 'mediaDevices', {
+      value: { getUserMedia: async () => new MediaStream() }
+    })
+    Object.defineProperty(HTMLVideoElement.prototype, 'readyState', { get: () => 2 })
+    HTMLVideoElement.prototype.play = async () => {}
+  }, code)
+}
+
 // POST /check-ins del router: cada prueba dice qué responde. Guarda los códigos que recibe.
-type CheckInAnswer = { status: number; json: unknown } | { status: number; body: string }
+type JsonCheckInAnswer = { status: number; json: unknown }
+type CheckInAnswer = JsonCheckInAnswer | { status: number; body: string }
 
 async function mockCheckIns(
   context: BrowserContext,
-  answer: (code: string) => CheckInAnswer
+  answer: (code: string) => CheckInAnswer,
+  expectedEmail = studentEmail
 ): Promise<string[]> {
   const received: string[] = []
   await context.route(/\/api\/check-ins$/, async (route) => {
-    const { code } = route.request().postDataJSON() as { code: string }
+    const body = route.request().postDataJSON() as { code: string }
+    const { code } = body
+    expect(body).toEqual({ code, expected_email: expectedEmail, attempt_id: attemptId })
     received.push(code)
     await route.fulfill(answer(code))
   })
   return received
 }
 
-function checkInRecord(status: 'present' | 'late', checkedInAt: Date): CheckInAnswer {
+function checkInRecord(status: 'present' | 'late', checkedInAt: Date): JsonCheckInAnswer {
   return {
     status: 201,
     json: {
@@ -116,8 +174,75 @@ function checkInRecord(status: 'present' | 'late', checkedInAt: Date): CheckInAn
   }
 }
 
-function checkInError(status: number, code: string): CheckInAnswer {
+function checkInError(status: number, code: string): JsonCheckInAnswer {
   return { status, json: { statusCode: status, code, message: code } }
+}
+
+async function mockMissingReceipt(page: Page): Promise<void> {
+  await page.route('**/api/check-ins/receipt', (route) =>
+    route.fulfill(checkInError(404, 'CHECK_IN_RECEIPT_NOT_FOUND'))
+  )
+}
+
+async function localArrivals(page: Page): Promise<unknown[]> {
+  return page.evaluate(
+    ({ key, email }) => {
+      const accounts = JSON.parse(localStorage.getItem(key) ?? '[]') as {
+        email: string
+        history: { date: string; arrival: string | null }[]
+      }[]
+      return (
+        accounts
+          .find((account) => account.email === email)
+          ?.history.filter((entry) => entry.date === '2026-11-25') ?? []
+      )
+    },
+    { key: storageKeys.accounts, email: studentEmail }
+  )
+}
+
+async function savedCheckIn(page: Page): Promise<unknown> {
+  return page.evaluate(
+    (key) => JSON.parse(localStorage.getItem(key) ?? 'null'),
+    storageKeys.pendingCheckIn
+  )
+}
+
+type HeldCheckIn = {
+  requested: PromiseWithResolvers<void>
+  release: PromiseWithResolvers<void>
+}
+
+async function delayCheckIns(
+  page: Page,
+  count: number,
+  scannedAt: Date,
+  repeat?: CheckInAnswer
+): Promise<{ requests: { attempt_id: string }[]; held: HeldCheckIn[] }> {
+  const requests: { attempt_id: string }[] = []
+  const held = Array.from({ length: count }, () => ({
+    requested: Promise.withResolvers<void>(),
+    release: Promise.withResolvers<void>()
+  }))
+  await mockMissingReceipt(page)
+  await page.route('**/api/check-ins', async (route) => {
+    expect(route.request().method()).toBe('POST')
+    const index = requests.length
+    const attempt = held[index]
+    requests.push(route.request().postDataJSON())
+    if (attempt) {
+      attempt.requested.resolve()
+      await attempt.release.promise
+    }
+    await route.fulfill(index > 0 && repeat ? repeat : checkInRecord('present', scannedAt))
+  })
+  return { requests, held }
+}
+
+async function signOutStudent(page: Page): Promise<void> {
+  await page.getByLabel('Cuenta', { exact: true }).click()
+  await page.getByRole('button', { name: 'Cerrar sesión', exact: true }).click()
+  await expect(page).toHaveURL(/\/$/)
 }
 
 test.beforeEach(async ({ context }) => {
@@ -135,6 +260,7 @@ test('Auth0 profiles enter their own web area and cannot open the other profile 
   await expect(page).toHaveURL(/\/student\/dashboard/)
   await page.getByLabel('Cuenta', { exact: true }).click()
   await page.getByRole('button', { name: 'Cerrar sesión', exact: true }).click()
+  await expect(page).toHaveURL(/\/$/)
 
   await page.goto('/admin')
   await signIn(page, 'profesor@atempo.test')
@@ -189,6 +315,29 @@ test('restores the server session after reload and logs out across protected rou
   await expect(page.getByRole('heading', { level: 1, name: 'Administración' })).toBeVisible()
 })
 
+test('ordinary session restoration clears the authenticated view when the directory returns 503', async ({
+  context,
+  page
+}) => {
+  await page.goto('/admin')
+  await signIn(page, 'profesor@atempo.test')
+  const navigation = page.getByRole('navigation', { name: 'Administración' })
+  await expect(navigation).toBeVisible()
+
+  const state = mockSessions.get(context)!
+  state.directoryUnavailable = true
+  const failed = page.waitForResponse('**/api/auth/me')
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  expect((await failed).status()).toBe(503)
+  await expect(navigation).toHaveCount(0)
+  await expect(page.getByRole('heading', { level: 1, name: 'Administración' })).toBeVisible()
+  expect(state.logoutRequests).toBe(0)
+
+  state.directoryUnavailable = false
+  await page.reload()
+  await expect(navigation).toBeVisible()
+})
+
 test('keeps a pending class QR check-in through Ada login', async ({ page }) => {
   const scannedAt = new Date('2026-11-25T10:00:00+01:00')
   await page.clock.install({ time: scannedAt })
@@ -209,7 +358,8 @@ test('keeps a pending class QR check-in through Ada login', async ({ page }) => 
 
 test.describe('class QR check-in through the router', () => {
   const scannedAt = new Date('2026-11-25T09:04:00+01:00')
-  const qr = '/student/check-in?code=ATEMPO-CLASE-1109-123456'
+  const qrCode = 'ATEMPO-CLASE-1109-123456'
+  const qr = `/student/check-in?code=${qrCode}`
   const savedAccounts = JSON.stringify([exampleStudent])
 
   async function seedCheckInHistory(page: Page): Promise<void> {
@@ -238,6 +388,754 @@ test.describe('class QR check-in through the router', () => {
     await expect(
       page.getByText('Ya estás dentro desde las 09:04. Disfruta la clase.')
     ).toBeVisible()
+  })
+
+  test('a new QR tab registers with its cookie while the directory is unavailable', async ({
+    context,
+    page
+  }) => {
+    const state = mockSessions.get(context)!
+    state.directoryUnavailable = true
+    expect(await page.evaluate(async () => (await fetch('/api/auth/me')).status)).toBe(503)
+    const first = checkInRecord('present', scannedAt)
+    const answers = [first, { ...first, status: 200 }]
+    const received = await mockCheckIns(context, () => answers.shift()!)
+    const qrTab = await context.newPage()
+    await qrTab.clock.setFixedTime(scannedAt)
+    const contextRead = qrTab.waitForResponse('**/api/auth/check-in-session')
+    await qrTab.goto(qr)
+    const verified = await contextRead
+    expect(verified.request().method()).toBe('POST')
+    expect(await verified.json()).toEqual(studentSession)
+    await expect(qrTab.getByRole('heading', { level: 1, name: 'Disfruta la clase' })).toBeVisible()
+    await expect(qrTab.getByText('09:04', { exact: true })).toBeVisible()
+
+    const repeated = qrTab.waitForResponse('**/api/check-ins')
+    await qrTab.goto(qr)
+    expect((await repeated).status()).toBe(200)
+    await expect(
+      qrTab.getByText('Ya estás dentro desde las 09:04. Disfruta la clase.')
+    ).toBeVisible()
+    expect(received).toEqual(['123456', '123456'])
+    expect(await localArrivals(qrTab)).toEqual([
+      { date: '2026-11-25', arrival: '09:04', status: 'presente' }
+    ])
+  })
+
+  test('a QR tab restores an expired access cookie after INVALID_TOKEN', async ({ context }) => {
+    const received = await mockCheckIns(context, () => checkInRecord('present', scannedAt))
+    const qrTab = await context.newPage()
+    await qrTab.clock.setFixedTime(scannedAt)
+    const authResults: [string, number][] = []
+    qrTab.on('response', (response) => {
+      const path = new URL(response.url()).pathname
+      if (path === '/api/auth/check-in-session' || path === '/api/auth/refresh') {
+        authResults.push([path.split('/').at(-1)!, response.status()])
+      }
+    })
+    const cookies = await context.cookies()
+    const access = cookies.find(({ name }) => name === 'atempo_access')!
+    await context.addCookies([
+      { ...access, value: 'expired-access' },
+      { ...access, name: 'atempo_refresh', value: 'test-refresh' }
+    ])
+    await qrTab.goto(qr)
+    await expect(qrTab.getByRole('heading', { level: 1, name: 'Disfruta la clase' })).toBeVisible()
+    expect(authResults).toEqual([
+      ['check-in-session', 401],
+      ['check-in-session', 401],
+      ['refresh', 200],
+      ['check-in-session', 200]
+    ])
+    expect(received).toEqual(['123456'])
+    expect(mockSessions.get(context)!.logoutRequests).toBe(0)
+  })
+
+  test('an expired refresh token preserves the QR for sign-in and check-in', async ({
+    context
+  }) => {
+    const received = await mockCheckIns(context, () => checkInRecord('present', scannedAt))
+    const qrTab = await context.newPage()
+    await qrTab.clock.setFixedTime(scannedAt)
+    const access = (await context.cookies()).find(({ name }) => name === 'atempo_access')!
+    await context.addCookies([
+      { ...access, value: 'expired-access' },
+      { ...access, name: 'atempo_refresh', value: 'expired-refresh' }
+    ])
+    await qrTab.route('**/api/auth/refresh', async (route) => {
+      expect(route.request().method()).toBe('POST')
+      expect(await route.request().headerValue('cookie')).toContain(
+        'atempo_refresh=expired-refresh'
+      )
+      await route.fulfill({
+        ...checkInError(401, 'INVALID_REFRESH_TOKEN'),
+        headers: {
+          'set-cookie': [
+            'atempo_access=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0',
+            'atempo_refresh=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0'
+          ].join('\n')
+        }
+      })
+    })
+
+    const rejected = qrTab.waitForResponse('**/api/auth/refresh')
+    await qrTab.goto(qr)
+    const response = await rejected
+    expect(response.status()).toBe(401)
+    expect(await response.json()).toMatchObject({ code: 'INVALID_REFRESH_TOKEN' })
+    await expect(qrTab.getByText('Entra para registrar tu asistencia.')).toBeVisible()
+    expect(await context.cookies(qrTab.url())).toEqual([])
+    expect(received).toEqual([])
+
+    await signIn(qrTab, studentEmail)
+    await expect(qrTab.getByRole('heading', { level: 1, name: 'Disfruta la clase' })).toBeVisible()
+    expect(received).toEqual(['123456'])
+  })
+
+  test('a 503 during QR restoration reports an outage and keeps the existing login', async ({
+    context,
+    page
+  }) => {
+    const state = mockSessions.get(context)!
+    state.checkInSessionUnavailable = true
+    const received = await mockCheckIns(context, () => checkInRecord('present', scannedAt))
+    const qrTab = await context.newPage()
+    await qrTab.goto(qr)
+    await expect(
+      qrTab.getByRole('heading', { level: 1, name: 'No se ha podido registrar' })
+    ).toBeVisible()
+    expect(received).toEqual([])
+    expect(state.logoutRequests).toBe(0)
+    await page.reload()
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Ada')
+  })
+
+  for (const [currentProfile, status, code] of [
+    ['student', 409, 'CHECK_IN_SESSION_CHANGED'],
+    ['admin', 403, 'CHECK_IN_STUDENT_REQUIRED']
+  ] as const) {
+    test(`a changed account with profile ${currentProfile} rejects the check-in with ${status}`, async ({
+      context
+    }) => {
+      const state = mockSessions.get(context)!
+      const qrTab = await context.newPage()
+      // Si la cookie actual es de Ada, simula que la lectura previa verificó otra identidad.
+      const verifiedEmail = currentProfile === 'student' ? 'otra@clase.test' : studentEmail
+      await qrTab.route('**/api/auth/check-in-session', (route) =>
+        route.fulfill({ status: 200, json: { ...studentSession, email: verifiedEmail } })
+      )
+      const received = await mockCheckIns(
+        context,
+        () => {
+          if (currentProfile === 'admin') {
+            state.session = { email: 'profesor@atempo.test', profile: 'admin' }
+          }
+          if (state.session?.profile !== 'student')
+            return checkInError(403, 'CHECK_IN_STUDENT_REQUIRED')
+          if (state.session.email !== verifiedEmail)
+            return checkInError(409, 'CHECK_IN_SESSION_CHANGED')
+          return checkInRecord('present', scannedAt)
+        },
+        verifiedEmail
+      )
+      const checkIn = qrTab.waitForResponse('**/api/check-ins')
+      await qrTab.goto(qr)
+      const response = await checkIn
+      expect(response.status()).toBe(status)
+      expect(await response.json()).toMatchObject({ code })
+      await expect(
+        qrTab.getByRole('heading', { level: 1, name: 'No se ha podido registrar' })
+      ).toBeVisible()
+      expect(received).toEqual(['123456'])
+      expect(await localArrivals(qrTab)).toEqual([])
+    })
+  }
+
+  test('a delayed check-in confirmation cannot update history after a login in another tab', async ({
+    context,
+    page
+  }) => {
+    const qrTab = await context.newPage()
+    await qrTab.clock.setFixedTime(scannedAt)
+    const requested = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    await qrTab.route('**/api/check-ins', async (route) => {
+      expect(route.request().postDataJSON()).toEqual({
+        code: '123456',
+        expected_email: studentEmail,
+        attempt_id: attemptId
+      })
+      requested.resolve()
+      await release.promise
+      await route.fulfill(checkInRecord('present', scannedAt))
+    })
+    const response = qrTab.waitForResponse('**/api/check-ins')
+    await qrTab.goto(qr)
+    try {
+      await requested.promise
+      await page.getByLabel('Cuenta', { exact: true }).click()
+      await page.getByRole('button', { name: 'Cerrar sesión', exact: true }).click()
+      await expect(page).toHaveURL(/\/$/)
+      await signIn(page, 'profesor@atempo.test')
+      await expect(qrTab.getByRole('navigation', { name: 'Administración' })).toBeVisible()
+    } finally {
+      release.resolve()
+    }
+    expect(await (await response).finished()).toBeNull()
+    await expect(qrTab).toHaveURL(/\/admin/)
+    expect(await localArrivals(qrTab)).toEqual([])
+  })
+
+  test('a receipt delivered after another account logs in keeps both histories intact', async ({
+    context,
+    page
+  }) => {
+    const signInTab = await openSignInTab(context)
+    const first = Promise.withResolvers<void>()
+    const releaseFirst = Promise.withResolvers<void>()
+    const lookup = Promise.withResolvers<void>()
+    const releaseReceipt = Promise.withResolvers<void>()
+    let submissions = 0
+    await page.route('**/api/check-ins', async (route) => {
+      if (++submissions === 1) {
+        first.resolve()
+        await releaseFirst.promise
+        return route.fulfill(checkInRecord('present', scannedAt))
+      }
+      await route.fulfill(checkInError(400, 'CHECK_IN_CODE_EXPIRED'))
+    })
+    await page.route('**/api/check-ins/receipt', async (route) => {
+      lookup.resolve()
+      await releaseReceipt.promise
+      await route.fulfill({
+        json: {
+          status: 'present',
+          checkedInAt: scannedAt.toISOString(),
+          updatedAt: scannedAt.toISOString()
+        }
+      })
+    })
+    try {
+      await page.goto(qr)
+      await first.promise
+      await signIn(signInTab, studentEmail)
+      await lookup.promise
+      const nextLogin = await openSignInTab(context)
+      await signIn(nextLogin, 'profesor@atempo.test')
+      await expect(page).toHaveURL(/\/admin/)
+      const accounts = (): Promise<string | null> =>
+        page.evaluate((key) => localStorage.getItem(key), storageKeys.accounts)
+      const before = await accounts()
+      const receipt = page.waitForResponse('**/api/check-ins/receipt')
+      const original = page.waitForResponse('**/api/check-ins')
+      releaseReceipt.resolve()
+      releaseFirst.resolve()
+      await Promise.all([(await receipt).finished(), (await original).finished()])
+      await expect(page).toHaveURL(/\/admin/)
+      expect(await accounts()).toBe(before)
+      expect(await localArrivals(page)).toEqual([])
+    } finally {
+      releaseFirst.resolve()
+      releaseReceipt.resolve()
+    }
+  })
+
+  test('closing the scanner keeps a confirmed arrival for the same student without navigating', async ({
+    page
+  }) => {
+    const {
+      requests,
+      held: [attempt]
+    } = await delayCheckIns(page, 1, scannedAt)
+    const original = page.waitForResponse('**/api/check-ins')
+    try {
+      await page.goto('/student/scan?escribir=true')
+      await page.getByRole('textbox', { name: 'Código de la clase' }).fill('123456')
+      await page.getByRole('button', { name: 'Registrar', exact: true }).click()
+      await attempt.requested.promise
+      await page.getByRole('link', { name: 'Cerrar', exact: true }).click()
+      await expect(page).toHaveURL(/\/student\/dashboard$/)
+      expect(await localArrivals(page)).toEqual([])
+    } finally {
+      attempt.release.resolve()
+    }
+
+    expect((await original).status()).toBe(201)
+    await expect
+      .poll(() => localArrivals(page))
+      .toEqual([{ date: '2026-11-25', arrival: '09:04', status: 'presente' }])
+    await expect(page).toHaveURL(/\/student\/dashboard$/)
+    await page.getByRole('link', { name: 'Resumen', exact: true }).click()
+    await expect(page.getByRole('cell', { name: '09:04', exact: true })).toBeVisible()
+    expect(requests).toEqual([
+      { code: '123456', expected_email: studentEmail, attempt_id: attemptId }
+    ])
+  })
+
+  for (const scenario of [
+    'was committed before server expiry',
+    'never arrived before server expiry',
+    'was corrected while the QR was still valid'
+  ] as const) {
+    test(`resumes a QR when the first request ${scenario}`, async ({
+      page,
+      context,
+      request,
+      baseURL,
+      withCheckInRouter
+    }) => {
+      test.setTimeout(120_000)
+      const signInTab = await openSignInTab(context)
+      const teacher = { Authorization: 'Bearer teacher' }
+      const reachedRouter = scenario !== 'never arrived before server expiry'
+      const corrected = scenario === 'was corrected while the QR was still valid'
+      await withCheckInRouter(request, baseURL!, async (router) => {
+        const session = `${router}/sessions/session-2026-11-25`
+        expect((await request.post(`${session}/open`, { headers: teacher })).status()).toBe(200)
+        const code = await (
+          await request.get(`${session}/check-in-code`, { headers: teacher })
+        ).json()
+        const roster = async (): Promise<
+          { studentId: string; status: string; checkedInAt: string | null }[]
+        > => (await request.get(`${session}/attendances`, { headers: teacher })).json()
+        const before = await roster()
+        const firstHandled = Promise.withResolvers<void>()
+        const release = Promise.withResolvers<void>()
+        const calls: { path: string; body: { attempt_id: string } }[] = []
+        await page.route(/\/api\/check-ins(?:\/receipt)?$/, async (route) => {
+          const path = new URL(route.request().url()).pathname.slice('/api'.length)
+          calls.push({ path, body: route.request().postDataJSON() })
+          const first = calls.length === 1
+          if (first && !reachedRouter) {
+            firstHandled.resolve()
+            await release.promise
+            return route.abort('failed')
+          }
+          const response = await route.fetch({ url: router + path })
+          if (first) {
+            expect(response.status()).toBe(201)
+            firstHandled.resolve()
+            await release.promise
+          }
+          await route.fulfill({ response })
+        })
+        try {
+          await page.goto(`/student/check-in?code=ATEMPO-CLASE-1109-${code.code}`)
+          await firstHandled.promise
+          const committed = await roster()
+          if (reachedRouter) {
+            expect(committed.filter((row: { status: string }) => row.status !== 'pending')).toEqual(
+              [
+                expect.objectContaining({
+                  studentId: 'student-ada-lopez',
+                  checkedInAt: scannedAt.toISOString(),
+                  status: 'present'
+                })
+              ]
+            )
+          } else {
+            expect(committed).toEqual(before)
+          }
+          expect(await localArrivals(page)).toEqual([])
+          if (corrected) {
+            const correction = await request.put(`${session}/attendances/student-ada-lopez`, {
+              headers: teacher,
+              data: { status: 'absent', reason: 'Corrección de prueba' }
+            })
+            expect(correction.status()).toBe(200)
+            expect(await correction.json()).toMatchObject({
+              status: 'absent',
+              reason: 'Corrección de prueba',
+              updatedBy: 'teacher-ventura-rodriguez'
+            })
+            expect(await roster()).toContainEqual(await correction.json())
+            const currentCode = await request.get(`${session}/check-in-code`, { headers: teacher })
+            expect(currentCode.status()).toBe(200)
+            expect((await currentCode.json()).code).toBe(code.code)
+          } else {
+            expect((await request.post(`${router}/test/expire-qr`)).status()).toBe(204)
+          }
+          const teacherList = await roster()
+          const receipt = page.waitForResponse('**/api/check-ins/receipt')
+          const expired = reachedRouter ? undefined : page.waitForResponse('**/api/check-ins')
+          await signIn(signInTab, studentEmail)
+          const lookup = await receipt
+          expect(lookup.status()).toBe(reachedRouter ? 200 : 404)
+          if (reachedRouter) {
+            expect(await lookup.json()).toEqual({
+              status: 'present',
+              checkedInAt: scannedAt.toISOString(),
+              updatedAt: scannedAt.toISOString()
+            })
+          }
+          if (expired) {
+            expect(await (await expired).json()).toMatchObject({ code: 'CHECK_IN_CODE_EXPIRED' })
+          }
+          const heading = page.getByRole('heading', {
+            name: reachedRouter ? 'Disfruta la clase' : 'Este QR ya no vale'
+          })
+          await expect(heading).toBeVisible()
+          const expected = reachedRouter
+            ? [{ date: '2026-11-25', arrival: '09:04', status: 'presente' }]
+            : []
+          expect(await localArrivals(page)).toEqual(expected)
+          const firstFinished = reachedRouter
+            ? page.waitForResponse('**/api/check-ins').then((response) => response.finished())
+            : page.waitForEvent('requestfailed')
+          release.resolve()
+          await firstFinished
+          await expect(heading).toBeVisible()
+          expect(await localArrivals(page)).toEqual(expected)
+          expect(await roster()).toEqual(teacherList)
+          const identity = { expected_email: studentEmail, attempt_id: calls[0].body.attempt_id }
+          expect(identity.attempt_id).toEqual(attemptId)
+          const submit = { path: '/check-ins', body: { ...identity, code: code.code } }
+          const lookupCall = { path: '/check-ins/receipt', body: identity }
+          expect(calls).toEqual(
+            reachedRouter ? [submit, lookupCall] : [submit, lookupCall, submit, lookupCall]
+          )
+        } finally {
+          release.resolve()
+        }
+      })
+    })
+  }
+
+  test('signing in again recovers the first arrival when the QR retry finds a teacher correction', async ({
+    page,
+    context
+  }) => {
+    const signInTab = await openSignInTab(context)
+    await page.clock.setFixedTime(scannedAt)
+
+    const {
+      requests,
+      held: [first, retry]
+    } = await delayCheckIns(page, 2, scannedAt, {
+      status: 200,
+      json: {
+        studentId: 'student-ada-lopez',
+        name: 'Ada López',
+        status: 'absent',
+        checkedInAt: null,
+        updatedAt: scannedAt.toISOString(),
+        updatedBy: null,
+        reason: null
+      }
+    })
+    const lookups: unknown[] = []
+    await page.route('**/api/check-ins/receipt', (route) => {
+      lookups.push(route.request().postDataJSON())
+      if (lookups.length === 1)
+        return route.fulfill(checkInError(404, 'CHECK_IN_RECEIPT_NOT_FOUND'))
+      return route.fulfill({
+        status: 200,
+        json: {
+          status: 'present',
+          checkedInAt: scannedAt.toISOString(),
+          updatedAt: scannedAt.toISOString()
+        }
+      })
+    })
+    const checkInRequest = { code: '123456', expected_email: studentEmail, attempt_id: attemptId }
+    const previous = page.waitForResponse(
+      (response) => response.url().endsWith('/api/check-ins') && response.status() === 201
+    )
+    try {
+      await page.goto(qr)
+      await first.requested.promise
+      const verified = page.waitForResponse('**/api/auth/check-in-session')
+      await signIn(signInTab, studentEmail)
+      await expect(signInTab).toHaveURL(/\/student\/dashboard$/)
+      expect(await (await verified).json()).toEqual(studentSession)
+
+      await retry.requested.promise
+      expect(requests[1].attempt_id).toBe(requests[0].attempt_id)
+      expect(requests).toEqual([checkInRequest, checkInRequest])
+      first.release.resolve()
+      expect(await (await previous).finished()).toBeNull()
+      await expect(page).toHaveURL(/\/student\/check-in\?code=/)
+      await expect(page.getByRole('heading', { name: 'No se ha podido registrar' })).toHaveCount(0)
+      expect(await localArrivals(page)).toEqual([])
+
+      const confirmed = page.waitForResponse('**/api/check-ins')
+      retry.release.resolve()
+      expect((await confirmed).status()).toBe(200)
+      await expect(page.getByRole('heading', { level: 1, name: 'Disfruta la clase' })).toBeVisible()
+      expect(await localArrivals(page)).toEqual([
+        { date: '2026-11-25', arrival: '09:04', status: 'presente' }
+      ])
+      expect(requests).toEqual([checkInRequest, checkInRequest])
+      const identity = { expected_email: studentEmail, attempt_id: requests[0].attempt_id }
+      expect(lookups).toEqual([identity, identity])
+    } finally {
+      first.release.resolve()
+      retry.release.resolve()
+    }
+  })
+
+  for (const mode of ['manual code', 'camera'] as const) {
+    test(`signing in again as the same student resumes the integrated scanner in ${mode} mode`, async ({
+      context,
+      page,
+      baseURL
+    }) => {
+      const signInTab = await openSignInTab(context)
+      const camera = mode === 'camera'
+      if (camera) await readCodeOnceWithCamera(page, new URL(qr, baseURL!).href)
+      const scanPath = camera ? '/student/scan' : '/student/scan?escribir=true'
+      const scanner = page.getByRole('heading', {
+        name: camera ? 'Escanea el QR' : 'Escribe el código'
+      })
+      const codeField = page.getByRole('textbox', { name: 'Código de la clase' })
+      const register = page.getByRole('button', { name: 'Registrar', exact: true })
+      const checkingSession = page.getByLabel('Comprobando sesión', { exact: true })
+      const identityRelease = Promise.withResolvers<void>()
+      const checkInRequest = { code: '123456', expected_email: studentEmail, attempt_id: attemptId }
+      const {
+        requests,
+        held: [first, retry]
+      } = await delayCheckIns(page, 2, scannedAt, {
+        ...checkInRecord('present', scannedAt),
+        status: 200
+      })
+      const previous = page.waitForResponse(
+        (response) => response.url().endsWith('/api/check-ins') && response.status() === 201
+      )
+      const unauthorized: string[] = []
+      page.on('response', (response) => {
+        if (response.status() === 401) unauthorized.push(response.url())
+      })
+
+      try {
+        await page.goto(scanPath)
+        await expect(scanner).toBeVisible()
+        if (!camera) {
+          await codeField.fill(checkInRequest.code)
+          await register.click()
+        }
+        await first.requested.promise
+        await page.clock.setFixedTime(new Date(scannedAt.getTime() + 4 * 60_000))
+
+        await page.route('**/api/auth/me', async (route) => {
+          await identityRelease.promise
+          await route.fallback()
+        })
+        const verified = page.waitForResponse('**/api/auth/me')
+        await signIn(signInTab, studentEmail)
+        await expect(signInTab).toHaveURL(/\/student\/dashboard$/)
+        await expect(checkingSession).toBeVisible()
+        await expect(scanner).toHaveCount(0)
+        identityRelease.resolve()
+        const identity = await verified
+        expect(identity.status()).toBe(200)
+        expect(await identity.json()).toMatchObject({ email: studentEmail, profile: 'student' })
+
+        await expect(scanner).toBeVisible()
+        if (!camera) {
+          await expect(codeField).toHaveValue(checkInRequest.code)
+          await expect(register).toBeDisabled()
+        }
+        await retry.requested.promise
+        expect(requests[1].attempt_id).toBe(requests[0].attempt_id)
+        expect(requests).toEqual([checkInRequest, checkInRequest])
+        first.release.resolve()
+        const original = await previous
+        expect(await original.json()).toMatchObject({ checkedInAt: scannedAt.toISOString() })
+        await expect(page).toHaveURL(scanPath)
+        await expect(scanner).toBeVisible()
+        expect(await localArrivals(page)).toEqual([])
+
+        const repeated = page.waitForResponse('**/api/check-ins')
+        retry.release.resolve()
+        const confirmed = await repeated
+        expect(confirmed.status()).toBe(200)
+        expect(await confirmed.json()).toMatchObject({ checkedInAt: scannedAt.toISOString() })
+        await expect(page).toHaveURL(/\/student\/registered$/)
+        await expect(
+          page.getByRole('heading', { level: 1, name: 'Disfruta la clase' })
+        ).toBeVisible()
+        await expect(page.getByText('09:04', { exact: true })).toBeVisible()
+        expect(await localArrivals(page)).toEqual([
+          { date: '2026-11-25', arrival: '09:04', status: 'presente' }
+        ])
+        expect(requests).toEqual([checkInRequest, checkInRequest])
+        expect(unauthorized).toEqual([])
+      } finally {
+        identityRelease.resolve()
+        first.release.resolve()
+        retry.release.resolve()
+      }
+    })
+  }
+
+  test('focus opens sign-in when the session expires while a QR check-in is pending', async ({
+    context,
+    page
+  }) => {
+    await page.clock.setFixedTime(scannedAt)
+    const requested = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const received: unknown[] = []
+    await mockMissingReceipt(page)
+    await page.route('**/api/check-ins', async (route) => {
+      received.push(route.request().postDataJSON())
+      const record = checkInRecord('present', scannedAt)
+      if (received.length === 1) {
+        requested.resolve()
+        await release.promise
+        await route.fulfill(record)
+      } else {
+        await route.fulfill({ ...record, status: 200 })
+      }
+    })
+
+    const original = page.waitForResponse('**/api/check-ins')
+    const checkInRequest = { code: '123456', expected_email: studentEmail, attempt_id: attemptId }
+    try {
+      await page.goto(qr)
+      await requested.promise
+      await page.clock.setFixedTime(new Date(scannedAt.getTime() + 4 * 60_000))
+      await context.clearCookies({ name: 'atempo_access' })
+      const sessionCheck = page.waitForResponse('**/api/auth/check-in-session')
+      const rejectedRefresh = page.waitForResponse('**/api/auth/refresh')
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+      expect((await sessionCheck).status()).toBe(401)
+      const response = await rejectedRefresh
+      expect(response.status()).toBe(401)
+      expect(await response.json()).toMatchObject({ code: 'INVALID_CREDENTIALS' })
+      await expect(page.getByText('Entra para registrar tu asistencia.')).toBeVisible()
+      expect(await savedCheckIn(page)).toEqual({
+        code: qrCode,
+        scannedAt: scannedAt.getTime(),
+        attemptId,
+        submittedBy: studentEmail
+      })
+      expect(received).toEqual([checkInRequest])
+    } finally {
+      release.resolve()
+    }
+
+    expect(await (await original).finished()).toBeNull()
+    await expect(page.getByText('Entra para registrar tu asistencia.')).toBeVisible()
+    expect(await localArrivals(page)).toEqual([])
+    expect(received).toEqual([checkInRequest])
+
+    await signIn(page, studentEmail)
+    await expect(page.getByRole('heading', { level: 1, name: 'Disfruta la clase' })).toBeVisible()
+    expect(received).toEqual([checkInRequest, checkInRequest])
+    expect(await localArrivals(page)).toEqual([
+      { date: '2026-11-25', arrival: '09:04', status: 'presente' }
+    ])
+  })
+
+  for (const mode of ['camera', 'manual code'] as const) {
+    test(`the integrated scanner preserves a ${mode} attempt through session expiration`, async ({
+      context,
+      page,
+      baseURL
+    }) => {
+      const code = mode === 'camera' ? new URL(qr, baseURL!).href : '123456'
+      if (mode === 'camera') await readCodeOnceWithCamera(page, code)
+
+      const {
+        requests,
+        held: [attempt]
+      } = await delayCheckIns(page, 1, scannedAt)
+      const original = page.waitForResponse('**/api/check-ins')
+      const expected = { code: '123456', expected_email: studentEmail, attempt_id: attemptId }
+      await page.clock.setFixedTime(scannedAt)
+      try {
+        if (mode === 'camera') {
+          await page.goto('/student/scan')
+          await expect(page.getByRole('heading', { name: 'Escanea el QR' })).toBeVisible()
+        } else {
+          await page.goto('/student/scan?escribir=true')
+          await page.getByRole('textbox', { name: 'Código de la clase' }).fill(code)
+          await page.getByRole('button', { name: 'Registrar', exact: true }).click()
+        }
+        await attempt.requested.promise
+        await page.clock.setFixedTime(new Date(scannedAt.getTime() + 4 * 60_000))
+        await context.clearCookies({ name: 'atempo_access' })
+        const identity = page.waitForResponse('**/api/auth/me')
+        await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+        expect((await identity).status()).toBe(401)
+        await expect(page.getByText('Entra para registrar tu asistencia.')).toBeVisible()
+        expect(await savedCheckIn(page)).toEqual({
+          code,
+          scannedAt: scannedAt.getTime(),
+          attemptId,
+          submittedBy: studentEmail
+        })
+        expect(requests).toEqual([expected])
+      } finally {
+        attempt.release.resolve()
+      }
+
+      expect(await (await original).finished()).toBeNull()
+      expect(await localArrivals(page)).toEqual([])
+      await signIn(page, studentEmail)
+      await expect(page.getByRole('heading', { level: 1, name: 'Disfruta la clase' })).toBeVisible()
+      expect(requests).toEqual([expected, expected])
+      expect(await localArrivals(page)).toEqual([
+        { date: '2026-11-25', arrival: '09:04', status: 'presente' }
+      ])
+    })
+  }
+
+  test('two cross-tab logouts preserve the first scan time through QR sign-in and retry', async ({
+    context,
+    page
+  }) => {
+    const qrTab = await context.newPage()
+    await qrTab.clock.setFixedTime(scannedAt)
+    const {
+      requests,
+      held: [first, retried]
+    } = await delayCheckIns(qrTab, 2, scannedAt)
+    const pending = {
+      code: qrCode,
+      scannedAt: scannedAt.getTime(),
+      attemptId,
+      submittedBy: studentEmail
+    }
+    const expected = { code: '123456', expected_email: studentEmail, attempt_id: attemptId }
+    const loginHint = qrTab.getByText('Entra para registrar tu asistencia.')
+
+    try {
+      const firstResponse = qrTab.waitForResponse('**/api/check-ins')
+      await qrTab.goto(qr)
+      await first.requested.promise
+      await qrTab.clock.setFixedTime(new Date(scannedAt.getTime() + 4 * 60_000))
+      await signOutStudent(page)
+      await expect(loginHint).toBeVisible()
+      expect(await savedCheckIn(qrTab)).toEqual(pending)
+      first.release.resolve()
+      expect(await (await firstResponse).finished()).toBeNull()
+
+      const retriedResponse = qrTab.waitForResponse('**/api/check-ins')
+      await signIn(qrTab, studentEmail)
+      await retried.requested.promise
+      await page.goto('/student/dashboard')
+      await expect(page.getByRole('heading', { level: 1 })).toContainText('Ada')
+      await qrTab.clock.setFixedTime(new Date(scannedAt.getTime() + 8 * 60_000))
+      await signOutStudent(page)
+      await expect(loginHint).toBeVisible()
+      expect(await savedCheckIn(qrTab)).toEqual(pending)
+      retried.release.resolve()
+      expect(await (await retriedResponse).finished()).toBeNull()
+      expect(await localArrivals(qrTab)).toEqual([])
+
+      await qrTab.clock.setFixedTime(new Date(scannedAt.getTime() + 11 * 60_000))
+      await signIn(qrTab, studentEmail)
+      await expect(qrTab).toHaveURL(/\/student\/dashboard/)
+      await expect(qrTab.getByText(/pasaron más de 10 minutos/i)).toBeVisible()
+      expect(requests).toEqual([expected, expected])
+      expect(await localArrivals(qrTab)).toEqual([])
+    } finally {
+      first.release.resolve()
+      retried.release.resolve()
+    }
   })
 
   const arrival = { status: 'present', checkedInAt: scannedAt.toISOString() }
@@ -357,6 +1255,25 @@ test.describe('class QR check-in through the router', () => {
     await expectHistory('08:39', 'presente')
   })
 
+  for (const [description, receipt] of [
+    ['a mark without an arrival', { status: 'absent', checkedInAt: null, updatedAt: null }],
+    ['an arrival without a revision', arrival]
+  ] as const) {
+    test(`reports a service failure for a receipt containing ${description}`, async ({ page }) => {
+      await seedCheckInHistory(page)
+      const received = await mockCheckIns(page.context(), () => checkInError(401, 'INVALID_TOKEN'))
+      await page.route('**/api/check-ins/receipt', (route) => route.fulfill({ json: receipt }))
+      await page.goto(qr)
+      await expect(page.getByText(/entra para registrar tu asistencia/i)).toBeVisible()
+      await signIn(page, exampleStudent.email)
+      await expect(page.getByRole('heading', { name: /no se ha podido registrar/i })).toBeVisible()
+      expect(received).toEqual(['123456'])
+      expect(await page.evaluate((key) => localStorage.getItem(key), storageKeys.accounts)).toBe(
+        savedAccounts
+      )
+    })
+  }
+
   for (const [description, body] of [
     ['empty', ''],
     ['malformed', '{']
@@ -364,6 +1281,7 @@ test.describe('class QR check-in through the router', () => {
     test(`retries the QR after signing in again for a 401 with ${description} content`, async ({
       page
     }) => {
+      await mockMissingReceipt(page)
       const answers = [{ status: 401, body }, checkInRecord('present', scannedAt)]
       const received = await mockCheckIns(page.context(), () => answers.shift()!)
       await page.goto(qr)

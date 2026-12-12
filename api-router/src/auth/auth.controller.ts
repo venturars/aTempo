@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  ForbiddenException,
   Get,
   Headers,
   HttpCode,
@@ -15,6 +16,7 @@ import {
   ApiBody,
   ApiConflictResponse,
   ApiCreatedResponse,
+  ApiForbiddenResponse,
   ApiHeader,
   ApiOkResponse,
   ApiOperation,
@@ -33,7 +35,7 @@ import { RefreshRequestDto } from './refresh-request.dto'
 import { RefreshResponseDto } from './refresh-response.dto'
 import { RegisterRequestDto } from './register-request.dto'
 import { RegisterResponseDto } from './register-response.dto'
-import { WebSessionDto } from './web-session.dto'
+import { CheckInSessionDto, WebSessionDto } from './web-session.dto'
 import { WebSessionService } from './web-session.service'
 import {
   accessCookieName,
@@ -188,6 +190,32 @@ export class AuthController {
     }
     response.setHeader('Cache-Control', 'no-store')
     return this.webSessionService.getWebSession(accessToken)
+  }
+
+  @Post('check-in-session')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Verifica la sesión web del alumno para fichar' })
+  @ApiOkResponse({ type: CheckInSessionDto })
+  @ApiUnauthorizedResponse({ description: 'Cookie ausente o no válida' })
+  @ApiForbiddenResponse({ description: 'Origen o perfil no permitido' })
+  @ApiResponse({ status: 503, description: 'Verificación no disponible' })
+  async checkInSession(
+    @Headers('cookie') cookieHeader: string | undefined,
+    @Headers('origin') origin: string | undefined,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<CheckInSessionDto> {
+    response.setHeader('Cache-Control', 'no-store')
+    if (!isWebOrigin(origin)) {
+      throw new ForbiddenException({ code: 'WEB_ORIGIN_NOT_ALLOWED' })
+    }
+    const accessToken = readCookie(cookieHeader, accessCookieName)
+    if (accessToken === undefined) {
+      throw new UnauthorizedException({ code: 'INVALID_TOKEN' })
+    }
+    const email = await this.authService.getCheckInStudentEmail(
+      `Bearer ${accessToken}`,
+    )
+    return { email, profile: 'student', person: null }
   }
 
   private readBodyRefreshToken(body?: { refreshToken?: string }): string {
