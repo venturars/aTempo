@@ -359,27 +359,108 @@ test('restores the server session after reload and logs out across protected rou
   await expect(page.getByRole('heading', { level: 1, name: 'Administración' })).toBeVisible()
 })
 
-test('ordinary session restoration clears the authenticated view when the directory returns 503', async ({
+test('ordinary session restoration retries a 503 without showing the previous private view', async ({
   context,
   page
 }) => {
   await page.goto('/admin')
   await signIn(page, 'profesor@atempo.test')
-  const navigation = page.getByRole('navigation', { name: 'Administración' })
-  await expect(navigation).toBeVisible()
+  await page.getByRole('link', { name: 'Cursos', exact: true }).click()
+  const course = page.getByRole('link', { name: 'AI Engineering', exact: true })
+  await expect(course).toBeVisible()
 
   const state = mockSessions.get(context)!
   state.directoryUnavailable = true
   const failed = page.waitForResponse('**/api/auth/me')
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   expect((await failed).status()).toBe(503)
-  await expect(navigation).toHaveCount(0)
-  await expect(page.getByRole('heading', { level: 1, name: 'Administración' })).toBeVisible()
-  expect(state.logoutRequests).toBe(0)
+  await expect(page.getByRole('alert')).toHaveText('No se pudo comprobar la sesión.')
+  await expect(course).toHaveCount(0)
+  await expect(page.getByLabel('Correo', { exact: true })).toHaveCount(0)
 
   state.directoryUnavailable = false
-  await page.reload()
-  await expect(navigation).toBeVisible()
+  await page.getByRole('button', { name: 'Reintentar', exact: true }).click()
+  await expect(course).toBeVisible()
+  await expect(page).toHaveURL(/\/admin\/courses$/)
+  expect(state.logoutRequests).toBe(0)
+})
+
+const sessionReadFailures = {
+  'a network failure': (route: Route) => route.abort('failed'),
+  'HTTP 503': (route: Route) => route.fulfill(checkInError(503, 'SERVICE_UNAVAILABLE')),
+  'unreadable JSON': (route: Route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: 'unreadable' })
+}
+
+for (const [failure, respond] of Object.entries(sessionReadFailures)) {
+  test(`initial session verification retries after ${failure}`, async ({ page }) => {
+    await page.goto('/')
+    await signIn(page, studentEmail)
+    await page.getByRole('link', { name: 'Resumen', exact: true }).click()
+    const history = page.getByRole('heading', { name: 'Tu asistencia', exact: true })
+    await expect(history).toBeVisible()
+
+    await page.route('**/api/auth/me', respond)
+    await page.reload()
+    await expect(page.getByRole('alert')).toHaveText('No se pudo comprobar la sesión.')
+    await expect(history).toHaveCount(0)
+    await expect(page.getByLabel('Correo', { exact: true })).toHaveCount(0)
+
+    await page.unroute('**/api/auth/me', respond)
+    await page.getByRole('button', { name: 'Reintentar', exact: true }).click()
+    await expect(history).toBeVisible()
+    await expect(page).toHaveURL(/\/student\/history$/)
+  })
+}
+
+for (const failure of ['a network failure', 'HTTP 503'] as const) {
+  test(`session renewal retries after ${failure}`, async ({ baseURL, context, page }) => {
+    await page.goto('/')
+    await signIn(page, studentEmail)
+    await expect(page).toHaveURL(/\/student\/dashboard$/)
+    await context.clearCookies({ name: 'atempo_access' })
+    await context.addCookies([
+      { url: baseURL!, name: 'atempo_refresh', value: 'test-refresh', httpOnly: true }
+    ])
+
+    const respond = sessionReadFailures[failure]
+    await page.route('**/api/auth/refresh', respond)
+    await page.reload()
+    await expect(page.getByRole('alert')).toHaveText('No se pudo comprobar la sesión.')
+    await expect(page.getByRole('heading', { level: 1 }).filter({ hasText: 'Ada' })).toHaveCount(0)
+    await expect(page.getByLabel('Correo', { exact: true })).toHaveCount(0)
+
+    await page.unroute('**/api/auth/refresh', respond)
+    await page.getByRole('button', { name: 'Reintentar', exact: true }).click()
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Ada')
+    await expect(await context.cookies(baseURL!)).toContainEqual(
+      expect.objectContaining({ name: 'atempo_access', value: 'test-access', httpOnly: true })
+    )
+  })
+}
+
+test('the administration identity check distinguishes a renewal outage from confirmed expiry', async ({
+  page
+}) => {
+  await page.goto('/admin/courses')
+  await expect(page.getByLabel('Correo', { exact: true })).toBeVisible()
+  await page.route('**/api/auth/me', (route) => route.fulfill(checkInError(401, 'INVALID_TOKEN')))
+  const unavailable = sessionReadFailures['HTTP 503']
+  await page.route('**/api/auth/refresh', unavailable)
+  await signIn(page, 'profesor@atempo.test')
+
+  await expect(page.getByRole('status')).toHaveText(
+    'No se ha podido conectar con aTempo. Prueba otra vez.'
+  )
+  await expect(page.getByLabel('Correo', { exact: true })).toHaveCount(0)
+
+  await page.unroute('**/api/auth/refresh', unavailable)
+  await page.route('**/api/auth/refresh', (route) =>
+    route.fulfill(checkInError(401, 'INVALID_REFRESH_TOKEN'))
+  )
+  await page.getByRole('button', { name: 'Reintentar', exact: true }).click()
+  await expect(page.getByLabel('Correo', { exact: true })).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Administración' })).toHaveCount(0)
 })
 
 test('keeps a pending class QR check-in through Ada login', async ({ page }) => {
@@ -1087,6 +1168,64 @@ test.describe('class QR check-in through the router', () => {
       }
     })
   }
+
+  test('recovers the same scanner attempt completed during a session verification outage', async ({
+    context,
+    page
+  }) => {
+    await page.clock.setFixedTime(scannedAt)
+    const {
+      requests,
+      held: [first]
+    } = await delayCheckIns(page, 1, scannedAt)
+    const attendance = checkInRecord('present', scannedAt).savedAttendance!
+    const receiptChecks: unknown[] = []
+    await page.route('**/api/check-ins/receipt', (route) => {
+      receiptChecks.push(route.request().postDataJSON())
+      return route.fulfill({
+        status: 200,
+        headers: classHeaders(attendance),
+        json: {
+          status: 'present',
+          checkedInAt: attendance.checkedInAt,
+          updatedAt: attendance.checkedInAt
+        }
+      })
+    })
+
+    const scanner = page.getByRole('heading', { name: 'Escribe el código' })
+    const state = mockSessions.get(context)!
+    try {
+      await page.goto('/student/scan?escribir=true')
+      await expect(scanner).toBeVisible()
+      await page.getByRole('textbox', { name: 'Código de la clase' }).fill('123456')
+      await page.getByRole('button', { name: 'Registrar', exact: true }).click()
+      await first.requested.promise
+
+      state.directoryUnavailable = true
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+      await expect(page.getByRole('alert')).toHaveText('No se pudo comprobar la sesión.')
+      await expect(scanner).toHaveCount(0)
+
+      const completed = page.waitForResponse('**/api/check-ins')
+      first.release.resolve()
+      const response = await completed
+      expect(response.status()).toBe(201)
+      expect(await response.finished()).toBeNull()
+      await expect(page.getByRole('alert')).toBeVisible()
+
+      state.directoryUnavailable = false
+      await page.getByRole('button', { name: 'Reintentar', exact: true }).click()
+      await expect(page.getByRole('heading', { name: 'Disfruta la clase' })).toBeVisible()
+      await expect(page.getByText('08:04', { exact: true })).toBeVisible()
+      expect(receiptChecks).toEqual([
+        { expected_email: studentEmail, attempt_id: requests[0].attempt_id }
+      ])
+      expect(requests).toHaveLength(1)
+    } finally {
+      first.release.resolve()
+    }
+  })
 
   test('focus opens sign-in when the session expires while a QR check-in is pending', async ({
     context,

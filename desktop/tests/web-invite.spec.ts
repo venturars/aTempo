@@ -4,6 +4,9 @@ test.beforeEach(async ({ context, page }) => {
   await context.route(/\/api\/auth\/me$/, async (route) => {
     await route.fulfill({ status: 401, json: {} })
   })
+  await context.route(/\/api\/auth\/refresh$/, async (route) => {
+    await route.fulfill({ status: 401, json: { code: 'INVALID_CREDENTIALS' } })
+  })
   await page.goto('/')
   await page.evaluate(() => localStorage.clear())
 })

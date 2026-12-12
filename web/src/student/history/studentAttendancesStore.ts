@@ -73,7 +73,7 @@ export const useStudentAttendancesStore = create<StudentAttendancesState>((set, 
     async function confirmIdentity(): Promise<boolean> {
       set({ attendances: [] })
       useSessionStore.setState({ needsVerification: true })
-      return (await rehydrateWebSession()) === 'current'
+      return (await rehydrateWebSession({ historyOnly: true })) === 'current'
     }
 
     function isCurrentRequest(): boolean {
