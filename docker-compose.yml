@@ -190,16 +190,35 @@ services:
       - errors-node-node-modules:/work/errors/node/node_modules
       - pnpm-store:/pnpm-store
 
+  # Prepara el volumen de la API con el esquema compartido antes de arrancar Flask.
+  api-sqlite-init:
+    <<: *base
+    working_dir: /work/api-sqlite
+    command: /work/api-sqlite/.venv/bin/python -m data_access_sqlite.sqlite.bootstrap /work/sqlite/schema.sql
+    environment:
+      SQLITE_DATABASE_URL: &api-sqlite-database-url sqlite:////var/lib/atempo/api-sqlite.sqlite
+    volumes:
+      - ./api-sqlite:/work/api-sqlite
+      - api-sqlite-venv:/work/api-sqlite/.venv
+      - api-sqlite-data:/var/lib/atempo
+      - ./data-access/sqlite:/work/data-access/sqlite
+      - ./errors/python:/work/errors/python
+      - ./sqlite/schema.sql:/work/sqlite/schema.sql:ro
+
   # API SQLite conserva sus datos en un volumen separado de Electron y sqlite/data.
   api-sqlite:
     <<: *base
     working_dir: /work/api-sqlite
     command: /work/api-sqlite/.venv/bin/python -m flask --app api_sqlite.app:create_app run --host 0.0.0.0 --port 3002
+    depends_on:
+      api-sqlite-init:
+        condition: service_completed_successfully
     ports:
       - "127.0.0.1:3002:3002"
     environment:
       PORT: "3002"
-      SQLITE_DATABASE_URL: sqlite:////var/lib/atempo/api-sqlite.sqlite
+      SQLITE_DATABASE_URL: *api-sqlite-database-url
+      ATEMPO_SQLITE_SERVICE_TOKEN:
     volumes:
       - ./api-sqlite:/work/api-sqlite
       - api-sqlite-venv:/work/api-sqlite/.venv
@@ -207,6 +226,8 @@ services:
       # Paquetes que setup instala como editables en el venv de api-sqlite.
       - ./data-access/sqlite:/work/data-access/sqlite
       - ./errors/python:/work/errors/python
+      # Las pruebas HTTP inicializan un fichero temporal con el esquema operativo.
+      - ./sqlite/schema.sql:/work/sqlite/schema.sql:ro
 
   # Drizzle Studio: visor de las tablas de postgres/. Va detrás del perfil db.
   # Se abre desde https://local.drizzle.studio y habla con http://localhost:4983.

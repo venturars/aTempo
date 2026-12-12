@@ -14,7 +14,7 @@ Necesitas Node 24, pnpm 10.33.0, Docker disponible y un `.env` local con la conf
 pnpm run atempo
 ```
 
-El comando instala las dependencias de `web/` y `desktop/` si faltan, compila la SDK y prepara los volúmenes Docker de las APIs. En el proyecto Compose `atempo` arranca el router, `api-postgresql`, `api-sqlite`, `api-rustfs` y Datasette con sus almacenes. `postgres-admin-migration` prepara el directorio de administración, `create-bucket` crea el bucket de justificantes e `init-db` prepara la base operativa que consulta Datasette.
+El comando instala las dependencias de `web/` y `desktop/` si faltan, compila la SDK y prepara los volúmenes Docker de las APIs. En el proyecto Compose `atempo` arranca el router, `api-postgresql`, `api-sqlite`, `api-rustfs` y Datasette con sus almacenes. `postgres-admin-migration` prepara el directorio de administración, `create-bucket` crea el bucket de justificantes e `init-db` prepara la base operativa que consulta Datasette. `api-sqlite-init` prepara las tablas operativas en la base de Flask.
 
 El router escucha en el puerto 3000, la web en <http://localhost:5191> y Electron usa ese mismo router. Con `pnpm run atempo --port 3005` la web y Electron pasan a usar el puerto 3005. En un worktree dentro de `.worktrees/`, el script usa el `.env` de la copia principal si el worktree carece de uno. Los servicios Docker quedan arrancados al cerrar Electron. Para arrancar solo el router y sus servicios de persistencia, usa `pnpm run atempo --router-only`. Ese modo arranca `api-postgresql` con su base y `api-sqlite`. Usa las cuentas y contraseñas configuradas en Auth0.
 
@@ -128,13 +128,13 @@ Abre <http://localhost:5191/> para el alumno o <http://localhost:5191/admin> par
 | `api-router/` | API REST con NestJS entre los frontends y `atempo-sdk`. Auth0 vive en `src/auth/`, orquestado por `AuthService`; tras login, register y `me` llama a `afterAuth`. |
 | `sdk/` | Paquete `atempo-sdk` con las reglas de administración, sesión y asistencia. Usa `api-postgresql/` para el directorio, que consulta al resolver `afterAuth({ email })`, y `api-sqlite/` para las sesiones y asistencias de Hoy. El router expone los casos de uso por HTTP. |
 | `ui/` | Paquete `atempo-ui`: componentes de interfaz compartidos por `desktop/`, `web/` y Storybook. Tiene los estilos compartidos (tokens, temas y fuentes) y la paginación. |
-| `data-access/` | Acceso a datos. `postgres/` (TypeScript, `@atempo/data-access-postgres`) es la SDK de PostgreSQL, `sqlite/` (Python, `atempo-data-access-sqlite`) la de SQLite de fichaje y `rustfs/` (TypeScript, `@atempo/data-access-rustfs`) la de justificantes en RustFS. No es un servicio HTTP. `api-postgresql/` usa `postgres/`, `api-sqlite/` usa `sqlite/` para el health y las sesiones del panel y `api-rustfs/` usa `rustfs/`. |
+| `data-access/` | Acceso a datos. `postgres/` (TypeScript, `@atempo/data-access-postgres`) es la SDK de PostgreSQL, `sqlite/` (Python, `atempo-data-access-sqlite`) la de SQLite de fichaje y `rustfs/` (TypeScript, `@atempo/data-access-rustfs`) la de justificantes en RustFS. No es un servicio HTTP. `api-postgresql/` usa `postgres/`, `api-sqlite/` usa `sqlite/` para el health, el panel y la API operativa, y `api-rustfs/` usa `rustfs/`. |
 | `errors/` | `node/` es el paquete local `@atempo/errors` (clases de error y fábrica `createErrorFactory`); lo enlazan `data-access/postgres/` y `data-access/rustfs/` con `link:../../errors/node`, y `api-postgresql/` y `api-rustfs/` con `link:../errors/node`, y no se publica en npm. `python/` es el paquete local `atempo-errors` (clases de error y fábrica `create_error_factory`); lo enlaza `data-access/sqlite/` con uv (`[tool.uv.sources]`), el entorno virtual de `api-sqlite/` lo instala editable desde su carpeta junto a `data-access/sqlite/`, y no se publica en PyPI. |
 | `api-postgresql/` | API REST con NestJS entre la SDK y PostgreSQL. El router llega al directorio a través de la SDK y esta API delega las lecturas y escrituras en `data-access/postgres`. |
 | `api-rustfs/` | API REST con Express entre la SDK y RustFS (persistencia de objetos). Abre RustFS a través de `data-access/rustfs/`. |
-| `api-sqlite/` | Servicio Flask con Pydantic entre la SDK y SQLite. Abre SQLite a través de `data-access/sqlite/`, que usa para el health y las sesiones del panel. |
+| `api-sqlite/` | Servicio Flask para el panel y la [API operativa interna](api-sqlite/README.md#api-operativa). Abre SQLite a través de `data-access/sqlite/`. |
 | `postgres/` | Core PostgreSQL y Drizzle Studio para ver sus tablas. No se abre desde el escritorio ni desde el API-router. |
-| `sqlite/` | SQLite operativo de fichaje y Datasette. Distinto del `atempo.sqlite` del escritorio. |
+| `sqlite/` | Esquema operativo de fichaje y fichero de consulta de Datasette. Flask y el escritorio usan sus propios ficheros. |
 | `rustfs/` | Justificantes (bucket `justifications`) y consola de RustFS. |
 | `blockend/` | Anvil, Hardhat, contrato por curso y Otterscan. |
 | `docs/storybook/` | Fuente de verdad visual: Tailwind y daisyUI. Las pantallas usan las clases. No hay un paquete de componentes. |
@@ -488,7 +488,7 @@ La API queda en <http://localhost:3001> y PostgreSQL en <http://localhost:5433> 
 
 ## API-sqlite
 
-`api-sqlite/` es el servicio de persistencia local que usa la SDK para las sesiones y asistencias del panel por HTTP. Delega el health y el acceso a la base en `data-access/sqlite/`. Su SQLite es independiente de la base local de Electron y del fichero operativo de `sqlite/`.
+`api-sqlite/` es el servicio de persistencia que usa la SDK para las sesiones y asistencias del panel por HTTP. También ofrece una [API operativa interna](api-sqlite/README.md#api-operativa) para dar de alta, consultar y corregir sesiones y fichajes. Delega el health y el acceso a SQLite en `data-access/sqlite/`. Su base es independiente de la de Electron y del fichero de Datasette.
 
 Para usar el servicio en Docker, primero ejecuta `docker compose run --rm setup` y después:
 
@@ -496,25 +496,28 @@ Para usar el servicio en Docker, primero ejecuta `docker compose run --rm setup`
 docker compose up api-sqlite
 ```
 
-La API queda en <http://127.0.0.1:3002>. `/docs` y `/docs-json` documentan el health. Su entorno virtual Linux y la base SQLite persisten en volúmenes separados. Para ejecutar sus pruebas en el contenedor:
+Compose ejecuta `api-sqlite-init` sobre el volumen `api-sqlite-data` antes de arrancar la API en <http://127.0.0.1:3002>. El inicializador crea las tablas operativas que falten y conserva las sesiones y los recibos del panel. Para usar las rutas operativas, define `ATEMPO_SQLITE_SERVICE_TOKEN` en el entorno de Compose antes de arrancar. [Configuración y acceso](api-sqlite/README.md#arranque-y-configuración).
+
+Para ejecutar sus pruebas en el contenedor:
 
 ```sh
 docker compose run --rm api-sqlite /work/api-sqlite/.venv/bin/python -m unittest discover -s tests -v
 ```
 
-También puedes ejecutarla localmente desde `api-sqlite/`: crea un entorno virtual, instala en una sola orden `../errors/python`, `../data-access/sqlite` y el propio paquete, editables (no están en PyPI, y `pip install -e .` solo no los encuentra), define `SQLITE_DATABASE_URL` y arranca:
+También puedes ejecutarla localmente desde `api-sqlite/`: crea un entorno virtual, instala en una sola orden `../errors/python`, `../data-access/sqlite` y el propio paquete, editables (no están en PyPI, y `pip install -e .` solo no los encuentra), define `SQLITE_DATABASE_URL`, aplica el esquema y arranca.
 
 ```powershell
 py -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -e ../errors/python -e ../data-access/sqlite -e .
 $env:SQLITE_DATABASE_URL = "sqlite:///./api-sqlite.sqlite"
-python -m api_sqlite
+python -m data_access_sqlite.sqlite.bootstrap ../sqlite/schema.sql
+if ($LASTEXITCODE -eq 0) { python -m api_sqlite }
 ```
 
-En macOS/Linux usa `python3 -m venv .venv`, `source .venv/bin/activate`, la misma orden `python -m pip`, `export SQLITE_DATABASE_URL=sqlite:///./api-sqlite.sqlite` y `python -m api_sqlite`. El servicio escucha en `http://127.0.0.1:3002`; `PORT` cambia el puerto. `SQLITE_DATABASE_URL` no tiene valor por defecto: sin ella, el health responde `503`.
+En macOS/Linux usa `python3 -m venv .venv`, `source .venv/bin/activate`, la misma orden `python -m pip` y `export SQLITE_DATABASE_URL=sqlite:///./api-sqlite.sqlite`. Ejecuta `python -m data_access_sqlite.sqlite.bootstrap ../sqlite/schema.sql && python -m api_sqlite`. El servicio escucha en `http://127.0.0.1:3002`; `PORT` cambia el puerto. `SQLITE_DATABASE_URL` no tiene valor por defecto: sin ella, el health responde `503`.
 
-`GET /health` llama a `check()` de `data-access/sqlite` y responde `{ "status": "ok" }` si SQLite puede leer el catálogo principal de la base. Si no, responde `503` y deja en el log una línea `ERROR` con `código <id>`, sin el mensaje del error ni la URL; el detalle está en el [README de `api-sqlite`](api-sqlite/README.md#health-y-swagger). Swagger UI está en <http://localhost:3002/docs> y el documento JSON en <http://localhost:3002/docs-json>. No se anuncia cuerpo para el GET. Si se envía JSON, solo se acepta `{}`; campos extra producen `400` antes del acceso a SQLite.
+`GET /health` llama a `check()` de `data-access/sqlite` y responde `{ "status": "ok" }` si SQLite puede leer el catálogo principal de la base. Si no, responde `503` y deja en el log una línea `ERROR` con `código <id>`, sin el mensaje del error ni la URL; el detalle está en el [README de `api-sqlite`](api-sqlite/README.md#health-y-swagger). Swagger UI está en <http://localhost:3002/docs> y documenta el health y las rutas operativas. El documento JSON está en <http://localhost:3002/docs-json>. OpenAPI describe `GET /health` como una petición sin cuerpo. Si se envía JSON, solo se acepta `{}`; campos extra producen `400` antes del acceso a SQLite.
 
 Más detalle en [api-sqlite/README.md](api-sqlite/README.md).
 
@@ -542,7 +545,7 @@ pnpm test
 
 `pnpm test` sustituye el driver S3: RustFS no tiene que estar en marcha. Más detalle en [data-access/README.md](data-access/README.md) y [data-access/rustfs/README.md](data-access/rustfs/README.md).
 
-Las cuatro APIs pueden iniciarse juntas con `docker compose up api-router api-postgresql api-sqlite api-rustfs`; Compose inicia PostgreSQL, RustFS y `create-bucket` como dependencias. `docker compose up` sin nombres de servicio también arranca `rustfs` y `create-bucket`. El workflow `.github/workflows/workstation-test.yml` valida setup, pruebas, HTTP y persistencia en un runner Ubuntu al abrir o actualizar una pull request hacia `staging`, sin secretos y con permisos de solo lectura. También ejecuta el paso «Check blockend» (`docker compose run --rm blockend pnpm test`), entre «Check Node APIs» y «Check SQLite API». Esos tests usan la red interna de Hardhat, así que el workflow no arranca Anvil.
+Las cuatro APIs pueden iniciarse juntas con `docker compose up api-router api-postgresql api-sqlite api-rustfs`; Compose inicia PostgreSQL, RustFS, `create-bucket` y `api-sqlite-init` como dependencias. `docker compose up` sin nombres de servicio también arranca `rustfs` y `create-bucket`. El workflow `.github/workflows/workstation-test.yml` valida setup, pruebas, HTTP y persistencia en un runner Ubuntu al abrir o actualizar una pull request hacia `staging`, sin secretos y con permisos de solo lectura. También ejecuta el paso «Check blockend» (`docker compose run --rm blockend pnpm test`), entre «Check Node APIs» y «Check SQLite API». Esos tests usan la red interna de Hardhat, así que el workflow no arranca Anvil.
 
 ## Avisos opcionales de PR en Discord
 

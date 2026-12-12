@@ -167,13 +167,13 @@ def query(sql: str, params: SqliteParams | None = None) -> QueryResult:
         rethrow_sqlite(error)
 
 
-def with_transaction(fn: Callable[[SqliteQuery], T]) -> T:
+def with_transaction(fn: Callable[[SqliteQuery], T], *, immediate: bool = True) -> T:
     open_run = _transaction_run.get()
     if open_run is not None:
         # Ya hay una transacción abierta en este contexto: se suma a ella.
         return fn(open_run)
 
-    immediate_token = _begin_immediate.set(True)
+    immediate_token = _begin_immediate.set(immediate)
     try:
         database = _get_database()
         with database.lock, database.engine.begin() as connection:

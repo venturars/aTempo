@@ -64,7 +64,7 @@ grep -rnE "${TS[@]}" "from '(\.\./)+rustfs" "$SRC/health"
 grep -rnE "${PY[@]}" '^(from|import) .*(sqlalchemy|sqlite3|data_access_sqlite)' "$SRC"
 ```
 
-En `api-sqlite`, se descarta por escrito el import de `ConfigurationError`, `PersistenceError` y `check` desde el módulo público `data_access_sqlite` en `health.py`. Los imports de cualquier submódulo del paquete, de `sqlalchemy` o de `sqlite3` son hallazgos, también en `health.py`. Los demás imports del módulo público desde la API también son hallazgos. [Excepción R-PRE-04](ARCHITECTURE.md#excepciones-y-decisiones).
+En `api-sqlite`, aplica las excepciones de Import Linter para `health.py`, `teacher_sessions.py` y `operational_sessions.py`. Cada uno puede importar la raíz pública `data_access_sqlite`. El blueprint del panel también puede importar `data_access_sqlite.teacher_sessions`. Marca los demás imports del paquete de datos y los de `sqlalchemy` o `sqlite3`. [Excepción R-PRE-04](ARCHITECTURE.md#excepciones-y-decisiones).
 
 ### 3. Dependencias de services
 

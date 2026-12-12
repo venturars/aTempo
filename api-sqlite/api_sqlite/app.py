@@ -1,10 +1,17 @@
 """Flask application factory for the SQLite persistence API."""
 
+from logging import getLogger
+
 from flask import Flask
 from flasgger import Swagger
 
 from api_sqlite.config import load_settings
 from api_sqlite.health import health_blueprint
+from api_sqlite.operational_sessions import (
+    OPERATIONAL_OPENAPI,
+    operational_sessions_blueprint,
+    redact_operational_access_log,
+)
 from api_sqlite.teacher_sessions import teacher_sessions_blueprint
 
 
@@ -17,5 +24,7 @@ def create_app(settings: dict[str, object] | None = None) -> Flask:
 
     app.register_blueprint(health_blueprint)
     app.register_blueprint(teacher_sessions_blueprint)
-    Swagger(app)
+    app.register_blueprint(operational_sessions_blueprint)
+    getLogger("werkzeug").addFilter(redact_operational_access_log)
+    Swagger(app, template=OPERATIONAL_OPENAPI)
     return app

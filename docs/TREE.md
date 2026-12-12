@@ -243,12 +243,14 @@ data-access/
         columns.py
         pool.py             # SQLITE_DATABASE_URL, BEGIN y BEGIN IMMEDIATE
         check.py            # check(): lee el catálogo principal de SQLite
+        bootstrap.py        # aplica el esquema que usa api-sqlite-init
         map_error.py        # UNIQUE/FK a errores de aTempo
         queries/            # SQL por entidad
           teacher_sessions.py # tabla del contrato HTTP del panel
         executors/          # Ejecutan las queries
         rows/               # session_from_row, attendance_from_row: forma de la fila leída
       session/
+        retrieve_session_with_attendances.py # lee la sesión y sus fichajes en una transacción
       attendance/
     tests/
       helpers.py
@@ -260,6 +262,7 @@ data-access/
       test_writes.py
       test_rules.py
       test_structure.py     # shared/types solo con modelos y alias; API pública
+      test_operational_schema.py # inicialización y lectura compuesta en disco
       test_teacher_sessions.py
   rustfs/                         # @atempo/data-access-rustfs; @aws-sdk/client-s3 3.943.0
     package.json
@@ -471,8 +474,10 @@ api-sqlite/
     config.py
     health.py
     teacher_sessions.py   # rutas internas para la SDK
+    operational_sessions.py # rutas operativas con Bearer
   tests/
     test_health.py
+    test_operational_sessions.py # acceso, contrato HTTP y persistencia
     test_structure.py
     test_teacher_sessions.py
 ```
