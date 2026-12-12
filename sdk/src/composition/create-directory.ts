@@ -4,6 +4,7 @@ import { createCreateOrganization } from '../application/create-organization'
 import { createDeletePerson } from '../application/delete-person'
 import { createEnrollPersonInCourse } from '../application/enroll-person-in-course'
 import { createGetCourse } from '../application/get-course'
+import { createGetNextScheduledSession } from '../application/get-next-scheduled-session'
 import { createGetOrganization } from '../application/get-organization'
 import { createGetPerson } from '../application/get-person'
 import { createInvitePerson } from '../application/invite-person'
@@ -109,6 +110,10 @@ export function createDirectory(input: DirectoryInput) {
       persons,
       courses,
       enrollments: courses,
+    }),
+    getNextScheduledSession: createGetNextScheduledSession({
+      persons,
+      planning,
     }),
     ...createPlanningCourses({ persons, planning }),
     ...createScheduledSessions({ persons, planning }),
