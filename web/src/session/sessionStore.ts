@@ -15,12 +15,18 @@ try {
 
 export type ThemeName = 'atempo-oscuro' | 'atempo-claro'
 
+type RequiredVerification = {
+  reason: 'invalidated' | 'restored'
+  failed: boolean
+}
+
 type SessionState = {
   email: string | null
   profile: WebProfile | null
   sessionVersion: number
   isReady: boolean
   needsVerification: boolean
+  requiredVerification: RequiredVerification | null
   isLoggingOut: boolean
   logoutError: TextKey | ''
   setSession: (email: string, profile: WebProfile) => void
@@ -52,6 +58,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   sessionVersion: 0,
   isReady: false,
   needsVerification: false,
+  requiredVerification: null,
   isLoggingOut: false,
   logoutError: '',
   setSession: (email, profile) =>
@@ -61,6 +68,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       sessionVersion: state.sessionVersion + 1,
       isReady: true,
       needsVerification: false,
+      requiredVerification: null,
       isLoggingOut: false,
       logoutError: ''
     })),
@@ -71,6 +79,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       sessionVersion: state.sessionVersion + 1,
       isReady: true,
       needsVerification: false,
+      requiredVerification: null,
       isLoggingOut: false,
       logoutError: ''
     })),
@@ -98,18 +107,34 @@ let pendingVerification: {
 } | null = null
 
 export function invalidateWebSession(): void {
+  requireWebSessionVerification('invalidated')
+}
+
+export function verifyRestoredWebSession(): void {
+  if (useSessionStore.getState().requiredVerification === null) {
+    requireWebSessionVerification('restored')
+  } else {
+    void rehydrateWebSession()
+  }
+}
+
+function requireWebSessionVerification(reason: RequiredVerification['reason']): void {
   useSessionStore.setState((state) => ({
     sessionVersion: state.sessionVersion + 1,
     isReady: false,
-    needsVerification: true
+    needsVerification: true,
+    requiredVerification: { reason, failed: false }
   }))
   void rehydrateWebSession()
 }
 
 export function rehydrateWebSession(): Promise<SessionVerification> {
-  const { sessionVersion, isLoggingOut } = useSessionStore.getState()
+  const { sessionVersion, isLoggingOut, requiredVerification } = useSessionStore.getState()
   if (isLoggingOut) return Promise.resolve('stale')
   if (pendingVerification?.sessionVersion === sessionVersion) return pendingVerification.result
+  if (requiredVerification?.failed) {
+    useSessionStore.setState({ requiredVerification: { ...requiredVerification, failed: false } })
+  }
 
   const result = verifyWebSession(sessionVersion)
   pendingVerification = { sessionVersion, result }
@@ -126,7 +151,11 @@ async function verifyWebSession(sessionVersion: number): Promise<SessionVerifica
     if (state.sessionVersion !== sessionVersion || state.isLoggingOut) return 'stale'
     const email = session === null ? null : normalizeEmail(session.email)
     if (state.email === email && state.profile === (session?.profile ?? null)) {
-      useSessionStore.setState({ isReady: true, needsVerification: false })
+      useSessionStore.setState({
+        isReady: true,
+        needsVerification: false,
+        requiredVerification: null
+      })
       return 'current'
     }
     if (session === null) state.clearSession()
@@ -135,7 +164,13 @@ async function verifyWebSession(sessionVersion: number): Promise<SessionVerifica
   } catch {
     const state = useSessionStore.getState()
     if (state.sessionVersion !== sessionVersion || state.isLoggingOut) return 'stale'
-    useSessionStore.setState({ isReady: true })
+    if (state.requiredVerification) {
+      useSessionStore.setState({
+        requiredVerification: { ...state.requiredVerification, failed: true }
+      })
+    } else {
+      useSessionStore.setState({ isReady: true })
+    }
     return 'error'
   }
 }

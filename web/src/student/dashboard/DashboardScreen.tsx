@@ -63,6 +63,7 @@ function DashboardContent(): React.JSX.Element {
   const student = useCurrentStudent()
   const history = useStudentAttendanceHistory()
   const receipt = useStudentAttendancesStore((state) => state.checkInReceipt)
+  const confirmedSession = useStudentAttendancesStore((state) => state.confirmedClassSession)
   const status = useStudentAttendancesStore((state) => state.status)
   const loadAttendances = useStudentAttendancesStore((state) => state.loadAttendances)
   useEffect(() => {
@@ -71,9 +72,14 @@ function DashboardContent(): React.JSX.Element {
   const firstName = student.name.trim().split(/\s+/)[0] ?? ''
   // Los avisos solo cambian desde Avisar, que vuelve a montar esta pantalla.
   const notices = useMemo(() => readNoticesFor(student.email), [student.email])
+  const today = dateKey(now)
   const confirmedArrival =
-    receipt?.classId === todayClass.id && receipt.date === dateKey(now) ? receipt.arrival : null
-  const state = homeStateFor(now, history, notices, confirmedArrival)
+    receipt?.classId === todayClass.id && receipt.date === today ? receipt.arrival : null
+  const confirmedSessionId =
+    confirmedSession?.classId === todayClass.id && confirmedSession.date === today
+      ? confirmedSession.sessionId
+      : null
+  const state = homeStateFor(now, history, notices, confirmedArrival, confirmedSessionId)
 
   return (
     <div className="flex w-full max-w-lg flex-col items-center gap-8 text-center">

@@ -75,7 +75,7 @@ Las invitaciones activadas y los cambios de contraseña duran hasta que recargas
 
 La web confirma la llegada en cuanto se registra. Si falla la lectura posterior del historial, **Inicio** conserva la hora confirmada de esa clase. En **Resumen**, pulsa **Reintentar** para volver a leer las marcas guardadas. Si el profesor corrigió o retiró la marca, el reintento aplica ese cambio y **Inicio** deja de usar el comprobante temporal.
 
-El historial autenticado lee del servidor las marcas que usa el panel del profesor. Si caduca el acceso durante la lectura, el cliente intenta restaurar su sesión y reintenta una vez. Si la sesión sigue sin ser válida, descarta el historial y vuelve al login. Al cerrar sesión o cambiar de cuenta en otra pestaña del mismo origen, la web descarta el historial anterior y vuelve a comprobar la sesión. También descarta cualquier `200` del historial cuyo correo verificado no coincide con la cuenta activa.
+El historial autenticado lee del servidor las marcas que usa el panel del profesor. Si caduca el acceso durante la lectura, el cliente intenta restaurar su sesión y reintenta una vez. Si la sesión sigue sin ser válida, descarta el historial y vuelve al login. Al cerrar sesión o cambiar de cuenta en otra pestaña del mismo origen, la web descarta el historial anterior y oculta las pantallas privadas hasta comprobar la sesión. Si la comprobación falla, ofrece **Reintentar**. También descarta cualquier `200` del historial cuyo correo verificado no coincide con la cuenta activa.
 
 ### Probar el QR desde un móvil en la misma wifi
 

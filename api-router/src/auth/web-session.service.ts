@@ -26,6 +26,7 @@ export class WebSessionService {
 
     try {
       const user = await this.getWebSession(tokens.accessToken)
+      if (user === null) throw this.invalidCredentials()
       const cookies = {
         accessToken: tokens.accessToken,
         refreshToken: tokens.refreshToken,
@@ -38,10 +39,16 @@ export class WebSessionService {
     }
   }
 
-  async getWebSession(accessToken: string): Promise<WebSessionDto> {
+  async getWebSession(accessToken: string): Promise<WebSessionDto | null> {
     const verified = await this.authService.getAuthenticatedUser(
       `Bearer ${accessToken}`,
     )
+    if (
+      verified.person === null &&
+      this.sdk.findDemoWebProfile(verified.email) === undefined
+    ) {
+      return null
+    }
     return {
       ...this.sessionFromVerifiedEmail(verified.email, verified.person),
       person: verified.person,

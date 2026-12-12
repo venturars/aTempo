@@ -5,6 +5,8 @@
   },
   "app": {
     "checkingSession": "Checking your session",
+    "sessionCheckFailed": "We couldn't check your session.",
+    "retrySessionCheck": "Try again",
     "darkTheme": "Dark theme",
     "dayLabel": "{weekday}, {date}"
   },

@@ -1,6 +1,11 @@
 import { create } from 'zustand'
-import { registerErrorCodes, registerWebSession, webSessionRevision } from '../auth/webSession'
-import { useSessionStore } from '../session/sessionStore'
+import {
+  publishWebSessionChange,
+  registerErrorCodes,
+  registerWebSession,
+  webSessionRevision
+} from '../auth/webSession'
+import { invalidateWebSession, useSessionStore } from '../session/sessionStore'
 import { isValidDocument, isValidEmail, normalizeDocument } from '../shared/identity'
 import { createOrganization } from './adminApi'
 import type { AdminError, AdminTextKey } from './adminText'
@@ -128,7 +133,8 @@ export const useSignUpStore = create<SignUpState>((set, get) => ({
       set({ formError: 'errors.sessionExpired', isSubmitting: false })
       return false
     }
-    useSessionStore.getState().setSession(email, 'admin')
+    publishWebSessionChange()
+    invalidateWebSession()
     get().reset()
     return true
   }

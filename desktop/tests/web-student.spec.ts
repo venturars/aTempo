@@ -300,21 +300,31 @@ for (const method of ['manual code', 'QR link'] as const) {
 }
 
 for (const correction of ['updated', 'removed'] as const) {
-  test(`keeps a confirmed arrival until history succeeds (${correction})`, async ({
+  test(`keeps a confirmed arrival until history reconciles the confirmed class (${correction})`, async ({
     page,
     context
   }) => {
     await mockStudentSession(context)
+    const anotherClass: StudentAttendance = {
+      ...adaMark,
+      sessionId: 'session-afternoon',
+      checkedInAt: '2026-11-11T09:13:00+01:00'
+    }
     let posts = 0
     let historyAvailable = false
     await context.route(studentHistoryUrl, (route) => {
       if (posts > 0 && !historyAvailable) return route.fulfill({ status: 503, json: {} })
-      const rows = posts > 0 && correction === 'updated' ? [correctedArrival] : []
+      const rows = posts > 0 ? [anotherClass] : []
+      if (posts > 0 && correction === 'updated') rows.push(correctedArrival)
       return route.fulfill({ json: rows, headers: studentHistoryHeaders() })
     })
     await context.route(checkInUrl, (route) => {
       posts += 1
-      return route.fulfill({ status: 201, json: originalArrival })
+      return route.fulfill({
+        status: 201,
+        json: originalArrival,
+        headers: { 'X-Atempo-CheckIn-Session': encodeURIComponent(originalArrival.sessionId) }
+      })
     })
     await openStudentHome(page)
     const failedHistory = page.waitForResponse(
@@ -335,10 +345,11 @@ for (const correction of ['updated', 'removed'] as const) {
     await expect(historyRows(page)).toHaveCount(0)
     historyAvailable = true
     await page.getByRole('button', { name: 'Reintentar', exact: true }).click()
+    await expect(historyRows(page).first()).toContainText('09:13')
     if (correction === 'updated') {
-      await expect(historyRows(page).first()).toContainText('08:53')
+      await expect(historyRows(page).nth(1)).toContainText('08:53')
     } else {
-      await expect(page.getByText(/Aún no tienes clases/)).toBeVisible()
+      await expect(historyRows(page)).toHaveCount(1)
     }
     await page.getByRole('link', { name: 'aTempo', exact: true }).click()
     if (correction === 'updated') {
@@ -347,7 +358,80 @@ for (const correction of ['updated', 'removed'] as const) {
       await expect(register).toBeVisible()
     }
     await expect(home).not.toContainText('08:42')
+    await expect(home).not.toContainText('09:13')
     expect(posts).toBe(1)
+  })
+}
+
+for (const restore of ['same session', 'different account'] as const) {
+  test(`hides the check-in while verifying a restored page (${restore})`, async ({
+    page,
+    context
+  }) => {
+    await mockStudentSession(context)
+    let posts = 0
+    await context.route(studentHistoryUrl, async (route) => {
+      const email = await cookieStudent(route.request())
+      if (posts > 0 && email === adaEmail) return route.fulfill({ status: 503, json: {} })
+      return route.fulfill({ json: [], headers: studentHistoryHeaders(email) })
+    })
+    await context.route(checkInUrl, (route) => {
+      posts += 1
+      return route.fulfill({
+        status: 201,
+        json: originalArrival,
+        headers: { 'X-Atempo-CheckIn-Session': encodeURIComponent(originalArrival.sessionId) }
+      })
+    })
+    const verificationStarted = Promise.withResolvers<void>()
+    const releaseVerification = Promise.withResolvers<void>()
+    try {
+      await openStudentHome(page)
+      const failedHistory = page.waitForResponse(
+        (response) => studentHistoryUrl.test(response.url()) && response.status() === 503
+      )
+      await changeStudentPath(page, qrPath + '123456')
+      await expect(page).toHaveURL(/\/student\/registered$/)
+      await failedHistory
+      await page.getByRole('link', { name: 'Volver al inicio', exact: true }).click()
+      const home = page.getByRole('main')
+      const register = page.getByRole('link', { name: 'Registrar asistencia', exact: true })
+      await expect(home).toContainText('08:42')
+
+      if (restore === 'different account') await replaceStudentCookie(page)
+      await page.route(/\/api\/auth\/me$/, async (route) => {
+        verificationStarted.resolve()
+        await releaseVerification.promise
+        await route.fallback()
+      })
+      // Activa el manejador de la restauración de un documento ya cargado.
+      await page.evaluate(() => {
+        window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+      })
+      await verificationStarted.promise
+      await expect(page.getByRole('status')).toBeVisible()
+      await expect(page.getByText('08:42', { exact: true })).toHaveCount(0)
+      await expect(page.getByLabel('Cuenta', { exact: true })).toHaveCount(0)
+
+      const restoredHistory = page.waitForResponse(
+        (response) =>
+          studentHistoryUrl.test(response.url()) &&
+          response.status() === (restore === 'same session' ? 503 : 200)
+      )
+      releaseVerification.resolve()
+      await restoredHistory
+      if (restore === 'same session') {
+        await expect(home).toContainText('08:42')
+        await expect(register).toHaveCount(0)
+      } else {
+        await expect(home.getByRole('heading', { level: 1 })).toContainText(replacementEmail)
+        await expect(register).toBeVisible()
+        await expect(home).not.toContainText('08:42')
+      }
+      expect(posts).toBe(1)
+    } finally {
+      releaseVerification.resolve()
+    }
   })
 }
 

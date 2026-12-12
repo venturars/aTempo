@@ -240,6 +240,42 @@ test('history clears after logout in another tab', async ({ context, page }) => 
   }
 })
 
+test('keeps the previous student hidden when cross-tab session verification fails', async ({
+  context,
+  page
+}) => {
+  let verificationUnavailable = false
+  await mockSession(context, {
+    onLogout: () => {
+      verificationUnavailable = true
+    }
+  })
+  await page.route(/\/api\/auth\/me$/, (route) =>
+    verificationUnavailable ? route.fulfill({ status: 503, json: {} }) : route.fallback()
+  )
+  const secondTab = await openAdaInTwoTabs(page, context)
+  await page.getByRole('link', { name: 'aTempo', exact: true }).click()
+  const greeting = page.getByRole('heading', { level: 1 })
+  await expect(greeting).toContainText('Ada')
+  const failedVerification = page.waitForResponse(
+    (response) => response.url().endsWith('/api/auth/me') && response.status() === 503
+  )
+  await signOut(secondTab)
+  await expect(loginButton(secondTab)).toBeVisible()
+  await failedVerification
+
+  await expect(page.getByRole('alert')).toContainText(/comprobar la sesión/i)
+  await expect(greeting).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Avisar', exact: true })).toHaveCount(0)
+  await expect(account(page)).toHaveCount(0)
+  await expect(loginButton(page)).toHaveCount(0)
+
+  verificationUnavailable = false
+  await page.getByRole('button', { name: 'Reintentar', exact: true }).click()
+  await expect(loginButton(page)).toBeVisible()
+  await expect(page.getByText('Ada', { exact: true })).toHaveCount(0)
+})
+
 test('history checks identity on a successful response', async ({ context, page }) => {
   // Retiene las notificaciones para forzar la comprobación de identidad de la respuesta 200.
   await page.addInitScript(() => {

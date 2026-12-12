@@ -12,11 +12,13 @@ import type { ClassEntry } from '../studentExample'
 import { listStudentAttendances, type StudentAttendance } from './studentAttendancesApi'
 
 type CheckInReceipt = { classId: string; sessionId: string | null; date: string; arrival: string }
+type ConfirmedClassSession = { classId: string; sessionId: string; date: string }
 
 type StudentAttendancesState = {
   attendances: StudentAttendance[]
   status: 'idle' | 'loading' | 'ready' | 'error'
   checkInReceipt: CheckInReceipt | null
+  confirmedClassSession: ConfirmedClassSession | null
   confirmationSessionId: string | null
   loadAttendances: () => Promise<void>
   refreshAfterCheckIn: (receipt: CheckInReceipt | null) => void
@@ -27,11 +29,19 @@ const emptyAttendances = {
   attendances: [],
   status: 'idle',
   checkInReceipt: null,
+  confirmedClassSession: null,
   confirmationSessionId: null
 } satisfies Partial<StudentAttendancesState>
 
 let pendingRequest: AbortController | null = null
 let refreshAfterLogout: { email: string | null; revision: string } | null = null
+let checkInRevision: string | null = null
+let restoringCheckIn: {
+  revision: string
+  checkInReceipt: CheckInReceipt | null
+  confirmedClassSession: ConfirmedClassSession | null
+  confirmationSessionId: string | null
+} | null = null
 
 function cancelPendingRequest(): void {
   pendingRequest?.abort()
@@ -108,7 +118,14 @@ export const useStudentAttendancesStore = create<StudentAttendancesState>((set, 
     }
     // Solo una lectura posterior puede reconciliar el comprobante recién confirmado.
     cancelPendingRequest()
-    if (receipt !== null) set({ checkInReceipt: receipt })
+    if (receipt !== null) {
+      checkInRevision = webSessionRevision()
+      const { classId, date, sessionId } = receipt
+      set({
+        checkInReceipt: receipt,
+        confirmedClassSession: sessionId === null ? null : { classId, date, sessionId }
+      })
+    }
     void get().loadAttendances()
   },
   setConfirmationSessionId: (confirmationSessionId) => set({ confirmationSessionId })
@@ -116,11 +133,39 @@ export const useStudentAttendancesStore = create<StudentAttendancesState>((set, 
 
 useSessionStore.subscribe((state, previous) => {
   if (state.sessionVersion !== previous.sessionVersion) {
+    restoringCheckIn = null
+    // Al volver con Atrás, oculta la llegada hasta comprobar la misma sesión.
+    if (
+      state.requiredVerification?.reason === 'restored' &&
+      checkInRevision === webSessionRevision()
+    ) {
+      const { checkInReceipt, confirmedClassSession, confirmationSessionId } =
+        useStudentAttendancesStore.getState()
+      restoringCheckIn = {
+        revision: checkInRevision,
+        checkInReceipt,
+        confirmedClassSession,
+        confirmationSessionId
+      }
+    }
+    checkInRevision = null
     refreshAfterLogout = null
     cancelPendingRequest()
     useStudentAttendancesStore.setState(emptyAttendances)
     useFlashStore.getState().clearFlash()
     return
+  }
+  if (state.isReady && restoringCheckIn !== null) {
+    const { revision, ...checkIn } = restoringCheckIn
+    restoringCheckIn = null
+    if (
+      state.profile === 'student' &&
+      state.email === previous.email &&
+      revision === webSessionRevision()
+    ) {
+      checkInRevision = revision
+      useStudentAttendancesStore.setState(checkIn)
+    }
   }
   if (!previous.isLoggingOut || state.isLoggingOut || refreshAfterLogout === null) return
   const { email, revision } = refreshAfterLogout

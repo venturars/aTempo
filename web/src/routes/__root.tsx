@@ -3,7 +3,12 @@ import { createRootRoute, Outlet, useNavigate, useRouterState } from '@tanstack/
 import { subscribeToWebSessionChanges } from '../auth/webSession'
 import { useText } from '../lang/useText'
 import { LoginScreen } from '../login/LoginScreen'
-import { invalidateWebSession, rehydrateWebSession, useSessionStore } from '../session/sessionStore'
+import {
+  invalidateWebSession,
+  rehydrateWebSession,
+  useSessionStore,
+  verifyRestoredWebSession
+} from '../session/sessionStore'
 import { hasPendingCheckIn } from '../student/checkIn/pendingCheckIn'
 
 export const Route = createRootRoute({
@@ -15,6 +20,7 @@ export const Route = createRootRoute({
 function RootLayout(): React.JSX.Element {
   const t = useText()
   const isReady = useSessionStore((state) => state.isReady)
+  const verificationFailed = useSessionStore((state) => state.requiredVerification?.failed)
   const profile = useSessionStore((state) => state.profile)
   const pathname = useRouterState({
     select: (state) => state.location.pathname
@@ -26,7 +32,7 @@ function RootLayout(): React.JSX.Element {
       if (document.visibilityState === 'visible') void rehydrateWebSession()
     }
     const onPageShow = (event: PageTransitionEvent): void => {
-      if (event.persisted) invalidateWebSession()
+      if (event.persisted) verifyRestoredWebSession()
     }
     window.addEventListener('focus', revalidate)
     window.addEventListener('pageshow', onPageShow)
@@ -52,6 +58,22 @@ function RootLayout(): React.JSX.Element {
   }, [isReady, navigate, pathname, profile])
 
   if (!isReady) {
+    if (verificationFailed) {
+      return (
+        <main className="flex min-h-screen flex-col items-center justify-center gap-4 px-4">
+          <p className="alert alert-soft alert-error max-w-sm" role="alert">
+            {t('app.sessionCheckFailed')}
+          </p>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => void rehydrateWebSession()}
+          >
+            {t('app.retrySessionCheck')}
+          </button>
+        </main>
+      )
+    }
     return (
       <main className="flex min-h-screen items-center justify-center" role="status">
         <span

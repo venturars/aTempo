@@ -28,6 +28,8 @@ curl -X POST http://localhost:3000/organizations \
 
 Abre <http://localhost:5191/admin> e inicia sesión como `profesor@atempo.test`. Sin organización, la administración avisa de que tu cuenta todavía no tiene una. El panel incluye **Personas**, **Cursos** y **Mis clases**. En **Personas**, **Invitar persona** guarda una invitación pendiente en la API. **Crear cuenta** pide nombre de la organización, un documento (CIF, NIF, NIE o pasaporte), nombre, apellidos, correo y contraseña. Crea el acceso en Auth0 y la organización en la API, y entra en su administración. La activación de invitaciones está deshabilitada; no se envía correo.
 
+Durante el alta, la web conserva el acceso provisional vigente mientras falta la organización. Si otra pestaña comprueba esa sesión, muestra las rutas públicas y conserva las credenciales del alta. Si la API rechaza un CIF duplicado, corrígelo y vuelve a enviar el formulario con la misma cuenta. Una vez creada la organización, las pestañas pueden comprobar el perfil definitivo.
+
 1. En **Personas**, pulsa **Invitar persona**. Mientras rellenas el formulario la tabla se oculta. Pide los campos de `person`: nombre, apellidos, documento de identidad, correo y, si quieres, fecha de nacimiento y teléfono. Elige **Alumno** o **Profesor** y pulsa **Preparar invitación**. La fila muestra el documento e **Invitación pendiente**. El documento y el correo no se pueden repetir en la organización.
 2. Solo hay un admin por organización. Con **Editar** en tu propia cuenta decides con **También soy profesor** si también das clase; no puedes dejarlo mientras tengas cursos.
 3. En **Cursos**, pulsa **Crear curso**. Añade nombre, profesor y alumnos, y guarda.
@@ -53,7 +55,7 @@ Las fechas del rango son inclusivas y se calculan sin cambios por zona horaria o
 
 Al recargar el navegador, las personas siguen en `api-router`; los cursos y las sesiones, que aún viven en el navegador, empiezan vacíos. Las cookies `atempo_access` y `atempo_refresh` son `HttpOnly`, `SameSite=Lax`, tienen `Path=/` y no llevan `Max-Age`. El JavaScript no las lee; al recargar, la web llama a `/api/auth/me` y, si hace falta, a `/api/auth/refresh`.
 
-**Cerrar sesión** espera a que termine la renovación en curso antes de revocar el refresh y borrar las cookies. Web Locks coordina la espera entre pestañas cuando el navegador lo admite. Tras un cierre, un inicio de sesión o un alta confirmados, la web envía un identificador de revisión opaco a las otras pestañas del mismo origen por `BroadcastChannel` y el evento `storage`, según la disponibilidad del navegador. La pestaña receptora descarta las peticiones y los datos de la sesión anterior y vuelve a comprobar el perfil. La web también comprueba la sesión al recuperar el foco o la visibilidad.
+**Cerrar sesión** espera a que termine la renovación en curso antes de revocar el refresh y borrar las cookies. Web Locks coordina la espera entre pestañas cuando el navegador lo admite. Al confirmar un cierre, un inicio de sesión o una fase del alta, la web envía un identificador de revisión opaco a las otras pestañas del mismo origen por `BroadcastChannel` y el evento `storage`, según la disponibilidad del navegador. La pestaña receptora descarta las peticiones y los datos de la sesión anterior y vuelve a comprobar el perfil. Las rutas privadas quedan ocultas hasta resolver la comprobación. Si falla, pulsa **Reintentar**. La web también comprueba la sesión al recuperar el foco o la visibilidad.
 
 ## Probar al alumno
 
@@ -67,7 +69,9 @@ Con `pnpm run atempo`, abre **Hoy → Abrir lista** en Electron. Como alumna, es
 
 La web manda el código al router (`POST /check-ins`), que verifica la sesión, comprueba el código y la matrícula y registra la llegada con la lista abierta. La marca aparece en **Hoy** en unos segundos. Cuando el intento activo registra una llegada (`201`), la web la confirma en cuanto responde el POST. Si la marca ya existía (`200`), el intento activo muestra el aviso. La web vuelve a consultar el historial en ambos casos mientras la sesión siga vigente, incluso si saliste de la pantalla de registro. La confirmación visible actualiza su hora cuando el historial devuelve la marca de la sesión de clase identificada por el POST. Solo el intento vigente puede mostrar la confirmación o el aviso y cambiar de pantalla.
 
-Si falla la consulta del historial, **Inicio** conserva en memoria el comprobante con la hora confirmada de esa clase y muestra la asistencia como registrada. **Resumen** indica el fallo y ofrece **Reintentar**, que vuelve a consultar las marcas guardadas. Al recibir un historial válido, la web muestra las marcas de esa respuesta y retira el comprobante. Esto también se aplica si el historial llega vacío.
+Si falla la consulta del historial, **Inicio** conserva en memoria el comprobante con la hora confirmada de esa clase y muestra la asistencia como registrada. **Resumen** indica el fallo y ofrece **Reintentar**, que vuelve a consultar las marcas guardadas. Si vuelves con Atrás y el navegador restaura la página desde memoria, el comprobante queda oculto hasta verificar que sigue siendo la misma sesión.
+
+Al recibir un historial válido, **Inicio** retira el comprobante y usa la marca guardada de la sesión confirmada. Si la marca se corrigió, muestra su nueva hora. Si se retiró, Inicio refleja la retirada aunque el historial contenga otra llegada del mismo día.
 
 ## Probar el historial y las rutas del alumno
 

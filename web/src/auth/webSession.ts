@@ -28,7 +28,7 @@ export function webSessionRevision(): string {
   return `${readStoredSessionRevision() ?? ''}/${lastSessionChange}`
 }
 
-function publishWebSessionChange(): string {
+export function publishWebSessionChange(): string {
   const revision = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`
   lastSessionChange = revision
   try {
@@ -158,14 +158,14 @@ async function assertCanRefresh(revision: string): Promise<void> {
 export async function readWebSession(): Promise<WebSession | null> {
   const revision = webSessionRevision()
   const response = await jsonRequest('/api/auth/me', 'GET')
-  if (response.status !== 401) return readSessionResponse(response, revision)
+  if (!(await shouldRefreshWebSession(response))) return readSessionResponse(response, revision)
   if (pendingLogout !== null) throw new Error(sessionCheckErrorCode)
 
   return writeWebSession(async () => {
     assertCurrentRevision(revision)
     // Otra lectura pudo renovar la cookie mientras esta esperaba el bloqueo.
     const current = await jsonRequest('/api/auth/me', 'GET')
-    if (current.status !== 401) return readSessionResponse(current, revision)
+    if (!(await shouldRefreshWebSession(current))) return readSessionResponse(current, revision)
     await assertCanRefresh(revision)
     // La renovación no usa el AbortSignal de la lectura que la solicitó.
     const refreshed = await jsonRequest('/api/auth/refresh', 'POST', {})
@@ -176,6 +176,13 @@ export async function readWebSession(): Promise<WebSession | null> {
     if (pendingLogout !== null) throw new Error(sessionCheckErrorCode)
     return readSessionResponse(await jsonRequest('/api/auth/me', 'GET'), revision)
   })
+}
+
+async function shouldRefreshWebSession(response: Response): Promise<boolean> {
+  if (response.status !== 401) return false
+  const body = (await response.json().catch(() => null)) as { code?: string } | null
+  // El alta aún puede usar su cookie para crear la organización.
+  return body?.code !== 'WEB_PROFILE_UNAVAILABLE'
 }
 
 async function readSessionResponse(
