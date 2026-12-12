@@ -1,5 +1,11 @@
 import { useEffect } from 'react'
-import { createRootRoute, Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
+import {
+  createRootRoute,
+  Outlet,
+  useNavigate,
+  useRouter,
+  useRouterState
+} from '@tanstack/react-router'
 import { subscribeToWebSessionChanges } from '../auth/webSession'
 import { useText } from '../lang/useText'
 import { LoginScreen } from '../login/LoginScreen'
@@ -10,6 +16,7 @@ import {
   verifyRestoredWebSession
 } from '../session/sessionStore'
 import { hasPendingCheckIn } from '../student/checkIn/pendingCheckIn'
+import { useStudentAttendancesStore } from '../student/history/studentAttendancesStore'
 
 export const Route = createRootRoute({
   component: RootLayout,
@@ -26,8 +33,14 @@ function RootLayout(): React.JSX.Element {
     select: (state) => state.location.pathname
   })
   const navigate = useNavigate()
+  const router = useRouter()
   useEffect(() => {
     const unsubscribe = subscribeToWebSessionChanges(invalidateWebSession)
+    const unsubscribeHistory = router.history.subscribe(({ location }) => {
+      const entryKey =
+        location.pathname === '/student/registered' ? (location.state.__TSR_key ?? null) : null
+      useStudentAttendancesStore.getState().trackConfirmationEntry(entryKey)
+    })
     const revalidate = (): void => {
       if (document.visibilityState === 'visible') void rehydrateWebSession()
     }
@@ -40,11 +53,12 @@ function RootLayout(): React.JSX.Element {
     void rehydrateWebSession()
     return () => {
       unsubscribe()
+      unsubscribeHistory()
       window.removeEventListener('focus', revalidate)
       window.removeEventListener('pageshow', onPageShow)
       document.removeEventListener('visibilitychange', revalidate)
     }
-  }, [])
+  }, [router])
 
   useEffect(() => {
     if (!isReady || profile === null) return

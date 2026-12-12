@@ -89,7 +89,7 @@ function CheckInView({ code }: { code: string }): React.JSX.Element | null {
         return
       }
       if (outcome.result.registered) {
-        useStudentAttendancesStore.getState().setConfirmationSessionId(outcome.result.sessionId)
+        useStudentAttendancesStore.getState().prepareConfirmation(outcome.result.sessionId)
         void navigate({ to: '/student/registered', replace: true })
         return
       }

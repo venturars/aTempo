@@ -107,7 +107,7 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
       return
     }
     stopCamera()
-    useStudentAttendancesStore.getState().setConfirmationSessionId(result.sessionId)
+    useStudentAttendancesStore.getState().prepareConfirmation(result.sessionId)
     void navigate({ to: '/student/registered' })
   }
 

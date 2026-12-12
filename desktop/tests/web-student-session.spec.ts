@@ -327,3 +327,203 @@ test('history checks identity on a successful response', async ({ context, page 
     'Diego’s mark must never appear under Ada’s avatar during the transition'
   ).toBeUndefined()
 })
+
+test('hides the previous student when history identifies a different account and verification fails', async ({
+  context,
+  page
+}) => {
+  let historyBelongsToDiego = false
+  let accountMismatchDetected = false
+  let verificationUnavailable = true
+  let verifiedStudent = ada
+  let readsDuringMismatch = 0
+  await mockSession(context, {
+    onHistory: (route, email) => {
+      if (!historyBelongsToDiego) return fulfillHistory(route, email)
+      readsDuringMismatch += 1
+      accountMismatchDetected = true
+      return fulfillHistory(route, diego.email)
+    }
+  })
+  await page.route(/\/api\/auth\/me$/, (route) => {
+    if (!accountMismatchDetected) return route.fallback()
+    return route.fulfill(
+      verificationUnavailable ? { status: 503, json: {} } : { json: verifiedStudent }
+    )
+  })
+
+  await page.goto('/')
+  await signIn(page, ada.email)
+  const summary = page.getByRole('link', { name: 'Resumen', exact: true })
+  await summary.click()
+  await expect(rowAt(page, '08:42')).toBeVisible()
+  await page.getByRole('link', { name: 'aTempo', exact: true }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Ada')
+
+  historyBelongsToDiego = true
+  const failedVerification = page.waitForResponse(
+    (response) => response.url().endsWith('/api/auth/me') && response.status() === 503
+  )
+  await summary.click()
+  await failedVerification
+
+  await expect(
+    account(page),
+    'the previous student must stay hidden on verification failure'
+  ).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Avisar', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('alert')).toContainText(/comprobar la sesión/i)
+  await expect(rowAt(page, '09:13')).toHaveCount(0)
+
+  const retry = page.getByRole('button', { name: 'Reintentar', exact: true })
+  verificationUnavailable = false
+  const sameStudentVerification = page.waitForResponse(
+    (response) => response.url().endsWith('/api/auth/me') && response.ok()
+  )
+  await retry.click()
+  await sameStudentVerification
+  await expect(page.getByRole('alert')).toContainText(/comprobar la sesión/i)
+  await expect(retry).toBeVisible()
+  await expect(account(page)).toHaveCount(0)
+  await expect(summary).toHaveCount(0)
+  await expect(rowAt(page, '08:42')).toHaveCount(0)
+  await expect(rowAt(page, '09:13')).toHaveCount(0)
+  expect(readsDuringMismatch).toBe(1)
+
+  verifiedStudent = diego
+  await retry.click()
+  await expect(rowAt(page, '09:13')).toBeVisible()
+  await expect(account(page)).toBeVisible()
+  await expect(rowAt(page, '08:42')).toHaveCount(0)
+})
+
+const unusableIdentityHeaders = [
+  { reason: 'missing', headers: undefined },
+  { reason: 'malformed', headers: { 'X-Atempo-Student-Email': 'invalid%' } }
+]
+
+for (const { reason, headers } of unusableIdentityHeaders) {
+  test(`keeps history recoverable when its identity header is ${reason}`, async ({
+    context,
+    page
+  }) => {
+    let identityUnavailable = false
+    await mockSession(context, {
+      onHistory: (route, email) =>
+        identityUnavailable
+          ? route.fulfill({ json: studentMarks[diego.email], headers })
+          : fulfillHistory(route, email)
+    })
+
+    await page.goto('/')
+    await signIn(page, ada.email)
+    const summary = page.getByRole('link', { name: 'Resumen', exact: true })
+    await summary.click()
+    await expect(rowAt(page, '08:42')).toBeVisible()
+    await page.getByRole('link', { name: 'aTempo', exact: true }).click()
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Ada')
+
+    identityUnavailable = true
+    const verification = page.waitForResponse(
+      (response) => response.url().endsWith('/api/auth/me') && response.ok()
+    )
+    await summary.click()
+    await verification
+    const alert = page.getByRole('alert')
+    await expect(alert).toContainText('No hemos podido cargar tu asistencia')
+    await expect(account(page)).toBeVisible()
+    await expect(loginButton(page)).toHaveCount(0)
+    await expect(rowAt(page, '08:42')).toHaveCount(0)
+    await expect(rowAt(page, '09:13')).toHaveCount(0)
+
+    identityUnavailable = false
+    await page.getByRole('button', { name: 'Reintentar', exact: true }).click()
+    await expect(rowAt(page, '08:42')).toBeVisible()
+    await expect(rowAt(page, '09:13')).toHaveCount(0)
+    await expect(alert).toHaveCount(0)
+  })
+}
+
+test('returns to login after the current student history retry also gets 401', async ({
+  context,
+  page
+}) => {
+  let rejectHistory = false
+  const requests: string[] = []
+  await mockSession(context, {
+    onHistory: (route, email) => {
+      if (!rejectHistory) return fulfillHistory(route, email)
+      requests.push('history rejected')
+      return route.fulfill(signedOut)
+    }
+  })
+  await page.route(/\/api\/auth\/me$/, (route) => {
+    if (!rejectHistory) return route.fallback()
+    requests.push('same student verified')
+    return route.fulfill({ json: ada })
+  })
+  await page.goto('/')
+  await signIn(page, ada.email)
+  const summary = page.getByRole('link', { name: 'Resumen', exact: true })
+  await summary.click()
+  await expect(rowAt(page, '08:42')).toBeVisible()
+  await page.getByRole('link', { name: 'aTempo', exact: true }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Ada')
+  rejectHistory = true
+  await summary.click()
+  await expect
+    .poll(() => requests)
+    .toEqual(['history rejected', 'same student verified', 'history rejected'])
+  await expect(loginButton(page)).toBeVisible()
+  await expect(account(page)).toHaveCount(0)
+  await expect(rowAt(page, '08:42')).toHaveCount(0)
+})
+
+test('keeps history recoverable when its automatic retry loses the connection', async ({
+  context,
+  page
+}) => {
+  let historyUnavailable = false
+  const requests: string[] = []
+  await mockSession(context, {
+    onHistory: (route, email) => {
+      if (!historyUnavailable) return fulfillHistory(route, email)
+      if (requests.length === 0) {
+        requests.push('history rejected')
+        return route.fulfill(signedOut)
+      }
+      requests.push('history connection failed')
+      return route.abort('failed')
+    }
+  })
+  await page.route(/\/api\/auth\/me$/, (route) => {
+    if (historyUnavailable) requests.push('same student verified')
+    return route.fallback()
+  })
+
+  await page.goto('/')
+  await signIn(page, ada.email)
+  const summary = page.getByRole('link', { name: 'Resumen', exact: true })
+  await summary.click()
+  await expect(rowAt(page, '08:42')).toBeVisible()
+  await page.getByRole('link', { name: 'aTempo', exact: true }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Ada')
+
+  historyUnavailable = true
+  await summary.click()
+  const alert = page.getByRole('alert')
+  await expect(alert).toContainText('No hemos podido cargar tu asistencia')
+  expect(requests).toEqual([
+    'history rejected',
+    'same student verified',
+    'history connection failed'
+  ])
+  await expect(account(page)).toBeVisible()
+  await expect(loginButton(page)).toHaveCount(0)
+  await expect(rowAt(page, '08:42')).toHaveCount(0)
+
+  historyUnavailable = false
+  await page.getByRole('button', { name: 'Reintentar', exact: true }).click()
+  await expect(rowAt(page, '08:42')).toBeVisible()
+  await expect(alert).toHaveCount(0)
+})

@@ -1,3 +1,4 @@
+import { isValidEmail } from '../../shared/identity'
 import { isAttendanceTimestamp } from '../attendanceStatus'
 
 export type StudentAttendance = {
@@ -11,6 +12,7 @@ type StudentAttendancesResult =
   | { kind: 'ready'; attendances: StudentAttendance[] }
   | { kind: 'signed-out' }
   | { kind: 'identity-mismatch' }
+  | { kind: 'identity-unavailable' }
   | { kind: 'error' }
 
 function isStudentAttendance(value: unknown): value is StudentAttendance {
@@ -25,6 +27,21 @@ function isStudentAttendance(value: unknown): value is StudentAttendance {
   )
 }
 
+function identifiesAnotherStudent(encodedEmail: string | null, email: string): boolean {
+  if (encodedEmail === null) return false
+  try {
+    const receivedEmail = decodeURIComponent(encodedEmail)
+    return (
+      receivedEmail !== email &&
+      receivedEmail === receivedEmail.trim().toLowerCase() &&
+      isValidEmail(receivedEmail) &&
+      encodeURIComponent(receivedEmail) === encodedEmail
+    )
+  } catch {
+    return false
+  }
+}
+
 export async function listStudentAttendances(
   email: string,
   signal: AbortSignal
@@ -36,8 +53,13 @@ export async function listStudentAttendances(
     })
     if (response.status === 401) return { kind: 'signed-out' }
     if (!response.ok) return { kind: 'error' }
-    if (response.headers.get('X-Atempo-Student-Email') !== encodeURIComponent(email)) {
-      return { kind: 'identity-mismatch' }
+    const encodedEmail = response.headers.get('X-Atempo-Student-Email')
+    if (encodedEmail !== encodeURIComponent(email)) {
+      return {
+        kind: identifiesAnotherStudent(encodedEmail, email)
+          ? 'identity-mismatch'
+          : 'identity-unavailable'
+      }
     }
     const attendances: unknown = await response.json()
     if (!Array.isArray(attendances) || !attendances.every(isStudentAttendance)) {

@@ -591,6 +591,94 @@ for (const correction of ['updated', 'removed'] as const) {
   })
 }
 
+for (const correction of ['updated', 'removed'] as const) {
+  test(`restored confirmation follows the same attendance (${correction})`, async ({
+    page,
+    context
+  }) => {
+    await mockStudentSession(context)
+    const confirmedMark = { ...originalArrival, sessionId: 'session:morning' }
+    const otherClass = {
+      ...adaMark,
+      sessionId: 'session-afternoon',
+      checkedInAt: '2026-11-11T09:13:00+01:00'
+    }
+    let posts = 0
+    let historyAvailable = false
+    await context.route(studentHistoryUrl, (route) => {
+      if (posts === 0) return route.fulfill({ json: [], headers: studentHistoryHeaders() })
+      if (!historyAvailable) return route.fulfill({ status: 503, json: {} })
+      const rows = [otherClass]
+      if (correction === 'updated') {
+        rows.push({ ...correctedArrival, sessionId: confirmedMark.sessionId })
+      }
+      return route.fulfill({ json: rows, headers: studentHistoryHeaders() })
+    })
+    await context.route(checkInUrl, (route) => {
+      posts += 1
+      return route.fulfill({
+        status: 201,
+        json: confirmedMark,
+        headers: {
+          'X-Atempo-CheckIn-Session': encodeURIComponent(confirmedMark.sessionId),
+          'X-Atempo-CheckIn-Date': confirmedMark.date
+        }
+      })
+    })
+    await openStudentHome(page)
+    const failedHistory = page.waitForResponse(
+      (response) => studentHistoryUrl.test(response.url()) && response.status() === 503
+    )
+    await changeStudentPath(page, qrPath + '123456')
+    await expect(page).toHaveURL(/\/student\/registered$/)
+    const failed = await failedHistory
+    await failed.finished()
+    const receipt = page.getByText('08:42', { exact: true })
+    await expect(receipt).toBeVisible()
+
+    const verificationStarted = Promise.withResolvers<void>()
+    const releaseVerification = Promise.withResolvers<void>()
+    await page.route(/\/api\/auth\/me$/, async (route) => {
+      verificationStarted.resolve()
+      await releaseVerification.promise
+      await route.fallback()
+    })
+    try {
+      historyAvailable = true
+      const reconciledHistory = page.waitForResponse(
+        (response) => studentHistoryUrl.test(response.url()) && response.ok()
+      )
+      // Repite el evento que emite Atrás al restaurar este documento en memoria.
+      await page.evaluate(() => {
+        window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+      })
+      await verificationStarted.promise
+      await expect(page.getByRole('status')).toBeVisible()
+      await expect(receipt).toHaveCount(0)
+      releaseVerification.resolve()
+      await reconciledHistory
+      if (correction === 'updated') {
+        await expect(page).toHaveURL(/\/student\/registered$/)
+        await expect(page.getByText('08:53', { exact: true })).toBeVisible()
+      } else {
+        await expect(page).toHaveURL(/\/student\/dashboard$/)
+        await expect(page.getByRole('link', { name: 'Resumen', exact: true })).toBeVisible()
+      }
+      await expect(page.getByText('09:13', { exact: true })).toHaveCount(0)
+      if (correction === 'removed') {
+        // Una visita independiente usa la marca de hoy sin la referencia de la visita anterior.
+        await changeStudentPath(page, '/student/registered')
+        await expect(page).toHaveURL(/\/student\/registered$/)
+        await expect(page.getByText('09:13', { exact: true })).toBeVisible()
+        await expect(receipt).toHaveCount(0)
+      }
+      expect(posts).toBe(1)
+    } finally {
+      releaseVerification.resolve()
+    }
+  })
+}
+
 for (const logoutResult of ['rejected', 'confirmed', 'account changed'] as const) {
   test(`settles an accepted check-in after pending logout (${logoutResult})`, async ({
     page,

@@ -4,7 +4,8 @@ import { webSessionRevision } from '../../auth/webSession'
 import {
   invalidateWebSession,
   rehydrateWebSession,
-  useSessionStore
+  useSessionStore,
+  verifyMismatchedWebSession
 } from '../../session/sessionStore'
 import { clockTime, type AttendanceStatus } from '../attendanceStatus'
 import { useFlashStore } from '../flashStore'
@@ -13,16 +14,18 @@ import { listStudentAttendances, type StudentAttendance } from './studentAttenda
 
 type CheckInReceipt = { classId: string; sessionId: string | null; date: string; arrival: string }
 type ConfirmedClassSession = { classId: string; sessionId: string; date: string }
+type AttendanceConfirmation = ConfirmedClassSession & { entryKey: string | null }
 
 type StudentAttendancesState = {
   attendances: StudentAttendance[]
   status: 'idle' | 'loading' | 'ready' | 'error'
   checkInReceipt: CheckInReceipt | null
   confirmedClassSession: ConfirmedClassSession | null
-  confirmationSessionId: string | null
+  confirmation: AttendanceConfirmation | null
   loadAttendances: () => Promise<void>
   refreshAfterCheckIn: (receipt: CheckInReceipt | null) => void
-  setConfirmationSessionId: (sessionId: string | null) => void
+  prepareConfirmation: (sessionId: string | null) => void
+  trackConfirmationEntry: (entryKey: string | null) => void
 }
 
 const emptyAttendances = {
@@ -30,7 +33,7 @@ const emptyAttendances = {
   status: 'idle',
   checkInReceipt: null,
   confirmedClassSession: null,
-  confirmationSessionId: null
+  confirmation: null
 } satisfies Partial<StudentAttendancesState>
 
 let pendingRequest: AbortController | null = null
@@ -40,7 +43,7 @@ let restoringCheckIn: {
   revision: string
   checkInReceipt: CheckInReceipt | null
   confirmedClassSession: ConfirmedClassSession | null
-  confirmationSessionId: string | null
+  confirmation: AttendanceConfirmation | null
 } | null = null
 
 function cancelPendingRequest(): void {
@@ -75,6 +78,7 @@ export const useStudentAttendancesStore = create<StudentAttendancesState>((set, 
 
     function isCurrentRequest(): boolean {
       if (request !== pendingRequest) return false
+      if (useSessionStore.getState().sessionVersion !== session.sessionVersion) return false
       if (webSessionRevision() === revision) return true
       invalidateWebSession()
       return false
@@ -90,20 +94,36 @@ export const useStudentAttendancesStore = create<StudentAttendancesState>((set, 
 
     let result = await listStudentAttendances(session.email, request.signal)
     if (!isCurrentRequest()) return
-    if (result.kind === 'signed-out' && useSessionStore.getState().isLoggingOut) {
-      pendingRequest = null
-      set({ status: previousStatus === 'ready' ? 'ready' : 'error' })
-      return
-    }
-    if (result.kind === 'signed-out' && (await confirmIdentity())) {
+    let retried = false
+    if (
+      result.kind === 'signed-out' &&
+      !useSessionStore.getState().isLoggingOut &&
+      (await confirmIdentity())
+    ) {
       if (!isCurrentRequest()) return
+      retried = true
       result = await listStudentAttendances(session.email, request.signal)
     }
     if (!isCurrentRequest()) return
-    if (result.kind === 'identity-mismatch') await confirmIdentity()
+    if (result.kind === 'identity-mismatch') {
+      verifyMismatchedWebSession()
+      return
+    }
+    if (result.kind === 'identity-unavailable') await confirmIdentity()
     if (!isCurrentRequest()) return
 
     pendingRequest = null
+    if (result.kind === 'signed-out') {
+      const currentSession = useSessionStore.getState()
+      if (currentSession.isLoggingOut) {
+        set({ status: previousStatus === 'ready' ? 'ready' : 'error' })
+        return
+      }
+      if (retried) {
+        currentSession.clearSession()
+        return
+      }
+    }
     if (result.kind === 'ready') {
       set({ status: 'ready', attendances: result.attendances, checkInReceipt: null })
     } else {
@@ -128,7 +148,31 @@ export const useStudentAttendancesStore = create<StudentAttendancesState>((set, 
     }
     void get().loadAttendances()
   },
-  setConfirmationSessionId: (confirmationSessionId) => set({ confirmationSessionId })
+  prepareConfirmation: (sessionId) => {
+    const confirmedSession = get().confirmedClassSession
+    set({
+      confirmation:
+        confirmedSession !== null && confirmedSession.sessionId === sessionId
+          ? { ...confirmedSession, entryKey: null }
+          : null
+    })
+  },
+  trackConfirmationEntry: (entryKey) => {
+    const { confirmation } = get()
+    if (confirmation !== null) {
+      if (
+        entryKey === null ||
+        (confirmation.entryKey !== null && confirmation.entryKey !== entryKey)
+      ) {
+        set({ confirmation: null })
+      } else if (confirmation.entryKey === null) {
+        set({ confirmation: { ...confirmation, entryKey } })
+      }
+    }
+    if (restoringCheckIn?.confirmation && restoringCheckIn.confirmation.entryKey !== entryKey) {
+      restoringCheckIn.confirmation = null
+    }
+  }
 }))
 
 useSessionStore.subscribe((state, previous) => {
@@ -139,13 +183,13 @@ useSessionStore.subscribe((state, previous) => {
       state.requiredVerification?.reason === 'restored' &&
       checkInRevision === webSessionRevision()
     ) {
-      const { checkInReceipt, confirmedClassSession, confirmationSessionId } =
+      const { checkInReceipt, confirmedClassSession, confirmation } =
         useStudentAttendancesStore.getState()
       restoringCheckIn = {
         revision: checkInRevision,
         checkInReceipt,
         confirmedClassSession,
-        confirmationSessionId
+        confirmation
       }
     }
     checkInRevision = null

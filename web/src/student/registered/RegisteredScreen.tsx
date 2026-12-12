@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { Link, Navigate } from '@tanstack/react-router'
 import { formatTime } from '../../lang/format'
 import { useText } from '../../lang/useText'
@@ -30,26 +30,22 @@ function RegisteredView(): React.JSX.Element | null {
   const status = useStudentAttendancesStore((state) => state.status)
   const loadAttendances = useStudentAttendancesStore((state) => state.loadAttendances)
   const receipt = useStudentAttendancesStore((state) => state.checkInReceipt)
-  const [sessionId] = useState(() => useStudentAttendancesStore.getState().confirmationSessionId)
-  const todayDate = dateKey(new Date())
+  const confirmation = useStudentAttendancesStore((state) => state.confirmation)
+  const date = confirmation?.date ?? dateKey(new Date())
   const saved = history.find(
     (entry) =>
       entry.arrival !== null &&
-      (sessionId === null ? entry.date === todayDate : entry.sessionId === sessionId)
+      entry.date === date &&
+      (confirmation === null || entry.sessionId === confirmation.sessionId)
   )
   const confirmedArrival =
     receipt?.classId === todayClass.id &&
-    (sessionId === null ? receipt.date === todayDate : receipt.sessionId === sessionId)
+    receipt.date === date &&
+    (confirmation === null || receipt.sessionId === confirmation.sessionId)
       ? receipt.arrival
       : null
   const arrival = confirmedArrival ?? saved?.arrival ?? null
   const hasArrival = arrival !== null
-
-  useEffect(() => {
-    if (sessionId !== null) {
-      useStudentAttendancesStore.getState().setConfirmationSessionId(null)
-    }
-  }, [sessionId])
 
   useEffect(() => {
     if (status === 'idle') void loadAttendances()

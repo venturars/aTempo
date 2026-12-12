@@ -16,7 +16,7 @@ try {
 export type ThemeName = 'atempo-oscuro' | 'atempo-claro'
 
 type RequiredVerification = {
-  reason: 'invalidated' | 'restored'
+  reason: 'invalidated' | 'restored' | 'identity-mismatch'
   failed: boolean
 }
 
@@ -107,7 +107,12 @@ let pendingVerification: {
 } | null = null
 
 export function invalidateWebSession(): void {
-  requireWebSessionVerification('invalidated')
+  const reason = useSessionStore.getState().requiredVerification?.reason
+  requireWebSessionVerification(reason === 'identity-mismatch' ? reason : 'invalidated')
+}
+
+export function verifyMismatchedWebSession(): void {
+  requireWebSessionVerification('identity-mismatch')
 }
 
 export function verifyRestoredWebSession(): void {
@@ -151,6 +156,12 @@ async function verifyWebSession(sessionVersion: number): Promise<SessionVerifica
     if (state.sessionVersion !== sessionVersion || state.isLoggingOut) return 'stale'
     const email = session === null ? null : normalizeEmail(session.email)
     if (state.email === email && state.profile === (session?.profile ?? null)) {
+      if (state.requiredVerification?.reason === 'identity-mismatch') {
+        useSessionStore.setState({
+          requiredVerification: { reason: 'identity-mismatch', failed: true }
+        })
+        return 'error'
+      }
       useSessionStore.setState({
         isReady: true,
         needsVerification: false,
