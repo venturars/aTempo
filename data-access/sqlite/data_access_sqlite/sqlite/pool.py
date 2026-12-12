@@ -6,6 +6,7 @@ from contextlib import AbstractContextManager, nullcontext
 from typing import Protocol, TypeVar
 
 from sqlalchemy import create_engine, event, text
+from sqlalchemy.dialects import sqlite
 from sqlalchemy.engine import URL, Engine, Result, make_url
 from sqlalchemy.exc import ArgumentError, NoSuchModuleError
 from sqlalchemy.pool import StaticPool
@@ -124,6 +125,12 @@ def _open_database() -> None:
             lock = nullcontext()
     except NoSuchModuleError as error:
         fail("sqlite.SQLITE_DATABASE_URL", "invalid_url", cause=error)
+    except AttributeError as error:
+        # SQLAlchemy busca «dialect» en el atributo de sqlite que nombra la URL.
+        driver = parsed.drivername.partition("+")[2]
+        if error.name == "dialect" and error.obj is getattr(sqlite, driver, object()):
+            fail("sqlite.SQLITE_DATABASE_URL", "invalid_url", cause=error)
+        raise
 
     event.listen(engine, "connect", _configure_connection)
     event.listen(engine, "begin", _on_begin)

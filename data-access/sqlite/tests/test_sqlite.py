@@ -14,6 +14,7 @@ from atempo_errors import (
     ValidationError,
 )
 from sqlalchemy import event
+from sqlalchemy.dialects.sqlite import dml, pysqlite
 from sqlalchemy.exc import NoSuchModuleError, StatementError
 
 from data_access_sqlite.attendance.add_attendance import add_attendance
@@ -94,19 +95,25 @@ class SqliteTests(unittest.TestCase):
     def test_unknown_driver_is_a_configuration_error_for_memory_and_file(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "driver.sqlite"
-            for url in (
-                "sqlite+missingdriver:///:memory:",
-                f"sqlite+missingdriver:///{path.as_posix()}",
+            for driver, cause_type in (
+                ("missingdriver", NoSuchModuleError),
+                ("dml", AttributeError),
             ):
-                with self.subTest(url=url):
-                    os.environ["SQLITE_DATABASE_URL"] = url
-                    reset_pool()
-                    with self.assertRaises(ConfigurationError) as caught:
-                        check()
-                    self.assertEqual(
-                        caught.exception.id, "sqlite.SQLITE_DATABASE_URL.invalid_url"
-                    )
-                    self.assertIsInstance(caught.exception.__cause__, NoSuchModuleError)
+                for database in (":memory:", path.as_posix()):
+                    url = f"sqlite+{driver}:///{database}"
+                    with self.subTest(url=url):
+                        os.environ["SQLITE_DATABASE_URL"] = url
+                        reset_pool()
+                        with self.assertRaises(ConfigurationError) as caught:
+                            check()
+                        self.assertEqual(
+                            caught.exception.id, "sqlite.SQLITE_DATABASE_URL.invalid_url"
+                        )
+                        cause = caught.exception.__cause__
+                        self.assertIsInstance(cause, cause_type)
+                        if isinstance(cause, AttributeError):
+                            self.assertEqual(cause.name, "dialect")
+                            self.assertIs(cause.obj, dml)
 
     def test_unopenable_database_is_a_persistence_error(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -118,15 +125,23 @@ class SqliteTests(unittest.TestCase):
             self.assertEqual(caught.exception.id, "sqlite.unmapped")
 
     def test_unexpected_error_from_create_engine_propagates(self) -> None:
-        os.environ["SQLITE_DATABASE_URL"] = "sqlite://"
+        os.environ["SQLITE_DATABASE_URL"] = "sqlite+pysqlite://"
         reset_pool()
-        unexpected = RuntimeError("unexpected failure")
-        with patch(
-            "data_access_sqlite.sqlite.pool.create_engine", side_effect=unexpected
+        for unexpected in (
+            RuntimeError("unexpected failure"),
+            AttributeError("unexpected module", name="dialect", obj=dml),
+            AttributeError("unexpected attribute", name="dbapi", obj=pysqlite),
         ):
-            with self.assertRaises(RuntimeError) as caught:
-                check()
-        self.assertIs(caught.exception, unexpected)
+            with self.subTest(error=unexpected):
+                with (
+                    patch(
+                        "data_access_sqlite.sqlite.pool.create_engine",
+                        side_effect=unexpected,
+                    ),
+                    self.assertRaises(type(unexpected)) as caught,
+                ):
+                    check()
+                self.assertIs(caught.exception, unexpected)
 
     def test_select_rowcount_is_not_negative(self) -> None:
         open_memory_db()
