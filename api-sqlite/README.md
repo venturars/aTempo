@@ -46,7 +46,9 @@ Con el entorno virtual activado, ejecuta las pruebas estándar de Python desde `
 python -m unittest discover -s tests -v
 ```
 
-La suite cubre el health con SQLite, los 503 sin variable, con una base que no se abre y con una URL que no es de SQLite, la línea de log de cada 503, la validación Pydantic antes del acceso a la base, Swagger/OpenAPI, la persistencia de sesiones en disco, las escrituras concurrentes y la estructura del paquete (sin `database.py` ni SQLAlchemy). Cada test aísla su base: pone `SQLITE_DATABASE_URL` con un fichero en un directorio temporal propio y llama a `reset_pool()` de `data_access_sqlite` al empezar y al terminar.
+Las pruebas de `GET /health` cubren la conexión con SQLite. Comprueban la respuesta `503` y su línea de log cuando falta `SQLITE_DATABASE_URL`, SQLite no puede abrir el fichero, la URL apunta a otro motor o la URL de SQLite indica un driver desconocido. En este último caso verifican que la API responde con `{"error": "database unavailable"}` y que Flask registra una sola línea `ERROR` con `código sqlite.SQLITE_DATABASE_URL.invalid_url`, sin detalles de la URL ni de la excepción.
+
+La suite también cubre la validación Pydantic antes del acceso a la base, Swagger/OpenAPI, la persistencia de sesiones en disco, las escrituras concurrentes y la estructura del paquete (sin `database.py` ni SQLAlchemy). Cada test aísla su base con `SQLITE_DATABASE_URL` apuntando a un fichero en un directorio temporal propio y llama a `reset_pool()` de `data_access_sqlite` al empezar y al terminar.
 
 ## Fronteras entre capas
 
