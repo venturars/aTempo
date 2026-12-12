@@ -72,6 +72,8 @@ docker compose build
 
 Si tu herramienta abre Dev Containers, como VS Code, puedes abrir el proyecto con `.devcontainer/devcontainer.json`: usa la misma imagen. Es opcional.
 
+Los comandos de `pnpm` de cada proyecto se lanzan con `docker compose run --rm <servicio> pnpm <script>`; el README de cada proyecto dice cuáles.
+
 ## Servicios de Compose
 
 Después de `docker compose run --rm setup`, las cuatro APIs arrancan juntas desde la raíz:
