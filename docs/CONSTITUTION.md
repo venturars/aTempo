@@ -75,7 +75,7 @@ La administración usa el flujo frontend → `api-router` → `atempo-sdk` → `
 - **TypeScript** escribe el servicio.
 - **pnpm** es el gestor de paquetes de `api-rustfs/`. Las versiones van fijas, sin `^`.
 
-El flujo de producto es Frontend → `api-rustfs` → `data-access/rustfs` → RustFS. `api-rustfs` importa ese paquete, y su `GET /health` llama a `check()`. El API-router no accede a RustFS.
+El tramo de persistencia es servidor autorizado → `api-rustfs` → `data-access/rustfs` → RustFS. El servidor autentica a la persona, valida su acceso al aviso asociado y autoriza la acción sobre la ficha. `api-rustfs` exige una credencial propia de servicio en las rutas de objetos y delega la persistencia en el paquete. `GET /health` llama a `check()`.
 
 ## 7. Stack de `data-access/rustfs/`
 
@@ -85,7 +85,7 @@ El flujo de producto es Frontend → `api-rustfs` → `data-access/rustfs` → R
 - **`@aws-sdk/client-s3` 3.943.0** habla con RustFS (`forcePathStyle: true`, `region: "us-east-1"`). El paquete npm `minio` no entra en este SDK.
 - **pnpm** 10.33.0. Las versiones van fijas, sin `^`.
 
-El flujo de producto es Frontend → `api-rustfs` → `data-access/rustfs` → RustFS. El paquete abre el almacén. `api-rustfs` lo importa para su `GET /health`.
+El paquete abre el almacén. `api-rustfs` usa su interfaz pública para el diagnóstico y para guardar y recuperar los objetos.
 
 ## 8. Stack de `api-sqlite/`
 

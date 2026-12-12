@@ -5,8 +5,8 @@ import type { App } from 'supertest/types'
 import { createApp } from '../src/create-app'
 import type { StorageCheck } from '../src/health/storage-check'
 
-function agentFor(checkStorage: StorageCheck) {
-  return request(createApp(checkStorage) as unknown as App)
+function agentFor(checkStorage: StorageCheck, serviceToken?: string) {
+  return request(createApp(checkStorage, { serviceToken }) as unknown as App)
 }
 
 describe('Health (e2e)', () => {
@@ -135,5 +135,20 @@ describe('Health (e2e)', () => {
       .set('X-Status', 'ok')
       .expect(503)
       .expect({ status: 'error' })
+  })
+
+  it('GET /health stays accessible when the justification routes require authorization', async () => {
+    await agentFor(async () => {}, 'fixture-rustfs-service')
+      .get('/health')
+      .expect(200, { status: 'ok' })
+
+    await agentFor(async () => {
+      throw new PersistenceError('fixture storage is unavailable', {
+        id: 'rustfs.unmapped',
+      })
+    }, 'fixture-rustfs-service')
+      .get('/health')
+      .set('Authorization', 'Bearer invalid-fixture-token')
+      .expect(503, { status: 'error' })
   })
 })

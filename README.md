@@ -131,7 +131,7 @@ Abre <http://localhost:5191/> para el alumno o <http://localhost:5191/admin> par
 | `data-access/` | Acceso a datos. `postgres/` (TypeScript, `@atempo/data-access-postgres`) es la SDK de PostgreSQL, `sqlite/` (Python, `atempo-data-access-sqlite`) la de SQLite de fichaje y `rustfs/` (TypeScript, `@atempo/data-access-rustfs`) la de justificantes en RustFS. No es un servicio HTTP. `api-postgresql/` usa `postgres/`, `api-sqlite/` usa `sqlite/` para el health y las sesiones del panel y `api-rustfs/` usa `rustfs/`. |
 | `errors/` | `node/` es el paquete local `@atempo/errors` (clases de error y fábrica `createErrorFactory`); lo enlazan `data-access/postgres/` y `data-access/rustfs/` con `link:../../errors/node`, y `api-postgresql/` y `api-rustfs/` con `link:../errors/node`, y no se publica en npm. `python/` es el paquete local `atempo-errors` (clases de error y fábrica `create_error_factory`); lo enlaza `data-access/sqlite/` con uv (`[tool.uv.sources]`), el entorno virtual de `api-sqlite/` lo instala editable desde su carpeta junto a `data-access/sqlite/`, y no se publica en PyPI. |
 | `api-postgresql/` | API REST con NestJS entre la SDK y PostgreSQL. El router llega al directorio a través de la SDK y esta API delega las lecturas y escrituras en `data-access/postgres`. |
-| `api-rustfs/` | API REST con Express entre la SDK y RustFS (persistencia de objetos). Abre RustFS a través de `data-access/rustfs/`. |
+| `api-rustfs/` | API REST interna con Express para subir y descargar justificantes. Accede a RustFS mediante `data-access/rustfs/`. |
 | `api-sqlite/` | Servicio Flask con Pydantic entre la SDK y SQLite. Abre SQLite a través de `data-access/sqlite/`, que usa para el health y las sesiones del panel. |
 | `postgres/` | Core PostgreSQL y Drizzle Studio para ver sus tablas. No se abre desde el escritorio ni desde el API-router. |
 | `sqlite/` | SQLite operativo de fichaje y Datasette. Distinto del `atempo.sqlite` del escritorio. |
@@ -148,7 +148,7 @@ Cada servicio tiene sus dependencias propias y no hay workspace en la raíz. Los
 | --- | --- | --- |
 | PostgreSQL | Drizzle Studio | <https://local.drizzle.studio> |
 | SQLite operativo | Datasette | <http://localhost:8001> |
-| RustFS | Consola | <http://localhost:9001/rustfs/console/> |
+| RustFS | Consola | <http://127.0.0.1:9001/rustfs/console/> |
 | Anvil | Otterscan | <http://localhost:5100> |
 
 ## Instalación
@@ -297,7 +297,7 @@ Para parar, `docker compose --profile blockend stop` o `down`. En los dos casos 
 
 ## Justificantes con RustFS
 
-Instalación y arranque en el ordenador: [rustfs/README.md](rustfs/README.md). Visor: <http://localhost:9001/rustfs/console/>. Tests: `sh test/run.sh` desde `rustfs/`, con RustFS en `:9000`.
+Para instalar RustFS en el ordenador, sigue [rustfs/README.md](rustfs/README.md). Con RustFS en el puerto `9000`, ejecuta `sh test/run.sh` desde `rustfs/` para probar el almacén.
 
 ### Con Docker (orquestador)
 
@@ -313,19 +313,19 @@ Desde la raíz del repositorio:
 
    `create-bucket` espera a que RustFS esté sano, crea el bucket si no existe y sale. `docker compose up api-rustfs` también lo lanza antes de arrancar la API. Para ver su resultado: `docker compose logs create-bucket`.
 
-2. Comprueba que la API responde:
+2. Comprueba que responde el servicio S3 de RustFS.
 
    ```sh
-   curl http://localhost:9000/health
+   curl http://127.0.0.1:9000/health
    ```
 
-3. Abre la consola en <http://localhost:9001/rustfs/console/> con `RUSTFS_ACCESS_KEY` y `RUSTFS_SECRET_KEY` de [rustfs/.env.example](rustfs/.env.example), o las que pongas en `.env`.
+3. Abre la consola en <http://127.0.0.1:9001/rustfs/console/> con `RUSTFS_ACCESS_KEY` y `RUSTFS_SECRET_KEY` de [rustfs/.env.example](rustfs/.env.example), o las que pongas en `.env`.
 
-Para cambiar las credenciales, copia `RUSTFS_ACCESS_KEY` y `RUSTFS_SECRET_KEY` de [rustfs/.env.example](rustfs/.env.example) a tu `.env` de la raíz. Son para desarrollo: cámbialas antes de exponer el puerto 9000 a una red.
+Compose publica S3 y la consola solo en `127.0.0.1`. Configura las credenciales de S3 en el `.env` de la raíz. El bucket `justifications` es privado y guarda bytes y MIME bajo una clave UUID en minúsculas. La escritura condicional conserva el primer archivo para cada UUID. [Modelo del almacén](docs/RUSTFS.md).
 
 Para parar, `docker compose stop rustfs` conserva los datos. Con `down` se quitan los contenedores, y los objetos siguen en el volumen `rustfs-data`. Para borrarlos, tras `down`, lanza `docker volume rm atempo_rustfs-data`.
 
-El modelo de los objetos está en [docs/RUSTFS.md](docs/RUSTFS.md). El README de la carpeta, en [rustfs/README.md](rustfs/README.md).
+La [prueba HTTP con un archivo sintético](api-rustfs/README.md#probar-la-persistencia-con-un-archivo-sintético) reutiliza el volumen de la instancia de pruebas al recrear los servicios.
 
 ## Pruebas de almacenes
 
@@ -520,13 +520,15 @@ Más detalle en [api-sqlite/README.md](api-sqlite/README.md).
 
 ## API-rustfs
 
-Desde la raíz, inicia Express, RustFS y `create-bucket`:
+Para usar las rutas de objetos, define `ATEMPO_RUSTFS_SERVICE_TOKEN` en el entorno de Compose o en el `.env` local de la raíz. La credencial carece de valor predeterminado. Desde la raíz, inicia Express, RustFS y `create-bucket`.
 
 ```sh
 docker compose up api-rustfs
 ```
 
-La API queda en <http://localhost:3003>; RustFS está disponible en los puertos S3 `9000` y consola `9001` desde el ordenador, y la API se conecta a `rustfs:9000` dentro de Compose. Compose arranca la API cuando `create-bucket` ha creado el bucket `justifications`; si `create-bucket` falla, la API no arranca. El volumen compartido `rustfs-data` conserva los objetos. `/health` comprueba RustFS y el bucket con `check()` de `data-access/rustfs/`: responde 200 si están bien y 503 si fallan. Swagger está en `/docs/`. Las pruebas se ejecutan en Docker con `docker compose run --rm api-rustfs pnpm test`; typecheck, lint y build usan el mismo patrón. Más detalle en [api-rustfs/README.md](api-rustfs/README.md).
+Compose publica la API en <http://127.0.0.1:3003>. La API se conecta a `rustfs:9000` dentro de Compose y arranca cuando `create-bucket` termina bien. `GET /health` responde `200` si RustFS y el bucket están disponibles o `503` si falla la comprobación. Swagger UI está en `/docs/` y el contrato OpenAPI en `/docs-json`.
+
+Las rutas internas `PUT /justifications/{document_id}` y `GET /justifications/{document_id}` exigen un Bearer de servicio. El servidor llamante comprueba el acceso de la persona al aviso asociado y autoriza la acción sobre la ficha. Las pruebas se ejecutan en Docker con `docker compose run --rm api-rustfs pnpm test`. Cambia `test` por `typecheck`, `lint` o `build` para las otras comprobaciones. [Contrato HTTP y configuración](api-rustfs/README.md).
 
 ## Dominio RustFS
 

@@ -11,7 +11,7 @@ module.exports = {
     },
     {
       name: 'solo-la-composicion-usa-data-access',
-      comment: 'create-app.ts inyecta StorageCheck en el router de health.',
+      comment: 'create-app.ts inyecta el acceso al almacén en los routers.',
       severity: 'error',
       from: { path: '^src/', pathNot: '^src/create-app\\.ts$' },
       to: { path: '(^|/)(@atempo/data-access-rustfs|data-access/rustfs)(/|$)' },
@@ -26,7 +26,7 @@ module.exports = {
     {
       name: 'presentacion-sin-composicion',
       severity: 'error',
-      from: { path: '^src/health/' },
+      from: { path: '^src/(health|justifications|openapi)/' },
       to: { path: '^src/(create-app|main)\\.ts$' },
     },
     {
