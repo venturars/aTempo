@@ -251,11 +251,13 @@ test('deep links require admin login and reject another teacher course/session i
   await expect(page.getByLabel('Correo', { exact: true })).toBeVisible()
   await expect(page.getByRole('table')).toHaveCount(0)
   await logInAdmin(page)
+  await expect(page.getByRole('navigation', { name: 'Administración', exact: true })).toBeVisible()
   for (const [path, heading] of protectedRoutes) {
     await page.goto(path)
     await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible()
   }
   await page.getByRole('button', { name: 'Cerrar sesión', exact: true }).click()
+  await expect(adminEntry(page)).toBeVisible()
   await page.goto('/admin/my-classes/course-design')
   await expect(page.getByLabel('Correo', { exact: true })).toBeVisible()
   await expect(page.getByRole('table')).toHaveCount(0)

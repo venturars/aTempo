@@ -639,7 +639,11 @@ test('confirmed check-in appears in history after reload and in a new browser se
   await context.route(/\/api\/check-ins$/, (route) => {
     const alreadySaved = history.some(({ sessionId }) => sessionId === adaMark.sessionId)
     if (!alreadySaved) history = [secondClass, adaMark, priorAbsence]
-    return route.fulfill({ status: alreadySaved ? 200 : 201, json: adaMark })
+    return route.fulfill({
+      status: alreadySaved ? 200 : 201,
+      json: adaMark,
+      headers: { 'X-Atempo-CheckIn-Session': encodeURIComponent(adaMark.sessionId) }
+    })
   })
   await page.goto('/')
   await signIn(page, 'Entrar')
