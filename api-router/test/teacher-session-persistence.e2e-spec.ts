@@ -399,8 +399,10 @@ describe('Teacher session persistence (e2e)', () => {
     expect(bearer.body).toEqual(populated.body)
   })
 
-  it('requires the expected student to match a cookie check-in before saving', async () => {
-    jest.spyOn(Date, 'now').mockReturnValue(openedAt)
+  it('returns the scheduled date for a matching web check-in and keeps the v1 body', async () => {
+    const localCheckIn = Date.parse(`${day}T00:30:00+01:00`)
+    const checkedInAt = '2026-11-29T23:30:00.000Z'
+    jest.spyOn(Date, 'now').mockReturnValue(localCheckIn)
     const repository = createTestTeacherSessionRepository()
     const save = jest.spyOn(repository, 'save')
     const router = await restartRouter({ teacherSessionRepository: repository })
@@ -415,6 +417,7 @@ describe('Teacher session persistence (e2e)', () => {
     const adaExpected = encodeURIComponent('ada.lopez@clase.test')
     const header = 'X-Atempo-Expected-Student'
     const classSessionHeader = 'X-Atempo-CheckIn-Session'
+    const classDateHeader = 'X-Atempo-CheckIn-Date'
     const encodedSessionId = encodeURIComponent(`session-${day}`)
     save.mockClear()
 
@@ -426,6 +429,7 @@ describe('Teacher session persistence (e2e)', () => {
       .send({ code: code.body.code })
       .expect(409)
     expect(rejected.body.code).toBe('WEB_SESSION_CHANGED')
+    expect(rejected.headers[classDateHeader.toLowerCase()]).toBeUndefined()
     expect(save).not.toHaveBeenCalled()
     const history = await router
       .get(studentHistoryPath)
@@ -440,8 +444,30 @@ describe('Teacher session persistence (e2e)', () => {
       .set(header, adaExpected)
       .send({ code: code.body.code })
       .expect(classSessionHeader, encodedSessionId)
+      .expect(classDateHeader, day)
       .expect(201)
-    expect(matched.body.studentId).toBe(ada)
+    expect(matched.body).toEqual({
+      studentId: ada,
+      name: 'Ada López',
+      status: 'present',
+      checkedInAt,
+      updatedBy: ada,
+      updatedAt: checkedInAt,
+      reason: null,
+    })
+
+    const confirmedHistory = await router
+      .get(studentHistoryPath)
+      .set('Cookie', adaCookie)
+      .expect(200)
+    expect(confirmedHistory.body).toEqual([
+      {
+        sessionId: `session-${day}`,
+        date: day,
+        status: 'present',
+        checkedInAt,
+      },
+    ])
 
     await router
       .post('/check-ins')
@@ -450,6 +476,7 @@ describe('Teacher session persistence (e2e)', () => {
       .set(header, adaExpected)
       .send({ code: code.body.code })
       .expect(classSessionHeader, encodedSessionId)
+      .expect(classDateHeader, day)
       .expect(200)
 
     const legacy = await router
@@ -460,6 +487,7 @@ describe('Teacher session persistence (e2e)', () => {
       .expect(201)
     expect(legacy.body.studentId).toBe(diego)
     expect(legacy.headers[classSessionHeader.toLowerCase()]).toBeUndefined()
+    expect(legacy.headers[classDateHeader.toLowerCase()]).toBeUndefined()
 
     const bearer = await router
       .post('/check-ins')
@@ -470,6 +498,7 @@ describe('Teacher session persistence (e2e)', () => {
       .expect(200)
     expect(bearer.body).toEqual(matched.body)
     expect(bearer.headers[classSessionHeader.toLowerCase()]).toBeUndefined()
+    expect(bearer.headers[classDateHeader.toLowerCase()]).toBeUndefined()
   })
 
   it('returns 503 when SQLite cannot list the student marks', async () => {

@@ -71,6 +71,10 @@ function scheduledSession(session: ClassSession): TeacherSessionWrite {
   return { revision: null, session, openedAt: null, records: [] }
 }
 
+function dateOfSession(startsAt: string): string {
+  return startsAt.slice(0, 10)
+}
+
 function replaceAttendance(
   records: readonly AttendanceRecord[],
   attendance: AttendanceRecord,
@@ -215,7 +219,14 @@ export function createTeacherSessions(repository: TeacherSessionRepository) {
         .flatMap(({ sessionId, startsAt, checkedInAt, status }) =>
           status === 'pending'
             ? []
-            : [{ sessionId, date: startsAt.slice(0, 10), checkedInAt, status }],
+            : [
+                {
+                  sessionId,
+                  date: dateOfSession(startsAt),
+                  checkedInAt,
+                  status,
+                },
+              ],
         )
       return ok(attendances)
     },
@@ -274,7 +285,9 @@ export function createTeacherSessions(repository: TeacherSessionRepository) {
       readonly now: number
     }) {
       let sessionId: string | undefined
-      return changeSession<Arrival & { readonly sessionId: string }>(
+      return changeSession<
+        Arrival & { readonly sessionId: string; readonly sessionDate: string }
+      >(
         async () => {
           const current =
             sessionId === undefined
@@ -312,7 +325,11 @@ export function createTeacherSessions(repository: TeacherSessionRepository) {
           if (!arrival.ok) {
             return arrival
           }
-          const value = { ...arrival.value, sessionId: current.session.id }
+          const value = {
+            ...arrival.value,
+            sessionId: current.session.id,
+            sessionDate: dateOfSession(current.session.startsAt),
+          }
           if (!value.created) {
             return ok({ value })
           }

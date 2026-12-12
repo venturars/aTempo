@@ -58,15 +58,14 @@ export class CheckInsController {
     ) {
       throw conflict('WEB_SESSION_CHANGED', 'La sesión web ha cambiado.')
     }
-    const { record, created, sessionId } = await this.mockApi.checkIn(
-      user.email,
-      body.code,
-    )
+    const { record, created, sessionId, sessionDate } =
+      await this.mockApi.checkIn(user.email, body.code)
     if (hasWebPrecondition) {
       response.setHeader(
         'X-Atempo-CheckIn-Session',
         encodeURIComponent(sessionId),
       )
+      response.setHeader('X-Atempo-CheckIn-Date', sessionDate)
     }
     response.status(created ? 201 : 200)
     return record

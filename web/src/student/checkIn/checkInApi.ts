@@ -48,13 +48,23 @@ function readAttendanceSessionId(response: Response): string | null {
   }
 }
 
+function readAttendanceSessionDate(response: Response): string | null {
+  const date = response.headers.get('X-Atempo-CheckIn-Date')
+  return date !== null && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null
+}
+
 // POST /check-ins (contrato v1): el servidor comprueba el código, la sesión abierta y la
 // matrícula, y decide si es presente o tarde. La cookie de la sesión web identifica al alumno.
 async function sendCheckIn(
   code: string,
   email: string
 ): Promise<
-  | { created: boolean; checkedInAt: unknown; sessionId: string | null }
+  | {
+      created: boolean
+      checkedInAt: unknown
+      sessionId: string | null
+      sessionDate: string | null
+    }
   | CheckInProblem
   | 'session-changed'
 > {
@@ -81,7 +91,8 @@ async function sendCheckIn(
     return {
       created: response.status === 201,
       checkedInAt: body?.checkedInAt,
-      sessionId: readAttendanceSessionId(response)
+      sessionId: readAttendanceSessionId(response),
+      sessionDate: readAttendanceSessionDate(response)
     }
   }
   if (response.status === 409 && body?.code === 'WEB_SESSION_CHANGED') return 'session-changed'
@@ -125,7 +136,7 @@ export async function checkInWithCode(
       : {
           classId: todayClass.id,
           sessionId: sent.sessionId,
-          date: checkedInAt.slice(0, 10),
+          date: sent.sessionDate ?? checkedInAt.slice(0, 10),
           arrival: clockTime(checkedInAt)
         }
   useStudentAttendancesStore.getState().refreshAfterCheckIn(isCurrentAttempt() ? receipt : null)

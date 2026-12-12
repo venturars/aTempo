@@ -73,7 +73,7 @@ El escaneo continúa tras un error aislado del lector, mientras la cámara esper
 
 Si falla la consulta del historial, **Inicio** conserva en memoria el comprobante con la hora confirmada de esa clase y muestra la asistencia como registrada. **Resumen** indica el fallo y ofrece **Reintentar**, que vuelve a consultar las marcas guardadas. Si vuelves con Atrás y el navegador restaura la página desde memoria, el comprobante queda oculto hasta verificar que sigue siendo la misma sesión.
 
-Al recibir un historial válido, **Inicio** retira el comprobante y usa la marca guardada de la sesión confirmada. Si la marca se corrigió, muestra su nueva hora. Si se retiró, Inicio refleja la retirada aunque el historial contenga otra llegada del mismo día.
+Al recibir un historial válido, **Inicio** retira el comprobante y usa el identificador y la fecha programada de la sesión confirmada para aplicar el resultado. Esa fecha sitúa la marca en el día de la clase aunque la llegada en UTC caiga en otro día. Si la marca se corrigió, muestra su nueva hora. Si se retiró, Inicio refleja la retirada aunque el historial contenga otra llegada del mismo día.
 
 ## Probar el historial y las rutas del alumno
 

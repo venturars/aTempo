@@ -112,6 +112,7 @@ export class MockApiService {
     record: AttendanceRecordDto
     created: boolean
     sessionId: string
+    sessionDate: string
   }> {
     return unwrapAttendance(
       await this.sdk.teacherSessions.checkIn({

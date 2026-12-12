@@ -222,8 +222,8 @@ async function signalStudentCookieChange(page: Page): Promise<void> {
   })
 }
 
-async function openStudentHome(page: Page): Promise<void> {
-  await page.clock.setFixedTime(classMorning)
+async function openStudentHome(page: Page, now = classMorning): Promise<void> {
+  await page.clock.setFixedTime(now)
   await page.goto('/')
   await page.locator('#email').fill(adaEmail)
   const password = page.locator('#password')
@@ -364,6 +364,79 @@ for (const correction of ['updated', 'removed'] as const) {
     await expect(home).not.toContainText('08:42')
     await expect(home).not.toContainText('09:13')
     expect(posts).toBe(1)
+  })
+}
+
+for (const correction of ['updated', 'removed'] as const) {
+  test(`reconciles the scheduled class when the check-in UTC date is the previous day (${correction})`, async ({
+    page,
+    context
+  }) => {
+    await mockStudentSession(context)
+    const confirmedClass = { ...adaMark, checkedInAt: '2026-11-10T23:30:00Z' }
+    const otherClass: StudentAttendance = {
+      ...adaMark,
+      sessionId: 'session-afternoon',
+      checkedInAt: '2026-11-11T09:13:00+01:00'
+    }
+    const correctedClass = { ...confirmedClass, checkedInAt: '2026-11-10T23:28:00Z' }
+    const afterCheckIn = correction === 'updated' ? [otherClass, correctedClass] : [otherClass]
+    const releaseHistory = Promise.withResolvers<void>()
+    let posts = 0
+    await context.route(studentHistoryUrl, async (route) => {
+      if (posts === 0) return route.fulfill({ json: [], headers: studentHistoryHeaders() })
+      await releaseHistory.promise
+      return route.fulfill({ json: afterCheckIn, headers: studentHistoryHeaders() })
+    })
+    await context.route(checkInUrl, (route) => {
+      posts += 1
+      return route.fulfill({
+        status: 201,
+        json: {
+          studentId: 'student-ada-lopez',
+          name: 'Ada López',
+          status: confirmedClass.status,
+          checkedInAt: confirmedClass.checkedInAt,
+          updatedBy: 'student-ada-lopez',
+          updatedAt: confirmedClass.checkedInAt,
+          reason: null
+        },
+        headers: {
+          'X-Atempo-CheckIn-Session': encodeURIComponent(confirmedClass.sessionId),
+          'X-Atempo-CheckIn-Date': confirmedClass.date
+        }
+      })
+    })
+
+    await openStudentHome(page, new Date('2026-11-11T00:30:00+01:00'))
+    try {
+      await changeStudentPath(page, qrPath + '123456')
+      await expect(page.getByText('23:30', { exact: true })).toBeVisible()
+      await page.getByRole('link', { name: 'Volver al inicio', exact: true }).click()
+      releaseHistory.resolve()
+
+      await page.getByRole('link', { name: 'Resumen', exact: true }).click()
+      await expect(historyRows(page)).toHaveCount(afterCheckIn.length)
+      await expect(historyRows(page).first()).toContainText('09:13')
+      if (correction === 'updated') {
+        await expect(historyRows(page).nth(1)).toContainText('23:28')
+      }
+
+      await page.getByRole('link', { name: 'aTempo', exact: true }).click()
+      const home = page.getByRole('main')
+      const register = page.getByRole('link', { name: 'Registrar asistencia', exact: true })
+      if (correction === 'updated') {
+        await expect(home).toContainText('23:28')
+        await expect(register).toHaveCount(0)
+      } else {
+        await expect(register).toBeVisible()
+      }
+      await expect(home).not.toContainText('23:30')
+      await expect(home).not.toContainText('09:13')
+      expect(posts).toBe(1)
+    } finally {
+      releaseHistory.resolve()
+    }
   })
 }
 
