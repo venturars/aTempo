@@ -23,6 +23,8 @@ export type PanelTab = 0 | 1 | 2 | 3
 export type StatsSection = 'table' | 'trends'
 export type TodayLoad = 'loading' | 'ready' | 'empty' | 'denied' | 'failed' | 'signedOut'
 
+type AttendanceRefresh = 'attendances' | 'session'
+
 export type TodayStudent = {
   studentId: string
   name: string
@@ -71,6 +73,7 @@ type PanelState = {
   checkInCode: CheckInCode | null
   busy: boolean
   todayError: TextKey | null
+  attendanceRefreshPending: AttendanceRefresh | null
   canSimulateArrival: boolean
   pendingCorrection: PendingCorrection | null
   correctionError: CorrectionError | null
@@ -195,13 +198,33 @@ type CodeResult = {
   error: unknown
 }
 
-function recordsById(records: AttendanceRecord[]): Record<string, AttendanceRecord> {
-  return Object.fromEntries(records.map((record) => [record.studentId, record]))
+function attendanceData(records: AttendanceRecord[]): Pick<PanelState, 'students' | 'records'> {
+  return {
+    students: records.map(({ studentId, name }) => ({ studentId, name })),
+    records: Object.fromEntries(records.map((record) => [record.studentId, record]))
+  }
 }
 
-let todayRequest: Promise<void> | null = null
-
 export const usePanelStore = create<PanelState>((set, get) => {
+  let todayRequest: Promise<void> | null = null
+  let attendanceRequest: AbortController | null = null
+  let todayReads = new AbortController()
+  let codeRequest = 0
+  let recoveryCodeRequest: {
+    session: Session
+    signal: AbortSignal
+    promise: Promise<void>
+  } | null = null
+
+  function invalidateTodayReads(): AbortSignal {
+    attendanceRequest?.abort()
+    attendanceRequest = null
+    todayReads.abort()
+    todayReads = new AbortController()
+    recoveryCodeRequest = null
+    return todayReads.signal
+  }
+
   function updateDemo(): void {
     const session = get().session
     const demo = getDemoControls()
@@ -213,9 +236,9 @@ export const usePanelStore = create<PanelState>((set, get) => {
     })
   }
 
-  async function fetchCode(sessionId: string): Promise<CodeResult> {
+  async function fetchCode(sessionId: string, signal?: AbortSignal): Promise<CodeResult> {
     try {
-      return { code: await getApiClient().getCheckInCode(sessionId), error: null }
+      return { code: await getApiClient().getCheckInCode(sessionId, { signal }), error: null }
     } catch (error) {
       return { code: null, error }
     }
@@ -229,46 +252,118 @@ export const usePanelStore = create<PanelState>((set, get) => {
       set({ todayLoad: 'signedOut' })
       return
     }
-    set({ todayError: errorMessage(error) })
+    if (get().todayError === null) {
+      set({ todayError: errorMessage(error) })
+    }
   }
 
-  async function showSession(session: Session): Promise<void> {
+  async function refreshSessionCode(session: Session, recovering = false): Promise<void> {
+    const signal = todayReads.signal
+    const request = ++codeRequest
+    const result = await fetchCode(session.id, signal)
+    if (
+      signal.aborted ||
+      request !== codeRequest ||
+      get().session !== session ||
+      get().todayLoad !== 'ready'
+    ) {
+      return
+    }
+    if (result.code !== null) {
+      set({ checkInCode: result.code })
+    }
+    if (!recovering || hasCode(result.error, 'UNAUTHENTICATED')) {
+      showCodeError(result.error)
+    }
+  }
+
+  async function showSession(
+    session: Session,
+    isCurrent: () => boolean,
+    { signal, recovering = false }: { signal: AbortSignal; recovering?: boolean }
+  ): Promise<void> {
+    if (!isCurrent()) return
+
     const client = getApiClient()
     if (session.state === 'scheduled') {
-      const students = await client.listCourseStudents(session.courseId)
+      const students = await client.listCourseStudents(session.courseId, { signal })
+      if (!isCurrent()) return
       set({
         session,
         students: students.map(({ studentId, name }) => ({ studentId, name })),
         records: {},
         checkInCode: null,
-        todayLoad: 'ready'
+        todayLoad: 'ready',
+        attendanceRefreshPending: null
       })
       updateDemo()
       return
     }
     const noCode: CodeResult = { code: null, error: null }
     const [records, codeResult] = await Promise.all([
-      client.listAttendances(session.id),
-      session.state === 'open' ? fetchCode(session.id) : Promise.resolve(noCode)
+      client.listAttendances(session.id, { signal }),
+      session.state === 'open' && !recovering
+        ? fetchCode(session.id, signal)
+        : Promise.resolve(noCode)
     ])
+    if (!isCurrent()) return
+
+    const { session: previousSession, checkInCode } = get()
+    const keepsCode =
+      recovering &&
+      session.state === 'open' &&
+      previousSession?.id === session.id &&
+      previousSession.state === 'open' &&
+      checkInCode !== null &&
+      Date.parse(checkInCode.expiresAt) > Date.now()
     set({
       session,
-      students: records.map(({ studentId, name }) => ({ studentId, name })),
-      records: recordsById(records),
-      checkInCode: codeResult.code,
-      todayLoad: 'ready'
+      ...attendanceData(records),
+      checkInCode: keepsCode ? checkInCode : codeResult.code,
+      todayLoad: 'ready',
+      attendanceRefreshPending: null
     })
-    showCodeError(codeResult.error)
+    if (recovering && session.state === 'open') {
+      const signal = todayReads.signal
+      const promise = refreshSessionCode(session, true).finally(() => {
+        if (recoveryCodeRequest?.promise === promise) {
+          recoveryCodeRequest = null
+        }
+      })
+      recoveryCodeRequest = { session, signal, promise }
+    } else {
+      showCodeError(codeResult.error)
+    }
     updateDemo()
   }
 
-  async function reloadSession(sessionId: string): Promise<void> {
-    const session = await getApiClient().getSession(sessionId)
-    await showSession(session)
+  function markRefreshPending(kind: AttendanceRefresh, error: unknown): void {
+    if (!hasCode(error, 'REQUEST_CANCELLED') && get().attendanceRefreshPending !== kind) {
+      set({ attendanceRefreshPending: kind })
+    }
   }
 
-  async function showFailure(error: unknown, sessionId: string): Promise<void> {
-    if (hasCode(error, 'REQUEST_CANCELLED')) {
+  async function reloadSession(
+    sessionId: string,
+    isCurrent: () => boolean,
+    signal = todayReads.signal
+  ): Promise<void> {
+    try {
+      const session = await getApiClient().getSession(sessionId, { signal })
+      await showSession(session, isCurrent, { signal, recovering: true })
+    } catch (error) {
+      if (isCurrent()) {
+        markRefreshPending('session', error)
+      }
+    }
+  }
+
+  async function showFailure(
+    error: unknown,
+    sessionId: string,
+    isCurrent: () => boolean
+  ): Promise<void> {
+    if (!isCurrent() || hasCode(error, 'REQUEST_CANCELLED')) {
       return
     }
     if (hasCode(error, 'UNAUTHENTICATED')) {
@@ -277,22 +372,31 @@ export const usePanelStore = create<PanelState>((set, get) => {
     }
     set({ todayError: errorMessage(error) })
     if (needsReread(error)) {
-      await reloadSession(sessionId).catch(() => undefined)
+      await reloadSession(sessionId, isCurrent)
     }
   }
 
   async function loadToday(): Promise<void> {
+    const signal = invalidateTodayReads()
+    const isCurrent = (): boolean => !signal.aborted
     set({ todayError: null })
     try {
-      const sessions = await getApiClient().listSessions(localDay())
+      const sessions = await getApiClient().listSessions(localDay(), { signal })
+      if (!isCurrent()) return
       const session = sessions[0]
       if (session === undefined) {
-        set({ todayLoad: 'empty', session: null, students: [], records: {} })
+        set({
+          todayLoad: 'empty',
+          session: null,
+          students: [],
+          records: {},
+          attendanceRefreshPending: null
+        })
         return
       }
-      await showSession(session)
+      await showSession(session, isCurrent, { signal })
     } catch (error) {
-      if (hasCode(error, 'REQUEST_CANCELLED')) {
+      if (!isCurrent() || hasCode(error, 'REQUEST_CANCELLED')) {
         return
       }
       if (hasCode(error, 'UNAUTHENTICATED')) {
@@ -306,6 +410,24 @@ export const usePanelStore = create<PanelState>((set, get) => {
     }
   }
 
+  async function changeTodaySession(
+    change: (sessionId: string) => Promise<Session>
+  ): Promise<void> {
+    const { session, busy } = get()
+    if (session === null || busy) return
+
+    const signal = invalidateTodayReads()
+    const isCurrent = (): boolean => !signal.aborted
+    set({ busy: true, todayError: null })
+    try {
+      await showSession(await change(session.id), isCurrent, { signal })
+    } catch (error) {
+      await showFailure(error, session.id, isCurrent)
+    } finally {
+      if (isCurrent()) set({ busy: false })
+    }
+  }
+
   return {
     tab: 0,
     todayLoad: 'loading',
@@ -315,6 +437,7 @@ export const usePanelStore = create<PanelState>((set, get) => {
     checkInCode: null,
     busy: false,
     todayError: null,
+    attendanceRefreshPending: null,
     canSimulateArrival: false,
     pendingCorrection: null,
     correctionError: null,
@@ -339,38 +462,32 @@ export const usePanelStore = create<PanelState>((set, get) => {
       set({ tab, studentName: null, classId: null, confirmClose: false })
     },
     loadToday: () => {
-      todayRequest ??= loadToday().finally(() => {
-        todayRequest = null
+      if (todayRequest !== null) return todayRequest
+      if (get().busy) return Promise.resolve()
+      const request = loadToday().finally(() => {
+        if (todayRequest === request) todayRequest = null
       })
-      return todayRequest
+      todayRequest = request
+      return request
     },
     resetToday: () => {
+      invalidateTodayReads()
+      todayRequest = null
       set({
         todayLoad: 'loading',
         session: null,
         students: [],
         records: {},
         checkInCode: null,
+        busy: false,
         todayError: null,
+        attendanceRefreshPending: null,
         canSimulateArrival: false,
         pendingCorrection: null,
         correctionError: null
       })
     },
-    openSession: async () => {
-      const session = get().session
-      if (session === null || get().busy) {
-        return
-      }
-      set({ busy: true, todayError: null })
-      try {
-        await showSession(await getApiClient().openSession(session.id))
-      } catch (error) {
-        await showFailure(error, session.id)
-      } finally {
-        set({ busy: false })
-      }
-    },
+    openSession: () => changeTodaySession((sessionId) => getApiClient().openSession(sessionId)),
     askClose: () => {
       set({ confirmClose: true })
     },
@@ -378,64 +495,63 @@ export const usePanelStore = create<PanelState>((set, get) => {
       set({ confirmClose: false })
     },
     closeSession: async () => {
-      const session = get().session
       set({ confirmClose: false })
-      if (session === null || get().busy) {
-        return
-      }
-      set({ busy: true, todayError: null })
-      try {
-        await showSession(await getApiClient().closeSession(session.id))
-      } catch (error) {
-        await showFailure(error, session.id)
-      } finally {
-        set({ busy: false })
-      }
+      await changeTodaySession((sessionId) => getApiClient().closeSession(sessionId))
     },
     reopenSession: async () => {
-      const session = get().session
       const demo = getDemoControls()
-      if (session === null || demo === null || get().busy) {
-        return
-      }
-      set({ busy: true, todayError: null })
-      try {
-        await showSession(await demo.reopenSession(session.id))
-      } catch (error) {
-        await showFailure(error, session.id)
-      } finally {
-        set({ busy: false })
+      if (demo !== null) {
+        await changeTodaySession((sessionId) => demo.reopenSession(sessionId))
       }
     },
     refreshCheckInCode: async () => {
-      const session = get().session
-      if (session === null || session.state !== 'open' || get().busy) {
+      const { session, busy, checkInCode } = get()
+      if (session === null || session.state !== 'open' || busy) {
         return false
       }
-      const result = await fetchCode(session.id)
-      if (get().busy || get().session?.state !== 'open') {
-        return true
+      const recovery = recoveryCodeRequest
+      if (
+        checkInCode === null &&
+        recovery?.session === session &&
+        recovery.signal === todayReads.signal
+      ) {
+        await recovery.promise
+      } else {
+        await refreshSessionCode(session)
       }
-      if (result.code !== null) {
-        set({ checkInCode: result.code })
-      }
-      showCodeError(result.error)
       return true
     },
     // Con la lista abierta, las llegadas de los alumnos (POST /check-ins desde la web) entran en el
     // servidor sin que el profesor haga nada: el panel vuelve a leer la lista cada pocos segundos.
     refreshAttendances: async () => {
-      const session = get().session
-      if (session === null || session.state !== 'open' || get().busy) return
+      const { session, busy, todayLoad, attendanceRefreshPending } = get()
+      const needsSession = attendanceRefreshPending === 'session'
+      if (session === null || busy || todayLoad !== 'ready' || attendanceRequest !== null) return
+      if (session.state !== 'open' && !needsSession) return
+
+      const request = new AbortController()
+      attendanceRequest = request
+      const isCurrent = (): boolean =>
+        attendanceRequest === request &&
+        !get().busy &&
+        get().todayLoad === 'ready' &&
+        get().session === session
       try {
-        const records = await getApiClient().listAttendances(session.id)
-        // Mientras se pedía, el profesor pudo cerrar la lista o empezar una corrección.
-        if (get().busy || get().session?.id !== session.id || get().session?.state !== 'open')
+        if (needsSession) {
+          await reloadSession(session.id, isCurrent, request.signal)
           return
-        set({ records: recordsById(records) })
+        }
+        const records = await getApiClient().listAttendances(session.id, { signal: request.signal })
+        if (!isCurrent()) return
+        set({ ...attendanceData(records), attendanceRefreshPending: null })
         updateDemo()
-      } catch {
-        // Una lectura fallida no avisa: la siguiente lo vuelve a intentar.
+      } catch (error) {
+        if (isCurrent()) markRefreshPending('attendances', error)
+      } finally {
+        if (attendanceRequest === request) {
+          attendanceRequest = null
+          request.abort()
+        }
       }
     },
     simulateArrival: async () => {
@@ -444,17 +560,21 @@ export const usePanelStore = create<PanelState>((set, get) => {
       if (session === null || demo === null || get().busy) {
         return
       }
+      const signal = invalidateTodayReads()
+      const isCurrent = (): boolean => !signal.aborted
       set({ busy: true, todayError: null })
       try {
         const record = await demo.simulateNextArrival(session.id)
-        if (record !== null) {
+        if (isCurrent() && record !== null) {
           set((state) => ({ records: { ...state.records, [record.studentId]: record } }))
         }
       } catch (error) {
-        await showFailure(error, session.id)
+        await showFailure(error, session.id, isCurrent)
       } finally {
-        set({ busy: false })
-        updateDemo()
+        if (isCurrent()) {
+          set({ busy: false })
+          updateDemo()
+        }
       }
     },
     requestMark: (studentId, mark) => {
@@ -511,12 +631,15 @@ export const usePanelStore = create<PanelState>((set, get) => {
       if (pending === null || session === null || get().busy) {
         return
       }
+      const signal = invalidateTodayReads()
+      const isCurrent = (): boolean => !signal.aborted
       set({ busy: true, todayError: null, correctionError: null })
       try {
         const record = await getApiClient().correctAttendance(session.id, pending.studentId, {
           ...pending.correction,
           ...(reason.trim() === '' ? {} : { reason: reason.trim() })
         })
+        if (!isCurrent()) return
         const previous = get().records[pending.studentId]
         set((state) => ({
           records: { ...state.records, [record.studentId]: record },
@@ -538,18 +661,21 @@ export const usePanelStore = create<PanelState>((set, get) => {
                 ]
         }))
       } catch (error) {
+        if (!isCurrent()) return
         if (keepsCorrection(error)) {
           set({ correctionError: correctionErrorMessage(error) })
           if (needsReread(error)) {
-            await reloadSession(session.id).catch(() => undefined)
+            await reloadSession(session.id, isCurrent)
           }
         } else {
           set({ pendingCorrection: null })
-          await showFailure(error, session.id)
+          await showFailure(error, session.id, isCurrent)
         }
       } finally {
-        set({ busy: false })
-        updateDemo()
+        if (isCurrent()) {
+          set({ busy: false })
+          updateDemo()
+        }
       }
     },
     cancelCorrection: () => {

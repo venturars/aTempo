@@ -6,6 +6,16 @@ import { markOf } from './apiValues'
 import { markLabel } from './marks'
 import { correctionErrorText, usePanelStore, type PendingCorrection } from './panelStore'
 
+export function AttendanceRefreshNotice(): React.JSX.Element {
+  const t = useText()
+  const pending = usePanelStore((state) => state.attendanceRefreshPending !== null)
+  return (
+    <div role="status" className={pending ? 'alert alert-warning alert-soft' : 'sr-only'}>
+      {pending ? <span>{t('panel.today.attendanceRefreshPending')}</span> : null}
+    </div>
+  )
+}
+
 export function CorrectionReasonDialog(): React.JSX.Element | null {
   const pending = usePanelStore((state) => state.pendingCorrection)
   if (pending === null) {
@@ -110,6 +120,7 @@ function ReasonDialog({ pending }: { pending: PendingCorrection }): React.JSX.El
             </p>
           )}
         </div>
+        <AttendanceRefreshNotice />
         <div className="modal-action mt-0">
           <button type="button" className="btn" disabled={busy} onClick={cancelCorrection}>
             {t('common.cancel')}

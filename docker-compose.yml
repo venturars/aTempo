@@ -354,7 +354,7 @@ services:
   # docker compose run --rm blockend pnpm test
   postgres-test-db:
     profiles: [test]
-    image: postgres:16.16-alpine
+    image: postgres:17.12-trixie
     environment:
       POSTGRES_USER: atempo
       POSTGRES_PASSWORD: atempo
@@ -371,7 +371,7 @@ services:
 
   postgres-test:
     profiles: [test]
-    image: postgres:16.16-alpine
+    image: postgres:17.12-trixie
     depends_on:
       postgres-test-db:
         condition: service_healthy

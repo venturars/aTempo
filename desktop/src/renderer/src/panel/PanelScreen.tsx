@@ -22,7 +22,7 @@ import {
 import { AccountMenu } from './AccountMenu'
 import { ChangePasswordDialog } from './ChangePasswordDialog'
 import { Avatar } from './avatar'
-import { CorrectionReasonDialog } from './CorrectionReasonDialog'
+import { AttendanceRefreshNotice, CorrectionReasonDialog } from './CorrectionReasonDialog'
 import { JustificationAccess } from './JustificationAccess'
 import { MarkControl } from './markControl'
 import { CorrectionDialog, type CorrectionDraft } from './markCorrection'
@@ -80,6 +80,7 @@ export function PanelScreen(): React.JSX.Element {
   const tab = usePanelStore((state) => state.tab)
   const classId = usePanelStore((state) => state.classId)
   const studentName = usePanelStore((state) => state.studentName)
+  const todayLoad = usePanelStore((state) => state.todayLoad)
   const setTab = usePanelStore((state) => state.setTab)
   const goBack = usePanelStore((state) => state.goBack)
   const selected = sessionsListDemo.find((session) => session.id === classId) ?? null
@@ -95,8 +96,21 @@ export function PanelScreen(): React.JSX.Element {
   const [changingPassword, setChangingPassword] = useState(false)
   const [passwordChanged, setPasswordChanged] = useState(false)
   const navigate = useNavigate()
+  // El reinicio de Hoy puede llegar a la vista antes de que el router la desmonte.
+  const leavingPanelRef = useRef(false)
+
+  useEffect(() => {
+    if (todayLoad === 'signedOut' && !leavingPanelRef.current) {
+      leavingPanelRef.current = true
+      usePanelStore.getState().resetToday()
+      setTab(0)
+      void navigate({ to: '/' })
+    }
+  }, [todayLoad, navigate, setTab])
 
   function logOut(): void {
+    leavingPanelRef.current = true
+    usePanelStore.getState().resetToday()
     useSessionStore.getState().endSession()
     setTab(0)
     void navigate({ to: '/', replace: true })
@@ -181,7 +195,7 @@ export function PanelScreen(): React.JSX.Element {
         {studentName !== null ? (
           <StudentFile name={studentName} />
         ) : tab === 0 ? (
-          <TodayView />
+          <TodayView leavingPanelRef={leavingPanelRef} />
         ) : tab === 1 ? (
           <ClassesView selected={selected} />
         ) : tab === 2 ? (
@@ -230,26 +244,22 @@ function backLabel(
   return null
 }
 
-function TodayView(): React.JSX.Element {
+function TodayView({
+  leavingPanelRef
+}: {
+  leavingPanelRef: React.RefObject<boolean>
+}): React.JSX.Element {
   const t = useText()
   const todayLoad = usePanelStore((state) => state.todayLoad)
   const todayError = usePanelStore((state) => state.todayError)
+  const correctionOpen = usePanelStore((state) => state.pendingCorrection !== null)
   const loadToday = usePanelStore((state) => state.loadToday)
-  const resetToday = usePanelStore((state) => state.resetToday)
-  const navigate = useNavigate()
 
   useEffect(() => {
-    if (todayLoad === 'loading') {
+    if (todayLoad === 'loading' && !leavingPanelRef.current) {
       void loadToday()
     }
-  }, [todayLoad, loadToday])
-
-  useEffect(() => {
-    if (todayLoad === 'signedOut') {
-      resetToday()
-      void navigate({ to: '/' })
-    }
-  }, [todayLoad, resetToday, navigate])
+  }, [leavingPanelRef, todayLoad, loadToday])
 
   const alert =
     todayError === null ? null : (
@@ -292,6 +302,7 @@ function TodayView(): React.JSX.Element {
   return (
     <>
       {alert}
+      {correctionOpen ? null : <AttendanceRefreshNotice />}
       <TodayClass />
     </>
   )
@@ -314,17 +325,21 @@ function TodayClass(): React.JSX.Element {
   const canReopen = getDemoControls() !== null
   const refreshCheckInCode = usePanelStore((state) => state.refreshCheckInCode)
   const refreshAttendances = usePanelStore((state) => state.refreshAttendances)
+  const sessionRefreshPending = usePanelStore(
+    (state) => state.attendanceRefreshPending === 'session'
+  )
   const listOpen = session?.state === 'open'
+  const shouldRefreshAttendances = listOpen || sessionRefreshPending
 
-  // Con la lista abierta, las llegadas que registra el servidor aparecen sin recargar.
+  // La misma cadencia permite recuperar una sesión pendiente aunque no esté abierta.
   useEffect(() => {
-    if (!listOpen) return
+    if (!shouldRefreshAttendances) return
     const interval = window.setInterval(
       () => void refreshAttendances(),
       attendanceRefreshMilliseconds
     )
     return () => window.clearInterval(interval)
-  }, [listOpen, refreshAttendances])
+  }, [shouldRefreshAttendances, refreshAttendances])
   const openStudent = usePanelStore((state) => state.openStudent)
   const requestMark = usePanelStore((state) => state.requestMark)
   const requestTime = usePanelStore((state) => state.requestTime)
