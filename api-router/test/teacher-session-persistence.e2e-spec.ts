@@ -1,7 +1,11 @@
 import { INestApplication, Logger, UnauthorizedException } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
 import { createSdk } from 'atempo-sdk'
-import type { StudentAttendance, TeacherSessionWrite } from 'atempo-sdk'
+import type {
+  AttendanceRecord,
+  StudentAttendance,
+  TeacherSessionWrite,
+} from 'atempo-sdk'
 import request from 'supertest'
 import type { App } from 'supertest/types'
 import { IdentityProvider } from '../src/auth/identity-provider'
@@ -518,6 +522,112 @@ describe('Teacher session persistence (e2e)', () => {
       `http://sqlite.test/teacher-sessions/attendances/by-student?studentId=${ada}`,
       expect.objectContaining({ method: 'GET' }),
     )
+  })
+
+  describe('check-in with duplicate attendance records', () => {
+    const pending: AttendanceRecord = {
+      studentId: 'student-ada-lopez',
+      name: 'Ada López',
+      status: 'pending',
+      checkedInAt: null,
+      updatedBy: null,
+      updatedAt: null,
+      reason: null,
+    }
+    const earlierTime = new Date(openedAt + 1_000).toISOString()
+    const previousArrival: AttendanceRecord = {
+      ...pending,
+      status: 'present',
+      checkedInAt: earlierTime,
+      updatedBy: pending.studentId,
+      updatedAt: earlierTime,
+    }
+    const otherStudent: AttendanceRecord = {
+      ...pending,
+      studentId: victor,
+      name: 'Victor Chang',
+      status: 'absent',
+      updatedBy: 'teacher-ventura-rodriguez',
+      updatedAt: earlierTime,
+      reason: 'Ausencia confirmada',
+    }
+    const scanTime = openedAt + 10_000
+
+    async function startWithRecords(records: AttendanceRecord[]) {
+      const clock = jest.spyOn(Date, 'now').mockReturnValue(scanTime)
+      const repository = createTestTeacherSessionRepository()
+      const session = { ...sampleSession(day), state: 'open' as const }
+      await repository.save({ revision: null, openedAt, session, records })
+      const router = await restartRouter({
+        teacherSessionRepository: repository,
+      })
+      const code = await router
+        .get(`${sessionPath}/check-in-code`)
+        .set(teacher)
+        .expect(200)
+      function scan() {
+        return router
+          .post('/check-ins')
+          .set(student)
+          .send({ code: code.body.code })
+      }
+      async function readToday() {
+        const today = await router.get(attendancePath).set(teacher).expect(200)
+        return today.body.filter(
+          (record: AttendanceRecord) => record.studentId === pending.studentId,
+        )
+      }
+      async function readStored() {
+        const found = await repository.findById(session.id)
+        if (!found.ok || found.value === null) {
+          throw new Error('Expected the seeded session in the repository')
+        }
+        return found.value
+      }
+      return { clock, scan, readToday, readStored }
+    }
+
+    it('returns the last confirmed arrival and preserves the stored session', async () => {
+      const { scan, readToday, readStored } = await startWithRecords([
+        pending,
+        previousArrival,
+        otherStudent,
+      ])
+      const before = structuredClone(await readStored())
+      expect(await readToday()).toEqual([previousArrival])
+
+      const repeated = await scan().expect(200)
+      expect(repeated.body).toEqual(previousArrival)
+      expect(await readStored()).toEqual(before)
+    })
+
+    it('confirms the last pending mark once and replays the new arrival', async () => {
+      const { clock, scan, readToday, readStored } = await startWithRecords([
+        previousArrival,
+        pending,
+        otherStudent,
+      ])
+      const before = await readStored()
+      expect(await readToday()).toEqual([pending])
+
+      const arrival = await scan().expect(201)
+      const checkedInAt = new Date(scanTime).toISOString()
+      expect(arrival.body).toEqual({
+        ...previousArrival,
+        checkedInAt,
+        updatedAt: checkedInAt,
+      })
+      clock.mockReturnValue(scanTime + 10_000)
+      const repeated = await scan().expect(200)
+      expect(repeated.body).toEqual(arrival.body)
+      expect(await readToday()).toEqual([arrival.body])
+      const stored = await readStored()
+      expect(stored.revision).toBe(before.revision + 1)
+      expect(stored.records).toHaveLength(2)
+      expect(stored.records).toEqual(
+        expect.arrayContaining([arrival.body, otherStudent]),
+      )
+    })
   })
 
   it('reapplies a concurrent correction to the latest revision', async () => {
