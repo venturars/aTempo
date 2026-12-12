@@ -120,7 +120,8 @@
       "notAllowed": "No hay permiso para usar la cámara. Puedes activarlo en los ajustes del navegador.",
       "notFound": "No encontramos ninguna cámara en este dispositivo.",
       "inUse": "Otra app está usando la cámara. Ciérrala y prueba otra vez.",
-      "failed": "No se pudo abrir la cámara."
+      "failed": "No se pudo abrir la cámara.",
+      "readerFailed": "El lector de QR ha fallado. Escribe las 6 cifras que hay debajo del QR."
     },
     "errors": {
       "wrongClass": "Ese código no es de esta clase. Revísalo y prueba otra vez.",

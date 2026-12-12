@@ -234,6 +234,7 @@
       "loading": "Cargando la clase de hoy",
       "retry": "Reintentar",
       "noClasses": "No tienes clases hoy.",
+      "attendanceRefreshPending": "La actualización de las asistencias está pendiente.",
       "openList": "Abrir lista",
       "simulateArrival": "Simular llegada",
       "closeList": "Cerrar lista",

@@ -23,6 +23,8 @@ import { messageText, type StudentMessage } from '../studentMessage'
 // Desde «code» se vuelve a «scan» con «Escanear el QR».
 type Mode = 'scan' | 'code'
 
+const maxConsecutiveReadFailures = 3
+
 const scanProblemMessage: Record<Exclude<CheckInProblem, 'signed-out'>, TextKey> = {
   'wrong-class': 'scan.errors.wrongClass',
   expired: 'scan.errors.expired',
@@ -66,7 +68,7 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
   const navigate = useNavigate()
   const videoRef = useRef<HTMLVideoElement>(null)
   const streamRef = useRef<MediaStream | null>(null)
-  const readingRef = useRef(false)
+  const scanIdRef = useRef(0)
   const [canScan] = useState(browserCanScan)
   const [mode, setMode] = useState<Mode>(startWithCode || !canScan ? 'code' : 'scan')
   const [typedCode, setTypedCode] = useState('')
@@ -92,7 +94,7 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
   }
 
   function stopCamera(): void {
-    readingRef.current = false
+    scanIdRef.current += 1
     streamRef.current?.getTracks().forEach((track) => track.stop())
     streamRef.current = null
     if (videoRef.current) videoRef.current.srcObject = null
@@ -135,25 +137,36 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
     finish({ registered: false, message: { key: scanProblemMessage[outcome.problem] } })
   }
 
-  async function watch(detector: BarcodeDetector, isCancelled: () => boolean): Promise<void> {
-    if (isCancelled() || !readingRef.current || videoRef.current === null) return
-    if (videoRef.current.readyState >= 2) {
+  async function watch(
+    detector: BarcodeDetector,
+    isCancelled: () => boolean,
+    consecutiveFailures = 0
+  ): Promise<void> {
+    const video = videoRef.current
+    if (isCancelled() || video === null) return
+    if (video.readyState >= 2) {
       let value: string | undefined
       try {
-        const codes = await detector.detect(videoRef.current)
+        const codes = await detector.detect(video)
+        consecutiveFailures = 0
         value = codes[0]?.rawValue
       } catch {
-        // Un fotograma que no se puede leer no para el escáner: se prueba con el siguiente.
+        consecutiveFailures += 1
       }
-      // Mientras se leía, el alumno pudo cambiar a escribir el código o salir.
-      if (isCancelled() || !readingRef.current) return
+      if (isCancelled() || videoRef.current !== video) return
+      if (consecutiveFailures >= maxConsecutiveReadFailures) {
+        stopCamera()
+        setCameraProblem('scan.camera.readerFailed')
+        setMode('code')
+        return
+      }
       if (value) {
         stopCamera()
         void send(value)
         return
       }
     }
-    requestAnimationFrame(() => void watch(detector, isCancelled))
+    requestAnimationFrame(() => void watch(detector, isCancelled, consecutiveFailures))
   }
 
   // `isCancelled` dice si el alumno ya salió del modo «scan» mientras la cámara arrancaba
@@ -175,7 +188,6 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
         await videoRef.current.play()
       }
       if (isCancelled()) return
-      readingRef.current = true
       const detector = new window.BarcodeDetector({ formats: ['qr_code'] })
       void watch(detector, isCancelled)
     } catch (caught) {
@@ -189,14 +201,10 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
   // La cámara solo está encendida en el modo «scan».
   useLayoutEffect(() => {
     if (mode !== 'scan') return
-    let cancelled = false
+    const scanId = scanIdRef.current
     // La cámara se arranca aquí, al entrar en «scan». Si falla, startCamera pasa a «code».
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void startCamera(() => cancelled)
-    return () => {
-      cancelled = true
-      stopCamera()
-    }
+    void startCamera(() => scanIdRef.current !== scanId)
+    return stopCamera
   }, [mode])
 
   function onSubmitCode(event: FormEvent<HTMLFormElement>): void {

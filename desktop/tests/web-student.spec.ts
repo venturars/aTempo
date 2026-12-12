@@ -20,10 +20,13 @@ async function pauseClassMorning(page: Page): Promise<void> {
 }
 
 // POST /check-ins del router responde que Ada ha llegado a su hora.
-async function mockArrival(page: Page): Promise<void> {
+async function mockArrival(page: Page): Promise<string[]> {
+  const received: string[] = []
   const saved: StudentAttendance[] = []
   await mockStudentAttendances(page.context(), saved)
   await page.context().route(checkInUrl, (route) => {
+    const { code } = route.request().postDataJSON() as { code: string }
+    received.push(code)
     const arrival = { ...adaMark, checkedInAt: '2026-11-11T08:40:00+01:00' }
     saved[0] = arrival
     return route.fulfill({
@@ -32,6 +35,7 @@ async function mockArrival(page: Page): Promise<void> {
       headers: { 'X-Atempo-CheckIn-Session': encodeURIComponent(arrival.sessionId) }
     })
   })
+  return received
 }
 
 // Un navegador sin ventana no tiene cámara, y cuándo falla depende de la máquina.
@@ -1178,5 +1182,188 @@ test.describe('student notice storage', () => {
         }
       ])
     })
+  }
+})
+
+type FrameAnswer = 'reject' | 'empty' | { rawValue: string }
+
+type QrReader = {
+  received: string[]
+  liveTracks(): Promise<number>
+  frameCount(): Promise<number>
+  makeFrameReady(): Promise<void>
+  answer(frame: number, answer: FrameAnswer): Promise<void>
+}
+
+async function openQrReader(page: Page, frameReady = true): Promise<QrReader> {
+  const received = await mockArrival(page)
+  const camera = await page.evaluateHandle((ready) => {
+    const frames: Array<(answer: FrameAnswer) => void> = []
+    const tracks: MediaStreamTrack[] = []
+    const video = { ready }
+    // El lienzo proporciona pistas reales. La prueba decide cuándo hay imagen y qué lee el detector.
+    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+      value: async () => {
+        const stream = document.createElement('canvas').captureStream(0)
+        stream.addTrack(stream.getVideoTracks()[0].clone())
+        tracks.push(...stream.getTracks())
+        return stream
+      }
+    })
+    Object.defineProperty(HTMLVideoElement.prototype, 'play', { value: async () => {} })
+    Object.defineProperty(HTMLVideoElement.prototype, 'readyState', {
+      get: () => (video.ready ? HTMLMediaElement.HAVE_CURRENT_DATA : HTMLMediaElement.HAVE_NOTHING)
+    })
+    Object.defineProperty(window, 'BarcodeDetector', {
+      value: class {
+        detect(): Promise<Array<{ rawValue: string }>> {
+          return new Promise((resolve, reject) => {
+            frames.push((answer) => {
+              if (answer === 'reject') reject(new Error('Detector failed'))
+              else resolve(answer === 'empty' ? [] : [answer])
+            })
+          })
+        }
+      }
+    })
+    return { frames, video, tracks }
+  }, frameReady)
+
+  await page.getByRole('link', { name: /Registrar asistencia|Record attendance/ }).click()
+  const liveTracks = (): Promise<number> =>
+    camera.evaluate(({ tracks }) => tracks.filter((track) => track.readyState === 'live').length)
+  const frameCount = (): Promise<number> => camera.evaluate(({ frames }) => frames.length)
+  await expect.poll(liveTracks).toBe(2)
+  return {
+    received,
+    liveTracks,
+    frameCount,
+    makeFrameReady: () =>
+      camera.evaluate(({ video }) => {
+        video.ready = true
+      }),
+    async answer(frame: number, answer: FrameAnswer) {
+      await expect.poll(frameCount).toBeGreaterThanOrEqual(frame)
+      await camera.evaluate(({ frames }, input) => frames[input.frame - 1](input.answer), {
+        frame,
+        answer
+      })
+    }
+  }
+}
+
+async function letCameraAdvance(page: Page): Promise<void> {
+  await page.evaluate(
+    () =>
+      new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())))
+  )
+}
+
+const validClassQr = {
+  rawValue: 'https://atempo.test/student/check-in?code=ATEMPO-CLASE-1109-123456'
+}
+
+test.describe('student QR reader', () => {
+  test.beforeEach(async ({ context, page }) => {
+    await mockStudentSession(context)
+    await page.clock.setFixedTime(classMorning)
+    await page.goto('/')
+    await signIn(page, 'Entrar')
+  })
+
+  test('recovers from a rejected frame and checks in once', async ({ page }) => {
+    const reader = await openQrReader(page)
+    await reader.answer(1, 'reject')
+    await reader.answer(2, validClassQr)
+    await expect(page).toHaveURL(/\/student\/registered$/)
+    expect(reader.received).toEqual(['123456'])
+    expect(await reader.liveTracks()).toBe(0)
+  })
+
+  for (const language of ['es', 'en'] as const) {
+    test(`offers manual check-in after three consecutive rejections in ${language}`, async ({
+      page
+    }) => {
+      if (language === 'en') {
+        await page.getByLabel('Cuenta').click()
+        await page.getByRole('button', { name: 'English' }).click()
+        await page.getByLabel('Account', { exact: true }).click()
+      }
+      const reader = await openQrReader(page)
+      await reader.answer(1, 'reject')
+      await reader.answer(2, 'reject')
+      await expect.poll(reader.frameCount).toBe(3)
+      await expect(page.getByRole('alert')).toHaveCount(0)
+      expect(await reader.liveTracks()).toBe(2)
+      await reader.answer(3, 'reject')
+      const problem = language === 'es' ? /lector.*QR.*fallado/i : /QR reader.*stopped/i
+      await expect(page.getByRole('alert')).toContainText(problem)
+      await letCameraAdvance(page)
+      expect(await reader.frameCount()).toBe(3)
+      expect(await reader.liveTracks()).toBe(0)
+      expect(reader.received).toEqual([])
+      await page.getByRole('textbox', { name: /Código de la clase|Class code/ }).fill('654321')
+      await page.getByRole('button', { name: /^(Registrar|Record)$/ }).click()
+      await expect(page).toHaveURL(/\/student\/registered$/)
+      expect(reader.received).toEqual(['654321'])
+    })
+  }
+
+  test('waits for a ready frame and clears the rejection count on empty reads', async ({
+    page
+  }) => {
+    const reader = await openQrReader(page, false)
+    await letCameraAdvance(page)
+    expect(await reader.frameCount()).toBe(0)
+    await reader.makeFrameReady()
+    await reader.answer(1, 'empty')
+    await reader.answer(2, 'reject')
+    await reader.answer(3, 'reject')
+    await reader.answer(4, 'empty')
+    await reader.answer(5, 'reject')
+    await reader.answer(6, 'reject')
+    await expect.poll(reader.frameCount).toBe(7)
+    await expect(page.getByRole('alert')).toHaveCount(0)
+    expect(reader.received).toEqual([])
+    await reader.answer(7, validClassQr)
+    await expect(page).toHaveURL(/\/student\/registered$/)
+    expect(reader.received).toEqual(['123456'])
+    expect(await reader.liveTracks()).toBe(0)
+  })
+
+  for (const exit of ['manual entry', 'dashboard'] as const) {
+    for (const lateResult of ['QR', 'rejection'] as const) {
+      test(`discards a late ${lateResult} after reopening from ${exit}`, async ({ page }) => {
+        const reader = await openQrReader(page)
+        await reader.answer(1, 'reject')
+        await reader.answer(2, 'reject')
+        await expect.poll(reader.frameCount).toBe(3)
+        if (exit === 'manual entry') {
+          await page.getByRole('button', { name: 'Escribir el código' }).click()
+        } else {
+          await page.getByRole('link', { name: 'Cerrar' }).click()
+        }
+        await expect.poll(reader.liveTracks).toBe(0)
+        if (exit === 'manual entry') {
+          await page.getByRole('button', { name: 'Escanear el QR' }).click()
+        } else {
+          await page.getByRole('link', { name: 'Registrar asistencia' }).click()
+        }
+        await expect.poll(reader.frameCount).toBe(4)
+        await reader.answer(3, lateResult === 'QR' ? { rawValue: '999999' } : 'reject')
+        await letCameraAdvance(page)
+        expect(await reader.frameCount()).toBe(4)
+        expect(await reader.liveTracks()).toBe(2)
+        expect(reader.received).toEqual([])
+        await reader.answer(4, 'reject')
+        await reader.answer(5, 'reject')
+        await expect.poll(reader.frameCount).toBe(6)
+        await expect(page.getByRole('alert')).toHaveCount(0)
+        await reader.answer(6, validClassQr)
+        await expect(page).toHaveURL(/\/student\/registered$/)
+        expect(reader.received).toEqual(['123456'])
+        expect(await reader.liveTracks()).toBe(0)
+      })
+    }
   }
 })

@@ -234,6 +234,7 @@
       "loading": "Loading today's class",
       "retry": "Try again",
       "noClasses": "You have no classes today.",
+      "attendanceRefreshPending": "The attendance register is waiting to refresh.",
       "openList": "Open register",
       "simulateArrival": "Simulate arrival",
       "closeList": "Close register",
