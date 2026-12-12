@@ -5,6 +5,8 @@
   },
   "app": {
     "checkingSession": "Comprobando sesión",
+    "sessionRestoreFailed": "No se pudo comprobar la sesión.",
+    "retrySession": "Reintentar",
     "darkTheme": "Tema oscuro",
     "dayLabel": "{weekday} {date}"
   },
@@ -33,7 +35,8 @@
       "emailRequired": "El correo es obligatorio.",
       "emailInvalid": "El correo no tiene una forma válida.",
       "passwordRequired": "La contraseña es obligatoria.",
-      "wrongCredentials": "El correo o la contraseña no son correctos. Revísalos y prueba otra vez."
+      "wrongCredentials": "El correo o la contraseña no son correctos. Revísalos y prueba otra vez.",
+      "unavailable": "No se pudo iniciar sesión. Inténtalo otra vez en un momento."
     }
   },
   "account": {
@@ -101,7 +104,8 @@
       "noClassThatDay": "Ese día no tienes clase.",
       "arrivalMissing": "¿A qué hora llegarás? Escríbela o elígela.",
       "beforeStart": "La clase empieza a las {time}. Avisa solo si llegas después.",
-      "afterEnd": "A esa hora la clase ya terminó. Si no vas a llegar, elige «No puedo ir»."
+      "afterEnd": "A esa hora la clase ya terminó. Si no vas a llegar, elige «No puedo ir».",
+      "saveFailed": "No se pudo guardar el aviso. Puedes volver a intentarlo."
     }
   },
   "scan": {
@@ -117,7 +121,8 @@
       "notAllowed": "No hay permiso para usar la cámara. Puedes activarlo en los ajustes del navegador.",
       "notFound": "No encontramos ninguna cámara en este dispositivo.",
       "inUse": "Otra app está usando la cámara. Ciérrala y prueba otra vez.",
-      "failed": "No se pudo abrir la cámara."
+      "failed": "No se pudo abrir la cámara.",
+      "readerFailed": "El lector de QR ha fallado. Escribe las 6 cifras que hay debajo del QR."
     },
     "errors": {
       "wrongClass": "Ese código no es de esta clase. Revísalo y prueba otra vez.",

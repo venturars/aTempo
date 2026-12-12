@@ -1,4 +1,6 @@
 import type {
+  StoredCheckInReceipt,
+  StoredStudentAttendance,
   StoredTeacherSession,
   TeacherSessionRepository,
 } from '../domain/teacher-session-repository'
@@ -40,6 +42,22 @@ function isAttendance(value: unknown): boolean {
     isTextOrNull(value.updatedBy) &&
     isTextOrNull(value.updatedAt) &&
     isTextOrNull(value.reason)
+  )
+}
+
+function isStoredStudentAttendance(
+  value: unknown,
+): value is StoredStudentAttendance {
+  return (
+    isObject(value) &&
+    typeof value.sessionId === 'string' &&
+    value.sessionId.length > 0 &&
+    typeof value.startsAt === 'string' &&
+    /^\d{4}-\d{2}-\d{2}(?:T|$)/.test(value.startsAt) &&
+    Number.isFinite(Date.parse(value.startsAt)) &&
+    isTextOrNull(value.checkedInAt) &&
+    typeof value.status === 'string' &&
+    attendanceStatuses.has(value.status)
   )
 }
 
@@ -169,6 +187,65 @@ export function createSqliteTeacherSessionClient(
             return err(unavailable('SQLITE_API_INVALID_RESPONSE'))
           }
           return ok(body)
+        },
+      )
+    },
+
+    listAttendancesForStudent({ studentId }) {
+      const query = new URLSearchParams({ studentId })
+      return request<readonly StoredStudentAttendance[]>(
+        `attendances/by-student?${query}`,
+        { method: 'GET' },
+        async (response) => {
+          if (response.status !== 200) {
+            return err(
+              unavailable('SQLITE_API_RESPONSE_FAILED', response.status),
+            )
+          }
+          const body: unknown = await response.json()
+          if (!Array.isArray(body) || !body.every(isStoredStudentAttendance)) {
+            return err(unavailable('SQLITE_API_INVALID_RESPONSE'))
+          }
+          return ok(body)
+        },
+      )
+    },
+
+    findCheckInReceipt(lookup) {
+      return request<StoredCheckInReceipt | null>(
+        'check-in-receipts/lookup',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(lookup),
+        },
+        async (response) => {
+          if (response.status !== 200) {
+            return err(
+              unavailable('SQLITE_API_RESPONSE_FAILED', response.status),
+            )
+          }
+          const body: unknown = await response.json()
+          if (body === null) return ok(null)
+          if (
+            !isObject(body) ||
+            (body.status !== 'present' && body.status !== 'late') ||
+            typeof body.checkedInAt !== 'string' ||
+            typeof body.updatedAt !== 'string' ||
+            typeof body.sessionId !== 'string' ||
+            typeof body.startsAt !== 'string' ||
+            (lookup.sessionId !== undefined &&
+              body.sessionId !== lookup.sessionId)
+          ) {
+            return err(unavailable('SQLITE_API_INVALID_RESPONSE'))
+          }
+          return ok({
+            status: body.status,
+            checkedInAt: body.checkedInAt,
+            updatedAt: body.updatedAt,
+            sessionId: body.sessionId,
+            startsAt: body.startsAt,
+          })
         },
       )
     },

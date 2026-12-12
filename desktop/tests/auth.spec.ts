@@ -1,5 +1,11 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
-import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import {
+  expect,
+  test,
+  type ConsoleMessage,
+  type ElectronApplication,
+  type Page
+} from '@playwright/test'
 import { launchHiddenElectron } from './helpers/electron'
 
 type MockAuthServer = {
@@ -12,6 +18,7 @@ type MockAuthServer = {
 
 const accessToken = 'mock-access-token-that-must-not-reach-the-renderer'
 const refreshToken = 'mock-refresh-token-that-must-not-reach-the-renderer'
+const logoutErrorBody = 'mock-logout-response-body-that-must-not-be-logged'
 
 type AuthBridge = {
   auth: {
@@ -34,7 +41,7 @@ function sendJson(response: ServerResponse, status: number, body: unknown): void
   response.end(JSON.stringify(body))
 }
 
-async function createMockAuthServer(): Promise<MockAuthServer> {
+async function createMockAuthServer(logoutStatus: number | null): Promise<MockAuthServer> {
   const requests: MockAuthServer['requests'] = []
   let unauthorized = false
   let meEmailOverride: string | null = null
@@ -80,7 +87,9 @@ async function createMockAuthServer(): Promise<MockAuthServer> {
     }
 
     if (request.method === 'POST' && request.url === '/auth/logout') {
-      sendJson(response, 200, { success: true })
+      if (logoutStatus === null) response.destroy()
+      else if (logoutStatus === 200) sendJson(response, 200, { success: true })
+      else sendJson(response, logoutStatus, { detail: logoutErrorBody })
       return
     }
 
@@ -89,8 +98,7 @@ async function createMockAuthServer(): Promise<MockAuthServer> {
         sendJson(response, 401, { code: 'UNAUTHORIZED' })
         return
       }
-      const email =
-        meEmailOverride ?? lastLoginEmail ?? 'profesor@atempo.test'
+      const email = meEmailOverride ?? lastLoginEmail ?? 'profesor@atempo.test'
       sendJson(response, 200, { email })
       return
     }
@@ -118,8 +126,11 @@ async function createMockAuthServer(): Promise<MockAuthServer> {
   }
 }
 
-async function withRouter<T>(run: (router: MockAuthServer) => Promise<T>): Promise<T> {
-  const router = await createMockAuthServer()
+async function withRouter<T>(
+  run: (router: MockAuthServer) => Promise<T>,
+  logoutStatus: number | null = 200
+): Promise<T> {
+  const router = await createMockAuthServer(logoutStatus)
   const originalUrl = process.env.ATEMPO_API_ROUTER_URL
   process.env.ATEMPO_API_ROUTER_URL = router.url
   try {
@@ -295,6 +306,129 @@ test.describe('Auth0 desktop session bridge', () => {
       })
     )
   })
+
+  test('keeps the refresh-token decryption error out of both consoles when signing out', async () => {
+    await withRouter(async (router) =>
+      withElectron(async (app, page) => {
+        await page.getByLabel('Correo', { exact: true }).fill('profesor@atempo.test')
+        await page.getByLabel('Contraseña', { exact: true }).fill('auth0-test-password')
+        await page.getByRole('button', { name: 'Entrar', exact: true }).click()
+        await expect(page).toHaveURL(/#\/teacher\/panel$/)
+        await page.locator('aside details.dropdown > summary').click()
+
+        const decryptionError = 'mock-refresh-token-decryption-error-that-must-not-be-logged'
+        const diagnostic = 'AUTH_LOGOUT_BRIDGE_ERROR'
+        const restoreDecryption = await app.evaluateHandle(
+          ({ safeStorage }, { token, message }) => {
+            const decryptString = safeStorage.decryptString
+            let failures = 0
+            safeStorage.decryptString = (encrypted) => {
+              const decrypted = decryptString.call(safeStorage, encrypted)
+              if (decrypted === token) {
+                failures += 1
+                throw new Error(message)
+              }
+              return decrypted
+            }
+            return () => {
+              safeStorage.decryptString = decryptString
+              return failures
+            }
+          },
+          { token: refreshToken, message: decryptionError }
+        )
+
+        const mainLogs: string[] = []
+        const rendererLogs: ConsoleMessage[] = []
+        app.on('console', (message) => mainLogs.push(message.text()))
+        page.on('console', (message) => rendererLogs.push(message))
+
+        let decryptionFailures: number
+        try {
+          await Promise.all([
+            page.waitForEvent('console', (message) => message.text().includes(diagnostic)),
+            page.getByRole('button', { name: 'Cerrar sesión', exact: true }).click()
+          ])
+        } finally {
+          decryptionFailures = await restoreDecryption.evaluate((restore) => restore())
+          await restoreDecryption.dispose()
+        }
+
+        expect(decryptionFailures).toBe(1)
+        await expect(page).toHaveURL(/#\/$/)
+        await expect(page.getByLabel('Correo', { exact: true })).toBeVisible()
+        await expect(page.getByRole('button', { name: 'Cerrar sesión', exact: true })).toHaveCount(
+          0
+        )
+        const user = await page.evaluate(async () => {
+          const { auth } = (window as unknown as { api: AuthBridge }).api
+          const user = await auth.me()
+          await auth.logout()
+          return user
+        })
+
+        expect(user).toBeNull()
+        expect(router.requests.map(({ method, path }) => [method, path])).toEqual([
+          ['POST', '/auth/login'],
+          ['GET', '/auth/me']
+        ])
+        expect(mainLogs).toEqual([])
+        expect(
+          await Promise.all(
+            rendererLogs.map(async (message) => ({
+              type: message.type(),
+              arguments: await Promise.all(message.args().map((argument) => argument.jsonValue()))
+            }))
+          )
+        ).toEqual([{ type: 'error', arguments: [diagnostic] }])
+      })
+    )
+  })
+
+  for (const { outcome, status, diagnostics } of [
+    { outcome: 'a successful response', status: 200, diagnostics: [] },
+    { outcome: 'an HTTP error', status: 503, diagnostics: [['AUTH_LOGOUT_HTTP_ERROR']] },
+    { outcome: 'a connection reset', status: null, diagnostics: [['AUTH_LOGOUT_NETWORK_ERROR']] }
+  ]) {
+    test(`clears both tokens after ${outcome} and records the expected logout diagnostics`, async () => {
+      await withRouter(
+        async (router) =>
+          withElectron(async (app, page) => {
+            await page.evaluate(() =>
+              (window as unknown as { api: AuthBridge }).api.auth.login({
+                email: 'profesor@atempo.test',
+                password: 'auth0-test-password'
+              })
+            )
+
+            const logs: Array<Promise<unknown[]>> = []
+            app.on('console', (message) => {
+              logs.push(Promise.all(message.args().map((argument) => argument.jsonValue())))
+            })
+
+            const user = await page.evaluate(async () => {
+              const { auth } = (window as unknown as { api: AuthBridge }).api
+              await auth.logout()
+              const userAfterLogout = await auth.me()
+              await auth.logout()
+              return userAfterLogout
+            })
+            // Read the logs after a round trip on the main debugger connection.
+            await app.evaluate(() => undefined)
+
+            expect(user).toBeNull()
+            expect(router.requests.map(({ path }) => path)).toEqual([
+              '/auth/login',
+              '/auth/me',
+              '/auth/logout'
+            ])
+            expect(router.requests[2]?.body).toEqual({ refreshToken })
+            expect(await Promise.all(logs)).toEqual(diagnostics)
+          }),
+        status
+      )
+    })
+  }
 
   test('starts without an authenticated session after restarting Electron', async () => {
     await withRouter(async () => {

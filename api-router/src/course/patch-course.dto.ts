@@ -1,6 +1,5 @@
 import { ApiPropertyOptional } from '@nestjs/swagger'
 import {
-  IsArray,
   IsISO8601,
   IsString,
   Matches,
@@ -54,13 +53,4 @@ export class PatchCourseDto {
       'La dirección del contrato debe ser 0x seguido de 40 dígitos hexadecimales.',
   })
   contract_address?: string
-
-  @ApiPropertyOptional({
-    type: [String],
-    description: 'Conjunto completo de personas matriculadas.',
-  })
-  @ValidateIf((_, value) => value !== undefined)
-  @IsArray()
-  @IsString({ each: true })
-  person_ids?: string[]
 }

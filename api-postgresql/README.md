@@ -1,6 +1,6 @@
 # api-postgresql
 
-Servicio de persistencia con NestJS y TypeScript. El flujo de producto es Frontend → `api-postgresql` → `data-access/postgres` → PostgreSQL. Este servicio transforma HTTP. El API-router no habla con la base. No escribe SQL.
+Servicio de persistencia con NestJS y TypeScript. La administración web llega a este servicio a través del router y `atempo-sdk`. El servicio transforma HTTP y delega en `data-access/postgres`, que ejecuta las consultas en PostgreSQL.
 
 Expone `GET /health`, los listados `GET /person`, `GET /course`, `GET /organization`, `GET /person-role` y `GET /person-course`, `POST /person-role`, `GET /organization/:id`, `POST /organization`, `PATCH /organization/:id`, `DELETE /organization/:id`, `GET /person/:id`, `POST /person`, `PATCH /person/:id`, `DELETE /person/:id`, `GET /course/:id`, `POST /course`, `PATCH /course/:id`, `DELETE /course/:id`, `POST /person-course` y `DELETE /person-course/:personId/:courseId`. Cada listado consulta su tabla del esquema core (#32), `GET /person/:id` devuelve una fila por UUID, `GET /organization/:id` devuelve una organización por UUID, las rutas de escritura de organización la dan de alta con su administrador, la cambian y la borran en cascada, las rutas de escritura de persona dan de alta, cambian y borran una persona, el POST de rol asigna un rol, el POST de matrícula inserta una fila de `person_course` y su DELETE la borra. El servicio necesita `DATABASE_URL`: sin ella arranca y sirve Swagger, pero las rutas de datos y `/health` responden **503** y el log dice que falta. El escritorio no llama a este servicio.
 
@@ -53,13 +53,29 @@ El servicio enlaza `data-access/postgres/` y `errors/node/`, que se leen desde s
 
 Una persona guardada con el nombre vacío, escribiendo directamente en la base, hace que su `PATCH` responda **400**.
 
+## Directorio de administración
+
+La ruta `/internal/admin-directory-state` sirve tres métodos sobre la misma revisión y los mismos registros de PostgreSQL.
+
+- `GET` devuelve `{revision,state}` de una lectura coherente. El formato v1 por defecto incluye `organizations`, `people`, `courses`, `enrollments`, `planningCourses` y `sessions`. Omite la `version` de los cursos de planificación y las sesiones, y la colección `planningCourseReceipts`. Con `?format=2`, el estado incluye los recibos, la versión de cada curso de planificación y la versión de las sesiones que ya la tienen guardada. La SDK interpreta una sesión histórica sin versión como versión 1. Una base sin escrituras devuelve `{revision:0,state:null}`.
+- `PUT` acepta `{revision,state}` en formato v1. Traduce el reemplazo a filas en una transacción y conserva los recibos. Los cursos de planificación y las sesiones que siguen iguales conservan su versión. Si cambia uno de esos registros, avanza su versión vigente en la misma transacción, a partir de la versión efectiva 1 para una fila histórica sin versión. Los registros nuevos de esas colecciones empiezan en versión 1.
+- `PATCH` acepta `{revision,changes}` y es la ruta de escritura de la SDK. `changes` admite altas y actualizaciones en `upserts`, bajas por clave en `deletes`, bajas por curso o persona en `deleteByParent` y lotes de sesiones con campos compartidos en `sessionBatch`.
+
+`PUT` y `PATCH` confirman los registros y la nueva revisión juntos y responden 204. Si la revisión está obsoleta, responden 409 y conservan el estado vigente. La SDK vuelve a leer y reintenta ante ese conflicto. El límite del cuerpo es de 10 MiB por petición.
+
+Los tres métodos requieren `Authorization: Bearer` con el valor de `ATEMPO_ADMIN_STATE_TOKEN` y quedan fuera de Swagger. Una credencial incorrecta devuelve 401. Una credencial sin configurar o la base no disponible devuelven 503. Mantén el servicio y sus copias de seguridad en infraestructura privada.
+
 ## Arranque
 
 ### Docker Compose
 
-Después de `docker compose run --rm setup`, desde la raíz del repositorio ejecuta `docker compose up api-postgresql` para iniciar esta API y PostgreSQL. Compose espera a que la base supere su healthcheck. La API queda en <http://localhost:3001> y solo se publica en `127.0.0.1`, porque sus rutas de escritura no piden autorización; PostgreSQL se publica en `localhost:5433` y la API se conecta por `postgres:5432` dentro de Compose. El volumen compartido `postgres-data` conserva los datos al recrear contenedores. PostgreSQL usa la versión 17.12; no montes directamente en ella un volumen de PostgreSQL 16. Haz una copia de seguridad y una migración explícita antes de cambiar de versión.
+Después de `docker compose run --rm setup`, desde la raíz del repositorio ejecuta `docker compose up api-postgresql` para iniciar esta API y PostgreSQL. Compose espera a que PostgreSQL supere su healthcheck y a que `postgres-admin-migration` aplique `03_admin_directory_state.sql` y `04_admin_directory_records.sql`. La API queda en <http://localhost:3001> y solo se publica en `127.0.0.1`. PostgreSQL escucha en `localhost:5433` desde el ordenador y en `postgres:5432` desde Compose. El volumen compartido `postgres-data` conserva los datos al recrear contenedores. Para pasar un volumen de PostgreSQL 16 a 17.12, haz una copia de seguridad y una migración explícita antes de cambiar de versión.
+
+Si actualizas una instalación con el directorio v1, detén sus instancias antiguas de esta API antes de migrar. Sigue el orden de arranque descrito para volver a recibir tráfico. [Migración del directorio](../docs/POSTGRES.md#configuración)
 
 La base usa el usuario `atempo` y requiere `ATEMPO_POSTGRES_PASSWORD` en el `.env` ignorado de la raíz; `POSTGRES_PASSWORD` sirve como alternativa. En Git Bash, genera una contraseña aleatoria hexadecimal de 64 caracteres y añádela con `printf 'ATEMPO_POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 32)" >> .env`; ese formato es seguro en la URL de `DATABASE_URL`. CI crea una contraseña efímera. Estas credenciales son solo para desarrollo local.
+
+Para un arranque manual con la administración, añade al `.env` local `ATEMPO_ADMIN_STATE_TOKEN` con la misma credencial que usa el router. `pnpm run atempo` configura ambas partes automáticamente.
 
 Al reutilizar un volumen PostgreSQL 17 creado antes de añadir el esquema operativo, comprueba primero las tablas de la base configurada:
 
@@ -103,7 +119,7 @@ pnpm dev
 
 Por defecto escucha en el puerto `3001`. Puedes cambiarlo con `PORT`.
 
-Define `DATABASE_URL` antes de arrancar:
+Define `DATABASE_URL` antes de arrancar. Para la administración, aplica la [migración del directorio](../docs/POSTGRES.md#configuración) y proporciona el mismo `ATEMPO_ADMIN_STATE_TOKEN` al router y a esta API.
 
 ```sh
 # PowerShell

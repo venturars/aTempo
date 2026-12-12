@@ -1,12 +1,10 @@
 # atempo-sdk
 
-Lógica de negocio de aTempo (capas shared, dominio, aplicación, infraestructura mock y composición). No es un servicio HTTP: lo consume `api-router/` mediante `file:../sdk`.
+Lógica de negocio de aTempo en las capas shared, dominio, aplicación, infraestructura y composición. `api-router/` la instala mediante `file:../sdk` y expone sus casos de uso por HTTP.
 
-El dominio sigue `postgres/init/01_schema.sql`: `PersonRecord` (tabla `person`, con `organization_id` e `invitation_status`), roles en `person_role` (repositorio mock en mapa aparte) y `OrganizationPerson` como agregado expuesto por los casos de uso. También `course` y matrículas `person_course` en memoria (`InMemoryCourseRepository`): alta mínima de curso, listar cursos de la organización, leer un curso, matricular, desmatricular, listar personas del curso, listar alumnos (rol `student`) y `AssignedCourseCount` real para bloquear borrar o cambiar rol de profesor con asignaciones. Tipos de dominio en `src/domain/`: `Uuid`, `DateOnly` (`scalars.ts`); `Email` (`email.ts`); `WebProfile` (`web-profile.ts`); `TaxId`, `IdentificationDocument`, `ContractAddress` (`identifier.ts`, `contract-address.ts`); `NonEmptyText`, `Phone` (`text.ts`). Los casos de uso parsean en el borde.
+El directorio modela `PersonRecord` con `organization_id` e `invitation_status` y agrupa persona y roles en `OrganizationPerson`. El directorio incluye los cursos y las matrículas de los clientes del contrato operativo. La planificación añade sus cursos con profesor y alumnos asignados y sesiones por curso. `AssignedCourseCount` cuenta los dos tipos de asignación al comprobar la baja de un profesor. Tipos de dominio en `src/domain/`: `Uuid`, `DateOnly` (`scalars.ts`); `Email` (`email.ts`); `WebProfile` (`web-profile.ts`); `TaxId`, `IdentificationDocument`, `ContractAddress` (`identifier.ts`, `contract-address.ts`); `NonEmptyText`, `Phone` (`text.ts`). Los casos de uso parsean en el borde.
 
-`createCourse` y `modifyCourse` pueden guardar el curso y un conjunto de matrículas en una sola operación de `InMemoryCourseRepository`. Los casos de uso validan que sus integrantes pertenezcan a la organización, tengan el rol apropiado y que se elija como máximo a un profesor.
-
-`createSdk()` expone `listScheduledSessions`, `createScheduledSession`, `createScheduledSessionBatch`, `modifyScheduledSession` y `removeScheduledSession` para la programación de cada curso. El repositorio en memoria guarda las sesiones junto con los cursos y las matrículas, y las elimina al borrar el curso. Un lote omite las fechas que ya tienen una sesión del curso con las mismas horas. Los datos se conservan mientras vive la instancia del router.
+El router inyecta el puerto `AdminDirectoryStore` en `createSdk`. Su adaptador HTTP recupera el directorio desde `api-postgresql` y confirma cada mutación mediante una revisión. La SDK reintenta los conflictos sobre el último estado. Las pruebas pueden instanciar `createSdk` con los repositorios en memoria.
 
 La SDK decide el perfil web y normaliza el correo. `api-router/` llama a estas funciones y traduce el resultado a HTTP; Auth0, la verificación del token y las cookies se quedan en el router. `createSdk()` expone, además de los casos de uso, cuatro funciones puras sin dependencias:
 
@@ -28,6 +26,10 @@ El dominio tiene también las reglas de sesión y asistencia de la pestaña Hoy.
 Los errores salen de `attendanceError` (`attendance-errors.ts`) con un `reason` estable en `AppError`, como `SESSION_NOT_OPEN` o `CHECK_IN_CODE_EXPIRED`.
 
 `createSdk().teacherSessions` aplica las reglas del dominio sobre el estado leído mediante `TeacherSessionRepository`. Su adaptador HTTP en `src/infrastructure/sqlite-teacher-session-client.ts` usa `API_SQLITE_URL`. La escritura reúne la sesión, la hora de apertura y los registros. Si cambia la revisión durante una escritura, la SDK vuelve a leer el estado y aplica de nuevo la operación con un máximo de tres intentos.
+
+`teacherSessions.listStudentAttendances({ email, students })` busca el correo verificado en la lista del curso con la misma normalización que el check-in. Si falta matrícula, devuelve `STUDENT_NOT_ENROLLED`. Para el alumno matriculado, llama a `TeacherSessionRepository.listAttendancesForStudent({ studentId })`. El adaptador HTTP consulta `GET /teacher-sessions/attendances/by-student?studentId=…` en `api-sqlite` y valida la lista. El caso de uso omite `pending`, ordena por el instante de inicio descendente y desempata por `sessionId`. Devuelve `{ sessionId, date, checkedInAt, status }` por sesión. `date` conserva la fecha `YYYY-MM-DD` del `startsAt` guardado y `checkedInAt` conserva la hora registrada o `null`.
+
+En `teacherSessions.checkIn`, el campo opcional `attemptId` asocia el intento al alumno y a la sesión donde se registra una llegada nueva. Una repetición devuelve el registro existente. `teacherSessions.getCheckInReceipt` identifica al alumno de la lista por su correo y consulta el intento en el repositorio. Acepta `sessionId` para exigir una clase concreta. Al encontrarlo devuelve el estado y las marcas de tiempo originales, incluso tras una corrección. Si falta el alumno o el recibo correspondiente, devuelve `ok(null)`.
 
 ## Comprobaciones locales
 

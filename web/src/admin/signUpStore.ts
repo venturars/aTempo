@@ -1,17 +1,17 @@
 import { create } from 'zustand'
-import { registerErrorCodes, registerWebSession } from '../auth/webSession'
-import { useSessionStore } from '../session/sessionStore'
+import {
+  publishWebSessionChange,
+  registerErrorCodes,
+  registerWebSession,
+  webSessionRevision
+} from '../auth/webSession'
+import { invalidateWebSession, useSessionStore } from '../session/sessionStore'
 import { isValidDocument, isValidEmail, normalizeDocument } from '../shared/identity'
 import { createOrganization } from './adminApi'
 import type { AdminError, AdminTextKey } from './adminText'
 
 export type SignUpField =
-  | 'organizationName'
-  | 'document'
-  | 'firstName'
-  | 'lastName'
-  | 'email'
-  | 'password'
+  'organizationName' | 'document' | 'firstName' | 'lastName' | 'email' | 'password'
 
 type SignUpValues = Record<SignUpField, string>
 type SignUpErrors = Partial<Record<SignUpField, AdminTextKey>>
@@ -22,7 +22,7 @@ type SignUpState = {
   formError: AdminError | null
   isSubmitting: boolean
   // Correo con acceso ya creado: si falla la organización, el reintento no vuelve a registrarlo.
-  registeredEmail: string | null
+  registration: { email: string; sessionRevision: string } | null
   setValue: (field: SignUpField, value: string) => void
   reset: () => void
   submit: () => Promise<boolean>
@@ -44,8 +44,10 @@ const registerErrorText: Record<string, AdminTextKey> = {
 
 function validate(values: SignUpValues): SignUpErrors {
   const errors: SignUpErrors = {}
-  if (values.organizationName.trim() === '') errors.organizationName = 'signUp.errors.organizationName'
-  if (!isValidDocument(normalizeDocument(values.document))) errors.document = 'signUp.errors.document'
+  if (values.organizationName.trim() === '')
+    errors.organizationName = 'signUp.errors.organizationName'
+  if (!isValidDocument(normalizeDocument(values.document)))
+    errors.document = 'signUp.errors.document'
   if (values.firstName.trim() === '') errors.firstName = 'signUp.errors.firstName'
   if (values.lastName.trim() === '') errors.lastName = 'signUp.errors.lastName'
   if (!isValidEmail(values.email)) errors.email = 'signUp.errors.email'
@@ -58,7 +60,7 @@ export const useSignUpStore = create<SignUpState>((set, get) => ({
   errors: {},
   formError: null,
   isSubmitting: false,
-  registeredEmail: null,
+  registration: null,
   setValue: (field, value) =>
     set((state) => ({
       values: { ...state.values, [field]: value },
@@ -66,7 +68,13 @@ export const useSignUpStore = create<SignUpState>((set, get) => ({
       formError: null
     })),
   reset: () =>
-    set({ values: emptyValues, errors: {}, formError: null, isSubmitting: false, registeredEmail: null }),
+    set({
+      values: emptyValues,
+      errors: {},
+      formError: null,
+      isSubmitting: false,
+      registration: null
+    }),
   submit: async () => {
     const { values } = get()
     const errors = validate(values)
@@ -79,9 +87,11 @@ export const useSignUpStore = create<SignUpState>((set, get) => ({
     const document = normalizeDocument(values.document)
     set({ errors: {}, formError: null, isSubmitting: true })
 
-    if (get().registeredEmail !== email) {
+    const registration = get().registration
+    let sessionRevision = registration?.email === email ? registration.sessionRevision : undefined
+    if (sessionRevision !== webSessionRevision()) {
       try {
-        await registerWebSession(email, values.password)
+        sessionRevision = await registerWebSession(email, values.password)
       } catch (error) {
         const code = error instanceof Error ? error.message : ''
         if (code === registerErrorCodes.existingAccount)
@@ -93,7 +103,12 @@ export const useSignUpStore = create<SignUpState>((set, get) => ({
           })
         return false
       }
-      set({ registeredEmail: email })
+      set({ registration: { email, sessionRevision } })
+    }
+
+    if (sessionRevision !== webSessionRevision() || useSessionStore.getState().isLoggingOut) {
+      set({ formError: 'errors.sessionExpired', isSubmitting: false })
+      return false
     }
 
     // El documento es a la vez el CIF de la organización y el documento del admin (Ventura, 25 de noviembre).
@@ -117,7 +132,12 @@ export const useSignUpStore = create<SignUpState>((set, get) => ({
       return false
     }
 
-    useSessionStore.getState().setSession(email, 'admin')
+    if (sessionRevision !== webSessionRevision() || useSessionStore.getState().isLoggingOut) {
+      set({ formError: 'errors.sessionExpired', isSubmitting: false })
+      return false
+    }
+    publishWebSessionChange()
+    invalidateWebSession()
     get().reset()
     return true
   }

@@ -8,7 +8,23 @@ El esquema está en `init/01_schema.sql`. Una base ya creada no vuelve a ejecuta
 
 ## Pruebas
 
-Contra una base de prueba, no contra `atempo`. Desde esta carpeta:
+### Con Compose
+
+El servidor `postgres-test-db` y el cliente `postgres-test` usan la misma imagen que desarrollo, `postgres:17.12-trixie`. El servidor carga `postgres/init/` al arrancar y guarda los datos en un `tmpfs` que se vacía al detenerlo.
+
+Desde la raíz del repositorio, con las dependencias de la API instaladas según la [guía de instalación](../README.md#instalación), ejecuta las dos suites en este orden.
+
+```sh
+docker compose run --rm postgres-test
+docker compose run --rm --no-deps api-postgresql pnpm test:db
+docker compose --profile test stop postgres-test-db
+```
+
+El primer comando arranca `postgres-test-db` y comprueba las tablas, los índices, los roles y las restricciones. El segundo prueba las rutas de la API contra esa misma base en `postgres-test-db:5432`. La opción `--no-deps` evita arrancar el servicio `postgres` de desarrollo.
+
+### Con una instalación local
+
+Desde la carpeta `postgres/`, crea una base dedicada al esquema de prueba.
 
 ```sh
 createdb atempo_schema_test
@@ -20,12 +36,6 @@ Windows:
 ```sh
 createdb -U postgres atempo_schema_test
 PGDATABASE=atempo_schema_test PGUSER=postgres sh test/run.sh
-```
-
-Compose, contra una Postgres efímera (no usa el volumen `postgres-data`):
-
-```sh
-docker compose run --rm postgres-test
 ```
 
 ## Con PostgreSQL

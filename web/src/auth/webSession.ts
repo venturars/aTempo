@@ -1,4 +1,5 @@
 import type { ApiPerson } from '../shared/apiPerson'
+import { withSessionCookieLock } from './sessionCookieLock'
 
 export type WebProfile = 'admin' | 'student'
 
@@ -8,81 +9,283 @@ export type WebSession = {
   person: ApiPerson | null
 }
 
-const loginErrorCode = 'WEB_LOGIN_FAILED'
+export const invalidLoginErrorCode = 'WEB_LOGIN_INVALID_CREDENTIALS'
 export const registerErrorCodes = {
   existingAccount: 'WEB_REGISTER_EXISTING_ACCOUNT',
   weakPassword: 'WEB_REGISTER_WEAK_PASSWORD',
   failed: 'WEB_REGISTER_FAILED'
 } as const
 
-// Ordena los inicios de sesión respecto al cierre para no perder una cookie recién creada.
-let pendingLogout: Promise<void> = Promise.resolve()
+const sessionChangeKey = 'atempo-web-session-change'
+const sessionLogoutLock = 'atempo-web-session-logout'
+let lastSessionChange = ''
+let sessionChannel: BroadcastChannel | null = null
+let pendingLogout: Promise<void> | null = null
 
-export function afterPendingLogout(): Promise<void> {
-  return pendingLogout
+export function webSessionRevision(): string {
+  return `${readStoredSessionRevision() ?? ''}/${lastSessionChange}`
 }
 
-function jsonRequest(path: string, method: 'POST' | 'GET', body?: unknown): Promise<Response> {
+export function publishWebSessionChange(): string {
+  const revision = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`
+  lastSessionChange = revision
+  try {
+    localStorage.setItem(sessionChangeKey, revision)
+  } catch {
+    // BroadcastChannel y la comprobación al volver a la pestaña siguen disponibles.
+  }
+  sessionChannel?.postMessage(revision)
+  return webSessionRevision()
+}
+
+export function subscribeToWebSessionChanges(onChange: () => void): () => void {
+  function notify(revision: unknown): void {
+    if (typeof revision !== 'string' || revision === lastSessionChange) return
+    lastSessionChange = revision
+    onChange()
+  }
+
+  const onStorage = (event: StorageEvent): void => {
+    if (event.key === sessionChangeKey) notify(readStoredSessionRevision() ?? event.newValue)
+  }
+  let channel: BroadcastChannel | null = null
+  if (typeof BroadcastChannel !== 'undefined') {
+    try {
+      channel = new BroadcastChannel(sessionChangeKey)
+      channel.addEventListener('message', (event: MessageEvent<unknown>) => notify(event.data))
+    } catch {
+      // Algunos contextos restringidos solo pueden comprobar la sesión al reanudarse.
+    }
+  }
+  sessionChannel = channel
+  window.addEventListener('storage', onStorage)
+  return () => {
+    window.removeEventListener('storage', onStorage)
+    channel?.close()
+    if (sessionChannel === channel) sessionChannel = null
+  }
+}
+
+function readStoredSessionRevision(): string | null {
+  try {
+    return localStorage.getItem(sessionChangeKey)
+  } catch {
+    return null
+  }
+}
+
+function jsonRequest(
+  path: string,
+  method: 'POST' | 'GET',
+  body?: unknown,
+  signal?: AbortSignal
+): Promise<Response> {
   return fetch(path, {
     method,
     credentials: 'include',
+    cache: 'no-store',
+    keepalive: false,
+    signal,
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body)
   })
 }
 
-export async function loginWebSession(email: string, password: string): Promise<WebSession> {
-  await afterPendingLogout()
-  let response: Response
+async function consumeResponse(response: Response): Promise<void> {
+  await response.arrayBuffer().catch(() => undefined)
+}
+
+export async function loginWebSession(
+  email: string,
+  password: string,
+  onCookieChange: (revision: string) => void
+): Promise<WebSession | null> {
+  await pendingLogout?.catch(() => undefined)
+  let cookiesConfirmed = false
   try {
-    response = await jsonRequest('/api/auth/login', 'POST', {
-      email: email.trim().toLowerCase(),
-      password
+    return await withSessionCookieLock(async (signal) => {
+      const response = await jsonRequest(
+        '/api/auth/login',
+        'POST',
+        { email: email.trim().toLowerCase(), password },
+        signal
+      )
+      if (!response.ok) {
+        await consumeResponse(response)
+        throw new Error(response.status === 401 ? invalidLoginErrorCode : 'WEB_LOGIN_FAILED')
+      }
+      cookiesConfirmed = true
+      onCookieChange(publishWebSessionChange())
+      const session = (await response.json()) as WebSession | null
+      if (typeof session?.email !== 'string') return null
+      return session.profile === 'admin' || session.profile === 'student' ? session : null
     })
-  } catch {
-    throw new Error(loginErrorCode)
+  } catch (error) {
+    // Las cookies ya cambiaron aunque se pierda el cuerpo. El llamador comprueba la identidad vigente.
+    if (cookiesConfirmed) return null
+    throw error
   }
-  if (!response.ok) throw new Error(loginErrorCode)
-  return (await response.json()) as WebSession
 }
 
 // Crear cuenta: Auth0 crea el acceso y el router deja la sesión web abierta, como en el login.
-export async function registerWebSession(email: string, password: string): Promise<WebSession> {
-  await afterPendingLogout()
-  let response: Response
-  try {
-    response = await jsonRequest('/api/auth/register', 'POST', {
-      email: email.trim().toLowerCase(),
-      password
-    })
-  } catch {
+export async function registerWebSession(email: string, password: string): Promise<string> {
+  await pendingLogout?.catch(() => undefined)
+  return withSessionCookieLock(async (signal) => {
+    const response = await jsonRequest(
+      '/api/auth/register',
+      'POST',
+      { email: email.trim().toLowerCase(), password },
+      signal
+    )
+    const revision = response.ok ? publishWebSessionChange() : null
+    await response.body?.cancel().catch(() => undefined)
+    if (revision !== null) return revision
+    if (response.status === 409) throw new Error(registerErrorCodes.existingAccount)
+    if (response.status === 400) throw new Error(registerErrorCodes.weakPassword)
     throw new Error(registerErrorCodes.failed)
-  }
-  if (response.status === 409) throw new Error(registerErrorCodes.existingAccount)
-  if (response.status === 400) throw new Error(registerErrorCodes.weakPassword)
-  if (!response.ok) throw new Error(registerErrorCodes.failed)
-  return (await response.json()) as WebSession
-}
-
-async function requestSession(): Promise<Response | null> {
-  return jsonRequest('/api/auth/me', 'GET').catch(() => null)
-}
-
-export async function readWebSession(): Promise<WebSession | null> {
-  let response = await requestSession()
-  if (response !== null && response.status === 401) {
-    const refreshed = await jsonRequest('/api/auth/refresh', 'POST', {}).catch(() => null)
-    if (refreshed === null || !refreshed.ok) return null
-    response = await requestSession()
-  }
-  if (response === null || response.status === 401) return null
-  if (!response.ok) throw new Error('WEB_SESSION_CHECK_FAILED')
-  return (await response.json()) as WebSession
-}
-
-export function logoutWebSession(): Promise<void> {
-  pendingLogout = jsonRequest('/api/auth/logout', 'POST', {}).then((response) => {
-    if (!response.ok && response.status !== 204) throw new Error('WEB_LOGOUT_FAILED')
   })
-  return pendingLogout
+}
+
+function sessionCheckError(): Error {
+  return new Error('WEB_SESSION_CHECK_FAILED')
+}
+
+async function errorCode(response: Response): Promise<unknown> {
+  const error = (await response.json().catch(() => null)) as { code?: unknown } | null
+  return error?.code
+}
+
+async function requestSession(checkIn: boolean, signal?: AbortSignal): Promise<Response> {
+  if (checkIn) {
+    const session = await jsonRequest('/api/auth/check-in-session', 'POST', undefined, signal)
+    if (session.status !== 403) return session
+    if ((await errorCode(session)) !== 'CHECK_IN_STUDENT_REQUIRED') throw sessionCheckError()
+  }
+  return jsonRequest('/api/auth/me', 'GET', undefined, signal)
+}
+
+async function allowsSessionRefresh(response: Response, checkIn: boolean): Promise<boolean> {
+  const code = await errorCode(response)
+  if (code === 'WEB_PROFILE_UNAVAILABLE') return false
+  if (checkIn && code !== 'INVALID_TOKEN' && code !== 'INVALID_CREDENTIALS') {
+    throw sessionCheckError()
+  }
+  // El acceso de un registro en curso puede ser válido antes de que exista el perfil.
+  return code !== 'INVALID_CREDENTIALS'
+}
+
+function refreshSessionIfNeeded(
+  checkIn: boolean,
+  revision: string,
+  signal?: AbortSignal
+): Promise<Response | 'refreshed' | null> {
+  return withSessionCookieLock(async (operationSignal) => {
+    const readSignal = signal ? AbortSignal.any([signal, operationSignal]) : operationSignal
+    assertCurrentRevision(revision)
+    const current = await requestSession(checkIn, readSignal)
+    if (current.status !== 401) return current
+    if (!(await allowsSessionRefresh(current, checkIn)) || readSignal.aborted) return null
+
+    // Un POST ya enviado puede cambiar la cookie aunque su lectura original quede obsoleta.
+    await assertCanRefresh(revision)
+    readSignal.throwIfAborted()
+    const renewed = await jsonRequest('/api/auth/refresh', 'POST', {}, operationSignal)
+    if (checkIn && renewed.status === 401) {
+      const code = await errorCode(renewed)
+      // El router borra las cookies si falla la renovación o si el acceso renovado no vale.
+      if (
+        code === 'INVALID_REFRESH_TOKEN' ||
+        code === 'INVALID_CREDENTIALS' ||
+        code === 'INVALID_TOKEN'
+      ) {
+        return null
+      }
+      throw sessionCheckError()
+    }
+    await consumeResponse(renewed)
+    if (renewed.status === 401) return null
+    if (!renewed.ok) throw sessionCheckError()
+    return 'refreshed'
+  }, signal)
+}
+
+export async function readWebSession({
+  signal,
+  refresh = true,
+  checkIn = false
+}: {
+  signal?: AbortSignal
+  refresh?: boolean
+  checkIn?: boolean
+} = {}): Promise<WebSession | null> {
+  const revision = webSessionRevision()
+  let response: Response | null = await requestSession(checkIn, signal)
+  if (refresh && !signal?.aborted && response.status === 401) {
+    try {
+      assertCurrentRevision(revision)
+      if (!(await allowsSessionRefresh(response, checkIn))) return null
+      const current = await refreshSessionIfNeeded(checkIn, revision, signal)
+      if (signal?.aborted) return null
+      response = current === 'refreshed' ? await requestSession(checkIn, signal) : current
+    } catch (error) {
+      if (signal?.aborted) return null
+      throw error
+    }
+  }
+  if (signal?.aborted) return null
+  assertCurrentRevision(revision)
+  if (response === null) return null
+  if (response.status === 401) {
+    if (checkIn) await allowsSessionRefresh(response, true)
+    return null
+  }
+  if (!response.ok) throw sessionCheckError()
+  const session = (await response.json()) as WebSession | null
+  assertCurrentRevision(revision)
+  if (
+    typeof session?.email !== 'string' ||
+    (session.profile !== 'admin' && session.profile !== 'student')
+  ) {
+    throw sessionCheckError()
+  }
+  return session
+}
+
+function assertCurrentRevision(revision: string): void {
+  if (webSessionRevision() !== revision) throw sessionCheckError()
+}
+
+async function assertCanRefresh(revision: string): Promise<void> {
+  const status = await navigator.locks?.query()
+  const remoteLogout = [...(status?.held ?? []), ...(status?.pending ?? [])].some(
+    (lock) => lock.name === sessionLogoutLock
+  )
+  assertCurrentRevision(revision)
+  if (pendingLogout !== null || remoteLogout) throw sessionCheckError()
+}
+
+export function logoutWebSession(onLogout: () => void): Promise<void> {
+  if (pendingLogout !== null) return pendingLogout
+  const revision = webSessionRevision()
+  const logout = (): Promise<void> =>
+    withSessionCookieLock(async (signal) => {
+      assertCurrentRevision(revision)
+      const response = await jsonRequest('/api/auth/logout', 'POST', {}, signal)
+      // Las cabeceras confirman el borrado de las cookies.
+      if (response.ok) {
+        onLogout()
+        publishWebSessionChange()
+      }
+      await response.body?.cancel().catch(() => undefined)
+      if (!response.ok) throw new Error('WEB_LOGOUT_FAILED')
+    })
+  // El cierre anuncia su espera a las renovaciones en cola sin interrumpir la que escribe.
+  const result = navigator.locks
+    ? navigator.locks.request<void>(sessionLogoutLock, logout)
+    : logout()
+  const finalized = result.finally(() => {
+    pendingLogout = null
+  })
+  pendingLogout = finalized
+  return finalized
 }

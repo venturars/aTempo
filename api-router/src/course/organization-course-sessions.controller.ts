@@ -8,6 +8,7 @@ import {
   Param,
   Patch,
   Post,
+  Req,
   UseGuards,
 } from '@nestjs/common'
 import {
@@ -17,31 +18,32 @@ import {
   ApiOkResponse,
   ApiTags,
 } from '@nestjs/swagger'
-import { AdminDirectoryGuard } from '../auth/admin-directory.guard'
+import type { Request } from 'express'
+import { BearerGuard } from '../shared/bearer.guard'
 import {
-  CreateScheduledSessionBatchDto,
+  PatchScheduledSessionDto,
+  ScheduledSessionBatchDto,
   ScheduledSessionBatchResponseDto,
   ScheduledSessionDto,
   ScheduledSessionResponseDto,
-} from './scheduled-session.dto'
-import { ScheduledSessionService } from './scheduled-session.service'
+} from './planning.dto'
+import { PlanningService } from './planning.service'
 
 @ApiTags('courses')
 @ApiBearerAuth()
-@UseGuards(AdminDirectoryGuard)
-@Controller(
-  'organizations/:organizationId/courses/:courseId/scheduled-sessions',
-)
-export class ScheduledSessionsController {
-  constructor(private readonly sessions: ScheduledSessionService) {}
+@UseGuards(BearerGuard)
+@Controller('organizations/:organizationId/courses/:courseId/sessions')
+export class OrganizationCourseSessionsController {
+  constructor(private readonly planning: PlanningService) {}
 
   @Get()
-  @ApiOkResponse({ type: [ScheduledSessionResponseDto] })
+  @ApiOkResponse({ type: ScheduledSessionResponseDto, isArray: true })
   list(
     @Param('organizationId') organizationId: string,
     @Param('courseId') courseId: string,
-  ): Promise<ScheduledSessionResponseDto[]> {
-    return this.sessions.list(organizationId, courseId)
+    @Req() request: Request,
+  ) {
+    return this.planning.listSessions(organizationId, courseId, request)
   }
 
   @Post()
@@ -50,8 +52,9 @@ export class ScheduledSessionsController {
     @Param('organizationId') organizationId: string,
     @Param('courseId') courseId: string,
     @Body() body: ScheduledSessionDto,
-  ): Promise<ScheduledSessionResponseDto> {
-    return this.sessions.create(organizationId, courseId, body)
+    @Req() request: Request,
+  ) {
+    return this.planning.createSession(organizationId, courseId, body, request)
   }
 
   @Post('batch')
@@ -59,20 +62,33 @@ export class ScheduledSessionsController {
   createBatch(
     @Param('organizationId') organizationId: string,
     @Param('courseId') courseId: string,
-    @Body() body: CreateScheduledSessionBatchDto,
-  ): Promise<ScheduledSessionBatchResponseDto> {
-    return this.sessions.createBatch(organizationId, courseId, body)
+    @Body() body: ScheduledSessionBatchDto,
+    @Req() request: Request,
+  ) {
+    return this.planning.createSessionBatch(
+      organizationId,
+      courseId,
+      body,
+      request,
+    )
   }
 
   @Patch(':sessionId')
   @ApiOkResponse({ type: ScheduledSessionResponseDto })
-  modify(
+  patch(
     @Param('organizationId') organizationId: string,
     @Param('courseId') courseId: string,
     @Param('sessionId') sessionId: string,
-    @Body() body: ScheduledSessionDto,
-  ): Promise<ScheduledSessionResponseDto> {
-    return this.sessions.modify(organizationId, courseId, sessionId, body)
+    @Body() body: PatchScheduledSessionDto,
+    @Req() request: Request,
+  ) {
+    return this.planning.patchSession(
+      organizationId,
+      courseId,
+      sessionId,
+      body,
+      request,
+    )
   }
 
   @Delete(':sessionId')
@@ -82,7 +98,13 @@ export class ScheduledSessionsController {
     @Param('organizationId') organizationId: string,
     @Param('courseId') courseId: string,
     @Param('sessionId') sessionId: string,
-  ): Promise<void> {
-    return this.sessions.remove(organizationId, courseId, sessionId)
+    @Req() request: Request,
+  ) {
+    return this.planning.removeSession(
+      organizationId,
+      courseId,
+      sessionId,
+      request,
+    )
   }
 }

@@ -15,10 +15,18 @@ export type RegisterArrivalInput = {
   readonly now: number
 }
 
-export type Arrival = {
-  readonly record: AttendanceRecord
-  readonly created: boolean
+export type CheckInReceipt = {
+  readonly status: 'present' | 'late'
+  readonly checkedInAt: string
+  readonly updatedAt: string
 }
+
+export type Arrival =
+  | { readonly created: false; readonly record: AttendanceRecord }
+  | {
+      readonly created: true
+      readonly record: AttendanceRecord & CheckInReceipt
+    }
 
 export function findStudentByEmail(
   students: readonly ClassStudent[],

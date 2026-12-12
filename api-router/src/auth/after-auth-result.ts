@@ -8,12 +8,19 @@ import { describeUnavailable } from '../contract/describe-failure'
 
 // Traduce lo que devuelve afterAuth: la persona, null o la excepción HTTP.
 // Login y register validan @IsEmail; GET /auth/me exige email no vacío en el JWT.
-// VALIDATION de afterAuth no llega por HTTP; se mapea a 400 por si la SDK lo devuelve.
 export function readAfterAuthResult(
   result: Result<AfterAuthValue>,
   logger: Logger,
 ): Person | null {
-  if (result.ok) return result.value.person
+  assertAfterAuthAvailable(result, logger)
+  return result.ok ? result.value.person : null
+}
+
+export function assertAfterAuthAvailable(
+  result: Result<unknown>,
+  logger: Logger,
+): void {
+  if (result.ok) return
 
   if (result.error.code === 'VALIDATION') {
     throw new BadRequestException({ code: 'VALIDATION' })
@@ -28,6 +35,4 @@ export function readAfterAuthResult(
       code: 'POSTGRES_API_UNAVAILABLE',
     })
   }
-
-  return null
 }

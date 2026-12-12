@@ -4,7 +4,7 @@ aTempo registra la asistencia de los alumnos de una clase. Este repositorio tien
 
 La visión, los perfiles y las decisiones de producto están en [principles.md](principles.md).
 
-La demo local de Electron se ejecuta con datos de ejemplo. La web y el modo HTTP de Electron usan Auth0 y `api-router`. Para arrancar web y Electron juntos, ejecuta `pnpm run atempo` desde la raíz.
+La demo local de Electron puede funcionar con datos de ejemplo sin Auth0. La web del alumno y la administración requieren Auth0 y `api-router`. Para arrancar web y Electron juntos, ejecuta `pnpm run atempo` desde la raíz.
 
 ## Arranque rápido con Auth0
 
@@ -14,7 +14,11 @@ Necesitas Node 24, pnpm 10.33.0, Docker disponible y un `.env` local con la conf
 pnpm run atempo
 ```
 
-El comando instala automáticamente las dependencias de `web/` y `desktop/` si faltan, prepara los volúmenes Docker de las APIs y arranca en el único proyecto Compose `atempo` el router, `api-postgresql`, `api-sqlite`, `api-rustfs` y Datasette, con sus dependencias: los almacenes PostgreSQL y RustFS, `create-bucket` e `init-db`. `create-bucket` crea el bucket de justificantes e `init-db` prepara SQLite; los dos terminan con código 0. El router escucha en el puerto 3000, la web en <http://localhost:5191> y Electron usa ese mismo router. Puedes cambiar el puerto del router con `pnpm run atempo --port 3005`; la web y Electron usarán ese puerto. En un worktree dentro de `.worktrees/`, el script usa el `.env` de la copia principal si no hay uno en el worktree. Los servicios Docker quedan arrancados al cerrar Electron. `pnpm run atempo --router-only` prepara e inicia el router con su servicio SQLite. Usa las cuentas y contraseñas configuradas en Auth0 para este modo.
+El comando instala las dependencias de `web/` y `desktop/` si faltan, compila la SDK y prepara los volúmenes Docker de las APIs. En el proyecto Compose `atempo` arranca el router, `api-postgresql`, `api-sqlite`, `api-rustfs` y Datasette con sus almacenes. `postgres-admin-migration` prepara el directorio de administración, `create-bucket` crea el bucket de justificantes e `init-db` prepara la base operativa que consulta Datasette.
+
+El router escucha en el puerto 3000, la web en <http://localhost:5191> y Electron usa ese mismo router. Con `pnpm run atempo --port 3005` la web y Electron pasan a usar el puerto 3005. En un worktree dentro de `.worktrees/`, el script usa el `.env` de la copia principal si el worktree carece de uno. Los servicios Docker quedan arrancados al cerrar Electron. Para arrancar solo el router y sus servicios de persistencia, usa `pnpm run atempo --router-only`. Ese modo arranca `api-postgresql` con su base y `api-sqlite`. Usa las cuentas y contraseñas configuradas en Auth0.
+
+La administración guarda la organización, las personas, los cursos, las asignaciones y las sesiones programadas en PostgreSQL. El lanzador usa `ATEMPO_ADMIN_STATE_TOKEN` del entorno o del `.env` para comunicar el router con `api-postgresql`. Si falta, genera una credencial local y la reutiliza desde `.env.admin-state`, junto al `.env` y fuera de Git.
 
 ## Desarrollo aislado de Electron
 
@@ -42,15 +46,7 @@ Desde un arranque nuevo, usa el formulario **Entrar** con una de estas cuentas p
 
 La pestaña Hoy usa un cliente de la API con datos simulados. Para depurar otro escenario con Electron aislado, arranca desde la raíz con `pnpm run demo:desktop -- --api-fixture=<nombre>`: `empty` (sin clases hoy), `denied` (sin acceso), `unauthenticated` (sesión caducada: vuelve al login), `network` (las escrituras no llegan), `timeout` (las escrituras no responden en 10 segundos), `server-error` (las escrituras responden 500), `conflict` (la clase se abrió desde otro sitio), `expired-code` (el primer código del QR llega caducado) o `code-unavailable` (las dos primeras peticiones del código fallan).
 
-Para probar el transporte HTTP del escritorio, arranca `docker compose up api-router api-postgresql` desde la raíz y ejecuta `ATEMPO_API_ROUTER_URL=http://localhost:3000 pnpm exec electron-vite dev -- --api-transport=http` desde `desktop/`. La sesión de Auth0 pasa por el proceso principal, que añade el Access Token a las peticiones de **Hoy** y **Administración**. Cuando el router devuelve un `401` definitivo, Electron vuelve al login. Las sesiones, los fichajes y sus correcciones de **Hoy** se guardan en la base de `api-sqlite` y se recuperan al reiniciar el router. Con el transporte HTTP, «Simular llegada» y «Volver a abrir» quedan desactivados.
-
-### Probar la administración de Electron por HTTP
-
-Si el router acaba de arrancar, prepara una organización mediante **Crear cuenta** en la administración web o con la [organización de prueba](web/README.md#probar-administración).
-
-1. Arranca con `pnpm run atempo` o con el transporte HTTP descrito arriba. Entra en Electron con la cuenta de Auth0 de una persona activa con el rol de administrador de su organización. Si usas `profesor@atempo.test` con ese permiso, abre **Administración** desde el menú de cuenta de **Hoy**. **Volver a Hoy** usa la misma sesión.
-2. Invita a una persona, guárdala en un curso y programa una sesión desde el curso.
-3. Cierra Electron y vuelve a entrar con la misma cuenta. Las personas, los cursos, las matrículas y las sesiones programadas se conservan mientras siga arrancado el mismo `api-router`. Al reiniciar el router, se reinician los datos de su memoria.
+Para que la pestaña Hoy hable HTTP con `api-router`, arráncalo con `pnpm run atempo --router-only` y abre la app desde `desktop/` con `ATEMPO_API_ROUTER_URL=http://localhost:3000 pnpm exec electron-vite dev -- --api-transport=http`. El proceso principal añade el token de acceso del login a las peticiones. Si falta, el router responde `401` y la pestaña vuelve al login. `api-sqlite` guarda las sesiones, los fichajes y los datos de la última corrección de cada registro entre reinicios del router. «Simular llegada» y «Volver a abrir» son controles del modo demo y quedan desactivados con HTTP.
 
 ### Probar la invitación de profesor
 
@@ -74,31 +70,36 @@ El comando simula el enlace de invitación. El envío de correo y la apertura de
 
 Las invitaciones activadas y los cambios de contraseña duran hasta que recargas el renderer o reinicias Electron.
 
-### Probar el QR y las correcciones
+## Probar el QR, el historial y las correcciones
 
-Como profesor, entra en **Hoy** y pulsa **Abrir lista** para ver la lista de alumnos y pasar lista. El QR y el código de 6 cifras de debajo cambian cada 30 segundos. Con `pnpm run atempo`, la pestaña Hoy usa el router: cuando Ada López (`ada.lopez@clase.test`) escanea el QR o escribe el código en la web, su llegada aparece en la lista en unos segundos. El QR es un enlace a la web del alumno, que el arranque integrado ya sirve en <http://localhost:5191>. Desde el móvil, `localhost` es el propio móvil. Para depurar el escaneo desde un móvil en la misma wifi, puedes arrancar la web y Electron por separado con la IP del ordenador:
+1. Arranca `pnpm run atempo`. Como profesor en Electron, entra en **Hoy** y pulsa **Abrir lista**. El QR y el código de seis cifras cambian cada 30 segundos.
+2. En la web del alumno, inicia sesión con Auth0 como Ada López (`ada.lopez@clase.test`). Abre el enlace del QR o escribe el código en **Registrar asistencia**. Comprueba en **Hoy** que la llegada de Ada aparece en unos segundos.
+3. Abre **Resumen** en la web y compara la fecha, la hora y el estado con la marca de **Hoy**. Puedes abrir el resumen en otro navegador con la misma cuenta. En Electron integrado, inicia sesión como Ada y abre **Resumen de asistencia**. Ambos historiales muestran la hora guardada, también si un espacio separa la fecha de la hora. Si quieres ver el panel del profesor y el historial de Electron en la misma ventana, alterna las cuentas. **Registrar asistencia** en Electron lleva a las instrucciones y al enlace para abrir el portal web.
+4. Como profesor, cambia el estado o la hora con la lista abierta o cerrada. Puedes añadir un motivo y consultar la corrección al pasar el ratón por el estado. Comprueba la marca corregida al volver a abrir **Resumen** en la web o **Resumen de asistencia** en Electron. Si el historial de Electron ya está abierto, se actualiza al recuperar el foco de la ventana.
 
-Configura `ATEMPO_WEB_ORIGIN=http://<ip-del-ordenador>:5191` en el `.env` de la raíz y arranca el router con `pnpm run atempo --router-only`. En otra terminal, ejecuta `pnpm --dir web dev --host 0.0.0.0` para que el móvil alcance Vite. El origen configurado debe coincidir con la dirección que abre el móvil. Arranca Electron desde `desktop/` con `VITE_STUDENT_SITE_URL` apuntando a esa misma dirección. El ejemplo siguiente usa la sintaxis de macOS/Linux; en PowerShell asigna `$env:VITE_STUDENT_SITE_URL` antes de ejecutar `pnpm dev`.
+La web confirma la llegada en cuanto se registra. Si falla la lectura posterior del historial, **Inicio** conserva la hora confirmada de esa clase. En **Resumen**, pulsa **Reintentar** para volver a leer las marcas guardadas. Si el profesor corrigió o retiró la marca, el reintento aplica ese cambio y **Inicio** deja de usar el comprobante temporal.
+
+El historial autenticado lee del servidor las marcas que usa el panel del profesor. Si caduca el acceso durante la lectura, el cliente intenta restaurar su sesión y reintenta una vez. Si la sesión sigue sin ser válida, descarta el historial y vuelve al login. Al cerrar sesión o cambiar de cuenta en otra pestaña del mismo origen, la web descarta el historial anterior y oculta las pantallas privadas hasta comprobar la sesión. Si la comprobación falla, ofrece **Reintentar**. También descarta cualquier `200` del historial cuyo correo verificado no coincide con la cuenta activa.
+
+### Probar el QR desde un móvil en la misma wifi
+
+El QR abre el sitio del alumno, que el arranque integrado sirve en <http://localhost:5191>. Desde un móvil, usa la IP del ordenador en la wifi. Configura `ATEMPO_WEB_ORIGIN=http://<ip-del-ordenador>:5191` en el `.env` de la raíz y arranca el router con `pnpm run atempo --router-only`. En otra terminal, ejecuta `pnpm --dir web dev --host 0.0.0.0` para que el móvil alcance Vite. El origen configurado debe coincidir con la dirección que abre el móvil. Desde `desktop/`, arranca Electron con el transporte HTTP y el sitio del alumno en esa dirección. El ejemplo usa macOS/Linux. En PowerShell, asigna las dos variables con `$env:` antes de ejecutar `pnpm`.
 
 ```sh
-VITE_STUDENT_SITE_URL=http://<ip-del-ordenador>:5191 pnpm dev
+VITE_STUDENT_SITE_URL="http://<ip-del-ordenador>:5191" ATEMPO_API_ROUTER_URL=http://localhost:3000 pnpm exec electron-vite dev -- --api-transport=http
 ```
 
-Con la lista abierta o cerrada, cambiar un estado o una hora deja escribir un motivo, que es opcional. Al pasar el ratón por encima del estado se ve quién lo cambió, cuándo y por qué.
+### Probar el lector simulado de Electron
 
-En el escritorio del alumno, pulsa **Cerrar sesión** en su inicio.
-
-Como alumno, pulsa **Registrar asistencia**, **Escanear** y **Llegar a las 08:58**. Debe aparecer el estado **Presente** con la hora **08:58**. Pulsa **Volver** y **Resumen de asistencia** para comprobar la nueva entrada en el historial.
+En la demo aislada, inicia sesión con la cuenta local de Ada. Pulsa **Registrar asistencia**, **Escanear** y **Llegar a las 08:58**. Debe aparecer el estado **Presente** con la hora **08:58**. Pulsa **Volver** y **Resumen de asistencia** para comprobar la nueva entrada en el historial de ejemplo.
 
 El correo admite mayúsculas y espacios laterales; la contraseña debe coincidir exactamente. Una contraseña incorrecta o un correo desconocido muestran un error y conservan el login.
 
 Las cuentas, las invitaciones activadas, la sesión, la asistencia y los cambios de ejemplo viven en memoria del renderer. Recargarlo o reiniciar completamente la aplicación vacía la sesión y restablece los datos de ejemplo. Para empezar desde cero, sal con **Cmd+Q** en macOS (cerrar solo la ventana no termina el proceso), detén `pnpm dev` con **Ctrl+C** y vuelve a ejecutarlo desde `desktop/`.
 
-El lector del alumno ofrece lecturas simuladas y no usa cámara. Estos flujos no se conectan al backend ni a un servicio de autenticación.
+El lector ofrece lecturas simuladas. El historial y la lista del profesor de la demo aislada usan sus propios datos de ejemplo en memoria.
 
-La asistencia registrada en la web del alumno se guarda en el navegador y no aparece en la lista del profesor de Electron. La lista del escritorio mantiene sus datos simulados por separado.
-
-### Desarrollo aislado de la web
+## Desarrollo aislado de la web
 
 El comando `pnpm run atempo` sirve la web automáticamente en el puerto 5191. Usa este arranque aislado solo para depurar la web sin Electron o para exponer Vite en la red local:
 
@@ -123,13 +124,13 @@ Abre <http://localhost:5191/> para el alumno o <http://localhost:5191/admin> par
 | Carpeta | Qué es |
 | --- | --- |
 | `desktop/` | Prototipo para profesor y alumno con Electron y React; las demos usan datos en memoria. La pantalla de arranque es el login. Cada pantalla tiene su dirección en el hash, por ejemplo `#/student/dashboard` para el dashboard del alumno. |
-| `web/` | Web del alumno y demo de administración con Vite y React, en el puerto 5191. |
+| `web/` | Portal del alumno y administración con Vite y React, en el puerto 5191. |
 | `api-router/` | API REST con NestJS entre los frontends y `atempo-sdk`. Auth0 vive en `src/auth/`, orquestado por `AuthService`; tras login, register y `me` llama a `afterAuth`. |
-| `sdk/` | Paquete `atempo-sdk`: capas shared, dominio, aplicación, infraestructura y composición. Expone `afterAuth({ email })` y las reglas de sesión y asistencia de la pestaña Hoy (abrir y cerrar la sesión, código del QR, llegada y corrección), con persistencia en `api-sqlite`. No expone rutas HTTP: el CRUD HTTP vive en `api-router/` y `api-postgresql/`, y el GET del Resumen aún no está. |
+| `sdk/` | Paquete `atempo-sdk` con las reglas de administración, sesión y asistencia. Usa `api-postgresql/` para el directorio, que consulta al resolver `afterAuth({ email })`, y `api-sqlite/` para las sesiones y asistencias de Hoy. El router expone los casos de uso por HTTP. |
 | `ui/` | Paquete `atempo-ui`: componentes de interfaz compartidos por `desktop/`, `web/` y Storybook. Tiene los estilos compartidos (tokens, temas y fuentes) y la paginación. |
 | `data-access/` | Acceso a datos. `postgres/` (TypeScript, `@atempo/data-access-postgres`) es la SDK de PostgreSQL, `sqlite/` (Python, `atempo-data-access-sqlite`) la de SQLite de fichaje y `rustfs/` (TypeScript, `@atempo/data-access-rustfs`) la de justificantes en RustFS. No es un servicio HTTP. `api-postgresql/` usa `postgres/`, `api-sqlite/` usa `sqlite/` para el health y las sesiones del panel y `api-rustfs/` usa `rustfs/`. |
 | `errors/` | `node/` es el paquete local `@atempo/errors` (clases de error y fábrica `createErrorFactory`); lo enlazan `data-access/postgres/` y `data-access/rustfs/` con `link:../../errors/node`, y `api-postgresql/` y `api-rustfs/` con `link:../errors/node`, y no se publica en npm. `python/` es el paquete local `atempo-errors` (clases de error y fábrica `create_error_factory`); lo enlaza `data-access/sqlite/` con uv (`[tool.uv.sources]`), el entorno virtual de `api-sqlite/` lo instala editable desde su carpeta junto a `data-access/sqlite/`, y no se publica en PyPI. |
-| `api-postgresql/` | API REST con NestJS entre la SDK y PostgreSQL. El flujo es Frontend → `api-postgresql` → `data-access/postgres` → PostgreSQL. |
+| `api-postgresql/` | API REST con NestJS entre la SDK y PostgreSQL. El router llega al directorio a través de la SDK y esta API delega las lecturas y escrituras en `data-access/postgres`. |
 | `api-rustfs/` | API REST con Express entre la SDK y RustFS (persistencia de objetos). Abre RustFS a través de `data-access/rustfs/`. |
 | `api-sqlite/` | Servicio Flask con Pydantic entre la SDK y SQLite. Abre SQLite a través de `data-access/sqlite/`, que usa para el health y las sesiones del panel. |
 | `postgres/` | Core PostgreSQL y Drizzle Studio para ver sus tablas. No se abre desde el escritorio ni desde el API-router. |
@@ -451,11 +452,17 @@ docker compose run --rm ui pnpm test
 
 ## API-router
 
+Para usar Compose directamente, añade un valor aleatorio propio para `ATEMPO_ADMIN_STATE_TOKEN` en el `.env` local. El router y la API PostgreSQL reciben el mismo valor. `setup` compila la SDK y prepara el entorno virtual de `api-sqlite`. La instalación con `--force` actualiza la copia de la SDK que usa el router si su volumen ya existía.
+
 ```sh
-docker compose up api-router
+docker compose run --rm setup
+docker compose run --rm --no-deps api-router pnpm install --frozen-lockfile --force
+docker compose up api-router api-postgresql
 ```
 
-El servicio queda en <http://localhost:3000>. `GET /health` debe devolver `{ "status": "ok" }`. Compose arranca también `api-sqlite` y activa `API_MOCK=true` para servir los ocho endpoints del contrato API v1 que usa Hoy. El curso y los alumnos son de ejemplo. Las sesiones y sus asistencias persisten en SQLite. La documentación interactiva está en <http://localhost:3000/docs>. El servicio `api-router` del proyecto `atempo` monta `./api-router` y `./sdk`, usa `file:../sdk` y recibe `API_POSTGRESQL_URL`, `API_SQLITE_URL`, `GROQ_API_KEY` y `GROQ_MODEL`; el `.env` de la raíz no queda disponible dentro del servicio. `GROQ_API_KEY` es la clave de Groq que usa `POST /trends` para detectar tendencias de asistencia; sin ella el endpoint responde 502 `AI_UNAVAILABLE`. `GROQ_MODEL` es opcional: vacío, el router usa el modelo por defecto de `api-router/src/config/groq.config.ts`. Los nombres están en `api-router/.env.example`, sin valores; la clave solo vive en el servidor. Para pararlo, `Ctrl+C` o `docker compose stop api-router`.
+El router queda en <http://localhost:3000>. `GET /health` debe devolver `{ "status": "ok" }` y la documentación interactiva está en <http://localhost:3000/docs>. Compose arranca `api-sqlite` como dependencia del router y activa `API_MOCK=true` para servir los ocho endpoints del contrato API v1 que usa Hoy, `POST /check-ins`, `POST /check-ins/receipt` y el historial autenticado `GET /students/me/attendances`. El curso y los alumnos son de ejemplo. Las sesiones y sus asistencias persisten en SQLite.
+
+El servicio `api-router` del proyecto `atempo` monta `./api-router` y `./sdk`, usa `file:../sdk` y recibe `API_POSTGRESQL_URL`, `API_SQLITE_URL`, `ATEMPO_ADMIN_STATE_TOKEN`, `GROQ_API_KEY` y `GROQ_MODEL`. Compose pasa esas variables sin montar el `.env` de la raíz. `POST /trends` usa `GROQ_API_KEY` para detectar tendencias de asistencia y responde 502 `AI_UNAVAILABLE` si falta la clave. Cuando `GROQ_MODEL` está vacío, el router usa el modelo de `api-router/src/config/groq.config.ts`. Las variables de Groq figuran en `api-router/.env.example`. La clave solo vive en el servidor. Para parar el router, pulsa `Ctrl+C` o ejecuta `docker compose stop api-router`.
 
 Las comprobaciones se lanzan en Docker:
 
@@ -477,7 +484,7 @@ Desde la raíz, inicia la API y el servicio PostgreSQL compartido:
 docker compose up api-postgresql
 ```
 
-La API queda en <http://localhost:3001> y PostgreSQL en <http://localhost:5433> desde el ordenador; dentro de Compose, la API se conecta a `postgres:5432`. `GET /health` confirma la conexión y Swagger está en `/docs`. El volumen compartido `postgres-data` conserva la base operativa y la de la API. Ejecuta cada comprobación por separado, por ejemplo `docker compose run --rm api-postgresql pnpm test`. Más detalle en [api-postgresql/README.md](api-postgresql/README.md).
+La API queda en <http://localhost:3001> y PostgreSQL en <http://localhost:5433> desde el ordenador; dentro de Compose, la API se conecta a `postgres:5432`. `GET /health` confirma la conexión y Swagger está en `/docs`. El volumen compartido `postgres-data` conserva la base operativa y el directorio de administración. Compose aplica la migración del directorio antes de arrancar la API. Ejecuta cada comprobación por separado, por ejemplo `docker compose run --rm api-postgresql pnpm test`. Más detalle en [api-postgresql/README.md](api-postgresql/README.md).
 
 ## API-sqlite
 
@@ -507,7 +514,7 @@ python -m api_sqlite
 
 En macOS/Linux usa `python3 -m venv .venv`, `source .venv/bin/activate`, la misma orden `python -m pip`, `export SQLITE_DATABASE_URL=sqlite:///./api-sqlite.sqlite` y `python -m api_sqlite`. El servicio escucha en `http://127.0.0.1:3002`; `PORT` cambia el puerto. `SQLITE_DATABASE_URL` no tiene valor por defecto: sin ella, el health responde `503`.
 
-`GET /health` llama a `check()` de `data-access/sqlite`, que ejecuta `SELECT 1`, y responde `{ "status": "ok" }` si SQLite está disponible. Si no, responde `503` y deja en el log una línea `ERROR` con `código <id>`, sin el mensaje del error ni la URL; el detalle está en el [README de `api-sqlite`](api-sqlite/README.md#health-y-swagger). Swagger UI está en <http://localhost:3002/docs> y el documento JSON en <http://localhost:3002/docs-json>. No se anuncia cuerpo para el GET. Si se envía JSON, solo se acepta `{}`; campos extra producen `400` antes del acceso a SQLite.
+`GET /health` llama a `check()` de `data-access/sqlite` y responde `{ "status": "ok" }` si SQLite puede leer el catálogo principal de la base. Si no, responde `503` y deja en el log una línea `ERROR` con `código <id>`, sin el mensaje del error ni la URL; el detalle está en el [README de `api-sqlite`](api-sqlite/README.md#health-y-swagger). Swagger UI está en <http://localhost:3002/docs> y el documento JSON en <http://localhost:3002/docs-json>. No se anuncia cuerpo para el GET. Si se envía JSON, solo se acepta `{}`; campos extra producen `400` antes del acceso a SQLite.
 
 Más detalle en [api-sqlite/README.md](api-sqlite/README.md).
 

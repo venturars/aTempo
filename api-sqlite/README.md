@@ -46,7 +46,9 @@ Con el entorno virtual activado, ejecuta las pruebas estándar de Python desde `
 python -m unittest discover -s tests -v
 ```
 
-La suite cubre el health con SQLite, los 503 sin variable, con una base que no se abre y con una URL que no es de SQLite, la línea de log de cada 503, la validación Pydantic antes del acceso a la base, Swagger/OpenAPI, la persistencia de sesiones en disco, las escrituras concurrentes y la estructura del paquete (sin `database.py` ni SQLAlchemy). Cada test aísla su base: pone `SQLITE_DATABASE_URL` con un fichero en un directorio temporal propio y llama a `reset_pool()` de `data_access_sqlite` al empezar y al terminar.
+Las pruebas de `GET /health` comprueban el `200` con bases nuevas y bases existentes con o sin tablas. Comprueban el `503` y su línea de log cuando falta `SQLITE_DATABASE_URL`, SQLite no puede abrir el fichero, el fichero contiene texto plano, la URL apunta a otro motor o la URL de SQLite indica un driver desconocido. Las pruebas del fichero de texto y del driver desconocido también comprueban el cuerpo `{"error": "database unavailable"}` y una sola línea `ERROR` con los códigos `sqlite.unmapped` y `sqlite.SQLITE_DATABASE_URL.invalid_url`, respectivamente.
+
+La suite también cubre la validación Pydantic antes del acceso a la base, Swagger/OpenAPI, la persistencia de sesiones en disco, las escrituras concurrentes y la estructura del paquete (sin `database.py` ni SQLAlchemy). Cada test aísla su base con `SQLITE_DATABASE_URL` apuntando a un fichero en un directorio temporal propio y llama a `reset_pool()` de `data_access_sqlite` al empezar y al terminar.
 
 ## Fronteras entre capas
 
@@ -60,16 +62,23 @@ Para ejecutarlo con un entorno virtual local, instala `'.[dev]'` en lugar de `.`
 
 ## Sesiones del panel
 
-La SDK llama a estas rutas internas. Cada lectura con datos devuelve `{ revision, session, openedAt, records }`. `openedAt` representa el instante de apertura en milisegundos desde epoch o `null`.
+La SDK llama a estas rutas internas. Las lecturas de sesión devuelven `{ revision, session, openedAt, records }` cuando encuentran una sesión. `openedAt` representa el instante de apertura en milisegundos desde epoch o `null`.
 
 - `GET /teacher-sessions/:sessionId` devuelve la sesión o `404`.
 - `GET /teacher-sessions/open` devuelve la primera sesión abierta por orden de inserción o `null`.
+- `GET /teacher-sessions/attendances/by-student?studentId=…` devuelve `200` con la lista de registros del alumno que coinciden por igualdad exacta en las sesiones guardadas por el panel. Cada elemento contiene `sessionId`, `startsAt`, `checkedInAt` (`string` o `null`) y `status` (`pending`, `present`, `late` o `absent`). Devuelve `[]` si no hay registros. Exige un solo `studentId` con al menos un carácter distinto de espacio en blanco y conserva el valor íntegro para la búsqueda. Un parámetro ausente, repetido o inválido devuelve `400` antes de acceder a SQLite.
 - `PUT /teacher-sessions/:sessionId` guarda el objeto completo. Con `revision: null` lo inserta y devuelve la revisión `1`. Con una revisión entera, escribe solo si coincide con la almacenada y devuelve la revisión incrementada. Un cuerpo o identificador inválido devuelve `400`. Un alta duplicada o una revisión obsoleta devuelve `409`.
+- En ese `PUT`, el campo opcional `receipt` lleva `studentId`, `attemptId`, `status`, `checkedInAt` y `updatedAt`. La escritura guarda el recibo y la nueva revisión de la sesión en la misma transacción. Si el alumno ya tiene un recibo con ese identificador de intento, la operación devuelve `409` y conserva la revisión anterior.
+- `POST /teacher-sessions/check-in-receipts/lookup` consulta por `studentId`, `attemptId` y, opcionalmente, `sessionId`. Devuelve `200` con `{ status, checkedInAt, updatedAt }` si coincide o `null` si falta el recibo. Un cuerpo inválido devuelve `400`.
 
 Un fallo de configuración o de acceso a SQLite devuelve `503`. El log conserva el identificador del error. Los datos de sesión y asistencia quedan en la base.
 
 ## Health y Swagger
 
-`GET /health` llama a `check()` de `data-access/sqlite`, que ejecuta `SELECT 1`, y devuelve `200` con `{ "status": "ok" }` si la conexión funciona. Si el paquete lanza `ConfigurationError` o `PersistenceError`, responde `503` y deja una línea `ERROR` en el log de Flask con un texto fijo y `código <id>`, el `id` del error (por ejemplo `código sqlite.SQLITE_DATABASE_URL.missing_env`). La línea no lleva el mensaje del error ni la URL de la base. La petición habitual no lleva cuerpo. Si se envía un objeto JSON, Pydantic solo permite `{}`; cualquier campo extra devuelve `400` antes de acceder a SQLite. OpenAPI no declara un request body para este GET.
+`GET /health` llama a `check()` de `data-access/sqlite` y devuelve `200` con `{ "status": "ok" }` si SQLite puede leer el catálogo principal de la base. La comprobación funciona con una base nueva o sin tablas y conserva las tablas y filas existentes.
+
+Si el paquete lanza `ConfigurationError` o `PersistenceError`, devuelve `503` con `{"error": "database unavailable"}`. Flask registra una línea `ERROR` con un texto fijo y `código <id>`, como `código sqlite.SQLITE_DATABASE_URL.missing_env`. La línea omite el mensaje del error y la URL de la base.
+
+La petición habitual va sin cuerpo. Si se envía un objeto JSON, Pydantic solo permite `{}`. Cualquier campo extra devuelve `400` antes de acceder a SQLite. OpenAPI no declara un request body para este GET.
 
 Con el servidor activo, abre <http://localhost:3002/docs> y ejecuta **health → GET /health → Try it out → Execute**. El esquema OpenAPI JSON está en <http://localhost:3002/docs-json>.

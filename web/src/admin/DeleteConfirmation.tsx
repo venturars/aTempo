@@ -31,6 +31,7 @@ export function DeleteConfirmation({
 
   async function confirm(): Promise<void> {
     if (isDeleting) return
+    setError('')
     setIsDeleting(true)
     let result: MutationResult<null>
     try {

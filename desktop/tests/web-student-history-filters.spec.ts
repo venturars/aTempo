@@ -1,9 +1,8 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { countsAsAttendance } from '../../web/src/student/attendanceStatus'
-import { exampleStudent } from '../../web/src/student/studentExample'
 import { pickHistoryCalendarDay } from './studentHistoryCalendar'
 import { classMorning, mockStudentSession, signIn } from './studentSession'
-import { paginationHistory, seedStudentPaginationHistory } from './studentHistoryTestData'
+import { exampleHistory, mockStudentAttendances, paginationHistory } from './studentHistoryTestData'
 
 async function openHistory(page: Page): Promise<void> {
   await signIn(page, 'Entrar')
@@ -22,7 +21,7 @@ async function readTotals(page: Page): Promise<string[]> {
 test.describe('student history filters in the UI', () => {
   test.beforeEach(async ({ context, page }) => {
     await mockStudentSession(context)
-    await seedStudentPaginationHistory(context)
+    await mockStudentAttendances(context, paginationHistory())
     await page.clock.setFixedTime(classMorning)
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.setViewportSize({ width: 390, height: 844 })
@@ -34,8 +33,8 @@ test.describe('student history filters in the UI', () => {
     await pickHistoryCalendarDay(page, 'history-filter-from', 20)
     const rows = page.locator('table.panel-table tbody tr')
     await expect(rows).toHaveCount(6)
-    await expect(rows.first()).toContainText(/20/)
-    await expect(rows.last()).toContainText(/25/)
+    await expect(rows.first().locator('td').first()).toContainText('25')
+    await expect(rows.last().locator('td').first()).toContainText('20')
   })
 
   test('filters with only an end date', async ({ page }) => {
@@ -43,7 +42,7 @@ test.describe('student history filters in the UI', () => {
     await pickHistoryCalendarDay(page, 'history-filter-to', 5)
     const rows = page.locator('table.panel-table tbody tr')
     await expect(rows).toHaveCount(5)
-    await expect(rows.last()).toContainText(/5/)
+    await expect(rows.first().locator('td').first()).toContainText('5')
   })
 
   test('shows an error when the start date is after the end date', async ({ page }) => {
@@ -93,21 +92,21 @@ test.describe('student history filters in the UI', () => {
     await pickHistoryCalendarDay(page, 'history-filter-from', 1)
     const rows = page.locator('table.panel-table tbody tr')
     await expect(rows).toHaveCount(10)
-    await expect(rows.first()).toContainText(/1/)
+    await expect(rows.first().locator('td').first()).toContainText('25')
     const pages = page.getByRole('navigation', { name: 'Páginas de tus clases' })
     await pages.getByLabel('Página 2', { exact: true }).click()
     await expect(rows).toHaveCount(10)
-    await expect(rows.first()).toContainText(/11/)
+    await expect(rows.first().locator('td').first()).toContainText('15')
     await page.locator('#history-filter-status').selectOption('tarde')
     await expect(rows).toHaveCount(6)
-    await expect(rows.first()).toContainText(/2/)
+    await expect(rows.first().locator('td').first()).toContainText('22')
     await expect(pages.getByLabel('Página 2', { exact: true })).toHaveCount(0)
   })
 })
 
 test.describe('attendance totals', () => {
   test('does not count justified absences as attendance', () => {
-    const history = exampleStudent.history
+    const history = exampleHistory
     const attended = history.filter((entry) => countsAsAttendance(entry.status)).length
     expect(history.some((entry) => entry.status === 'justificado')).toBe(true)
     expect(attended).toBe(history.filter((entry) => entry.status !== 'ausente').length - 1)

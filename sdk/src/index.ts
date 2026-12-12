@@ -105,11 +105,6 @@ export {
 export type { IdentificationDocument, TaxId } from './domain/identifier'
 export type { InvitationStatus } from './domain/invitation-status'
 export type { Course } from './domain/course'
-export type {
-  ScheduledSession,
-  ScheduledSessionBatch,
-} from './domain/scheduled-session'
-export type { ScheduledSessionRepository } from './domain/scheduled-session-repository'
 export type { CourseRepository } from './domain/course-repository'
 export {
   asContractAddress,
@@ -185,14 +180,28 @@ export type {
   SessionState,
   SessionWithRecords,
 } from './domain/class-session'
+export type { StudentAttendance } from './application/teacher-sessions'
 export type {
+  CheckInReceiptLookup,
+  StoredCheckInReceipt,
+  StoredStudentAttendance,
   StoredTeacherSession,
   TeacherSessionRepository,
   TeacherSessionSnapshot,
   TeacherSessionWrite,
 } from './domain/teacher-session-repository'
+export type { CheckInReceipt } from './domain/arrival'
 export type { TeacherSessionFetch } from './infrastructure/sqlite-teacher-session-client'
 export { AppError } from './shared/app-error'
 export type { AppErrorCode } from './shared/app-error'
 export { err, ok } from './shared/result'
 export type { Result } from './shared/result'
+
+export type {
+  AdminDirectoryRevision,
+  AdminDirectoryState,
+  AdminDirectoryStore,
+} from './domain/admin-directory-state'
+export type { PlanningCourse, ScheduledSession } from './domain/planning'
+export type { SessionBatch } from './application/manage-scheduled-sessions'
+export { createPostgresAdminDirectoryStore } from './infrastructure/postgres-admin-directory-store'

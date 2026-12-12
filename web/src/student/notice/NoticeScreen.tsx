@@ -95,7 +95,7 @@ export function NoticeScreen(): React.JSX.Element {
       setError('notice.errors.afterEnd')
       return
     }
-    saveNotice({
+    const saved = saveNotice({
       email: student.email,
       kind,
       date: dateKey(day),
@@ -103,11 +103,16 @@ export function NoticeScreen(): React.JSX.Element {
       reason: reason.trim(),
       attachmentName: documentName
     })
+    if (!saved) {
+      setError('notice.errors.saveFailed')
+      return
+    }
     showFlash({ key: 'notice.sent' })
     void navigate({ to: '/student/dashboard' })
   }
 
-  const errorText = error === '' ? '' : t(error, { time: formatTime(todayClass.start) })
+  const saveFailed = error === 'notice.errors.saveFailed'
+  const arrivalError = error === '' || saveFailed ? '' : t(error, { time: formatTime(todayClass.start) })
 
   return (
     <StudentLayout>
@@ -133,7 +138,7 @@ export function NoticeScreen(): React.JSX.Element {
             <DayField id="dia" day={day} onChange={setDay} />
           </div>
           {kind === 'retraso' ? (
-            <ArrivalField arrival={arrival} error={errorText} onChange={chooseArrival} />
+            <ArrivalField arrival={arrival} error={arrivalError} onChange={chooseArrival} />
           ) : null}
           <div className="field">
             <label htmlFor="motivo">
@@ -148,6 +153,11 @@ export function NoticeScreen(): React.JSX.Element {
             />
           </div>
           <DocumentField name={documentName} onChange={setDocumentName} />
+          {saveFailed ? (
+            <p className="alert alert-soft alert-error" role="alert">
+              {t('notice.errors.saveFailed')}
+            </p>
+          ) : null}
           <button className="btn btn-primary mt-2 w-full" type="submit">
             {t('notice.send')}
           </button>

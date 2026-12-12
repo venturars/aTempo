@@ -49,10 +49,11 @@ useAdminStore.subscribe((administration) => {
 
 export function AuthSessionBootstrap(): React.JSX.Element {
   const t = useText()
-  const [authConfigured, setAuthConfigured] = useState(false)
+  const authConfigured = useSessionStore((state) => state.authConfigured)
   const [checkingAuth, setCheckingAuth] = useState(true)
   const profile = useSessionStore((state) => state.profile)
   const pathname = useRouterState({ router, select: (state) => state.location.pathname })
+
   const isAdministration = pathname === '/admin' || pathname.startsWith('/admin/')
 
   useEffect(() => {
@@ -61,7 +62,7 @@ export function AuthSessionBootstrap(): React.JSX.Element {
       .isConfigured()
       .then(async (isConfigured) => {
         if (!active) return
-        setAuthConfigured(isConfigured)
+        useSessionStore.getState().setAuthConfigured(isConfigured)
         if (!isConfigured) return
         const user = await window.api.auth.me()
         // A pending restore must not clear a session created by a newer login.
@@ -71,13 +72,14 @@ export function AuthSessionBootstrap(): React.JSX.Element {
           await router.navigate({ to: '/' })
           return
         }
-        const profile = startAuthenticatedSession(user)
-        if (profile === null) {
+        const restoredProfile = startAuthenticatedSession(user)
+        if (restoredProfile === null) {
+          useSessionStore.getState().endSession()
           await router.navigate({ to: '/' })
           return
         }
         if (router.state.location.pathname === '/') {
-          await router.navigate({ to: dashboardPathForProfile(profile) })
+          await router.navigate({ to: dashboardPathForProfile(restoredProfile) })
         }
       })
       .catch(() => {
@@ -102,11 +104,7 @@ export function AuthSessionBootstrap(): React.JSX.Element {
   return (
     <>
       {checkingAuth && isAdministration ? null : <RouterProvider router={router} />}
-      {authConfigured &&
-      profile !== null &&
-      profile !== 'admin' &&
-      !isAdministration &&
-      !ownLogout.includes(pathname) ? (
+      {authConfigured && profile !== null && !isAdministration && !ownLogout.includes(pathname) ? (
         <button className="btn btn-ghost fixed right-4 top-4 z-50" type="button" onClick={logOut}>
           {t('common.logOut')}
         </button>

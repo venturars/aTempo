@@ -4,24 +4,24 @@ const segment = '[^/?#]+'
 const organization = `/organizations/${segment}`
 const courses = `${organization}/courses`
 const course = `${courses}/${segment}`
-const sessions = `${course}/scheduled-sessions`
+const planningQuery = '\\?view=planning'
+const planningCourses = RegExp(`^${courses}${planningQuery}$`)
+const planningCourse = RegExp(`^${course}${planningQuery}$`)
+const sessions = `${course}/sessions`
 const person = `/people/${segment}`
+const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
 
 const adminRoutes: Record<RouterRequest['method'], RegExp[]> = {
   GET: [
     RegExp(`^${organization}$`),
     RegExp(`^${organization}/people$`),
-    RegExp(`^${courses}$`),
-    RegExp(`^${course}/people$`),
+    planningCourses,
+    planningCourse,
     RegExp(`^${sessions}$`)
   ],
-  POST: [
-    RegExp(`^${organization}/people$`),
-    RegExp(`^${courses}$`),
-    RegExp(`^${sessions}(?:/batch)?$`)
-  ],
-  PATCH: [RegExp(`^${person}$`), RegExp(`^${course}$`), RegExp(`^${sessions}/${segment}$`)],
-  DELETE: [RegExp(`^${person}$`), RegExp(`^${course}$`), RegExp(`^${sessions}/${segment}$`)],
+  POST: [RegExp(`^${organization}/people$`), planningCourses, RegExp(`^${sessions}(?:/batch)?$`)],
+  PATCH: [RegExp(`^${person}$`), planningCourse, RegExp(`^${sessions}/${segment}$`)],
+  DELETE: [RegExp(`^${person}$`), planningCourse, RegExp(`^${sessions}/${segment}$`)],
   PUT: []
 }
 
@@ -31,7 +31,8 @@ const contractRoutes: Record<RouterRequest['method'], RegExp[]> = {
     RegExp(`^/sessions/${segment}$`),
     RegExp(`^/sessions/${segment}/attendances$`),
     RegExp(`^/sessions/${segment}/check-in-code$`),
-    RegExp(`^/courses/${segment}/students$`)
+    RegExp(`^/courses/${segment}/students$`),
+    /^\/students\/me\/attendances$/
   ],
   POST: [
     RegExp(`^/sessions/${segment}/open$`),
@@ -62,7 +63,7 @@ function keepsItsPath(path: string): boolean {
 
 export function isContractRequest(request: unknown): request is RouterRequest {
   if (typeof request !== 'object' || request === null) return false
-  const { method, path } = request as Partial<RouterRequest>
+  const { method, path, idempotencyKey } = request as Partial<RouterRequest>
   if (
     method !== 'GET' &&
     method !== 'POST' &&
@@ -72,6 +73,14 @@ export function isContractRequest(request: unknown): request is RouterRequest {
   )
     return false
   if (typeof path !== 'string' || !keepsItsPath(path)) return false
+  if (
+    idempotencyKey !== undefined &&
+    (method !== 'POST' ||
+      !planningCourses.test(path) ||
+      typeof idempotencyKey !== 'string' ||
+      !uuid.test(idempotencyKey))
+  )
+    return false
   return (
     contractRoutes[method].some((route) => route.test(path)) || isAdminRequest({ method, path })
   )
@@ -100,6 +109,7 @@ export async function sendRouterRequest(
   const headers: Record<string, string> = { Accept: 'application/json' }
   if (request.body !== undefined) headers['Content-Type'] = 'application/json'
   if (accessToken !== null) headers.Authorization = `Bearer ${accessToken}`
+  if (request.idempotencyKey !== undefined) headers['Idempotency-Key'] = request.idempotencyKey
 
   let response: Response
   try {
@@ -121,7 +131,8 @@ export async function sendRouterRequest(
 type RefreshOptions = {
   accessToken: string | null
   budget: number
-  refresh: (timeout: number) => Promise<string | null>
+  // undefined means this request ran out of time while another is still refreshing.
+  refresh: (timeout: number) => Promise<string | null | undefined>
   signOut: () => void
 }
 
@@ -135,6 +146,7 @@ export async function sendWithRefresh(
   const response = await sendRouterRequest(baseUrl, accessToken, request, remaining())
   if (response.kind !== 'response' || response.status !== 401) return response
   const nextAccessToken = accessToken === null ? null : await refresh(remaining())
+  if (nextAccessToken === undefined) return { kind: 'no-response', reason: 'timeout' }
   if (nextAccessToken === null) {
     signOut()
     return response

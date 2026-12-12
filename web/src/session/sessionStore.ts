@@ -1,31 +1,53 @@
 import { create } from 'zustand'
+import { useAdminStore } from '../admin/adminStore'
+import { SessionCoordinationError } from '../auth/sessionCookieLock'
 import type { TextKey } from '../lang/messages'
 import { storageKeys } from '../storageKeys'
+import {
+  discardScannerCheckInForOtherStudent,
+  keepCheckInForLogin
+} from '../student/checkIn/pendingCheckIn'
 import { normalizeEmail } from '../student/studentExample'
-import { logoutWebSession } from '../auth/webSession'
+import { logoutWebSession, readWebSession, type WebProfile } from '../auth/webSession'
 
 const themeKey = storageKeys.theme
 const legacySessionKey = storageKeys.session
 
-if (typeof localStorage !== 'undefined') localStorage.removeItem(legacySessionKey)
+try {
+  localStorage.removeItem(legacySessionKey)
+} catch {
+  // La sesión actual se restaura con la cookie aunque el almacén local no esté disponible.
+}
 
 export type ThemeName = 'atempo-oscuro' | 'atempo-claro'
 
+type RequiredVerification = {
+  reason: 'invalidated' | 'restored' | 'identity-mismatch'
+  failed: boolean
+}
+
 type SessionState = {
   email: string | null
-  profile: 'student' | 'admin' | null
-  isLoading: boolean
+  profile: WebProfile | null
+  sessionVersion: number
   isReady: boolean
+  needsVerification: boolean
+  requiredVerification: RequiredVerification | null
+  checkInUnavailable: boolean
   isLoggingOut: boolean
   logoutError: TextKey | ''
-  setSession: (email: string, profile: 'student' | 'admin') => void
-  setLoading: (isLoading: boolean) => void
+  setSession: (email: string, profile: WebProfile) => void
+  clearSession: () => void
   endStudentSession: () => Promise<boolean>
 }
 
 export function readTheme(): ThemeName {
-  if (typeof localStorage === 'undefined') return 'atempo-oscuro'
-  return localStorage.getItem(themeKey) === 'atempo-claro' ? 'atempo-claro' : 'atempo-oscuro'
+  try {
+    if (localStorage.getItem(themeKey) === 'atempo-claro') return 'atempo-claro'
+  } catch {
+    // Si no se puede leer la preferencia, se usa el tema por defecto.
+  }
+  return 'atempo-oscuro'
 }
 
 export function applyTheme(theme: ThemeName): void {
@@ -37,39 +59,195 @@ export function toggleTheme(): void {
   applyTheme(readTheme() === 'atempo-claro' ? 'atempo-oscuro' : 'atempo-claro')
 }
 
-export const useSessionStore = create<SessionState>((set) => ({
+export const useSessionStore = create<SessionState>((set, get) => ({
   email: null,
   profile: null,
-  isLoading: false,
+  sessionVersion: 0,
   isReady: false,
+  needsVerification: false,
+  requiredVerification: null,
+  checkInUnavailable: false,
   isLoggingOut: false,
   logoutError: '',
-  setSession: (email, profile) =>
-    set({
-      email: normalizeEmail(email),
+  setSession: (email, profile) => {
+    resetAccountState()
+    const normalizedEmail = normalizeEmail(email)
+    discardScannerCheckInForOtherStudent(profile === 'student' ? normalizedEmail : null)
+    set((state) => ({
+      email: normalizedEmail,
       profile,
-      isLoading: false,
+      sessionVersion: state.sessionVersion + 1,
       isReady: true,
+      needsVerification: false,
+      requiredVerification: null,
+      checkInUnavailable: false,
+      isLoggingOut: false,
       logoutError: ''
-    }),
-  setLoading: (isLoading) => set({ isLoading, isReady: !isLoading }),
+    }))
+  },
+  clearSession: () => {
+    resetAccountState()
+    set((state) => ({
+      email: null,
+      profile: null,
+      sessionVersion: state.sessionVersion + 1,
+      isReady: true,
+      needsVerification: false,
+      requiredVerification: null,
+      checkInUnavailable: false,
+      isLoggingOut: false,
+      logoutError: ''
+    }))
+  },
   endStudentSession: async () => {
+    if (get().isLoggingOut) return false
+    const { sessionVersion } = get()
     set({ isLoggingOut: true, logoutError: '' })
     try {
-      await logoutWebSession()
-      set({
-        email: null,
-        profile: null,
-        isLoading: false,
-        isReady: true,
-        isLoggingOut: false,
-        logoutError: ''
+      await logoutWebSession(() => {
+        if (get().sessionVersion !== sessionVersion) return
+        keepCheckInForLogin()
+        get().clearSession()
       })
+      if (get().isLoggingOut) {
+        set({ isLoggingOut: false })
+        await rehydrateWebSession()
+        return get().profile === null
+      }
       return true
     } catch {
       // Conserva la sesión visible si el router no confirma que borró la cookie.
-      set({ isLoggingOut: false, logoutError: 'account.errors.logoutFailed' })
+      if (get().isLoggingOut) {
+        const logoutError =
+          get().sessionVersion === sessionVersion ? 'account.errors.logoutFailed' : ''
+        set({ isLoggingOut: false, logoutError })
+        if (get().needsVerification) void rehydrateWebSession()
+      }
       return false
     }
   }
 }))
+
+type SessionVerification = 'current' | 'changed' | 'error' | 'stale'
+type SessionReadOptions = { checkIn?: boolean; refresh?: boolean }
+let pendingVerification: {
+  sessionVersion: number
+  request: AbortController
+  result: Promise<SessionVerification>
+} | null = null
+
+function resetAccountState(): void {
+  pendingVerification?.request.abort()
+  pendingVerification = null
+  useAdminStore.getState().clear()
+}
+
+export function invalidateWebSession(options?: SessionReadOptions): void {
+  const reason = useSessionStore.getState().requiredVerification?.reason
+  if (reason === 'identity-mismatch') requireWebSessionVerification(reason)
+  else requireWebSessionVerification('invalidated', options)
+}
+
+export function verifyMismatchedWebSession(): void {
+  requireWebSessionVerification('identity-mismatch')
+}
+
+export function verifyRestoredWebSession(options: SessionReadOptions): void {
+  const reason = useSessionStore.getState().requiredVerification?.reason
+  if (reason === undefined) {
+    requireWebSessionVerification('restored', options)
+  } else {
+    void rehydrateWebSession(reason === 'identity-mismatch' ? undefined : options)
+  }
+}
+
+function requireWebSessionVerification(
+  reason: RequiredVerification['reason'],
+  options?: SessionReadOptions
+): void {
+  resetAccountState()
+  useSessionStore.setState((state) => ({
+    sessionVersion: state.sessionVersion + 1,
+    isReady: false,
+    needsVerification: true,
+    requiredVerification: { reason, failed: false },
+    checkInUnavailable: false,
+    logoutError: ''
+  }))
+  void rehydrateWebSession(options)
+}
+
+export function rehydrateWebSession(
+  options: SessionReadOptions = {}
+): Promise<SessionVerification> {
+  const { sessionVersion, isLoggingOut, requiredVerification, checkInUnavailable } =
+    useSessionStore.getState()
+  if (isLoggingOut) return Promise.resolve('stale')
+  if (pendingVerification?.sessionVersion === sessionVersion) return pendingVerification.result
+  if (requiredVerification?.failed) {
+    useSessionStore.setState({ requiredVerification: { ...requiredVerification, failed: false } })
+  }
+  if (checkInUnavailable) useSessionStore.setState({ isReady: false, checkInUnavailable: false })
+
+  const request = new AbortController()
+  const result = verifyWebSession(sessionVersion, request.signal, options)
+  pendingVerification = { sessionVersion, request, result }
+  void result.then(() => {
+    if (pendingVerification?.result === result) pendingVerification = null
+  })
+  return result
+}
+
+async function verifyWebSession(
+  sessionVersion: number,
+  signal: AbortSignal,
+  { checkIn = false, refresh = true }: SessionReadOptions
+): Promise<SessionVerification> {
+  try {
+    const session = await readWebSession({ signal, refresh, checkIn })
+    const state = useSessionStore.getState()
+    if (state.sessionVersion !== sessionVersion || state.isLoggingOut) return 'stale'
+    const email = session === null ? null : normalizeEmail(session.email)
+    if (state.email === email && state.profile === (session?.profile ?? null)) {
+      if (state.requiredVerification?.reason === 'identity-mismatch') {
+        useSessionStore.setState({
+          requiredVerification: { reason: 'identity-mismatch', failed: true }
+        })
+        return 'error'
+      }
+      useSessionStore.setState({
+        isReady: true,
+        needsVerification: false,
+        requiredVerification: null,
+        checkInUnavailable: false
+      })
+      return 'current'
+    }
+    if (session === null) {
+      if (checkIn || state.profile === 'student') keepCheckInForLogin()
+      state.clearSession()
+    } else state.setSession(session.email, session.profile)
+    return 'changed'
+  } catch (error) {
+    const state = useSessionStore.getState()
+    if (signal.aborted || state.sessionVersion !== sessionVersion || state.isLoggingOut)
+      return 'stale'
+    if (state.requiredVerification) {
+      useSessionStore.setState({
+        requiredVerification: { ...state.requiredVerification, failed: true }
+      })
+    } else if (checkIn) {
+      useSessionStore.setState({ isReady: true, checkInUnavailable: true })
+    } else if (error instanceof SessionCoordinationError) {
+      useSessionStore.setState({
+        isReady: false,
+        requiredVerification: { reason: 'restored', failed: true }
+      })
+    } else if (!state.needsVerification) {
+      state.clearSession()
+    } else {
+      useSessionStore.setState({ isReady: true })
+    }
+    return 'error'
+  }
+}

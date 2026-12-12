@@ -4,12 +4,10 @@ import type { Course } from '../domain/course'
 import type { CourseRepository } from '../domain/course-repository'
 import { assertEndsAfterStart, parseInstant } from '../domain/instant'
 import type { OrganizationRepository } from '../domain/organization-repository'
-import type { PersonRepository } from '../domain/person-repository'
 import { asUuid, parseUuid } from '../domain/scalars'
 import { parseNonEmptyText } from '../domain/text'
 import { AppError } from '../shared/app-error'
-import { err, Result } from '../shared/result'
-import { validateCourseEnrollment } from './validate-course-enrollment'
+import { err, ok, Result } from '../shared/result'
 
 export type CreateCourseInput = {
   organizationId: string
@@ -18,13 +16,11 @@ export type CreateCourseInput = {
   startAt: string
   endAt: string
   contractAddress: string
-  personIds?: string[]
 }
 
 export type CreateCourseDeps = {
   organizations: OrganizationRepository
   courses: CourseRepository
-  persons: PersonRepository
 }
 
 export function createCreateCourse(deps: CreateCourseDeps) {
@@ -52,12 +48,26 @@ export function createCreateCourse(deps: CreateCourseDeps) {
     const contractAddress = parseContractAddress(input.contractAddress)
     if (!contractAddress.ok) return contractAddress
 
-    const personIds = await validateCourseEnrollment(
-      deps.persons,
+    const byAcronym = await deps.courses.findByOrganizationAndAcronym(
       organizationId.value,
-      input.personIds,
+      acronym.value,
     )
-    if (!personIds.ok) return personIds
+    if (byAcronym) {
+      return err(
+        new AppError(
+          'CONFLICT',
+          'Ya existe un curso con esas siglas en la organización.',
+        ),
+      )
+    }
+    const byAddress = await deps.courses.findByContractAddress(
+      contractAddress.value,
+    )
+    if (byAddress) {
+      return err(
+        new AppError('CONFLICT', 'La dirección del contrato ya está en uso.'),
+      )
+    }
 
     const course: Course = {
       id: asUuid(randomUUID()),
@@ -68,6 +78,7 @@ export function createCreateCourse(deps: CreateCourseDeps) {
       endAt: endAt.value,
       contractAddress: contractAddress.value,
     }
-    return deps.courses.create(course, personIds.value)
+    await deps.courses.save(course)
+    return ok(course)
   }
 }

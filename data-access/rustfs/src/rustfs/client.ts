@@ -53,7 +53,12 @@ function useSslFromEnv(): boolean {
  */
 function hostFromEnv(): string {
   const host = requiredEnv('RUSTFS_ENDPOINT').trim()
-  if (host.includes('://') || host.includes('/') || host.includes(':')) {
+  if (
+    host === '' ||
+    host.includes('://') ||
+    host.includes('/') ||
+    host.includes(':')
+  ) {
     fail('rustfs.RUSTFS_ENDPOINT', 'invalid_env')
   }
   return host

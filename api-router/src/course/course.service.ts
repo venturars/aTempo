@@ -51,7 +51,6 @@ export class CourseService {
           startAt: body.start_at,
           endAt: body.end_at,
           contractAddress: body.contract_address,
-          personIds: body.person_ids,
         }),
       ),
     )
@@ -70,7 +69,6 @@ export class CourseService {
           startAt: body.start_at,
           endAt: body.end_at,
           contractAddress: body.contract_address,
-          personIds: body.person_ids,
         }),
       ),
     )

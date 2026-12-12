@@ -114,6 +114,7 @@ export const useLoginStore = create<LoginState>((set, get) => ({
     }
 
     const normalizedEmail = normalizeEmail(email)
+
     set({ isSubmitting: true, loginError: '' })
     try {
       await afterPendingLogout()

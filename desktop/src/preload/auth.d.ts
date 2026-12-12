@@ -1,3 +1,5 @@
+export type AuthLogoutResult = void | 'refresh-token-read-failed'
+
 export type AuthPerson = {
   id: string
   organization_id: string

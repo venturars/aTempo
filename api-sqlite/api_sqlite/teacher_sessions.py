@@ -5,8 +5,10 @@ from typing import Annotated, Literal
 from data_access_sqlite import ConfigurationError, ConflictError, PersistenceError
 from data_access_sqlite.teacher_sessions import (
     StoredTeacherSession,
+    find_check_in_receipt,
     find_first_open_teacher_session,
     find_teacher_session,
+    list_teacher_session_attendances,
     save_teacher_session,
 )
 from flask import Blueprint, current_app, jsonify, request
@@ -16,6 +18,7 @@ from pydantic.alias_generators import to_camel
 teacher_sessions_blueprint = Blueprint("teacher_sessions", __name__)
 
 NonEmptyString = Annotated[str, StringConstraints(min_length=1)]
+NonBlankString = Annotated[str, StringConstraints(pattern=r"\S")]
 Revision = Annotated[int, Field(ge=0, lt=2**53 - 1)]
 
 
@@ -46,11 +49,33 @@ class AttendanceRecord(TeacherSessionModel):
     reason: str | None
 
 
+class CheckInReceipt(TeacherSessionModel):
+    status: Literal["present", "late"]
+    checked_in_at: NonEmptyString
+    updated_at: NonEmptyString
+
+
+class CheckInReceiptWrite(CheckInReceipt):
+    student_id: NonEmptyString
+    attempt_id: NonEmptyString
+
+
+class CheckInReceiptLookup(TeacherSessionModel):
+    student_id: NonEmptyString
+    attempt_id: NonEmptyString
+    session_id: NonEmptyString | None = None
+
+
 class TeacherSessionWrite(TeacherSessionModel):
     revision: Revision | None
     session: ClassSession
     opened_at: int | None
     records: list[AttendanceRecord]
+    receipt: CheckInReceiptWrite | None = None
+
+
+class TeacherSessionAttendancesQuery(TeacherSessionModel):
+    student_id: Annotated[list[NonBlankString], Field(min_length=1, max_length=1)]
 
 
 def _session_response(stored: StoredTeacherSession):
@@ -62,6 +87,47 @@ def _session_response(stored: StoredTeacherSession):
 def database_unavailable(error: ConfigurationError | PersistenceError):
     current_app.logger.error("SQLite teacher sessions unavailable: código %s", error.id)
     return jsonify({"error": "database unavailable"}), 503
+
+
+@teacher_sessions_blueprint.get("/teacher-sessions/attendances/by-student")
+def get_teacher_session_attendances_by_student():
+    try:
+        params = TeacherSessionAttendancesQuery.model_validate(
+            request.args.to_dict(flat=False)
+        )
+    except ValidationError:
+        return jsonify({"error": "invalid student id"}), 400
+
+    attendances = list_teacher_session_attendances({"student_id": params.student_id[0]})
+    return jsonify(
+        [
+            {
+                "sessionId": attendance.session_id,
+                "startsAt": attendance.starts_at,
+                "checkedInAt": attendance.checked_in_at,
+                "status": attendance.status,
+            }
+            for attendance in attendances
+        ]
+    )
+
+
+@teacher_sessions_blueprint.post("/teacher-sessions/check-in-receipts/lookup")
+def get_check_in_receipt():
+    try:
+        lookup = CheckInReceiptLookup.model_validate(request.get_json(silent=True))
+    except ValidationError:
+        return jsonify({"error": "invalid receipt lookup"}), 400
+    receipt = find_check_in_receipt(lookup.model_dump())
+    if receipt is None:
+        return jsonify(None)
+    return jsonify({
+        "sessionId": receipt["session_id"],
+        "startsAt": receipt["starts_at"],
+        "status": receipt["status"],
+        "checkedInAt": receipt["checked_in_at"],
+        "updatedAt": receipt["updated_at"],
+    })
 
 
 @teacher_sessions_blueprint.get("/teacher-sessions/open")
@@ -89,7 +155,7 @@ def put_teacher_session(session_id: str):
     if write.session.id != session_id or session_id == "open":
         return jsonify({"error": "invalid teacher session id"}), 400
 
-    payload = write.model_dump(by_alias=True, exclude={"revision"})
+    payload = write.model_dump(by_alias=True, exclude={"revision", "receipt"})
     try:
         stored = save_teacher_session(
             {
@@ -97,6 +163,7 @@ def put_teacher_session(session_id: str):
                 "state": write.session.state,
                 "revision": write.revision,
                 "payload": payload,
+                "receipt": write.receipt.model_dump() if write.receipt else None,
             }
         )
     except ConflictError:

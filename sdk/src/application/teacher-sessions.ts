@@ -14,6 +14,7 @@ import { attendanceError } from '../domain/attendance-errors'
 import {
   createPendingRecord,
   type AttendanceRecord,
+  type AttendanceStatus,
   type ClassStudent,
 } from '../domain/attendance-record'
 import { getCheckInCode, validateCheckInCode } from '../domain/check-in-code'
@@ -39,6 +40,14 @@ type SessionInput = {
 type SessionChange<T> = {
   readonly value: T
   readonly snapshot?: TeacherSessionSnapshot
+  readonly receipt?: TeacherSessionWrite['receipt']
+}
+
+export type StudentAttendance = {
+  readonly sessionId: string
+  readonly date: string
+  readonly checkedInAt: string | null
+  readonly status: Exclude<AttendanceStatus, 'pending'>
 }
 
 function sessionNotFound() {
@@ -61,6 +70,14 @@ function saveConflict() {
 
 function scheduledSession(session: ClassSession): TeacherSessionWrite {
   return { revision: null, session, openedAt: null, records: [] }
+}
+
+function dateOfSession(startsAt: string): string {
+  return startsAt.slice(0, 10)
+}
+
+function checkInSessionMetadata(sessionId: string, startsAt: string) {
+  return { sessionId, sessionDate: dateOfSession(startsAt) }
 }
 
 function replaceAttendance(
@@ -121,6 +138,7 @@ export function createTeacherSessions(repository: TeacherSessionRepository) {
       }
       const saved = await repository.save({
         ...change.value.snapshot,
+        receipt: change.value.receipt,
         revision: current.value.revision,
       })
       if (!saved.ok) {
@@ -184,6 +202,41 @@ export function createTeacherSessions(repository: TeacherSessionRepository) {
       )
     },
 
+    async listStudentAttendances(input: {
+      readonly email: string
+      readonly students: readonly ClassStudent[]
+    }): Promise<Result<StudentAttendance[]>> {
+      const student = findStudentByEmail(input.students, input.email)
+      if (student === undefined) {
+        return err(attendanceError('STUDENT_NOT_ENROLLED'))
+      }
+      const stored = await repository.listAttendancesForStudent({
+        studentId: student.studentId,
+      })
+      if (!stored.ok) {
+        return stored
+      }
+      const attendances = stored.value
+        .toSorted(
+          (left, right) =>
+            Date.parse(right.startsAt) - Date.parse(left.startsAt) ||
+            left.sessionId.localeCompare(right.sessionId),
+        )
+        .flatMap(({ sessionId, startsAt, checkedInAt, status }) =>
+          status === 'pending'
+            ? []
+            : [
+                {
+                  sessionId,
+                  date: dateOfSession(startsAt),
+                  checkedInAt,
+                  status,
+                },
+              ],
+        )
+      return ok(attendances)
+    },
+
     openSession(
       input: SessionInput & {
         readonly today: string
@@ -231,14 +284,36 @@ export function createTeacherSessions(repository: TeacherSessionRepository) {
         : stored
     },
 
+    async getCheckInReceipt(input: {
+      readonly students: readonly ClassStudent[]
+      readonly email: string
+      readonly attemptId: string
+      readonly sessionId?: string
+    }) {
+      const student = findStudentByEmail(input.students, input.email)
+      if (student === undefined) return ok(null)
+      const found = await repository.findCheckInReceipt({
+        studentId: student.studentId,
+        attemptId: input.attemptId,
+        sessionId: input.sessionId,
+      })
+      if (!found.ok) return found
+      if (found.value === null) return ok(null)
+      const { sessionId, startsAt, ...receipt } = found.value
+      return ok({ receipt, ...checkInSessionMetadata(sessionId, startsAt) })
+    },
+
     checkIn(input: {
+      readonly attemptId?: string
       readonly students: readonly ClassStudent[]
       readonly email: string
       readonly code: string
       readonly now: number
     }) {
       let sessionId: string | undefined
-      return changeSession<Arrival>(
+      return changeSession<
+        Arrival & { readonly sessionId: string; readonly sessionDate: string }
+      >(
         async () => {
           const current =
             sessionId === undefined
@@ -263,7 +338,7 @@ export function createTeacherSessions(repository: TeacherSessionRepository) {
             return validation
           }
           const student = findStudentByEmail(input.students, input.email)
-          const existing = current.records.find(
+          const existing = current.records.findLast(
             (record) => record.studentId === student?.studentId,
           )
           const arrival = registerArrival({
@@ -276,11 +351,30 @@ export function createTeacherSessions(repository: TeacherSessionRepository) {
           if (!arrival.ok) {
             return arrival
           }
-          if (!arrival.value.created) {
-            return ok({ value: arrival.value })
+          const value = {
+            ...arrival.value,
+            ...checkInSessionMetadata(
+              current.session.id,
+              current.session.startsAt,
+            ),
           }
+          if (!arrival.value.created) {
+            return ok({ value })
+          }
+          const { studentId, checkedInAt, status, updatedAt } =
+            arrival.value.record
           return ok({
-            value: arrival.value,
+            value,
+            receipt:
+              input.attemptId === undefined
+                ? undefined
+                : {
+                    attemptId: input.attemptId,
+                    studentId,
+                    checkedInAt,
+                    status,
+                    updatedAt,
+                  },
             snapshot: {
               session: current.session,
               openedAt: current.openedAt,

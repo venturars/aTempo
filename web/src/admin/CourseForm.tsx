@@ -1,15 +1,9 @@
-import { useRef, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { useNavigate } from '@tanstack/react-router'
-import { useAdminStore, type Course } from './adminStore'
+import { isCourseStudent, useAdminStore, type Course, type CreateCourseInput } from './adminStore'
 import { useAdminText, type AdminError } from './adminText'
 import { FormError } from './adminUi'
-
-function localDateTime(value?: string): string {
-  if (!value) return ''
-  const date = new Date(value)
-  const offset = date.getTimezoneOffset() * 60_000
-  return new Date(date.getTime() - offset).toISOString().slice(0, 23)
-}
+import { newCreationKey } from '../shared/newCreationKey'
 
 export function CourseForm({
   course,
@@ -20,66 +14,65 @@ export function CourseForm({
   onCancel: () => void
   onSaved?: () => void
 }): React.JSX.Element {
-  const { people, createCourse, updateCourse, organization, usesSchedulingApi } = useAdminStore()
+  const { people, createCourse, updateCourse, organization } = useAdminStore()
   const navigate = useNavigate()
   const [name, setName] = useState(course?.name ?? '')
-  const [acronym, setAcronym] = useState(course?.details?.acronym ?? '')
-  const [startAt, setStartAt] = useState(() => localDateTime(course?.details?.startAt))
-  const [endAt, setEndAt] = useState(() => localDateTime(course?.details?.endAt))
-  const [contractAddress, setContractAddress] = useState(course?.details?.contractAddress ?? '')
-  const submitting = useRef(false)
-  const [isSubmitting, setIsSubmitting] = useState(false)
-  const needsTeacherChoice = usesSchedulingApi && (course?.teacherIds?.length ?? 0) > 1
-  const [teacherId, setTeacherId] = useState(needsTeacherChoice ? '' : (course?.teacherId ?? ''))
+  const [teacherId, setTeacherId] = useState(course?.teacherId ?? '')
   const [studentIds, setStudentIds] = useState<string[]>(course?.studentIds ?? [])
+  const [editing] = useState(() => course ? { id: course.id, version: course.version } : null)
+  const [pendingCreation, setPendingCreation] = useState<{
+    key: string
+    input: CreateCourseInput
+  } | null>(null)
   const [error, setError] = useState<AdminError | ''>('')
+  const [isSaving, setIsSaving] = useState(false)
   const t = useAdminText()
-  const teachers = people.filter(
-    (person) => person.organizationId === organization.id && person.roles.includes('teacher')
-  )
-  const students = people.filter(
-    (person) => person.organizationId === organization.id && person.roles.includes('student')
-  )
+  const organizationPeople = people.filter((person) => person.organizationId === organization.id)
+  const teachers = organizationPeople.filter((person) => person.roles.includes('teacher'))
+  const students = people.filter((person) => isCourseStudent(person, organization.id))
+  const eligibleStudentIds = new Set(students.map((person) => person.id))
+  const ineligibleStudentIds = studentIds.filter((id) => !eligibleStudentIds.has(id))
 
   async function onSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
-    if (submitting.current) return
-    submitting.current = true
-    setIsSubmitting(true)
+    if (isSaving) return
     setError('')
-    const details = usesSchedulingApi
-      ? {
-          acronym,
-          startAt:
-            startAt === localDateTime(course?.details?.startAt)
-              ? (course?.details?.startAt ?? '')
-              : startAt,
-          endAt:
-            endAt === localDateTime(course?.details?.endAt)
-              ? (course?.details?.endAt ?? '')
-              : endAt,
-          contractAddress
-        }
-      : undefined
-    const input = { name, teacherId, studentIds, details }
+    setIsSaving(true)
+    const input = { name, teacherId, studentIds }
+    let result: Awaited<ReturnType<typeof updateCourse>>
     try {
-      const result = await (course ? updateCourse(course.id, input) : createCourse(input))
-      if (!result.ok) {
-        setError(result.error)
-        return
+      if (editing) {
+        result = await updateCourse(editing.id, { ...input, version: editing.version })
+      } else {
+        const submitted = pendingCreation ?? { key: newCreationKey(), input }
+        const creation = await createCourse(submitted.input, {
+          key: submitted.key,
+          retry: pendingCreation !== null
+        })
+        if (!creation.ok && creation.confirmationPending) {
+          setPendingCreation(submitted)
+          setError('errors.courseCreationPending')
+          return
+        }
+        if (creation.ok) setPendingCreation(submitted)
+        if (!creation.ok && creation.validationRejected) setPendingCreation(null)
+        result = creation
       }
-      if (onSaved) {
-        onSaved()
-        return
-      }
-      void navigate({
-        to: '/admin/courses/$courseId',
-        params: { courseId: result.value.id }
-      })
     } finally {
-      submitting.current = false
-      setIsSubmitting(false)
+      setIsSaving(false)
     }
+    if (!result.ok) {
+      setError(result.error)
+      return
+    }
+    if (onSaved) {
+      onSaved()
+      return
+    }
+    void navigate({
+      to: '/admin/courses/$courseId',
+      params: { courseId: result.value.id }
+    })
   }
 
   return (
@@ -98,72 +91,22 @@ export function CourseForm({
           autoFocus
           id="course-name"
           className="input w-full"
+          disabled={isSaving || pendingCreation !== null}
           value={name}
           onChange={(event) => setName(event.target.value)}
         />
       </div>
-      {usesSchedulingApi ? (
-        <>
-          <div className="field">
-            <label htmlFor="course-acronym">{t('courseForm.acronym')}</label>
-            <input
-              id="course-acronym"
-              className="input w-full"
-              required
-              value={acronym}
-              onChange={(event) => setAcronym(event.target.value)}
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="course-start-at">{t('courseForm.startAt')}</label>
-            <input
-              id="course-start-at"
-              className="input w-full"
-              required
-              type="datetime-local"
-              step="any"
-              value={startAt}
-              onChange={(event) => setStartAt(event.target.value)}
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="course-end-at">{t('courseForm.endAt')}</label>
-            <input
-              id="course-end-at"
-              className="input w-full"
-              required
-              type="datetime-local"
-              step="any"
-              value={endAt}
-              onChange={(event) => setEndAt(event.target.value)}
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="course-contract-address">{t('courseForm.contractAddress')}</label>
-            <input
-              id="course-contract-address"
-              className="input w-full"
-              required
-              value={contractAddress}
-              onChange={(event) => setContractAddress(event.target.value)}
-            />
-          </div>
-        </>
-      ) : null}
       <div className="field">
         <label htmlFor="course-teacher">{t('common.teacher')}</label>
         <select
           id="course-teacher"
           className="select w-full"
+          disabled={isSaving || pendingCreation !== null}
           value={teacherId}
           onChange={(event) => setTeacherId(event.target.value)}
         >
-          <option value="" disabled={!usesSchedulingApi || needsTeacherChoice}>
-            {t(
-              usesSchedulingApi && !needsTeacherChoice
-                ? 'courseForm.noTeacher'
-                : 'courseForm.chooseTeacher'
-            )}
+          <option value="" disabled>
+            {t('courseForm.chooseTeacher')}
           </option>
           {teachers.map((person) => (
             <option key={person.id} value={person.id}>
@@ -173,11 +116,8 @@ export function CourseForm({
             </option>
           ))}
         </select>
-        {needsTeacherChoice ? (
-          <p className="text-sm text-base-content/60">{t('courseForm.chooseRemainingTeacher')}</p>
-        ) : null}
       </div>
-      <fieldset className="field">
+      <fieldset className="field" disabled={isSaving || pendingCreation !== null}>
         <legend>{t('common.students')}</legend>
         <div className="flex max-h-64 flex-col gap-3 overflow-y-auto py-2">
           {students.map((person) => (
@@ -204,18 +144,32 @@ export function CourseForm({
               </span>
             </label>
           ))}
+          {ineligibleStudentIds.map((id) => (
+            <label className="flex items-start gap-3 text-sm" key={id}>
+              <input
+                className="checkbox checkbox-sm mt-0.5"
+                type="checkbox"
+                checked
+                onChange={() =>
+                  setStudentIds((current) => current.filter((studentId) => studentId !== id))
+                }
+              />
+              <span>
+                {organizationPeople.find((person) => person.id === id)?.name ?? id}
+                <span className="block text-xs text-base-content/60">
+                  {t('courseForm.ineligibleEnrollment')}
+                </span>
+              </span>
+            </label>
+          ))}
         </div>
       </fieldset>
       <FormError message={error} />
       <div className="flex flex-wrap gap-3">
-        <button className="btn btn-primary" type="submit" disabled={isSubmitting}>
-          {isSubmitting
-            ? t('common.saving')
-            : course
-              ? t('common.saveChanges')
-              : t('courseForm.save')}
+        <button className="btn btn-primary" type="submit" disabled={isSaving}>
+          {isSaving ? t('common.saving') : course ? t('common.saveChanges') : t('courseForm.save')}
         </button>
-        <button className="btn btn-ghost" type="button" onClick={onCancel} disabled={isSubmitting}>
+        <button className="btn btn-ghost" type="button" onClick={onCancel} disabled={isSaving}>
           {t('common.cancel')}
         </button>
       </div>

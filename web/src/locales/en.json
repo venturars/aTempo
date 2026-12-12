@@ -5,6 +5,8 @@
   },
   "app": {
     "checkingSession": "Checking your session",
+    "sessionRestoreFailed": "We couldn't check your session.",
+    "retrySession": "Try again",
     "darkTheme": "Dark theme",
     "dayLabel": "{weekday}, {date}"
   },
@@ -33,7 +35,8 @@
       "emailRequired": "Enter your email.",
       "emailInvalid": "That email doesn't look right.",
       "passwordRequired": "Enter your password.",
-      "wrongCredentials": "The email or password isn't right. Check them and try again."
+      "wrongCredentials": "The email or password isn't right. Check them and try again.",
+      "unavailable": "We couldn't sign you in. Try again in a moment."
     }
   },
   "account": {
@@ -101,7 +104,8 @@
       "noClassThatDay": "You don't have class that day.",
       "arrivalMissing": "What time will you arrive? Type it or choose it.",
       "beforeStart": "Class starts at {time}. Only send a notice if you arrive later.",
-      "afterEnd": "Class is over by then. If you can't make it, choose “I can't come”."
+      "afterEnd": "Class is over by then. If you can't make it, choose “I can't come”.",
+      "saveFailed": "The notice couldn't be saved. You can try again."
     }
   },
   "scan": {
@@ -117,7 +121,8 @@
       "notAllowed": "There's no permission to use the camera. You can turn it on in your browser settings.",
       "notFound": "We couldn't find a camera on this device.",
       "inUse": "Another app is using the camera. Close it and try again.",
-      "failed": "The camera couldn't be opened."
+      "failed": "The camera couldn't be opened.",
+      "readerFailed": "The QR reader stopped working. Enter the 6 digits below the QR code."
     },
     "errors": {
       "wrongClass": "That code isn't for this class. Check it and try again.",

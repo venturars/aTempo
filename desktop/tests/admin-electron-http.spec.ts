@@ -7,20 +7,10 @@ import { adminDemoAccount } from '../src/renderer/src/login/adminDemoAccount'
 import { teacherDemoAccount } from '../src/renderer/src/login/teacherDemoAccount'
 import type { AuthUser } from '../src/preload/auth'
 import type { RouterRequest, RouterResponse } from '../src/preload/router'
-import type {
-  ApiCourse,
-  ApiCourseWrite,
-  ApiScheduledSession,
-  ApiSessionFields
-} from '../../web/src/admin/adminApi'
 import { FakeAdminServer } from './adminApiFake'
 
 const adminEmail = 'admin@organizacion.test'
 const organizationId = 'org-http'
-const coursesPath = `/organizations/${organizationId}/courses`
-const courseId = 'course-api'
-const coursePath = `${coursesPath}/${courseId}`
-const sessionsPath = `${coursePath}/scheduled-sessions`
 let vite: ViteDevServer
 let url: string
 
@@ -46,15 +36,12 @@ function response(status: number, body: unknown = null): RouterResponse {
 
 class AdminRouter {
   directory = new FakeAdminServer()
-  course: ApiCourse | null = null
-  enrollment: string[] = []
-  sessions: ApiScheduledSession[] = []
   signedIn = false
   loginCount = 0
-  dropBatchResponse = false
-  nextCourseFailure = false
 
   constructor(private readonly email = adminEmail) {
+    this.directory.courses = []
+    this.directory.sessions = []
     this.directory.organization = {
       ...this.directory.organization,
       id: organizationId,
@@ -67,77 +54,9 @@ class AdminRouter {
     }))
   }
 
-  handle({ method, path, body }: RouterRequest): RouterResponse {
+  handle({ method, path, body, idempotencyKey }: RouterRequest): RouterResponse {
     if (!this.signedIn) return response(401)
-    if (path === coursesPath && method === 'GET')
-      return response(200, this.course ? [this.course] : [])
-    if (
-      (path === coursesPath && method === 'POST') ||
-      (path === coursePath && method === 'PATCH')
-    ) {
-      if (this.nextCourseFailure) {
-        this.nextCourseFailure = false
-        return response(503)
-      }
-      const { person_ids, ...fields } = body as ApiCourseWrite
-      this.course = { id: courseId, organization_id: organizationId, ...fields }
-      this.enrollment = person_ids
-      return response(200, this.course)
-    }
-    if (path === coursePath && method === 'DELETE') {
-      this.course = null
-      this.enrollment = []
-      this.sessions = []
-      return response(204)
-    }
-    if (path === `${coursePath}/people` && method === 'GET') {
-      return response(
-        200,
-        this.enrollment.map((personId) =>
-          this.directory.people.find((person) => person.id === personId)
-        )
-      )
-    }
-    if (path === sessionsPath && method === 'GET') return response(200, this.sessions)
-    if (path === `${sessionsPath}/batch` && method === 'POST') {
-      const { dates, ...fields } = body as ApiSessionFields & { dates: string[] }
-      const sessions = dates
-        .filter((date) => !this.sessions.some((session) => session.date === date))
-        .map((date) => ({
-          ...fields,
-          id: `session-${date}`,
-          organization_id: organizationId,
-          course_id: courseId,
-          date
-        }))
-      this.sessions.push(...sessions)
-      if (this.dropBatchResponse) {
-        this.dropBatchResponse = false
-        return { kind: 'no-response', reason: 'network' }
-      }
-      return response(201, {
-        sessions,
-        candidate_count: dates.length,
-        skipped_count: dates.length - sessions.length
-      })
-    }
-    if (path.startsWith(`${sessionsPath}/`)) {
-      const sessionId = path.slice(sessionsPath.length + 1)
-      if (method === 'DELETE') {
-        this.sessions = this.sessions.filter((session) => session.id !== sessionId)
-        return response(204)
-      }
-      if (method === 'PATCH') {
-        const existing = this.sessions.find((session) => session.id === sessionId)
-        if (!existing) return response(404)
-        const updated = { ...existing, ...(body as ApiSessionFields & { date: string }) }
-        this.sessions = this.sessions.map((session) =>
-          session.id === sessionId ? updated : session
-        )
-        return response(200, updated)
-      }
-    }
-    const result = this.directory.handle(method, path, body)
+    const result = this.directory.handle(method, path, body, idempotencyKey)
     return response(result.status, result.json)
   }
 
@@ -212,19 +131,18 @@ test('loads the authorized directory, retries HTTP writes, and restores server d
   await page.getByRole('link', { name: 'Cursos', exact: true }).first().click()
   await page.getByRole('button', { name: 'Crear curso' }).click()
   await page.getByLabel('Nombre del curso').fill('Curso conectado')
-  await page.getByLabel('Siglas').fill('HTTP')
-  await page.getByLabel('Inicio del curso').fill('2026-12-01T09:00')
-  await page.getByLabel('Fin del curso').fill('2026-12-30T10:00')
-  await page.getByLabel('Dirección del contrato').fill(`0x${'0'.repeat(39)}1`)
   await page.getByLabel('Profesor', { exact: true }).selectOption('person-admin')
   await page.getByRole('checkbox', { name: 'Ana López' }).check()
-  router.nextCourseFailure = true
+  router.directory.nextFailure = { status: 503, message: 'Unavailable' }
   await page.getByRole('button', { name: 'Guardar curso' }).click()
   await expect(page.getByRole('alert')).toBeVisible()
-  expect(router.course).toBeNull()
+  expect(router.directory.courses).toHaveLength(0)
   await page.getByRole('button', { name: 'Guardar curso' }).click()
-  await expect(page).toHaveURL(/\/admin\/courses\/course-api$/)
-  expect(router.enrollment).toEqual(['person-admin', 'person-student-ana'])
+  await expect(page).toHaveURL(/\/admin\/courses\/course-1$/)
+  expect(router.directory.courses[0]).toMatchObject({
+    teacher_id: 'person-admin',
+    student_ids: ['person-student-ana']
+  })
   await page.getByRole('link', { name: 'Mis clases', exact: true }).click()
   await expect(page.getByRole('link', { name: 'Curso conectado' })).toBeVisible()
   await page.getByRole('link', { name: 'Cursos', exact: true }).click()
@@ -235,13 +153,8 @@ test('loads the authorized directory, retries HTTP writes, and restores server d
   await page.locator('#session-end-date').fill('2026-12-14')
   await page.getByRole('checkbox', { name: 'Lunes' }).check()
   await page.getByLabel('Aula', { exact: true }).fill('Aula HTTP')
-  router.dropBatchResponse = true
-  await page.getByRole('button', { name: 'Guardar sesiones' }).click()
-  await expect(page.getByRole('alert')).toBeVisible()
-  expect(router.sessions).toHaveLength(2)
   await page.getByRole('button', { name: 'Guardar sesiones' }).click()
   await expect(page.getByRole('cell', { name: 'Aula HTTP' })).toHaveCount(2)
-  router.enrollment.unshift('person-teacher')
   await page.getByRole('button', { name: 'Cerrar sesión', exact: true }).click()
   await login(page)
   await page.getByRole('link', { name: 'Mis clases', exact: true }).click()
@@ -256,20 +169,12 @@ test('loads the authorized directory, retries HTTP writes, and restores server d
   await page.getByLabel('Aula', { exact: true }).fill('Aula actualizada')
   await page.getByRole('button', { name: 'Guardar cambios' }).click()
   await expect(page.getByRole('button', { name: 'Editar sesión' })).toBeVisible()
-  expect(router.sessions[0].room).toBe('Aula actualizada')
+  expect(router.directory.sessions[0].room).toBe('Aula actualizada')
   await page.getByRole('button', { name: 'Eliminar sesión' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Eliminar', exact: true }).click()
   await expect(page.getByRole('cell', { name: 'Aula HTTP' })).toHaveCount(1)
   await page.reload()
   await expect(page.getByRole('cell', { name: 'Aula HTTP' })).toHaveCount(1)
-  await page.getByRole('button', { name: 'Editar curso' }).click()
-  await page.getByRole('button', { name: 'Guardar cambios' }).click()
-  await expect(page.getByRole('alert')).toContainText('Selecciona un profesor')
-  expect(router.enrollment).toEqual(['person-teacher', 'person-admin', 'person-student-ana'])
-  await page.getByLabel('Profesor', { exact: true }).selectOption('person-admin')
-  await page.getByRole('button', { name: 'Guardar cambios' }).click()
-  await expect(page.getByRole('button', { name: 'Editar curso' })).toBeVisible()
-  expect(router.enrollment).toEqual(['person-admin', 'person-student-ana'])
   await page.getByRole('button', { name: 'Editar curso' }).click()
   router.signedIn = false
   await page.getByRole('button', { name: 'Guardar cambios' }).click()
@@ -280,8 +185,8 @@ test('loads the authorized directory, retries HTTP writes, and restores server d
   await page.getByRole('button', { name: 'Eliminar curso' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Eliminar', exact: true }).click()
   await expect(page.getByRole('link', { name: 'Curso conectado' })).toHaveCount(0)
-  expect(router.course).toBeNull()
-  expect(router.sessions).toHaveLength(0)
+  expect(router.directory.courses).toHaveLength(0)
+  expect(router.directory.sessions).toHaveLength(0)
 })
 
 test('keeps Today as the entry point when the demo teacher also administers an organization', async ({

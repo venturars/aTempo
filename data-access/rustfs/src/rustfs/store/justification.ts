@@ -15,10 +15,10 @@ import {
   putJustificationCommand,
 } from '../commands/justification'
 import {
+  isBucketAccessDeniedOnHead,
   isKeyTakenError,
   isMissingBucketOnHead,
-  isMissingKeyOnGet,
-  isMissingKeyOnHead,
+  isMissingKey,
   rethrowS3,
 } from '../map-error'
 
@@ -66,7 +66,7 @@ export async function justificationKeyExists(id: string): Promise<boolean> {
     await send(headJustificationCommand(id))
     return true
   } catch (error) {
-    if (isMissingKeyOnHead(error)) {
+    if (isMissingKey(error, 'HEAD')) {
       // El mismo 404 vale para la clave y para el bucket: antes de decir que
       // la clave no existe, se mira si falta el bucket.
       await assertJustificationsBucketIsNotMissing()
@@ -76,11 +76,6 @@ export async function justificationKeyExists(id: string): Promise<boolean> {
   }
 }
 
-/**
- * Lanza PersistenceError solo si HeadBucket dice que el bucket no existe (404).
- * Con unas credenciales que solo pueden leer y escribir objetos, HeadBucket da
- * 403: eso no dice nada del bucket y la respuesta del HEAD de la clave vale.
- */
 async function assertJustificationsBucketIsNotMissing(): Promise<void> {
   try {
     await send(headJustificationsBucketCommand())
@@ -89,6 +84,9 @@ async function assertJustificationsBucketIsNotMissing(): Promise<void> {
       fail('rustfs.bucket', 'missing_bucket', {
         cause: error instanceof Error ? error : undefined,
       })
+    }
+    if (!isBucketAccessDeniedOnHead(error)) {
+      rethrowS3(error)
     }
   }
 }
@@ -107,7 +105,7 @@ export async function findJustificationById(
       etag: readEtag(output.ETag),
     }
   } catch (error) {
-    if (isMissingKeyOnGet(error)) {
+    if (isMissingKey(error, 'GET')) {
       return null
     }
     rethrowS3(error)

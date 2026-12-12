@@ -4,6 +4,7 @@ export type RouterRequest = {
   method: RouterMethod
   path: string
   body?: unknown
+  idempotencyKey?: string
 }
 
 export type RouterResponse =
