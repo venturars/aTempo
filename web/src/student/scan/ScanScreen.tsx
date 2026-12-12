@@ -23,6 +23,8 @@ import { messageText, type StudentMessage } from '../studentMessage'
 // Se pasa a «code» con «Escribir el código», si la cámara no está disponible o si la lectura falla.
 // Desde «code» se vuelve a «scan» con «Escanear el QR».
 
+const maxConsecutiveReadFailures = 3
+
 const scanProblemMessage: Record<Exclude<CheckInProblem, 'signed-out'>, TextKey> = {
   'wrong-class': 'scan.errors.wrongClass',
   expired: 'scan.errors.expired',
@@ -66,7 +68,7 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
   const navigate = useNavigate()
   const videoRef = useRef<HTMLVideoElement>(null)
   const streamRef = useRef<MediaStream | null>(null)
-  const readingRef = useRef(false)
+  const scanIdRef = useRef(0)
   const [resumedAttempt] = useState(() =>
     findScannerCheckIn(useSessionStore.getState().email, getSessionGeneration())
   )
@@ -88,7 +90,7 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
   const [focusCode, setFocusCode] = useState(startWithCode)
 
   const stopCamera = useCallback((): void => {
-    readingRef.current = false
+    scanIdRef.current += 1
     streamRef.current?.getTracks().forEach((track) => track.stop())
     streamRef.current = null
     if (videoRef.current) videoRef.current.srcObject = null
@@ -138,19 +140,28 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
   // La cámara solo lee en modo «scan» y se apaga mientras el servidor responde.
   useEffect(() => {
     if (mode !== 'scan' || sending) return
-    let cancelled = false
+    const scanId = scanIdRef.current
+    const isCancelled = (): boolean => scanIdRef.current !== scanId
 
-    async function watch(detector: BarcodeDetector): Promise<void> {
-      if (cancelled || !readingRef.current || videoRef.current === null) return
-      if (videoRef.current.readyState >= 2) {
+    async function watch(detector: BarcodeDetector, consecutiveFailures = 0): Promise<void> {
+      const video = videoRef.current
+      if (isCancelled() || video === null) return
+      if (video.readyState >= 2) {
         let value: string | undefined
         try {
-          const codes = await detector.detect(videoRef.current)
+          const codes = await detector.detect(video)
+          consecutiveFailures = 0
           value = codes[0]?.rawValue
         } catch {
-          // Un fotograma que no se puede leer no para el escáner: se prueba con el siguiente.
+          consecutiveFailures += 1
         }
-        if (cancelled || !readingRef.current) return
+        if (isCancelled() || videoRef.current !== video) return
+        if (consecutiveFailures >= maxConsecutiveReadFailures) {
+          stopCamera()
+          setCameraProblem('scan.camera.readerFailed')
+          setMode('code')
+          return
+        }
         if (value) {
           stopCamera()
           if (!sendingRef.current) {
@@ -160,7 +171,7 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
           return
         }
       }
-      requestAnimationFrame(() => void watch(detector))
+      requestAnimationFrame(() => void watch(detector, consecutiveFailures))
     }
 
     async function startCamera(): Promise<void> {
@@ -170,7 +181,7 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
           video: { facingMode: 'environment' }
         })
         // El alumno pudo salir mientras llegaba la cámara, incluso al remontar en desarrollo.
-        if (cancelled) {
+        if (isCancelled()) {
           stream.getTracks().forEach((track) => track.stop())
           return
         }
@@ -179,12 +190,11 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
           videoRef.current.srcObject = stream
           await videoRef.current.play()
         }
-        if (cancelled) return
-        readingRef.current = true
+        if (isCancelled()) return
         const detector = new window.BarcodeDetector({ formats: ['qr_code'] })
         void watch(detector)
       } catch (caught) {
-        if (cancelled) return
+        if (isCancelled()) return
         stopCamera()
         setCameraProblem(cameraProblemFor(caught))
         setMode('code')
@@ -192,10 +202,7 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
     }
 
     void startCamera()
-    return () => {
-      cancelled = true
-      stopCamera()
-    }
+    return stopCamera
   }, [mode, sendAttempt, sending, stopCamera])
 
   function onSubmitCode(event: FormEvent<HTMLFormElement>): void {
@@ -242,6 +249,7 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
               className="btn btn-ghost text-base font-medium text-primary"
               type="button"
               onClick={() => {
+                stopCamera()
                 setFocusCode(true)
                 setMode('code')
               }}

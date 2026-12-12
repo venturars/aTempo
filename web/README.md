@@ -61,7 +61,11 @@ El historial y los avisos de alumno de la demo permanecen en el almacenamiento l
 
 La web del alumno sale en el idioma del navegador, o en español si el navegador no está en español ni en inglés. Se cambia en **Idioma**, en el menú de la cuenta, y en la cabecera del login; la elección se guarda en `localStorage` como `atempo-student-lang`. Los textos viven en `src/locales/es.json` y `src/locales/en.json`, sin librería de traducción: el español es el original y la reserva. `src/lang/` tiene el mismo módulo que el escritorio: `useText()` para los textos y `format.ts` para fechas, horas y números con `Intl`. La administración (`/admin`) sigue el mismo idioma: tiene el control en su cabecera y en su entrada, y sus textos viven en `src/admin/locales/es.json` y `en.json`.
 
-Para registrar asistencia, abre **Hoy → Abrir lista** en Electron. Escanea su QR o escribe en la web las seis cifras que aparecen debajo. Ambos cambian cada 30 segundos. Consulta los pasos para probar con un móvil en [el PR #123](https://github.com/venturars/aTempo/pull/123).
+## Registrar asistencia
+
+Abre **Hoy → Abrir lista** en Electron. Desde la web del alumno, escanea el QR o escribe las seis cifras que aparecen debajo. El QR y las cifras cambian cada 30 segundos. Para probar con un móvil, sigue los [pasos de configuración](../README.md#probar-el-qr-y-las-correcciones).
+
+El escaneo continúa tras un error aislado del lector, mientras la cámara espera una imagen o cuando la imagen no contiene un QR. Si el lector falla tres veces seguidas, la web apaga la cámara, abre el formulario y muestra un aviso del fallo de lectura. Escribe las seis cifras que ves en ese momento debajo del QR y pulsa **Registrar**.
 
 La web manda el código y el correo verificado de la sesión a `POST /check-ins`. El router coteja ese correo con el de la cookie, valida el código, comprueba que la lista está abierta y que el alumno está en la clase, y decide si es presente o tarde. La confirmación y el historial local corresponden al correo verificado para esa llegada. Si la web vuelve a verificar al mismo alumno mientras el escáner espera la confirmación, retoma el fichaje con el código original. Si cambia la cuenta durante el envío, la web descarta el resultado de la cuenta anterior. Con `pnpm run atempo`, la pestaña Hoy de Electron usa ese mismo router y la llegada aparece en la lista del profesor en unos segundos. En la demo, el alumno de la clase con cuenta en Auth0 es `ada.lopez@clase.test`.
 
