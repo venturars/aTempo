@@ -8,6 +8,7 @@ from data_access_sqlite.shared.errors import fail
 from data_access_sqlite.sqlite.pool import (
     SqliteParams,
     SqliteQuery,
+    SqliteRow,
     query,
     with_transaction,
 )
@@ -20,6 +21,7 @@ from data_access_sqlite.sqlite.queries.teacher_sessions import (
     GET_TEACHER_SESSION,
     INSERT_CHECK_IN_RECEIPT,
     INSERT_TEACHER_SESSION,
+    LIST_TEACHER_SESSION_ATTENDANCES,
     UPDATE_TEACHER_SESSION,
 )
 
@@ -30,8 +32,20 @@ class StoredTeacherSession:
     payload: dict[str, object]
 
 
+@dataclass(frozen=True)
+class TeacherSessionAttendance:
+    session_id: str
+    starts_at: str
+    checked_in_at: str | None
+    status: str
+
+
 class FindTeacherSessionInput(TypedDict):
     session_id: str
+
+
+class ListTeacherSessionAttendancesInput(TypedDict):
+    student_id: str
 
 
 class FindCheckInReceiptInput(TypedDict):
@@ -44,6 +58,11 @@ class CheckInReceipt(TypedDict):
     status: str
     checked_in_at: str
     updated_at: str
+
+
+class StoredCheckInReceipt(CheckInReceipt):
+    session_id: str
+    starts_at: str
 
 
 class CheckInReceiptWrite(CheckInReceipt):
@@ -89,7 +108,33 @@ def find_first_open_teacher_session() -> StoredTeacherSession | None:
     return _read_teacher_session(GET_FIRST_OPEN_TEACHER_SESSION)
 
 
-def find_check_in_receipt(input: FindCheckInReceiptInput) -> CheckInReceipt | None:
+def _teacher_session_attendance_from_row(row: SqliteRow) -> TeacherSessionAttendance:
+    session_id = row["session_id"]
+    starts_at = row["starts_at"]
+    checked_in_at = row["checked_in_at"]
+    status = row["status"]
+    if (
+        not isinstance(session_id, str)
+        or not isinstance(starts_at, str)
+        or (checked_in_at is not None and not isinstance(checked_in_at, str))
+        or not isinstance(status, str)
+        or status not in ("pending", "present", "late", "absent")
+    ):
+        fail("sqlite", "unmapped")
+    return TeacherSessionAttendance(session_id, starts_at, checked_in_at, status)
+
+
+def list_teacher_session_attendances(
+    input: ListTeacherSessionAttendancesInput,
+) -> list[TeacherSessionAttendance]:
+    query(CREATE_TEACHER_SESSIONS)
+    rows = query(
+        LIST_TEACHER_SESSION_ATTENDANCES, {"student_id": input["student_id"]}
+    ).rows
+    return [_teacher_session_attendance_from_row(row) for row in rows]
+
+
+def find_check_in_receipt(input: FindCheckInReceiptInput) -> StoredCheckInReceipt | None:
     # Antes del primer fichaje con recibo, incluso una base antigua puede estar sin tabla.
     if not query(CHECK_IN_RECEIPTS_EXIST).rows:
         return None
@@ -97,16 +142,26 @@ def find_check_in_receipt(input: FindCheckInReceiptInput) -> CheckInReceipt | No
     if not rows:
         return None
     row = rows[0]
+    session_id = row["session_id"]
+    starts_at = row["starts_at"]
     status = row["status"]
     checked_in_at = row["checked_in_at"]
     updated_at = row["updated_at"]
     if (
-        not isinstance(status, str)
+        not isinstance(session_id, str)
+        or not isinstance(starts_at, str)
+        or not isinstance(status, str)
         or not isinstance(checked_in_at, str)
         or not isinstance(updated_at, str)
     ):
         fail("sqlite", "unmapped")
-    return {"status": status, "checked_in_at": checked_in_at, "updated_at": updated_at}
+    return {
+        "session_id": session_id,
+        "starts_at": starts_at,
+        "status": status,
+        "checked_in_at": checked_in_at,
+        "updated_at": updated_at,
+    }
 
 
 def save_teacher_session(input: SaveTeacherSessionInput) -> StoredTeacherSession:

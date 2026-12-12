@@ -180,8 +180,11 @@ export type {
   SessionState,
   SessionWithRecords,
 } from './domain/class-session'
+export type { StudentAttendance } from './application/teacher-sessions'
 export type {
   CheckInReceiptLookup,
+  StoredCheckInReceipt,
+  StoredStudentAttendance,
   StoredTeacherSession,
   TeacherSessionRepository,
   TeacherSessionSnapshot,

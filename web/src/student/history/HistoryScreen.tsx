@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { usePagination } from 'atempo-ui'
 import { formatNumber, formatTime } from '../../lang/format'
@@ -9,11 +9,16 @@ import { PagedListFooter } from '../../shared/PagedListFooter'
 import { pageSize } from '../../shared/pageSize'
 import { statusBadgeClass, statusLabelKey } from '../attendanceStatus'
 import { StudentLayout } from '../StudentLayout'
-import { useCurrentStudent, useStudentAccountsStore } from '../studentAccounts'
+import { useCurrentStudent } from '../studentAccounts'
 import { dateFromKey, formatShortDate, weekdayName } from '../studentDate'
 import { type ClassEntry } from '../studentExample'
 import { readNoticesFor, type NoticeKind, type StudentNotice } from '../notice/studentNotices'
 import { HistoryFiltersBar } from './HistoryFiltersBar'
+import {
+  useStudentAttendanceHistory,
+  useStudentAttendancesStore,
+  type StudentHistoryEntry
+} from './studentAttendancesStore'
 import {
   attendancePercentValue,
   filterHistory,
@@ -39,81 +44,84 @@ export type HistoryFixture = 'carga' | 'vacio' | 'error'
 
 export function HistoryScreen({ fixture }: { fixture?: HistoryFixture }): React.JSX.Element {
   const t = useText()
-  const historyLoadStatus = useStudentAccountsStore((state) => state.historyLoadStatus)
-  const reloadAccounts = useStudentAccountsStore((state) => state.reloadAccounts)
-  const studentEmail = useSessionStore((state) => (state.profile === 'student' ? state.email : null))
-  const hasLocalAccount = useStudentAccountsStore(
-    (state) => studentEmail !== null && state.findByEmail(studentEmail) !== undefined
-  )
-  const hasPendingArrivals = useStudentAccountsStore((state) =>
-    state.pendingArrivals.some(({ email }) => email === studentEmail)
-  )
-  const readFailed = fixture === undefined && historyLoadStatus === 'readError'
-  const migrationFailed = fixture === undefined && historyLoadStatus === 'migrationError'
-  const content = (
-    <>
+  return (
+    <StudentLayout>
       <h1 className="text-2xl font-semibold tracking-tight">{t('history.title')}</h1>
       {fixture === 'carga' ? (
-        <p className="panel-card rounded-box flex items-center gap-3 p-5" role="status">
-          <span className="loading loading-spinner motion-reduce:animate-none" aria-hidden="true" />
-          {t('history.loading')}
-        </p>
-      ) : fixture === 'error' || readFailed ? (
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="alert alert-soft alert-error min-w-0 flex-1" role="alert">
-            {t('history.loadError')}
-          </p>
-          {readFailed ? (
-            <button type="button" className="btn btn-ghost" onClick={reloadAccounts}>
-              {t('history.retry')}
-            </button>
-          ) : (
-            <Link className="btn btn-ghost" to="/student/history" search={{}}>
-              {t('history.retry')}
-            </Link>
-          )}
-        </div>
+        <HistoryLoading />
+      ) : fixture === 'error' ? (
+        <HistoryError>
+          <Link className="btn btn-ghost" to="/student/history" search={{}}>
+            {t('history.retry')}
+          </Link>
+        </HistoryError>
+      ) : fixture === 'vacio' ? (
+        <HistoryContent history={[]} hideNotices />
       ) : (
-        <>
-          {migrationFailed && (
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="alert alert-soft alert-warning min-w-0 flex-1" role="alert">
-                {t('history.migrationError')}
-              </p>
-              {hasPendingArrivals && (
-                <button type="button" className="btn btn-ghost" onClick={reloadAccounts}>
-                  {t('history.retry')}
-                </button>
-              )}
-            </div>
-          )}
-          <HistoryContent empty={fixture === 'vacio'} />
-        </>
+        <LiveHistory />
       )}
-    </>
+    </StudentLayout>
   )
-
-  if (readFailed && studentEmail !== null && !hasLocalAccount) {
-    return (
-      <main className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-8 sm:px-6 sm:py-10">
-        {content}
-      </main>
-    )
-  }
-
-  return <StudentLayout>{content}</StudentLayout>
 }
 
-function HistoryContent({ empty }: { empty: boolean }): React.JSX.Element {
+function LiveHistory(): React.JSX.Element {
+  const t = useText()
+  const sessionVersion = useSessionStore((state) => state.sessionVersion)
+  const status = useStudentAttendancesStore((state) => state.status)
+  const loadAttendances = useStudentAttendancesStore((state) => state.loadAttendances)
+  const history = useStudentAttendanceHistory()
+
+  useEffect(() => {
+    void loadAttendances()
+  }, [loadAttendances, sessionVersion])
+
+  if (status === 'idle' || status === 'loading') return <HistoryLoading />
+  if (status === 'error') {
+    return (
+      <HistoryError>
+        <button className="btn btn-ghost" type="button" onClick={() => void loadAttendances()}>
+          {t('history.retry')}
+        </button>
+      </HistoryError>
+    )
+  }
+  return <HistoryContent history={history} />
+}
+
+function HistoryLoading(): React.JSX.Element {
+  const t = useText()
+  return (
+    <p className="panel-card rounded-box flex items-center gap-3 p-5" role="status">
+      <span className="loading loading-spinner motion-reduce:animate-none" aria-hidden="true" />
+      {t('history.loading')}
+    </p>
+  )
+}
+
+function HistoryError({ children }: { children: React.ReactNode }): React.JSX.Element {
+  const t = useText()
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <p className="alert alert-soft alert-error min-w-0 flex-1" role="alert">
+        {t('history.loadError')}
+      </p>
+      {children}
+    </div>
+  )
+}
+
+function HistoryContent({
+  history,
+  hideNotices = false
+}: {
+  history: StudentHistoryEntry[]
+  hideNotices?: boolean
+}): React.JSX.Element {
   const t = useText()
   const student = useCurrentStudent()
-  const history = useMemo(
-    () => (empty ? [] : student.history),
-    [empty, student.history]
-  )
   const notices = useMemo(
-    () => (empty ? [] : readNoticesFor(student.email)),
-    [empty, student.email]
+    () => (hideNotices ? [] : readNoticesFor(student.email)),
+    [hideNotices, student.email]
   )
   const [filters, setFilters] = useState<HistoryFilters>(noHistoryFilters)
   const dateRangeInvalid = historyDateRangeInvalid(filters)
@@ -158,7 +166,7 @@ function HistoryContent({ empty }: { empty: boolean }): React.JSX.Element {
   )
 }
 
-export function ClassesTable({ history }: { history: ClassEntry[] }): React.JSX.Element {
+export function ClassesTable({ history }: { history: StudentHistoryEntry[] }): React.JSX.Element {
   const t = useText()
   const pages = usePagination(history, pageSize)
   return (
@@ -174,7 +182,7 @@ export function ClassesTable({ history }: { history: ClassEntry[] }): React.JSX.
         </thead>
         <tbody>
           {pages.items.map((entry) => (
-            <HistoryRow key={entry.date} entry={entry} />
+            <HistoryRow key={entry.sessionId} entry={entry} />
           ))}
         </tbody>
       </table>

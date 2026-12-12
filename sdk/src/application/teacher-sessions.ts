@@ -14,6 +14,7 @@ import { attendanceError } from '../domain/attendance-errors'
 import {
   createPendingRecord,
   type AttendanceRecord,
+  type AttendanceStatus,
   type ClassStudent,
 } from '../domain/attendance-record'
 import { getCheckInCode, validateCheckInCode } from '../domain/check-in-code'
@@ -42,6 +43,13 @@ type SessionChange<T> = {
   readonly receipt?: TeacherSessionWrite['receipt']
 }
 
+export type StudentAttendance = {
+  readonly sessionId: string
+  readonly date: string
+  readonly checkedInAt: string | null
+  readonly status: Exclude<AttendanceStatus, 'pending'>
+}
+
 function sessionNotFound() {
   return new AppError(
     'NOT_FOUND',
@@ -62,6 +70,14 @@ function saveConflict() {
 
 function scheduledSession(session: ClassSession): TeacherSessionWrite {
   return { revision: null, session, openedAt: null, records: [] }
+}
+
+function dateOfSession(startsAt: string): string {
+  return startsAt.slice(0, 10)
+}
+
+function checkInSessionMetadata(sessionId: string, startsAt: string) {
+  return { sessionId, sessionDate: dateOfSession(startsAt) }
 }
 
 function replaceAttendance(
@@ -186,6 +202,41 @@ export function createTeacherSessions(repository: TeacherSessionRepository) {
       )
     },
 
+    async listStudentAttendances(input: {
+      readonly email: string
+      readonly students: readonly ClassStudent[]
+    }): Promise<Result<StudentAttendance[]>> {
+      const student = findStudentByEmail(input.students, input.email)
+      if (student === undefined) {
+        return err(attendanceError('STUDENT_NOT_ENROLLED'))
+      }
+      const stored = await repository.listAttendancesForStudent({
+        studentId: student.studentId,
+      })
+      if (!stored.ok) {
+        return stored
+      }
+      const attendances = stored.value
+        .toSorted(
+          (left, right) =>
+            Date.parse(right.startsAt) - Date.parse(left.startsAt) ||
+            left.sessionId.localeCompare(right.sessionId),
+        )
+        .flatMap(({ sessionId, startsAt, checkedInAt, status }) =>
+          status === 'pending'
+            ? []
+            : [
+                {
+                  sessionId,
+                  date: dateOfSession(startsAt),
+                  checkedInAt,
+                  status,
+                },
+              ],
+        )
+      return ok(attendances)
+    },
+
     openSession(
       input: SessionInput & {
         readonly today: string
@@ -241,11 +292,15 @@ export function createTeacherSessions(repository: TeacherSessionRepository) {
     }) {
       const student = findStudentByEmail(input.students, input.email)
       if (student === undefined) return ok(null)
-      return repository.findCheckInReceipt({
+      const found = await repository.findCheckInReceipt({
         studentId: student.studentId,
         attemptId: input.attemptId,
         sessionId: input.sessionId,
       })
+      if (!found.ok) return found
+      if (found.value === null) return ok(null)
+      const { sessionId, startsAt, ...receipt } = found.value
+      return ok({ receipt, ...checkInSessionMetadata(sessionId, startsAt) })
     },
 
     checkIn(input: {
@@ -256,7 +311,9 @@ export function createTeacherSessions(repository: TeacherSessionRepository) {
       readonly now: number
     }) {
       let sessionId: string | undefined
-      return changeSession<Arrival>(
+      return changeSession<
+        Arrival & { readonly sessionId: string; readonly sessionDate: string }
+      >(
         async () => {
           const current =
             sessionId === undefined
@@ -294,13 +351,20 @@ export function createTeacherSessions(repository: TeacherSessionRepository) {
           if (!arrival.ok) {
             return arrival
           }
+          const value = {
+            ...arrival.value,
+            ...checkInSessionMetadata(
+              current.session.id,
+              current.session.startsAt,
+            ),
+          }
           if (!arrival.value.created) {
-            return ok({ value: arrival.value })
+            return ok({ value })
           }
           const { studentId, checkedInAt, status, updatedAt } =
             arrival.value.record
           return ok({
-            value: arrival.value,
+            value,
             receipt:
               input.attemptId === undefined
                 ? undefined

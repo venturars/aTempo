@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import type { TextKey } from '../../lang/messages'
 import { useText } from '../../lang/useText'
-import { getSessionGeneration, useSessionStore } from '../../session/sessionStore'
+import { useSessionStore } from '../../session/sessionStore'
 import { useFlashStore } from '../flashStore'
 import { flowTopWithoutHeader } from '../flowLayout'
+import { useStudentAttendancesStore } from '../history/studentAttendancesStore'
 import { checkInWithCode, type CheckInProblem } from './checkInApi'
 import {
   currentOrNewCheckIn,
@@ -19,16 +20,23 @@ import {
 // Con la sesión abierta, manda el código al servidor, que registra la llegada.
 // Sin sesión, guarda el código y lleva a entrar; al terminar vuelve aquí con él.
 // Qué se enseña si no se ha podido registrar.
-const problemText: Record<Exclude<CheckInProblem, 'signed-out'>, { title: TextKey; body: TextKey }> =
-  {
-    expired: { title: 'checkIn.expired.title', body: 'checkIn.expired.body' },
-    'wrong-class': { title: 'checkIn.wrongClass.title', body: 'checkIn.wrongClass.body' },
-    'not-enrolled': { title: 'checkIn.notEnrolled.title', body: 'checkIn.notEnrolled.body' },
-    'already-marked': { title: 'checkIn.alreadyMarked.title', body: 'checkIn.alreadyMarked.body' },
-    unavailable: { title: 'checkIn.unavailable.title', body: 'checkIn.unavailable.body' }
-  }
+const problemText: Record<
+  Exclude<CheckInProblem, 'signed-out'>,
+  { title: TextKey; body: TextKey }
+> = {
+  expired: { title: 'checkIn.expired.title', body: 'checkIn.expired.body' },
+  'wrong-class': { title: 'checkIn.wrongClass.title', body: 'checkIn.wrongClass.body' },
+  'not-enrolled': { title: 'checkIn.notEnrolled.title', body: 'checkIn.notEnrolled.body' },
+  'already-marked': { title: 'checkIn.alreadyMarked.title', body: 'checkIn.alreadyMarked.body' },
+  unavailable: { title: 'checkIn.unavailable.title', body: 'checkIn.unavailable.body' }
+}
 
 export function CheckInScreen({ code }: { code: string }): React.JSX.Element | null {
+  const sessionVersion = useSessionStore((state) => state.sessionVersion)
+  return <CheckInView key={`${sessionVersion}:${code}`} code={code} />
+}
+
+function CheckInView({ code }: { code: string }): React.JSX.Element | null {
   const t = useText()
   const navigate = useNavigate()
   const profile = useSessionStore((state) => state.profile)
@@ -46,6 +54,8 @@ export function CheckInScreen({ code }: { code: string }): React.JSX.Element | n
     function signInFirst(attempt: CheckInAttempt): void {
       redirectedCode.current = code
       keepCheckInForLogin(attempt)
+      const session = useSessionStore.getState()
+      if (session.profile === 'student') session.clearSession()
       void navigate({ to: '/', replace: true })
     }
 
@@ -56,9 +66,19 @@ export function CheckInScreen({ code }: { code: string }): React.JSX.Element | n
     if (submitted.current?.code === code) return
     const attempt = currentOrNewCheckIn(code)
     submitted.current = attempt
-    const started = getSessionGeneration()
+    const { email, sessionVersion } = useSessionStore.getState()
+    if (attempt.submittedBy !== undefined && attempt.submittedBy !== email) {
+      // La salida de la ruta descarta el intento cuando termina la navegación.
+      void navigate({ to: '/student/dashboard', replace: true })
+      return
+    }
     void checkInWithCode(attempt).then((outcome) => {
-      if (!isActiveCheckIn(attempt) || started !== getSessionGeneration()) return
+      if (
+        'discarded' in outcome ||
+        !isActiveCheckIn(attempt) ||
+        sessionVersion !== useSessionStore.getState().sessionVersion
+      )
+        return
       if ('problem' in outcome) {
         if (outcome.problem === 'signed-out') signInFirst(attempt)
         else {
@@ -69,6 +89,7 @@ export function CheckInScreen({ code }: { code: string }): React.JSX.Element | n
       }
       finishCheckIn(attempt)
       if (outcome.result.registered) {
+        useStudentAttendancesStore.getState().prepareConfirmation(outcome.result.sessionId)
         void navigate({ to: '/student/registered', replace: true })
         return
       }
@@ -88,7 +109,9 @@ export function CheckInScreen({ code }: { code: string }): React.JSX.Element | n
       <h1 className="text-2xl font-semibold tracking-tight">
         {t(problemText[visibleProblem].title)}
       </h1>
-      <p className="max-w-xs text-base text-base-content/60">{t(problemText[visibleProblem].body)}</p>
+      <p className="max-w-xs text-base text-base-content/60">
+        {t(problemText[visibleProblem].body)}
+      </p>
       <Link
         className="btn btn-primary btn-lg mt-5 w-full max-w-xs"
         to="/student/scan"

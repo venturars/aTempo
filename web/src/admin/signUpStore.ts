@@ -1,17 +1,17 @@
 import { create } from 'zustand'
-import { registerErrorCodes, registerWebSession } from '../auth/webSession'
-import { getSessionGeneration, notifySessionChanged, useSessionStore } from '../session/sessionStore'
+import {
+  publishWebSessionChange,
+  registerErrorCodes,
+  registerWebSession,
+  webSessionRevision
+} from '../auth/webSession'
+import { invalidateWebSession, useSessionStore } from '../session/sessionStore'
 import { isValidDocument, isValidEmail, normalizeDocument } from '../shared/identity'
 import { createOrganization } from './adminApi'
 import type { AdminError, AdminTextKey } from './adminText'
 
 export type SignUpField =
-  | 'organizationName'
-  | 'document'
-  | 'firstName'
-  | 'lastName'
-  | 'email'
-  | 'password'
+  'organizationName' | 'document' | 'firstName' | 'lastName' | 'email' | 'password'
 
 type SignUpValues = Record<SignUpField, string>
 type SignUpErrors = Partial<Record<SignUpField, AdminTextKey>>
@@ -21,8 +21,8 @@ type SignUpState = {
   errors: SignUpErrors
   formError: AdminError | null
   isSubmitting: boolean
-  // Si falla la organización, el reintento reutiliza el acceso de la misma sesión.
-  registration: { email: string; generation: number } | null
+  // Correo con acceso ya creado: si falla la organización, el reintento no vuelve a registrarlo.
+  registration: { email: string; sessionRevision: string } | null
   setValue: (field: SignUpField, value: string) => void
   reset: () => void
   submit: () => Promise<boolean>
@@ -44,8 +44,10 @@ const registerErrorText: Record<string, AdminTextKey> = {
 
 function validate(values: SignUpValues): SignUpErrors {
   const errors: SignUpErrors = {}
-  if (values.organizationName.trim() === '') errors.organizationName = 'signUp.errors.organizationName'
-  if (!isValidDocument(normalizeDocument(values.document))) errors.document = 'signUp.errors.document'
+  if (values.organizationName.trim() === '')
+    errors.organizationName = 'signUp.errors.organizationName'
+  if (!isValidDocument(normalizeDocument(values.document)))
+    errors.document = 'signUp.errors.document'
   if (values.firstName.trim() === '') errors.firstName = 'signUp.errors.firstName'
   if (values.lastName.trim() === '') errors.lastName = 'signUp.errors.lastName'
   if (!isValidEmail(values.email)) errors.email = 'signUp.errors.email'
@@ -66,9 +68,15 @@ export const useSignUpStore = create<SignUpState>((set, get) => ({
       formError: null
     })),
   reset: () =>
-    set({ values: emptyValues, errors: {}, formError: null, isSubmitting: false, registration: null }),
+    set({
+      values: emptyValues,
+      errors: {},
+      formError: null,
+      isSubmitting: false,
+      registration: null
+    }),
   submit: async () => {
-    const { values, registration } = get()
+    const { values } = get()
     const errors = validate(values)
     if (Object.keys(errors).length > 0) {
       set({ errors, formError: null })
@@ -78,11 +86,12 @@ export const useSignUpStore = create<SignUpState>((set, get) => ({
     const email = values.email.trim().toLowerCase()
     const document = normalizeDocument(values.document)
     set({ errors: {}, formError: null, isSubmitting: true })
-    let started = getSessionGeneration()
 
-    if (registration?.email !== email || registration.generation !== started) {
+    const registration = get().registration
+    let sessionRevision = registration?.email === email ? registration.sessionRevision : undefined
+    if (sessionRevision !== webSessionRevision()) {
       try {
-        await registerWebSession(email, values.password, notifySessionChanged)
+        sessionRevision = await registerWebSession(email, values.password)
       } catch (error) {
         const code = error instanceof Error ? error.message : ''
         if (code === registerErrorCodes.existingAccount)
@@ -94,14 +103,12 @@ export const useSignUpStore = create<SignUpState>((set, get) => ({
           })
         return false
       }
-      if (started !== getSessionGeneration()) {
-        await useSessionStore.getState().revalidateSession(true)
-        set({ formError: 'errors.closed', isSubmitting: false })
-        return false
-      }
-      useSessionStore.getState().clearSession()
-      started = getSessionGeneration()
-      set({ registration: { email, generation: started } })
+      set({ registration: { email, sessionRevision } })
+    }
+
+    if (sessionRevision !== webSessionRevision() || useSessionStore.getState().isLoggingOut) {
+      set({ formError: 'errors.sessionExpired', isSubmitting: false })
+      return false
     }
 
     // El documento es a la vez el CIF de la organización y el documento del admin (Ventura, 25 de noviembre).
@@ -113,10 +120,6 @@ export const useSignUpStore = create<SignUpState>((set, get) => ({
       identification_document: document,
       email
     })
-    if (started !== getSessionGeneration()) {
-      set({ formError: 'errors.closed', isSubmitting: false })
-      return false
-    }
     if (!result.ok) {
       // Los 409 de la SDK: «El tax_id ya existe.», «El documento ya existe.» o «El correo ya existe.».
       const serverText = typeof result.error === 'string' ? '' : result.error.server
@@ -129,8 +132,12 @@ export const useSignUpStore = create<SignUpState>((set, get) => ({
       return false
     }
 
-    useSessionStore.getState().setSession(email, 'admin')
-    notifySessionChanged()
+    if (sessionRevision !== webSessionRevision() || useSessionStore.getState().isLoggingOut) {
+      set({ formError: 'errors.sessionExpired', isSubmitting: false })
+      return false
+    }
+    publishWebSessionChange()
+    invalidateWebSession()
     get().reset()
     return true
   }

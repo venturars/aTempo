@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs'
 import path from 'node:path'
 import { pickHistoryCalendarDay } from './studentHistoryCalendar'
 import { classMorning, mockStudentSession, signIn } from './studentSession'
-import { seedStudentPaginationHistory } from './studentHistoryTestData'
+import { mockStudentAttendances, paginationHistory } from './studentHistoryTestData'
 
 // Capturas de filtros y paginación del resumen (sin duplicar web-student.spec.ts).
 const themes = ['atempo-oscuro', 'atempo-claro'] as const
@@ -23,7 +23,7 @@ for (const theme of themes) {
     test.setTimeout(60_000)
     mkdirSync(evidenceDir, { recursive: true })
     await mockStudentSession(context)
-    await seedStudentPaginationHistory(context)
+    await mockStudentAttendances(context, paginationHistory())
     await context.addInitScript((themeName) => {
       localStorage.setItem('atempo-student-theme', themeName)
     }, theme)

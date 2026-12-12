@@ -90,10 +90,15 @@
     },
     "history": {
       "title": "History",
-      "empty": "You don't have any classes yet."
+      "empty": "You don't have any classes yet.",
+      "loading": "Loading history…",
+      "error": "Attendance history couldn't be loaded.",
+      "retry": "Try again"
     },
     "scan": {
       "title": "Check in",
+      "webInstructions": "Scan the attendance QR code with your phone camera or enter the class code in the web portal.",
+      "openWeb": "Open the web portal",
       "todayClass": "Today's class: {day}, {start}",
       "scan": "Scan",
       "otherClass": "This code isn't for this class.",

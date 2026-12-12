@@ -7,6 +7,11 @@ import { MockApiModule } from '../../src/mock-api/mock-api.module'
 import { ATEMPO_SDK } from '../../src/shared/atempo-sdk.token'
 import { createTestTeacherSessionRepository } from './teacher-session-repository'
 
+function testStudentEmail(bearer: string): string {
+  if (bearer !== 'Bearer test-access') throw new UnauthorizedException()
+  return 'ada.lopez@clase.test'
+}
+
 // Servidor aislado de Playwright. Cada prueba tiene su propio reloj y repositorio.
 async function start() {
   let now = Date.parse('2026-11-25T08:04:00Z')
@@ -21,8 +26,10 @@ async function start() {
     .overrideProvider(AuthService)
     .useValue({
       async getCheckInStudentEmail(bearer: string) {
-        if (bearer !== 'Bearer test-access') throw new UnauthorizedException()
-        return 'ada.lopez@clase.test'
+        return testStudentEmail(bearer)
+      },
+      async verifyAccessToken(bearer: string) {
+        return { email: testStudentEmail(bearer) }
       },
     })
     .compile()

@@ -5,11 +5,17 @@ import { CheckInsController } from './check-ins.controller'
 import { CoursesController } from './courses.controller'
 import { MockApiService } from './mock-api.service'
 import { SessionsController } from './sessions.controller'
+import { StudentAttendancesController } from './student-attendances.controller'
 
 @Module({
   // MockApiService recibe la SDK inyectada; la prueba e2e carga este módulo sin AppModule.
   imports: [AtempoSdkModule, AuthModule],
-  controllers: [SessionsController, CoursesController, CheckInsController],
+  controllers: [
+    SessionsController,
+    CoursesController,
+    CheckInsController,
+    StudentAttendancesController,
+  ],
   providers: [MockApiService],
 })
 export class MockApiModule {}

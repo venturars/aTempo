@@ -1,7 +1,7 @@
 import { create } from 'zustand'
-import { invalidLoginErrorCode, loginWebSession } from '../auth/webSession'
+import { invalidLoginErrorCode, loginWebSession, webSessionRevision } from '../auth/webSession'
 import type { TextKey } from '../lang/messages'
-import { getSessionGeneration, notifySessionChanged, useSessionStore } from '../session/sessionStore'
+import { rehydrateWebSession, useSessionStore } from '../session/sessionStore'
 import { validateLogin } from './validateLogin'
 
 type LoginState = {
@@ -38,22 +38,24 @@ export const useLoginStore = create<LoginState>((set, get) => ({
     }
 
     set({ isSubmitting: true, loginError: '' })
-    const started = getSessionGeneration()
+    const started = useSessionStore.getState().sessionVersion
     try {
-      const session = await loginWebSession(email, password, notifySessionChanged)
+      let acceptedRevision: string | null = null
+      const session = await loginWebSession(email, password, (revision) => {
+        acceptedRevision = revision
+      })
       const sessionStore = useSessionStore.getState()
-      const generationChanged = started !== getSessionGeneration()
-      if (generationChanged || session === null) {
-        await sessionStore.revalidateSession(true)
+      const generationChanged =
+        started !== sessionStore.sessionVersion || acceptedRevision !== webSessionRevision()
+      const normalizedEmail = email.trim().toLowerCase()
+      if (generationChanged || session?.email.trim().toLowerCase() !== normalizedEmail) {
+        await rehydrateWebSession()
         const current = useSessionStore.getState()
-        if (
-          generationChanged ||
-          current.email !== email.trim().toLowerCase() ||
-          current.profile === null
-        ) {
+        if (generationChanged || current.email !== normalizedEmail || current.profile === null) {
           set({
             password: '',
-            loginError: !generationChanged && current.profile === null ? 'login.errors.unavailable' : '',
+            loginError:
+              !generationChanged && current.profile === null ? 'login.errors.unavailable' : '',
             isSubmitting: false
           })
           return false
@@ -75,7 +77,9 @@ export const useLoginStore = create<LoginState>((set, get) => ({
       set({
         emailError: '',
         passwordError: '',
-        loginError: invalidCredentials ? 'login.errors.wrongCredentials' : 'login.errors.unavailable',
+        loginError: invalidCredentials
+          ? 'login.errors.wrongCredentials'
+          : 'login.errors.unavailable',
         isSubmitting: false
       })
       return false

@@ -22,6 +22,8 @@ Abre <http://localhost:5191/admin>. **Crear cuenta** pide el nombre de la organi
 
 El panel incluye **Personas**, **Cursos** y **Mis clases**. En **Personas**, **Invitar persona** guarda una invitación pendiente en la API. La activación de invitaciones está deshabilitada. Si desaparece un curso mientras se consultan sus sesiones, el panel vuelve a consultar la lista una vez y muestra los cursos con sus sesiones confirmadas.
 
+Durante el alta, la web conserva el acceso provisional vigente mientras falta la organización. Si otra pestaña comprueba esa sesión, muestra las rutas públicas y conserva las credenciales del alta. Si la API rechaza un CIF duplicado, corrígelo y vuelve a enviar el formulario con la misma cuenta. Una vez creada la organización, las pestañas pueden comprobar el perfil definitivo.
+
 1. En **Personas**, pulsa **Invitar persona**. Mientras rellenas el formulario la tabla se oculta. Pide los campos de `person`: nombre, apellidos, documento de identidad, correo y, si quieres, fecha de nacimiento y teléfono. Elige **Alumno** o **Profesor** y pulsa **Preparar invitación**. La fila muestra el documento e **Invitación pendiente**. El documento y el correo no se pueden repetir en la organización.
 2. Solo hay un admin por organización. Con **Editar** en tu propia cuenta decides con **También soy profesor** si también das clase; no puedes dejarlo mientras tengas cursos.
 3. En **Cursos**, pulsa **Crear curso**. Añade nombre, profesor y alumnos, y guarda.
@@ -53,31 +55,41 @@ Las cookies `atempo_access` y `atempo_refresh` son `HttpOnly`, `SameSite=Lax`, t
 
 Las operaciones de acceso, registro, cierre y renovación que modifican las cookies se ejecutan de una en una por origen. La web usa Web Locks cuando está disponible y una transacción de IndexedDB sobre un almacén vacío cuando falta, como en HTTP en LAN. Si vence el plazo o la exclusión no está disponible, la operación falla de forma recuperable y puede volver a intentarse. Al entrar, crear una cuenta o salir, las demás pestañas abiertas del mismo origen reciben una señal opaca, invalidan la sesión, el panel y las respuestas pendientes de la cuenta anterior y consultan la identidad de la cookie. Una pestaña con sesión activa también comprueba la identidad al volver al foco y conserva la vista si sigue siendo la misma cuenta.
 
+Si la comprobación de cuenta falla, las rutas privadas quedan ocultas y ofrecen **Reintentar**.
+
 ## Probar al alumno
 
 Con Vite y el router en marcha, abre <http://localhost:5191/> e inicia sesión con Auth0 como `ada.lopez@clase.test`. El registro abierto y la activación de invitaciones están deshabilitados. Las invitaciones pendientes son datos de demostración y no habilitan una cuenta ni envían correo.
 
-El historial y los avisos de alumno de la demo permanecen en el almacenamiento local del navegador. `/?reiniciar` limpia esos datos locales, también el idioma elegido, y abre el inicio del alumno; para cerrar también la sesión Auth0, usa **Cerrar sesión**.
+Los avisos de la cuenta de ejemplo se guardan en el navegador. `/?reiniciar` limpia los datos locales y el idioma elegido y abre el inicio del alumno. Usa **Cerrar sesión** para terminar la sesión de Auth0.
 
-## Idioma
+### Registrar la asistencia
 
-La web del alumno sale en el idioma del navegador, o en español si el navegador no está en español ni en inglés. Se cambia en **Idioma**, en el menú de la cuenta, y en la cabecera del login; la elección se guarda en `localStorage` como `atempo-student-lang`. Los textos viven en `src/locales/es.json` y `src/locales/en.json`, sin librería de traducción: el español es el original y la reserva. `src/lang/` tiene el mismo módulo que el escritorio: `useText()` para los textos y `format.ts` para fechas, horas y números con `Intl`. La administración (`/admin`) sigue el mismo idioma: tiene el control en su cabecera y en su entrada, y sus textos viven en `src/admin/locales/es.json` y `en.json`.
+Con `pnpm run atempo`, abre **Hoy → Abrir lista** en Electron. Como alumna, escanea el QR o escribe las seis cifras en **Registrar asistencia** en la web. El QR y el código cambian cada 30 segundos. [Probar el QR desde un móvil](../README.md#probar-el-qr-desde-un-móvil-en-la-misma-wifi)
 
-## Registrar asistencia
-
-Abre **Hoy → Abrir lista** en Electron. Desde la web del alumno, escanea el QR o escribe las seis cifras que aparecen debajo. El QR y las cifras cambian cada 30 segundos. Para probar con un móvil, sigue los [pasos de configuración](../README.md#probar-el-qr-y-las-correcciones).
+La web manda el código al router (`POST /check-ins`), que verifica la sesión, comprueba el código y la matrícula y registra la llegada con la lista abierta. La marca aparece en **Hoy** en unos segundos. Cuando el intento activo registra una llegada (`201`), la web la confirma en cuanto responde el POST. Si la marca ya existía (`200`), el intento activo muestra el aviso. La web vuelve a consultar el historial en ambos casos mientras la sesión siga vigente, incluso si saliste de la pantalla de registro. La confirmación visible actualiza su hora cuando el historial devuelve la marca de la sesión de clase identificada por el POST. Solo el intento vigente puede mostrar la confirmación o el aviso y cambiar de pantalla.
 
 El escaneo continúa tras un error aislado del lector, mientras la cámara espera una imagen o cuando la imagen no contiene un QR. Si el lector falla tres veces seguidas, la web apaga la cámara, abre el formulario y muestra un aviso del fallo de lectura. Escribe las seis cifras que ves en ese momento debajo del QR y pulsa **Registrar**.
 
-La web manda el código, el correo verificado y el identificador del intento a `POST /check-ins`. El router coteja el correo con el de la cookie, comprueba el código, la lista abierta y la matrícula, y registra la llegada como presente o tarde. Con `pnpm run atempo`, la pestaña Hoy de Electron usa ese mismo router y la llegada aparece en la lista del profesor en unos segundos. En la demo, el alumno de la clase con cuenta en Auth0 es `ada.lopez@clase.test`.
+Al fichar, la web envía el correo verificado y el identificador del intento. Si se pierde la respuesta y el mismo alumno vuelve a autenticarse, la web consulta primero el recibo del intento, incluso si el QR sigue vigente. El recibo conserva la hora y el estado de la llegada original y permite recuperar la confirmación. El historial usa las marcas vigentes, incluidas las correcciones del profesor. Si falta el recibo, se vuelve a enviar el código y el identificador originales. Si el primer envío nunca llegó y el QR ya caducó, el alumno ve el aviso de caducidad. La web descarta las respuestas de la sesión de acceso anterior.
 
-Si se pierde la respuesta y el mismo alumno vuelve a autenticarse, la web consulta primero el recibo del intento, incluso si el QR sigue vigente. Si encuentra el recibo, el historial muestra una sola entrada con la hora y el estado de la llegada original. Si el profesor corrigió después la asistencia, su lista conserva la corrección.
+Si falla la consulta del historial, **Inicio** conserva en memoria el comprobante con la hora confirmada de esa clase y muestra la asistencia como registrada. **Resumen** indica el fallo y ofrece **Reintentar**, que vuelve a consultar las marcas guardadas. Si vuelves con Atrás y el navegador restaura la página desde memoria, el comprobante queda oculto hasta verificar que sigue siendo la misma sesión.
 
-Solo cuando el router confirma que falta el recibo, la web vuelve a enviar el código y el identificador originales. Si el primer envío nunca llegó y el QR ya caducó, el alumno ve el aviso de caducidad y ambas listas conservan sus datos. La web descarta las respuestas de la sesión de acceso anterior, incluso si llegan después de recuperar la confirmación.
+Si Atrás restaura la misma visita a **Confirmación**, la web conserva en memoria el identificador de la clase y su fecha programada durante la comprobación. Si el historial falla temporalmente tras verificar la misma sesión, la web mantiene esa pantalla y ofrece **Reintentar**, incluso si una lectura anterior ya sustituyó el comprobante. Con un historial válido, **Confirmación** muestra la hora vigente de esa clase. Si el historial confirma que se retiró la marca, vuelve a **Inicio**. La referencia se descarta al salir de **Confirmación** o cambiar de sesión.
+
+Al recibir un historial válido, **Inicio** retira el comprobante y usa el identificador y la fecha programada de la sesión confirmada para aplicar el resultado. Esa fecha sitúa la marca en el día de la clase aunque la llegada en UTC caiga en otro día. Si la marca se corrigió, muestra su nueva hora. Si se retiró, Inicio refleja la retirada aunque el historial contenga otra llegada del mismo día.
 
 ## Probar el historial y las rutas del alumno
 
-Al abrir el enlace QR, incluso en una pestaña nueva, la web comprueba la sesión del alumno con `POST /api/auth/check-in-session`. Una cookie de alumno vigente permite fichar aunque falle la consulta al directorio, siempre que respondan el health de PostgreSQL y el servicio de asistencia en SQLite. Si falla el servicio, el portal muestra un aviso de fichaje. Cuando falta la sesión, las pantallas privadas del alumno piden iniciar sesión en Auth0. Si hay un fichaje pendiente, el portal conserva el código del QR.
+Al abrir el enlace QR, incluso en una pestaña nueva, la web comprueba la sesión del alumno con `POST /api/auth/check-in-session`. Si Atrás restaura la página de fichaje desde la memoria del navegador, la web oculta la página mientras verifica la sesión. La primera comprobación usa el servicio de fichaje, salvo si hay una discrepancia de cuenta pendiente de resolver. Una cookie de alumno vigente permite fichar aunque falle la consulta al directorio, siempre que respondan el health de PostgreSQL y el servicio de asistencia en SQLite. Si falla el servicio, el portal muestra un aviso de fichaje. Cuando falta la sesión, las pantallas privadas del alumno piden iniciar sesión en Auth0. Si hay un fichaje pendiente, el portal conserva el código del QR.
+
+**Resumen** consulta `GET /api/students/me/attendances` con la cookie de sesión. Antes de mostrar las marcas o el historial vacío, la web comprueba que la petición siga vigente y que el correo verificado en `X-Atempo-Student-Email` coincida con el perfil activo. Si la cabecera falta o carece de un correo válido, descarta las filas y vuelve a comprobar el perfil. Si la respuesta identifica a otro alumno, descarta las filas y oculta las pantallas privadas hasta comprobar la cuenta. Si la comprobación falla o devuelve el perfil anterior, las mantiene ocultas y ofrece **Reintentar**. Las marcas aceptadas se conservan en memoria mientras dure la sesión.
+
+Cada fila corresponde a una clase, aunque haya varias el mismo día. La web y Electron muestran la hora guardada tanto si la fecha y la hora están separadas por `T` como por un espacio. Si falta la hora de entrada, la fila conserva la fecha y el estado con «—» en la hora.
+
+Compara la fecha, la hora y el estado con **Hoy** en el panel del profesor. Tras una corrección, vuelve a abrir **Resumen** para ver el estado guardado. Puedes repetir la consulta desde otro navegador o desde **Resumen de asistencia** en Electron integrado con la misma cuenta. El lector de la demo aislada de Electron usa su historial de ejemplo en memoria.
+
+Ante un `401` al leer el historial, la web intenta restaurar la sesión y repite la consulta una vez si confirma que sigue siendo la misma. Si el reintento vigente también devuelve `401`, borra el estado local de esa sesión y vuelve al acceso.
 
 Con sesión iniciada y el servidor de desarrollo en marcha, abre estas rutas a 390 px en ambos temas:
 
@@ -85,9 +97,13 @@ Con sesión iniciada y el servidor de desarrollo en marcha, abre estas rutas a 3
 - `/student/history?fixture=vacio` muestra el historial vacío y los totales de una cuenta sin clases.
 - `/student/history?fixture=error` muestra un error de carga. **Reintentar** vuelve al historial de la cuenta.
 
-Los fixtures solo funcionan en desarrollo y no cambian las clases ni los avisos guardados. El historial sin parámetros muestra los datos de la cuenta.
+Los fixtures solo funcionan en desarrollo. Sin `fixture`, el historial carga las marcas del alumno desde el router.
 
-Si falla la lectura del historial local, la pantalla muestra un error de carga y permite volver a intentarlo. Si se pueden leer los datos pero falla el guardado de su migración, la pantalla muestra un aviso y conserva las filas y los totales recuperados.
+## Idioma
+
+La web del alumno sale en el idioma del navegador, o en español si el navegador no está en español ni en inglés. Se cambia en **Idioma**, en el menú de la cuenta, y en la cabecera del login; la elección se guarda en `localStorage` como `atempo-student-lang`. Los textos viven en `src/locales/es.json` y `src/locales/en.json`, sin librería de traducción: el español es el original y la reserva. `src/lang/` tiene el mismo módulo que el escritorio: `useText()` para los textos y `format.ts` para fechas, horas y números con `Intl`. La administración (`/admin`) sigue el mismo idioma: tiene el control en su cabecera y en su entrada, y sus textos viven en `src/admin/locales/es.json` y `en.json`.
+
+El portal sigue consultando la asistencia guardada en el router cuando falla el almacenamiento local. Los perfiles de presentación que se hayan leído se conservan en memoria si no puede guardarse su migración. Los avisos de retraso y ausencia siguen guardándose en el navegador. Si la lista de avisos guardada no puede leerse por completo, el formulario muestra el error y conserva lo que ya estaba guardado.
 
 ## Comprobar los cambios
 

@@ -16,6 +16,7 @@ from api_sqlite.app import create_app
 SESSION_ID = "session-2026-12-11"
 SESSION_PATH = f"/teacher-sessions/{SESSION_ID}"
 OPEN_SESSION_PATH = "/teacher-sessions/open"
+STUDENT_ATTENDANCES_PATH = "/teacher-sessions/attendances/by-student"
 
 
 def session_write(session_id: str = SESSION_ID) -> dict:
@@ -93,6 +94,66 @@ class TeacherSessionEndpointTests(unittest.TestCase):
         self.assertEqual(by_id.get_json(), snapshot)
         self.assertEqual(first_open.get_json(), snapshot)
 
+    def test_student_attendances_project_the_current_marks_for_each_session(self) -> None:
+        first = session_write()
+        second_id = "session-2026-12-11-evening"
+        second = session_write(second_id)
+        second["session"]["startsAt"] = "2026-12-11T19:00:00+02:00"
+        second["records"][0].update(status="absent", checkedInAt=None)
+        for body in [first, second]:
+            path = f'/teacher-sessions/{body["session"]["id"]}'
+            self.assertEqual(self.client.put(path, json=body).status_code, 200)
+
+        reset_pool()
+        client = create_app({"TESTING": True}).test_client()
+
+        def history(student_id: str) -> dict:
+            response = client.get(
+                STUDENT_ATTENDANCES_PATH, query_string={"studentId": student_id}
+            )
+            self.assertEqual(response.status_code, 200)
+            rows = response.get_json()
+            by_session = {row["sessionId"]: row for row in rows}
+            self.assertEqual(len(rows), len(by_session))
+            return by_session
+
+        first_row = {
+            "sessionId": SESSION_ID,
+            "startsAt": first["session"]["startsAt"],
+            "checkedInAt": first["records"][0]["checkedInAt"],
+            "status": "present",
+        }
+        self.assertEqual(
+            history("alumna-demo"),
+            {
+                SESSION_ID: first_row,
+                second_id: {
+                    "sessionId": second_id,
+                    "startsAt": second["session"]["startsAt"],
+                    "checkedInAt": None,
+                    "status": "absent",
+                },
+            },
+        )
+        self.assertEqual(
+            history("alumno-demo")[SESSION_ID],
+            {**first_row, "checkedInAt": None, "status": "late"},
+        )
+        self.assertEqual(history("alumna"), {})
+
+        first["records"][0]["status"] = "late"
+        self.assertEqual(
+            client.put(SESSION_PATH, json={**first, "revision": 1}).status_code, 200
+        )
+        self.assertEqual(history("alumna-demo")[SESSION_ID], {**first_row, "status": "late"})
+
+    def test_student_attendances_require_one_non_blank_student_id(self) -> None:
+        for query in [{}, {"studentId": ""}, {"studentId": " "}, {"studentId": ["a", "b"]}]:
+            with self.subTest(query=query):
+                response = self.client.get(STUDENT_ATTENDANCES_PATH, query_string=query)
+                self.assertEqual(response.status_code, 400)
+        self.assertFalse(self.database_path.exists())
+
     def test_receipt_is_atomic_private_and_survives_restart(self) -> None:
         lookup_path = "/teacher-sessions/check-in-receipts/lookup"
         body = session_write()
@@ -104,6 +165,11 @@ class TeacherSessionEndpointTests(unittest.TestCase):
         }
         lookup = {"studentId": arrival["studentId"], "attemptId": "attempt-a"}
         receipt = {**confirmed, **lookup}
+        stored_receipt = {
+            **confirmed,
+            "sessionId": body["session"]["id"],
+            "startsAt": body["session"]["startsAt"],
+        }
 
         # Una sesión guardada en el formato anterior carece de recibo.
         self.assertEqual(self.client.put(SESSION_PATH, json=body).status_code, 200)
@@ -122,7 +188,9 @@ class TeacherSessionEndpointTests(unittest.TestCase):
 
         reset_pool()
         restarted = create_app({"TESTING": True}).test_client()
-        self.assertEqual(restarted.post(lookup_path, json=lookup).get_json(), confirmed)
+        self.assertEqual(
+            restarted.post(lookup_path, json=lookup).get_json(), stored_receipt
+        )
         for different in [{"attemptId": "another"}, {"studentId": "another"}, {"sessionId": "another"}]:
             with self.subTest(different=different):
                 result = restarted.post(lookup_path, json={**lookup, **different})
@@ -135,7 +203,9 @@ class TeacherSessionEndpointTests(unittest.TestCase):
         self.assertEqual(collision.status_code, 409)
         self.assertEqual(restarted.get(another_path).status_code, 404)
         self.assertEqual(restarted.get(SESSION_PATH).get_json(), {**corrected, "revision": 3})
-        self.assertEqual(restarted.post(lookup_path, json=lookup).get_json(), confirmed)
+        self.assertEqual(
+            restarted.post(lookup_path, json=lookup).get_json(), stored_receipt
+        )
 
     def test_first_open_session_follows_insertion_order_until_closed(self) -> None:
         first_id = "session-2026-12-12"

@@ -3,7 +3,7 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import type { TextKey } from '../../lang/messages'
 import { useText } from '../../lang/useText'
 import { RequireStudent } from '../../session/RequireStudent'
-import { getSessionGeneration, useSessionStore } from '../../session/sessionStore'
+import { useSessionStore } from '../../session/sessionStore'
 import { flowTopBelowHeader } from '../flowLayout'
 import { checkInWithCode, type CheckInProblem } from '../checkIn/checkInApi'
 import {
@@ -15,6 +15,7 @@ import {
   type CheckInAttempt,
   type ScannerMode
 } from '../checkIn/pendingCheckIn'
+import { useStudentAttendancesStore } from '../history/studentAttendancesStore'
 import { messageText, type StudentMessage } from '../studentMessage'
 
 // La pantalla tiene dos modos:
@@ -55,10 +56,10 @@ export function ScanScreen({
 }: {
   startWithCode?: boolean
 }): React.JSX.Element {
-  const generation = useSessionStore(getSessionGeneration)
+  const sessionVersion = useSessionStore((state) => state.sessionVersion)
   return (
     <RequireStudent>
-      <ScanView key={generation} startWithCode={startWithCode} />
+      <ScanView key={sessionVersion} startWithCode={startWithCode} />
     </RequireStudent>
   )
 }
@@ -69,9 +70,10 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
   const videoRef = useRef<HTMLVideoElement>(null)
   const streamRef = useRef<MediaStream | null>(null)
   const scanIdRef = useRef(0)
-  const [resumedAttempt] = useState(() =>
-    findScannerCheckIn(useSessionStore.getState().email, getSessionGeneration())
-  )
+  const [resumedAttempt] = useState(() => {
+    const { email, sessionVersion } = useSessionStore.getState()
+    return findScannerCheckIn(email, sessionVersion)
+  })
   const [canScan] = useState(browserCanScan)
   const [mode, setMode] = useState<ScannerMode>(
     resumedAttempt?.scannerMode ?? (startWithCode || !canScan ? 'code' : 'scan')
@@ -101,7 +103,7 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
     (attempt: CheckInAttempt): void => {
       if (sendingRef.current || !isActiveCheckIn(attempt)) return
       sendingRef.current = true
-      const started = getSessionGeneration()
+      const { sessionVersion } = useSessionStore.getState()
       function showFailure(message: StudentMessage): void {
         sendingRef.current = false
         setSending(false)
@@ -110,10 +112,16 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
       }
 
       void checkInWithCode(attempt).then((outcome) => {
-        if (!isActiveCheckIn(attempt) || started !== getSessionGeneration()) return
+        if (
+          'discarded' in outcome ||
+          !isActiveCheckIn(attempt) ||
+          sessionVersion !== useSessionStore.getState().sessionVersion
+        )
+          return
         if ('problem' in outcome) {
           if (outcome.problem === 'signed-out') {
             keepCheckInForLogin(attempt)
+            useSessionStore.getState().clearSession()
             void navigate({ to: '/', replace: true })
             return
           }
@@ -123,6 +131,7 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
           finishCheckIn(attempt)
           if (outcome.result.registered) {
             stopCamera()
+            useStudentAttendancesStore.getState().prepareConfirmation(outcome.result.sessionId)
             void navigate({ to: '/student/registered' })
           } else {
             showFailure(outcome.result.message)

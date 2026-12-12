@@ -6,63 +6,82 @@ import {
   useRouter,
   useRouterState
 } from '@tanstack/react-router'
+import { subscribeToWebSessionChanges } from '../auth/webSession'
 import { useText } from '../lang/useText'
 import { LoginScreen } from '../login/LoginScreen'
-import { subscribeToSessionChanges, useSessionStore } from '../session/sessionStore'
+import {
+  invalidateWebSession,
+  rehydrateWebSession,
+  useSessionStore,
+  verifyRestoredWebSession
+} from '../session/sessionStore'
 import { discardCheckInOutside, hasPendingCheckIn } from '../student/checkIn/pendingCheckIn'
-import { useStudentAccountsStore } from '../student/studentAccounts'
+import { useStudentAttendancesStore } from '../student/history/studentAttendancesStore'
 
 export const Route = createRootRoute({
   component: RootLayout,
   notFoundComponent: LoginScreen
 })
 
+function isCheckInPath(pathname: string): boolean {
+  return pathname === '/student/check-in' || pathname === '/student/check-in/'
+}
+
 // Restaura la cookie antes de montar pantallas privadas y mantiene cada perfil en su área.
 function RootLayout(): React.JSX.Element {
   const t = useText()
   const isReady = useSessionStore((state) => state.isReady)
-  const sessionRestoreFailed = useSessionStore((state) => state.sessionRestoreFailed)
+  const verificationFailed = useSessionStore((state) => state.requiredVerification?.failed)
   const profile = useSessionStore((state) => state.profile)
-  const email = useSessionStore((state) => state.email)
-  const revalidateSession = useSessionStore((state) => state.revalidateSession)
-  const canOpenStudentPortal = useStudentAccountsStore(
-    (state) =>
-      email !== null &&
-      (state.historyLoadStatus === 'readError' || state.findByEmail(email) !== undefined)
-  )
   const pathname = useRouterState({
     select: (state) => state.location.pathname
   })
   const navigate = useNavigate()
   const router = useRouter()
-
-  const restoreSession = useCallback(
-    (invalidate = false): void => {
-      const currentPath = router.state.location.pathname
-      const checkIn = currentPath === '/student/check-in' || currentPath === '/student/check-in/'
-      void revalidateSession(invalidate, { checkIn })
-    },
-    [revalidateSession, router]
-  )
+  const restoreSession = useCallback((): void => {
+    void rehydrateWebSession({ checkIn: isCheckInPath(router.state.location.pathname) })
+  }, [router])
 
   useEffect(() => {
-    const unsubscribe = subscribeToSessionChanges(() => restoreSession(true))
-    function onFocus(): void {
-      const { profile, checkInUnavailable, sessionRestoreFailed } = useSessionStore.getState()
-      if (profile !== null || checkInUnavailable || sessionRestoreFailed) restoreSession()
+    const unsubscribe = subscribeToWebSessionChanges(() => {
+      invalidateWebSession({
+        checkIn: isCheckInPath(router.state.location.pathname),
+        refresh: false
+      })
+    })
+    const unsubscribeHistory = router.history.subscribe(({ location }) => {
+      discardCheckInOutside(location.pathname)
+      const entryKey =
+        location.pathname === '/student/registered' ? (location.state.__TSR_key ?? null) : null
+      useStudentAttendancesStore.getState().trackConfirmationEntry(entryKey)
+    })
+    const revalidate = (): void => {
+      const { profile, checkInUnavailable, requiredVerification } = useSessionStore.getState()
+      if (
+        document.visibilityState === 'visible' &&
+        (profile !== null || checkInUnavailable || requiredVerification !== null)
+      ) {
+        if (requiredVerification?.reason === 'identity-mismatch') void rehydrateWebSession()
+        else restoreSession()
+      }
     }
-
-    window.addEventListener('focus', onFocus)
+    const onPageShow = (event: PageTransitionEvent): void => {
+      if (event.persisted) {
+        verifyRestoredWebSession({ checkIn: isCheckInPath(router.state.location.pathname) })
+      }
+    }
+    window.addEventListener('focus', revalidate)
+    window.addEventListener('pageshow', onPageShow)
+    document.addEventListener('visibilitychange', revalidate)
     restoreSession()
     return () => {
       unsubscribe()
-      window.removeEventListener('focus', onFocus)
+      unsubscribeHistory()
+      window.removeEventListener('focus', revalidate)
+      window.removeEventListener('pageshow', onPageShow)
+      document.removeEventListener('visibilitychange', revalidate)
     }
-  }, [restoreSession])
-
-  useEffect(() => {
-    discardCheckInOutside(pathname)
-  }, [pathname])
+  }, [restoreSession, router])
 
   useEffect(() => {
     if (!isReady || profile === null) return
@@ -70,17 +89,32 @@ function RootLayout(): React.JSX.Element {
       void navigate({ to: '/admin', replace: true })
     } else if (profile === 'student' && pathname.startsWith('/admin')) {
       void navigate({ to: '/student/dashboard', replace: true })
-    } else if (
-      profile === 'student' &&
-      canOpenStudentPortal &&
-      pathname === '/' &&
-      !hasPendingCheckIn()
-    ) {
+    } else if (profile === 'student' && pathname === '/' && !hasPendingCheckIn()) {
       void navigate({ to: '/student/dashboard', replace: true })
     }
-  }, [canOpenStudentPortal, isReady, navigate, pathname, profile])
+  }, [isReady, navigate, pathname, profile])
 
   if (!isReady) {
+    if (verificationFailed) {
+      return (
+        <main className="flex min-h-screen flex-col items-center justify-center gap-4 px-4">
+          <p className="alert alert-soft alert-error max-w-sm" role="alert">
+            {t('app.sessionRestoreFailed')}
+          </p>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => {
+              if (useSessionStore.getState().requiredVerification?.reason === 'identity-mismatch') {
+                void rehydrateWebSession()
+              } else restoreSession()
+            }}
+          >
+            {t('app.retrySession')}
+          </button>
+        </main>
+      )
+    }
     return (
       <main className="flex min-h-screen items-center justify-center" role="status">
         <span
@@ -91,19 +125,5 @@ function RootLayout(): React.JSX.Element {
     )
   }
 
-  return (
-    <>
-      {sessionRestoreFailed ? (
-        <div className="mx-auto flex max-w-lg flex-wrap items-center gap-3 p-4">
-          <p className="alert alert-soft alert-error min-w-0 flex-1" role="alert">
-            {t('app.sessionRestoreFailed')}
-          </p>
-          <button className="btn btn-ghost" type="button" onClick={() => restoreSession()}>
-            {t('app.retrySession')}
-          </button>
-        </div>
-      ) : null}
-      <Outlet />
-    </>
-  )
+  return <Outlet />
 }

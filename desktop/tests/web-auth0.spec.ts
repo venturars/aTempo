@@ -1,9 +1,11 @@
 import { expect, type BrowserContext, type Page, type Route } from '@playwright/test'
 import { storageKeys } from '../../web/src/storageKeys'
 import { codeForPeriod } from '../../web/src/student/classCode'
+import type { StudentAttendance } from '../../web/src/student/history/studentAttendancesApi'
 import { exampleStudent } from '../../web/src/student/studentExample'
 import { test } from './browserCheckInRouter'
 import { FakeAdminServer, routeAdminApi } from './adminApiFake'
+import { mockStudentAttendances } from './studentHistoryTestData'
 
 const apiPath = /\/api\/auth\/(login|me|check-in-session|refresh|logout)$/
 const attemptId = expect.stringMatching(
@@ -140,8 +142,25 @@ async function readCodeOnceWithCamera(page: Page, code: string): Promise<void> {
 }
 
 // POST /check-ins del router: cada prueba dice qué responde. Guarda los códigos que recibe.
-type JsonCheckInAnswer = { status: number; json: unknown }
-type CheckInAnswer = JsonCheckInAnswer | { status: number; body: string }
+type JsonCheckInAnswer = { status: number; json: unknown; savedAttendance?: StudentAttendance }
+type CheckInAnswer = JsonCheckInAnswer | { status: number; body: string; savedAttendance?: never }
+
+function classHeaders(attendance: StudentAttendance): Record<string, string> {
+  return {
+    'X-Atempo-CheckIn-Session': encodeURIComponent(attendance.sessionId),
+    'X-Atempo-CheckIn-Date': attendance.date
+  }
+}
+
+async function fulfillCheckIn(
+  route: Route,
+  { savedAttendance, ...response }: CheckInAnswer
+): Promise<void> {
+  await route.fulfill({
+    ...response,
+    headers: savedAttendance === undefined ? undefined : classHeaders(savedAttendance)
+  })
+}
 
 async function mockCheckIns(
   context: BrowserContext,
@@ -149,26 +168,33 @@ async function mockCheckIns(
   expectedEmail = studentEmail
 ): Promise<string[]> {
   const received: string[] = []
+  const saved: StudentAttendance[] = []
+  await mockStudentAttendances(context, saved)
   await context.route(/\/api\/check-ins$/, async (route) => {
     const body = route.request().postDataJSON() as { code: string }
     const { code } = body
     expect(body).toEqual({ code, expected_email: expectedEmail, attempt_id: attemptId })
     received.push(code)
-    await route.fulfill(answer(code))
+    const response = answer(code)
+    if (response.savedAttendance !== undefined) saved[0] = response.savedAttendance
+    await fulfillCheckIn(route, response)
   })
   return received
 }
 
 function checkInRecord(status: 'present' | 'late', checkedInAt: Date): JsonCheckInAnswer {
+  const timestamp = checkedInAt.toISOString()
+  const date = timestamp.slice(0, 10)
   return {
     status: 201,
+    savedAttendance: { sessionId: `session-${date}`, date, checkedInAt: timestamp, status },
     json: {
       studentId: 'student-ada-lopez',
       name: 'Ada López',
       status,
-      checkedInAt: checkedInAt.toISOString(),
+      checkedInAt: timestamp,
       updatedBy: 'student-ada-lopez',
-      updatedAt: checkedInAt.toISOString(),
+      updatedAt: timestamp,
       reason: null
     }
   }
@@ -184,7 +210,7 @@ async function mockMissingReceipt(page: Page): Promise<void> {
   )
 }
 
-async function localArrivals(page: Page): Promise<unknown[]> {
+async function legacyArrivals(page: Page): Promise<unknown[]> {
   return page.evaluate(
     ({ key, email }) => {
       const accounts = JSON.parse(localStorage.getItem(key) ?? '[]') as {
@@ -199,6 +225,18 @@ async function localArrivals(page: Page): Promise<unknown[]> {
     },
     { key: storageKeys.accounts, email: studentEmail }
   )
+}
+
+async function expectHistoryMark(page: Page, time: string, status = 'Presente'): Promise<void> {
+  const history = await page.context().newPage()
+  try {
+    await history.goto(new URL('/student/history', page.url()).href)
+    const row = history.getByRole('row').filter({ hasText: time })
+    await expect(row).toHaveCount(1)
+    await expect(row.getByRole('cell', { name: status, exact: true })).toBeVisible()
+  } finally {
+    await history.close()
+  }
 }
 
 async function savedCheckIn(page: Page): Promise<unknown> {
@@ -224,6 +262,8 @@ async function delayCheckIns(
     requested: Promise.withResolvers<void>(),
     release: Promise.withResolvers<void>()
   }))
+  const saved: StudentAttendance[] = []
+  await mockStudentAttendances(page.context(), saved)
   await mockMissingReceipt(page)
   await page.route('**/api/check-ins', async (route) => {
     expect(route.request().method()).toBe('POST')
@@ -234,7 +274,9 @@ async function delayCheckIns(
       attempt.requested.resolve()
       await attempt.release.promise
     }
-    await route.fulfill(index > 0 && repeat ? repeat : checkInRecord('present', scannedAt))
+    const response = index > 0 && repeat ? repeat : checkInRecord('present', scannedAt)
+    if (response.savedAttendance !== undefined) saved[0] = response.savedAttendance
+    await fulfillCheckIn(route, response)
   })
   return { requests, held }
 }
@@ -247,6 +289,7 @@ async function signOutStudent(page: Page): Promise<void> {
 
 test.beforeEach(async ({ context }) => {
   await mockWebSession(context)
+  await mockStudentAttendances(context, [])
 })
 
 test('Auth0 profiles enter their own web area and cannot open the other profile routes', async ({
@@ -261,6 +304,7 @@ test('Auth0 profiles enter their own web area and cannot open the other profile 
   await page.getByLabel('Cuenta', { exact: true }).click()
   await page.getByRole('button', { name: 'Cerrar sesión', exact: true }).click()
   await expect(page).toHaveURL(/\/$/)
+  await expect(page.getByLabel('Correo', { exact: true })).toBeVisible()
 
   await page.goto('/admin')
   await signIn(page, 'profesor@atempo.test')
@@ -343,7 +387,7 @@ test('keeps a pending class QR check-in through Ada login', async ({ page }) => 
   await page.clock.install({ time: scannedAt })
   const period = Math.floor(scannedAt.getTime() / 30_000)
   const code = codeForPeriod('ATEMPO-CLASE-1109', period)
-  const arrival = '10:00'
+  const arrival = '09:00'
   const received = await mockCheckIns(page.context(), () => checkInRecord('late', scannedAt))
 
   await page.goto(`/student/check-in?code=ATEMPO-CLASE-1109-${code}`)
@@ -360,13 +404,21 @@ test.describe('class QR check-in through the router', () => {
   const scannedAt = new Date('2026-11-25T09:04:00+01:00')
   const qrCode = 'ATEMPO-CLASE-1109-123456'
   const qr = `/student/check-in?code=${qrCode}`
-  const savedAccounts = JSON.stringify([exampleStudent])
+  const savedAccounts = [exampleStudent]
 
   async function seedCheckInHistory(page: Page): Promise<void> {
     await page.evaluate(({ key, accounts }) => localStorage.setItem(key, accounts), {
       key: storageKeys.accounts,
-      accounts: savedAccounts
+      accounts: JSON.stringify(savedAccounts)
     })
+  }
+
+  async function expectAccountsUnchanged(page: Page): Promise<void> {
+    const accounts = await page.evaluate(
+      (key) => JSON.parse(localStorage[key]),
+      storageKeys.accounts
+    )
+    expect(accounts).toEqual(savedAccounts)
   }
 
   test.beforeEach(async ({ page }) => {
@@ -377,16 +429,19 @@ test.describe('class QR check-in through the router', () => {
   })
 
   test('registers the arrival with the time and status the server decides', async ({ page }) => {
-    const received = await mockCheckIns(page.context(), () => checkInRecord('present', scannedAt))
+    const received = await mockCheckIns(page.context(), (code) => ({
+      ...checkInRecord('present', scannedAt),
+      status: code === '123456' ? 201 : 200
+    }))
     await page.goto(qr)
     await expect(page.getByRole('heading', { level: 1, name: 'Disfruta la clase' })).toBeVisible()
-    await expect(page.getByText('09:04', { exact: true })).toBeVisible()
+    await expect(page.getByText('08:04', { exact: true })).toBeVisible()
     expect(received).toEqual(['123456'])
     await page.getByRole('link', { name: 'Volver al inicio', exact: true }).click()
     await page.goto(qr.replace('123456', '654321'))
     await expect(page).toHaveURL(/\/student\/dashboard/)
     await expect(
-      page.getByText('Ya estás dentro desde las 09:04. Disfruta la clase.')
+      page.getByText('Ya estás dentro desde las 08:04. Disfruta la clase.')
     ).toBeVisible()
   })
 
@@ -408,18 +463,71 @@ test.describe('class QR check-in through the router', () => {
     expect(verified.request().method()).toBe('POST')
     expect(await verified.json()).toEqual(studentSession)
     await expect(qrTab.getByRole('heading', { level: 1, name: 'Disfruta la clase' })).toBeVisible()
-    await expect(qrTab.getByText('09:04', { exact: true })).toBeVisible()
+    await expect(qrTab.getByText('08:04', { exact: true })).toBeVisible()
 
     const repeated = qrTab.waitForResponse('**/api/check-ins')
     await qrTab.goto(qr)
     expect((await repeated).status()).toBe(200)
     await expect(
-      qrTab.getByText('Ya estás dentro desde las 09:04. Disfruta la clase.')
+      qrTab.getByText('Ya estás dentro desde las 08:04. Disfruta la clase.')
     ).toBeVisible()
     expect(received).toEqual(['123456', '123456'])
-    expect(await localArrivals(qrTab)).toEqual([
-      { date: '2026-11-25', arrival: '09:04', status: 'presente' }
-    ])
+    state.directoryUnavailable = false
+    await expectHistoryMark(qrTab, '08:04')
+  })
+
+  test('a restored QR page registers while the directory is unavailable', async ({
+    context,
+    page
+  }) => {
+    const state = mockSessions.get(context)!
+    const { requests, held } = await delayCheckIns(page, 1, scannedAt)
+    const pending = held[0]
+    const releaseVerification = Promise.withResolvers<void>()
+    let receiptReads = 0
+    await page.route('**/api/check-ins/receipt', (route) => {
+      receiptReads += 1
+      return fulfillCheckIn(route, { ...checkInRecord('present', scannedAt), status: 200 })
+    })
+
+    try {
+      await page.goto(qr)
+      await pending.requested.promise
+      await expect(page).toHaveURL(new URL(qr, page.url()).href)
+      state.directoryUnavailable = true
+      await page.route('**/api/auth/check-in-session', async (route) => {
+        await releaseVerification.promise
+        await route.fallback()
+      })
+      const sessionPath = /\/api\/auth\/(me|check-in-session)$/
+      const firstSessionRead = page.waitForRequest(sessionPath)
+      // Simula la restauración del documento mientras sigue abierta la ruta del QR.
+      await page.evaluate(() => {
+        window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+        window.dispatchEvent(new Event('focus'))
+      })
+      expect(new URL((await firstSessionRead).url()).pathname).toBe('/api/auth/check-in-session')
+      await expect(page.getByLabel('Comprobando sesión', { exact: true })).toBeVisible()
+      await expect(page).toHaveURL(new URL(qr, page.url()).href)
+      expect(receiptReads).toBe(0)
+      const sessionRead = page.waitForResponse(sessionPath)
+      releaseVerification.resolve()
+      const verified = await sessionRead
+      expect([new URL(verified.url()).pathname, verified.status()]).toEqual([
+        '/api/auth/check-in-session',
+        200
+      ])
+      expect(verified.request().method()).toBe('POST')
+      pending.release.resolve()
+
+      await expect(page).toHaveURL(/\/student\/registered$/)
+      await expect(page.getByRole('heading', { name: 'Disfruta la clase' })).toBeVisible()
+      await expect(page.getByText('08:04', { exact: true })).toBeVisible()
+      expect(requests).toHaveLength(1)
+    } finally {
+      releaseVerification.resolve()
+      pending.release.resolve()
+    }
   })
 
   test('a QR tab restores an expired access cookie after INVALID_TOKEN', async ({ context }) => {
@@ -547,7 +655,7 @@ test.describe('class QR check-in through the router', () => {
         qrTab.getByRole('heading', { level: 1, name: 'No se ha podido registrar' })
       ).toBeVisible()
       expect(received).toEqual(['123456'])
-      expect(await localArrivals(qrTab)).toEqual([])
+      expect(await legacyArrivals(qrTab)).toEqual([])
     })
   }
 
@@ -567,7 +675,7 @@ test.describe('class QR check-in through the router', () => {
       })
       requested.resolve()
       await release.promise
-      await route.fulfill(checkInRecord('present', scannedAt))
+      await fulfillCheckIn(route, checkInRecord('present', scannedAt))
     })
     const response = qrTab.waitForResponse('**/api/check-ins')
     await qrTab.goto(qr)
@@ -583,7 +691,7 @@ test.describe('class QR check-in through the router', () => {
     }
     expect(await (await response).finished()).toBeNull()
     await expect(qrTab).toHaveURL(/\/admin/)
-    expect(await localArrivals(qrTab)).toEqual([])
+    expect(await legacyArrivals(qrTab)).toEqual([])
   })
 
   test('a receipt delivered after another account logs in keeps both histories intact', async ({
@@ -600,7 +708,7 @@ test.describe('class QR check-in through the router', () => {
       if (++submissions === 1) {
         first.resolve()
         await releaseFirst.promise
-        return route.fulfill(checkInRecord('present', scannedAt))
+        return fulfillCheckIn(route, checkInRecord('present', scannedAt))
       }
       await route.fulfill(checkInError(400, 'CHECK_IN_CODE_EXPIRED'))
     })
@@ -633,7 +741,7 @@ test.describe('class QR check-in through the router', () => {
       await Promise.all([(await receipt).finished(), (await original).finished()])
       await expect(page).toHaveURL(/\/admin/)
       expect(await accounts()).toBe(before)
-      expect(await localArrivals(page)).toEqual([])
+      expect(await legacyArrivals(page)).toEqual([])
     } finally {
       releaseFirst.resolve()
       releaseReceipt.resolve()
@@ -655,18 +763,17 @@ test.describe('class QR check-in through the router', () => {
       await attempt.requested.promise
       await page.getByRole('link', { name: 'Cerrar', exact: true }).click()
       await expect(page).toHaveURL(/\/student\/dashboard$/)
-      expect(await localArrivals(page)).toEqual([])
+      expect(await legacyArrivals(page)).toEqual([])
     } finally {
       attempt.release.resolve()
     }
 
     expect((await original).status()).toBe(201)
-    await expect
-      .poll(() => localArrivals(page))
-      .toEqual([{ date: '2026-11-25', arrival: '09:04', status: 'presente' }])
+    await expect(page.getByText('AI Engineering · En clase desde las 08:04')).toBeVisible()
+    expect(await legacyArrivals(page)).toEqual([])
     await expect(page).toHaveURL(/\/student\/dashboard$/)
     await page.getByRole('link', { name: 'Resumen', exact: true }).click()
-    await expect(page.getByRole('cell', { name: '09:04', exact: true })).toBeVisible()
+    await expect(page.getByRole('cell', { name: '08:04', exact: true })).toBeVisible()
     expect(requests).toEqual([
       { code: '123456', expected_email: studentEmail, attempt_id: attemptId }
     ])
@@ -691,6 +798,10 @@ test.describe('class QR check-in through the router', () => {
       const corrected = scenario === 'was corrected while the QR was still valid'
       await withCheckInRouter(request, baseURL!, async (router) => {
         const session = `${router}/sessions/session-2026-11-25`
+        await context.route('**/api/students/me/attendances', async (route) => {
+          const response = await route.fetch({ url: `${router}/students/me/attendances` })
+          await route.fulfill({ response })
+        })
         expect((await request.post(`${session}/open`, { headers: teacher })).status()).toBe(200)
         const code = await (
           await request.get(`${session}/check-in-code`, { headers: teacher })
@@ -736,7 +847,7 @@ test.describe('class QR check-in through the router', () => {
           } else {
             expect(committed).toEqual(before)
           }
-          expect(await localArrivals(page)).toEqual([])
+          expect(await legacyArrivals(page)).toEqual([])
           if (corrected) {
             const correction = await request.put(`${session}/attendances/student-ada-lopez`, {
               headers: teacher,
@@ -771,21 +882,25 @@ test.describe('class QR check-in through the router', () => {
           if (expired) {
             expect(await (await expired).json()).toMatchObject({ code: 'CHECK_IN_CODE_EXPIRED' })
           }
-          const heading = page.getByRole('heading', {
-            name: reachedRouter ? 'Disfruta la clase' : 'Este QR ya no vale'
-          })
-          await expect(heading).toBeVisible()
-          const expected = reachedRouter
-            ? [{ date: '2026-11-25', arrival: '09:04', status: 'presente' }]
-            : []
-          expect(await localArrivals(page)).toEqual(expected)
+          const expectCurrentAttendance = async (): Promise<void> => {
+            if (corrected) {
+              await expect(page).toHaveURL(/\/student\/dashboard$/)
+              await expectHistoryMark(page, '25 nov', 'Ausente')
+            } else if (reachedRouter) {
+              await expect(page.getByRole('heading', { name: 'Disfruta la clase' })).toBeVisible()
+              await expectHistoryMark(page, '08:04')
+            } else {
+              await expect(page.getByRole('heading', { name: 'Este QR ya no vale' })).toBeVisible()
+            }
+            expect(await legacyArrivals(page)).toEqual([])
+          }
+          await expectCurrentAttendance()
           const firstFinished = reachedRouter
             ? page.waitForResponse('**/api/check-ins').then((response) => response.finished())
             : page.waitForEvent('requestfailed')
           release.resolve()
           await firstFinished
-          await expect(heading).toBeVisible()
-          expect(await localArrivals(page)).toEqual(expected)
+          await expectCurrentAttendance()
           expect(await roster()).toEqual(teacherList)
           const identity = { expected_email: studentEmail, attempt_id: calls[0].body.attempt_id }
           expect(identity.attempt_id).toEqual(attemptId)
@@ -808,11 +923,18 @@ test.describe('class QR check-in through the router', () => {
     const signInTab = await openSignInTab(context)
     await page.clock.setFixedTime(scannedAt)
 
+    const originalAttendance = checkInRecord('present', scannedAt).savedAttendance!
+    const correction: StudentAttendance = {
+      ...originalAttendance,
+      status: 'absent',
+      checkedInAt: null
+    }
     const {
       requests,
       held: [first, retry]
     } = await delayCheckIns(page, 2, scannedAt, {
       status: 200,
+      savedAttendance: correction,
       json: {
         studentId: 'student-ada-lopez',
         name: 'Ada López',
@@ -830,6 +952,7 @@ test.describe('class QR check-in through the router', () => {
         return route.fulfill(checkInError(404, 'CHECK_IN_RECEIPT_NOT_FOUND'))
       return route.fulfill({
         status: 200,
+        headers: classHeaders(originalAttendance),
         json: {
           status: 'present',
           checkedInAt: scannedAt.toISOString(),
@@ -856,15 +979,13 @@ test.describe('class QR check-in through the router', () => {
       expect(await (await previous).finished()).toBeNull()
       await expect(page).toHaveURL(/\/student\/check-in\?code=/)
       await expect(page.getByRole('heading', { name: 'No se ha podido registrar' })).toHaveCount(0)
-      expect(await localArrivals(page)).toEqual([])
+      expect(await legacyArrivals(page)).toEqual([])
 
       const confirmed = page.waitForResponse('**/api/check-ins')
       retry.release.resolve()
       expect((await confirmed).status()).toBe(200)
-      await expect(page.getByRole('heading', { level: 1, name: 'Disfruta la clase' })).toBeVisible()
-      expect(await localArrivals(page)).toEqual([
-        { date: '2026-11-25', arrival: '09:04', status: 'presente' }
-      ])
+      await expect(page).toHaveURL(/\/student\/dashboard$/)
+      await expectHistoryMark(page, '25 nov', 'Ausente')
       expect(requests).toEqual([checkInRequest, checkInRequest])
       const identity = { expected_email: studentEmail, attempt_id: requests[0].attempt_id }
       expect(lookups).toEqual([identity, identity])
@@ -944,7 +1065,7 @@ test.describe('class QR check-in through the router', () => {
         expect(await original.json()).toMatchObject({ checkedInAt: scannedAt.toISOString() })
         await expect(page).toHaveURL(scanPath)
         await expect(scanner).toBeVisible()
-        expect(await localArrivals(page)).toEqual([])
+        expect(await legacyArrivals(page)).toEqual([])
 
         const repeated = page.waitForResponse('**/api/check-ins')
         retry.release.resolve()
@@ -955,10 +1076,8 @@ test.describe('class QR check-in through the router', () => {
         await expect(
           page.getByRole('heading', { level: 1, name: 'Disfruta la clase' })
         ).toBeVisible()
-        await expect(page.getByText('09:04', { exact: true })).toBeVisible()
-        expect(await localArrivals(page)).toEqual([
-          { date: '2026-11-25', arrival: '09:04', status: 'presente' }
-        ])
+        await expect(page.getByText('08:04', { exact: true })).toBeVisible()
+        await expectHistoryMark(page, '08:04')
         expect(requests).toEqual([checkInRequest, checkInRequest])
         expect(unauthorized).toEqual([])
       } finally {
@@ -978,15 +1097,18 @@ test.describe('class QR check-in through the router', () => {
     const release = Promise.withResolvers<void>()
     const received: unknown[] = []
     await mockMissingReceipt(page)
+    const saved: StudentAttendance[] = []
+    await mockStudentAttendances(context, saved)
     await page.route('**/api/check-ins', async (route) => {
       received.push(route.request().postDataJSON())
       const record = checkInRecord('present', scannedAt)
       if (received.length === 1) {
         requested.resolve()
         await release.promise
-        await route.fulfill(record)
+        await fulfillCheckIn(route, record)
       } else {
-        await route.fulfill({ ...record, status: 200 })
+        if (record.savedAttendance !== undefined) saved[0] = record.savedAttendance
+        await fulfillCheckIn(route, { ...record, status: 200 })
       }
     })
 
@@ -1018,15 +1140,13 @@ test.describe('class QR check-in through the router', () => {
 
     expect(await (await original).finished()).toBeNull()
     await expect(page.getByText('Entra para registrar tu asistencia.')).toBeVisible()
-    expect(await localArrivals(page)).toEqual([])
+    expect(await legacyArrivals(page)).toEqual([])
     expect(received).toEqual([checkInRequest])
 
     await signIn(page, studentEmail)
     await expect(page.getByRole('heading', { level: 1, name: 'Disfruta la clase' })).toBeVisible()
     expect(received).toEqual([checkInRequest, checkInRequest])
-    expect(await localArrivals(page)).toEqual([
-      { date: '2026-11-25', arrival: '09:04', status: 'presente' }
-    ])
+    await expectHistoryMark(page, '08:04')
   })
 
   for (const mode of ['camera', 'manual code'] as const) {
@@ -1073,13 +1193,11 @@ test.describe('class QR check-in through the router', () => {
       }
 
       expect(await (await original).finished()).toBeNull()
-      expect(await localArrivals(page)).toEqual([])
+      expect(await legacyArrivals(page)).toEqual([])
       await signIn(page, studentEmail)
       await expect(page.getByRole('heading', { level: 1, name: 'Disfruta la clase' })).toBeVisible()
       expect(requests).toEqual([expected, expected])
-      expect(await localArrivals(page)).toEqual([
-        { date: '2026-11-25', arrival: '09:04', status: 'presente' }
-      ])
+      await expectHistoryMark(page, '08:04')
     })
   }
 
@@ -1124,14 +1242,14 @@ test.describe('class QR check-in through the router', () => {
       expect(await savedCheckIn(qrTab)).toEqual(pending)
       retried.release.resolve()
       expect(await (await retriedResponse).finished()).toBeNull()
-      expect(await localArrivals(qrTab)).toEqual([])
+      expect(await legacyArrivals(qrTab)).toEqual([])
 
       await qrTab.clock.setFixedTime(new Date(scannedAt.getTime() + 11 * 60_000))
       await signIn(qrTab, studentEmail)
       await expect(qrTab).toHaveURL(/\/student\/dashboard/)
       await expect(qrTab.getByText(/pasaron más de 10 minutos/i)).toBeVisible()
       expect(requests).toEqual([expected, expected])
-      expect(await localArrivals(qrTab)).toEqual([])
+      expect(await legacyArrivals(qrTab)).toEqual([])
     } finally {
       first.release.resolve()
       retried.release.resolve()
@@ -1149,25 +1267,26 @@ test.describe('class QR check-in through the router', () => {
     ['an absence with a time', { status: 200, json: { ...arrival, status: 'absent' } }],
     ['a new mark without a time', { status: 201, json: { ...arrival, checkedInAt: null } }],
     ['an invalid date', { status: 201, json: { ...arrival, checkedInAt: '2026-02-30T08:00:00Z' } }],
+    ['an invalid hour', { status: 201, json: { ...arrival, checkedInAt: '2026-11-25T24:00:00Z' } }],
     ['an invalid revision time', { status: 200, json: { ...arrival, updatedAt: 'yesterday' } }],
     ['an unsupported success status', { status: 202, json: arrival }]
   ]
 
   for (const [description, answer] of invalidAnswers) {
-    test(`rejects ${description} and preserves the saved history`, async ({ page }) => {
+    test(`rejects ${description} and preserves the saved accounts`, async ({ page }) => {
       await seedCheckInHistory(page)
       await mockCheckIns(page.context(), () => answer)
       await page.goto(qr)
 
       await expect(page.getByRole('heading', { name: /no se ha podido registrar/i })).toBeVisible()
-      expect(await page.evaluate((key) => localStorage.getItem(key), storageKeys.accounts)).toBe(
-        savedAccounts
-      )
+      await expectAccountsUnchanged(page)
     })
   }
 
   for (const status of ['present', 'late', 'absent']) {
-    test(`preserves the history for a prior ${status} mark without a time`, async ({ page }) => {
+    test(`preserves the saved accounts for a prior ${status} mark without a time`, async ({
+      page
+    }) => {
       await seedCheckInHistory(page)
       await mockCheckIns(page.context(), () => ({
         status: 200,
@@ -1176,83 +1295,73 @@ test.describe('class QR check-in through the router', () => {
       await page.goto(qr)
 
       await expect(page.getByRole('heading', { name: /ya ha pasado lista/i })).toBeVisible()
-      expect(await page.evaluate((key) => localStorage.getItem(key), storageKeys.accounts)).toBe(
-        savedAccounts
-      )
+      await expectAccountsUnchanged(page)
     })
   }
 
-  test('recovers a timed prior mark with its server status and a null revision', async ({
+  test('shows a timed prior mark with its server status and a null revision in history', async ({
     page
   }) => {
-    await seedCheckInHistory(page)
+    const savedAttendance: StudentAttendance = {
+      sessionId: 'session-late',
+      date: '2026-11-25',
+      checkedInAt: '2026-11-25T09:04:00+01:00',
+      status: 'late'
+    }
     await mockCheckIns(page.context(), () => ({
       status: 200,
-      json: { status: 'late', checkedInAt: '2026-11-25T09:04:00+01:00', updatedAt: null }
+      json: {
+        status: savedAttendance.status,
+        checkedInAt: savedAttendance.checkedInAt,
+        updatedAt: null
+      },
+      savedAttendance
     }))
     await page.goto(qr)
 
-    await expect(page).toHaveURL(/\/student\/registered/)
-    const saved = await page.evaluate((key) => JSON.parse(localStorage[key]), storageKeys.accounts)
-    expect(saved).toEqual([
-      {
-        ...exampleStudent,
-        history: [
-          { date: '2026-11-25', arrival: '09:04', status: 'tarde' },
-          ...exampleStudent.history
-        ]
-      }
-    ])
+    await expect(page).toHaveURL(/\/student\/dashboard/)
+    await expect(page.getByText(/ya estás dentro desde las 09:04/i)).toBeVisible()
+    await page.getByRole('link', { name: 'Resumen', exact: true }).click()
+    const row = page.getByRole('row').filter({ hasText: '09:04' })
+    await expect(row.getByRole('cell', { name: 'Tarde' })).toBeVisible()
   })
 
-  test('recovers a corrected mark with a space-separated timestamp and respects its revision', async ({
+  test('accepts a space-separated check-in timestamp and shows the latest server mark in history', async ({
     page
   }) => {
     await seedCheckInHistory(page)
-    let confirmation = {
+    const arrival: StudentAttendance = {
+      sessionId: 'session-corrected',
+      date: '2026-11-25',
       status: 'late',
-      checkedInAt: '2026-11-24 23:42:00-08:00',
-      updatedAt: '2026-11-25T08:02:00.001Z'
+      checkedInAt: '2026-11-24 23:42:00-08:00'
     }
-    await mockCheckIns(page.context(), () => ({ status: 200, json: confirmation }))
-
-    async function submitCode(): Promise<void> {
-      await page.getByLabel('Código de la clase', { exact: true }).fill('123456')
-      await page.getByRole('button', { name: 'Registrar', exact: true }).click()
-    }
-
-    async function expectHistory(arrival: string, status: 'tarde' | 'presente'): Promise<void> {
-      const saved = await page.evaluate(
-        (key) => JSON.parse(localStorage[key]),
-        storageKeys.accounts
-      )
-      expect(saved).toEqual([
-        {
-          ...exampleStudent,
-          history: [{ date: '2026-11-25', arrival, status }, ...exampleStudent.history]
-        }
-      ])
-    }
+    const persisted = [arrival]
+    await mockCheckIns(page.context(), () => ({
+      status: 200,
+      json: {
+        status: arrival.status,
+        checkedInAt: arrival.checkedInAt,
+        updatedAt: '2026-11-25T08:02:00.001Z'
+      }
+    }))
+    await mockStudentAttendances(page.context(), persisted)
 
     await page.goto('/student/scan?escribir=true')
-    await submitCode()
-    await expect(page).toHaveURL(/\/student\/registered/)
-    await expectHistory('08:42', 'tarde')
+    await page.getByLabel('Código de la clase', { exact: true }).fill('123456')
+    await page.getByRole('button', { name: 'Registrar', exact: true }).click()
+    await expect(page.getByText(/ya estás dentro desde las 23:42/i)).toBeVisible()
+    await page.getByRole('link', { name: 'Cerrar', exact: true }).click()
+    await page.getByRole('link', { name: 'Resumen', exact: true }).click()
+    const previousMark = page.getByRole('row').filter({ hasText: '23:42' })
+    await expect(previousMark.getByRole('cell', { name: 'Tarde' })).toBeVisible()
 
-    await page.goBack()
-    confirmation = {
-      status: 'present',
-      checkedInAt: '2026-11-25T07:39:00Z',
-      updatedAt: '2026-11-25T08:02:00.000Z'
-    }
-    await submitCode()
-    await expect(page.getByText(/ya estás dentro desde las 0?8:42/i)).toBeVisible()
-    await expectHistory('08:42', 'tarde')
-
-    confirmation = { ...confirmation, updatedAt: '2026-11-25T08:02:00.002Z' }
-    await submitCode()
-    await expect(page).toHaveURL(/\/student\/registered/)
-    await expectHistory('08:39', 'presente')
+    persisted[0] = { ...arrival, status: 'present', checkedInAt: '2026-11-25T07:39:00Z' }
+    await page.reload()
+    await expect(previousMark).toHaveCount(0)
+    const correctedMark = page.getByRole('row').filter({ hasText: '07:39' })
+    await expect(correctedMark.getByRole('cell', { name: 'Presente' })).toBeVisible()
+    await expectAccountsUnchanged(page)
   })
 
   for (const [description, receipt] of [
@@ -1268,9 +1377,7 @@ test.describe('class QR check-in through the router', () => {
       await signIn(page, exampleStudent.email)
       await expect(page.getByRole('heading', { name: /no se ha podido registrar/i })).toBeVisible()
       expect(received).toEqual(['123456'])
-      expect(await page.evaluate((key) => localStorage.getItem(key), storageKeys.accounts)).toBe(
-        savedAccounts
-      )
+      await expectAccountsUnchanged(page)
     })
   }
 

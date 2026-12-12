@@ -14,7 +14,9 @@ Las funciones reciben un dict y devuelven modelos dentro del objeto RORO: `add_s
 
 ## Sesiones del panel
 
-`data_access_sqlite.teacher_sessions` expone `find_teacher_session`, `find_first_open_teacher_session` y `save_teacher_session`. Usa el mismo pool y crea la tabla `teacher_sessions` al primer acceso. Cada fila guarda la revisión y los datos de una sesión del contrato HTTP, incluidos la apertura y los registros de asistencia. La escritura comprueba la revisión en una sola transacción. Las tablas `session` y `attendance` de `sqlite/schema.sql` siguen describiendo el modelo operativo.
+`data_access_sqlite.teacher_sessions` expone `find_teacher_session`, `find_first_open_teacher_session`, `list_teacher_session_attendances` y `save_teacher_session`. Usa el mismo pool y crea la tabla `teacher_sessions` al primer acceso. Cada fila guarda la revisión y los datos de una sesión del contrato HTTP, incluidos la apertura y los registros de asistencia. La escritura comprueba la revisión en una sola transacción. Las tablas `session` y `attendance` de `sqlite/schema.sql` siguen describiendo el modelo operativo.
+
+`list_teacher_session_attendances({"student_id": …})` compara el identificador íntegro con el `studentId` de los registros guardados en `teacher_sessions`. Devuelve hasta una marca por sesión con `session_id`, `starts_at`, `checked_in_at` y `status`.
 
 El primer guardado con recibo crea `check_in_receipts`. La clave primaria combina `student_id` y `attempt_id`. Cada fila conserva el estado y las marcas de tiempo de la llegada. Su clave externa `session_id` referencia `teacher_sessions(id)` con `ON DELETE CASCADE`. La escritura confirma la revisión de la sesión y el recibo en la misma transacción. `find_check_in_receipt` consulta por alumno e intento y admite filtrar por sesión. Devuelve `None` si falta la fila o si una base anterior todavía carece de la tabla. La consulta es de solo lectura.
 

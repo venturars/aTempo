@@ -177,7 +177,9 @@ export class AuthController {
   @ApiOperation(apiDocs.meOperation)
   @ApiHeader(apiDocs.authorizationHeader)
   @ApiOkResponse({ type: MeResponseDto })
-  @ApiUnauthorizedResponse({ description: 'Access Token ausente o no válido' })
+  @ApiUnauthorizedResponse({
+    description: 'Access Token ausente o inválido, o cuenta sin perfil web',
+  })
   async me(
     @Headers('authorization') authorization: string | undefined,
     @Headers('cookie') cookieHeader: string | undefined,
@@ -189,7 +191,12 @@ export class AuthController {
       return this.authService.getAuthenticatedUser(authorization)
     }
     response.setHeader('Cache-Control', 'no-store')
-    return this.webSessionService.getWebSession(accessToken)
+    const session = await this.webSessionService.getWebSession(accessToken)
+    if (session === null) {
+      // Durante el alta, la cookie ya es válida y la persona se crea después.
+      throw new UnauthorizedException({ code: 'WEB_PROFILE_UNAVAILABLE' })
+    }
+    return session
   }
 
   @Post('check-in-session')

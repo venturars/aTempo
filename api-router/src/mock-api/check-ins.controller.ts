@@ -61,20 +61,35 @@ export class CheckInsController {
     @Headers('authorization') authorization: string | undefined,
     @Headers('cookie') cookieHeader: string | undefined,
     @Headers('origin') origin: string | undefined,
+    @Headers('x-atempo-expected-student') expectedStudent: string | undefined,
     @Res({ passthrough: true }) response: Response,
   ): Promise<AttendanceRecordDto> {
     const expectedEmail = body.expected_email
+    const hasHeaderPrecondition =
+      expectedStudent !== undefined &&
+      (!authorization || expectedEmail !== undefined)
     const email =
       expectedEmail === undefined
         ? await this.authService.getCheckInEmail(
             authorization || this.cookieBearer(cookieHeader, origin),
           )
-        : await this.webStudentEmail(expectedEmail, cookieHeader, origin)
-    const { record, created } = await this.mockApi.checkIn(
-      email,
-      body.code,
-      body.attempt_id,
-    )
+        : await this.authService.getCheckInStudentEmail(
+            this.cookieBearer(cookieHeader, origin),
+          )
+    if (
+      hasHeaderPrecondition &&
+      expectedStudent !== encodeURIComponent(email.trim().toLowerCase())
+    ) {
+      throw conflict('WEB_SESSION_CHANGED', 'La sesión web ha cambiado.')
+    }
+    if (expectedEmail !== undefined) {
+      this.assertExpectedEmail(expectedEmail, email)
+    }
+    const result = await this.mockApi.checkIn(email, body.code, body.attempt_id)
+    if (hasHeaderPrecondition || expectedEmail !== undefined) {
+      this.setCheckInSessionHeaders(response, result)
+    }
+    const { created, record } = result
     response.status(created ? 201 : 200)
     // Una corrección del profesor puede contener su identidad o datos de terceros.
     return {
@@ -101,34 +116,39 @@ export class CheckInsController {
     @Body() body: CheckInReceiptRequestDto,
     @Headers('cookie') cookieHeader: string | undefined,
     @Headers('origin') origin: string | undefined,
+    @Res({ passthrough: true }) response: Response,
   ): Promise<CheckInReceiptDto> {
-    const email = await this.webStudentEmail(
-      body.expected_email,
-      cookieHeader,
-      origin,
+    const email = await this.authService.getCheckInStudentEmail(
+      this.cookieBearer(cookieHeader, origin),
     )
-    return this.mockApi.getCheckInReceipt(
+    this.assertExpectedEmail(body.expected_email, email)
+    const result = await this.mockApi.getCheckInReceipt(
       email,
       body.attempt_id,
       body.session_id,
     )
+    this.setCheckInSessionHeaders(response, result)
+    return result.receipt
   }
 
-  private async webStudentEmail(
-    expectedEmail: string,
-    cookieHeader: string | undefined,
-    origin: string | undefined,
-  ): Promise<string> {
-    const email = await this.authService.getCheckInStudentEmail(
-      this.cookieBearer(cookieHeader, origin),
+  private setCheckInSessionHeaders(
+    response: Response,
+    { sessionId, sessionDate }: { sessionId: string; sessionDate: string },
+  ): void {
+    response.setHeader(
+      'X-Atempo-CheckIn-Session',
+      encodeURIComponent(sessionId),
     )
+    response.setHeader('X-Atempo-CheckIn-Date', sessionDate)
+  }
+
+  private assertExpectedEmail(expectedEmail: string, email: string): void {
     if (expectedEmail !== email) {
       throw conflict(
         'CHECK_IN_SESSION_CHANGED',
         'La cuenta de la sesión cambió.',
       )
     }
-    return email
   }
 
   private cookieBearer(

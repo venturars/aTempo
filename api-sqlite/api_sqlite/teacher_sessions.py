@@ -8,6 +8,7 @@ from data_access_sqlite.teacher_sessions import (
     find_check_in_receipt,
     find_first_open_teacher_session,
     find_teacher_session,
+    list_teacher_session_attendances,
     save_teacher_session,
 )
 from flask import Blueprint, current_app, jsonify, request
@@ -17,6 +18,7 @@ from pydantic.alias_generators import to_camel
 teacher_sessions_blueprint = Blueprint("teacher_sessions", __name__)
 
 NonEmptyString = Annotated[str, StringConstraints(min_length=1)]
+NonBlankString = Annotated[str, StringConstraints(pattern=r"\S")]
 Revision = Annotated[int, Field(ge=0, lt=2**53 - 1)]
 
 
@@ -72,6 +74,10 @@ class TeacherSessionWrite(TeacherSessionModel):
     receipt: CheckInReceiptWrite | None = None
 
 
+class TeacherSessionAttendancesQuery(TeacherSessionModel):
+    student_id: Annotated[list[NonBlankString], Field(min_length=1, max_length=1)]
+
+
 def _session_response(stored: StoredTeacherSession):
     return jsonify({**stored.payload, "revision": stored.revision})
 
@@ -81,6 +87,29 @@ def _session_response(stored: StoredTeacherSession):
 def database_unavailable(error: ConfigurationError | PersistenceError):
     current_app.logger.error("SQLite teacher sessions unavailable: código %s", error.id)
     return jsonify({"error": "database unavailable"}), 503
+
+
+@teacher_sessions_blueprint.get("/teacher-sessions/attendances/by-student")
+def get_teacher_session_attendances_by_student():
+    try:
+        params = TeacherSessionAttendancesQuery.model_validate(
+            request.args.to_dict(flat=False)
+        )
+    except ValidationError:
+        return jsonify({"error": "invalid student id"}), 400
+
+    attendances = list_teacher_session_attendances({"student_id": params.student_id[0]})
+    return jsonify(
+        [
+            {
+                "sessionId": attendance.session_id,
+                "startsAt": attendance.starts_at,
+                "checkedInAt": attendance.checked_in_at,
+                "status": attendance.status,
+            }
+            for attendance in attendances
+        ]
+    )
 
 
 @teacher_sessions_blueprint.post("/teacher-sessions/check-in-receipts/lookup")
@@ -93,6 +122,8 @@ def get_check_in_receipt():
     if receipt is None:
         return jsonify(None)
     return jsonify({
+        "sessionId": receipt["session_id"],
+        "startsAt": receipt["starts_at"],
         "status": receipt["status"],
         "checkedInAt": receipt["checked_in_at"],
         "updatedAt": receipt["updated_at"],

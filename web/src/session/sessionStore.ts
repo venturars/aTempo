@@ -1,7 +1,6 @@
 import { create } from 'zustand'
 import { useAdminStore } from '../admin/adminStore'
 import { SessionCoordinationError } from '../auth/sessionCookieLock'
-import { logoutWebSession, readWebSession, type WebProfile } from '../auth/webSession'
 import type { TextKey } from '../lang/messages'
 import { storageKeys } from '../storageKeys'
 import {
@@ -9,6 +8,7 @@ import {
   keepCheckInForLogin
 } from '../student/checkIn/pendingCheckIn'
 import { normalizeEmail } from '../student/studentExample'
+import { logoutWebSession, readWebSession, type WebProfile } from '../auth/webSession'
 
 const themeKey = storageKeys.theme
 const legacySessionKey = storageKeys.session
@@ -19,38 +19,25 @@ try {
   // La sesión actual se restaura con la cookie aunque el almacén local no esté disponible.
 }
 
-const sessionChanges =
-  typeof window !== 'undefined' && typeof BroadcastChannel !== 'undefined'
-    ? new BroadcastChannel('atempo-web-session')
-    : null
-let generation = 0
-
-export function getSessionGeneration(): number {
-  return generation
-}
-
-export function notifySessionChanged(): void {
-  sessionChanges?.postMessage(null)
-}
-
-export function subscribeToSessionChanges(onChange: () => void): () => void {
-  sessionChanges?.addEventListener('message', onChange)
-  return () => sessionChanges?.removeEventListener('message', onChange)
-}
-
 export type ThemeName = 'atempo-oscuro' | 'atempo-claro'
+
+type RequiredVerification = {
+  reason: 'invalidated' | 'restored' | 'identity-mismatch'
+  failed: boolean
+}
 
 type SessionState = {
   email: string | null
   profile: WebProfile | null
+  sessionVersion: number
   isReady: boolean
-  sessionRestoreFailed: boolean
+  needsVerification: boolean
+  requiredVerification: RequiredVerification | null
   checkInUnavailable: boolean
   isLoggingOut: boolean
   logoutError: TextKey | ''
   setSession: (email: string, profile: WebProfile) => void
   clearSession: () => void
-  revalidateSession: (invalidate?: boolean, options?: { checkIn?: boolean }) => Promise<void>
   endStudentSession: () => Promise<boolean>
 }
 
@@ -72,100 +59,195 @@ export function toggleTheme(): void {
   applyTheme(readTheme() === 'atempo-claro' ? 'atempo-oscuro' : 'atempo-claro')
 }
 
-export const useSessionStore = create<SessionState>((set, get) => {
-  let identityRequest: AbortController | null = null
-  const signedOut = {
-    email: null,
-    profile: null,
-    sessionRestoreFailed: false,
-    checkInUnavailable: false,
-    isLoggingOut: false,
-    logoutError: ''
-  } as const
-
-  function invalidateSession(): void {
-    generation += 1
-    identityRequest?.abort()
-    identityRequest = null
-    useAdminStore.getState().clear()
-  }
-
-  return {
-    ...signedOut,
-    isReady: false,
-    setSession: (email, profile) => {
-      invalidateSession()
-      const normalizedEmail = normalizeEmail(email)
-      discardScannerCheckInForOtherStudent(profile === 'student' ? normalizedEmail : null)
-      set({ ...signedOut, email: normalizedEmail, profile, isReady: true })
-    },
-    clearSession: () => {
-      invalidateSession()
-      set({ ...signedOut, isReady: true })
-    },
-    revalidateSession: async (invalidate = false, { checkIn = false } = {}) => {
-      if (invalidate) {
-        invalidateSession()
-        set({ ...signedOut, isReady: false })
-      } else if (identityRequest !== null || get().isLoggingOut) {
-        return
-      }
-
-      const started = generation
-      const request = new AbortController()
-      identityRequest = request
-      // Tras una notificación, solo lee la cookie. Durante un registro aún puede faltar la organización.
-      try {
-        const session = await readWebSession({
-          signal: request.signal,
-          refresh: !invalidate,
-          checkIn
-        })
-        if (started !== generation) return
-        if (session === null) {
-          keepCheckInForLogin()
-          get().clearSession()
-        } else if (
-          get().email !== normalizeEmail(session.email) ||
-          get().profile !== session.profile
-        ) {
-          get().setSession(session.email, session.profile)
-        } else {
-          set({ isReady: true, sessionRestoreFailed: false, checkInUnavailable: false })
-        }
-      } catch (error) {
-        if (started !== generation || request.signal.aborted) return
-        const coordinationFailed = error instanceof SessionCoordinationError
-        if (!checkIn && !coordinationFailed) {
-          get().clearSession()
-          return
-        }
-        set({
-          isReady: true,
-          sessionRestoreFailed: !checkIn,
-          checkInUnavailable: checkIn
-        })
-      } finally {
-        if (identityRequest === request) identityRequest = null
-      }
-    },
-    endStudentSession: async () => {
-      const started = generation
-      set({ isLoggingOut: true, logoutError: '' })
-      try {
-        await logoutWebSession()
-        notifySessionChanged()
-        if (started !== generation) {
-          await get().revalidateSession(true)
-          return get().profile === null
-        }
+export const useSessionStore = create<SessionState>((set, get) => ({
+  email: null,
+  profile: null,
+  sessionVersion: 0,
+  isReady: false,
+  needsVerification: false,
+  requiredVerification: null,
+  checkInUnavailable: false,
+  isLoggingOut: false,
+  logoutError: '',
+  setSession: (email, profile) => {
+    resetAccountState()
+    const normalizedEmail = normalizeEmail(email)
+    discardScannerCheckInForOtherStudent(profile === 'student' ? normalizedEmail : null)
+    set((state) => ({
+      email: normalizedEmail,
+      profile,
+      sessionVersion: state.sessionVersion + 1,
+      isReady: true,
+      needsVerification: false,
+      requiredVerification: null,
+      checkInUnavailable: false,
+      isLoggingOut: false,
+      logoutError: ''
+    }))
+  },
+  clearSession: () => {
+    resetAccountState()
+    set((state) => ({
+      email: null,
+      profile: null,
+      sessionVersion: state.sessionVersion + 1,
+      isReady: true,
+      needsVerification: false,
+      requiredVerification: null,
+      checkInUnavailable: false,
+      isLoggingOut: false,
+      logoutError: ''
+    }))
+  },
+  endStudentSession: async () => {
+    if (get().isLoggingOut) return false
+    const { sessionVersion } = get()
+    set({ isLoggingOut: true, logoutError: '' })
+    try {
+      await logoutWebSession(() => {
+        if (get().sessionVersion !== sessionVersion) return
+        keepCheckInForLogin()
         get().clearSession()
-        return true
-      } catch {
-        if (started === generation)
-          set({ isLoggingOut: false, logoutError: 'account.errors.logoutFailed' })
-        return false
+      })
+      if (get().isLoggingOut) {
+        set({ isLoggingOut: false })
+        await rehydrateWebSession()
+        return get().profile === null
       }
+      return true
+    } catch {
+      // Conserva la sesión visible si el router no confirma que borró la cookie.
+      if (get().isLoggingOut) {
+        const logoutError =
+          get().sessionVersion === sessionVersion ? 'account.errors.logoutFailed' : ''
+        set({ isLoggingOut: false, logoutError })
+        if (get().needsVerification) void rehydrateWebSession()
+      }
+      return false
     }
   }
-})
+}))
+
+type SessionVerification = 'current' | 'changed' | 'error' | 'stale'
+type SessionReadOptions = { checkIn?: boolean; refresh?: boolean }
+let pendingVerification: {
+  sessionVersion: number
+  request: AbortController
+  result: Promise<SessionVerification>
+} | null = null
+
+function resetAccountState(): void {
+  pendingVerification?.request.abort()
+  pendingVerification = null
+  useAdminStore.getState().clear()
+}
+
+export function invalidateWebSession(options?: SessionReadOptions): void {
+  const reason = useSessionStore.getState().requiredVerification?.reason
+  if (reason === 'identity-mismatch') requireWebSessionVerification(reason)
+  else requireWebSessionVerification('invalidated', options)
+}
+
+export function verifyMismatchedWebSession(): void {
+  requireWebSessionVerification('identity-mismatch')
+}
+
+export function verifyRestoredWebSession(options: SessionReadOptions): void {
+  const reason = useSessionStore.getState().requiredVerification?.reason
+  if (reason === undefined) {
+    requireWebSessionVerification('restored', options)
+  } else {
+    void rehydrateWebSession(reason === 'identity-mismatch' ? undefined : options)
+  }
+}
+
+function requireWebSessionVerification(
+  reason: RequiredVerification['reason'],
+  options?: SessionReadOptions
+): void {
+  resetAccountState()
+  useSessionStore.setState((state) => ({
+    sessionVersion: state.sessionVersion + 1,
+    isReady: false,
+    needsVerification: true,
+    requiredVerification: { reason, failed: false },
+    checkInUnavailable: false,
+    logoutError: ''
+  }))
+  void rehydrateWebSession(options)
+}
+
+export function rehydrateWebSession(
+  options: SessionReadOptions = {}
+): Promise<SessionVerification> {
+  const { sessionVersion, isLoggingOut, requiredVerification, checkInUnavailable } =
+    useSessionStore.getState()
+  if (isLoggingOut) return Promise.resolve('stale')
+  if (pendingVerification?.sessionVersion === sessionVersion) return pendingVerification.result
+  if (requiredVerification?.failed) {
+    useSessionStore.setState({ requiredVerification: { ...requiredVerification, failed: false } })
+  }
+  if (checkInUnavailable) useSessionStore.setState({ isReady: false, checkInUnavailable: false })
+
+  const request = new AbortController()
+  const result = verifyWebSession(sessionVersion, request.signal, options)
+  pendingVerification = { sessionVersion, request, result }
+  void result.then(() => {
+    if (pendingVerification?.result === result) pendingVerification = null
+  })
+  return result
+}
+
+async function verifyWebSession(
+  sessionVersion: number,
+  signal: AbortSignal,
+  { checkIn = false, refresh = true }: SessionReadOptions
+): Promise<SessionVerification> {
+  try {
+    const session = await readWebSession({ signal, refresh, checkIn })
+    const state = useSessionStore.getState()
+    if (state.sessionVersion !== sessionVersion || state.isLoggingOut) return 'stale'
+    const email = session === null ? null : normalizeEmail(session.email)
+    if (state.email === email && state.profile === (session?.profile ?? null)) {
+      if (state.requiredVerification?.reason === 'identity-mismatch') {
+        useSessionStore.setState({
+          requiredVerification: { reason: 'identity-mismatch', failed: true }
+        })
+        return 'error'
+      }
+      useSessionStore.setState({
+        isReady: true,
+        needsVerification: false,
+        requiredVerification: null,
+        checkInUnavailable: false
+      })
+      return 'current'
+    }
+    if (session === null) {
+      if (checkIn || state.profile === 'student') keepCheckInForLogin()
+      state.clearSession()
+    } else state.setSession(session.email, session.profile)
+    return 'changed'
+  } catch (error) {
+    const state = useSessionStore.getState()
+    if (signal.aborted || state.sessionVersion !== sessionVersion || state.isLoggingOut)
+      return 'stale'
+    if (state.requiredVerification) {
+      useSessionStore.setState({
+        requiredVerification: { ...state.requiredVerification, failed: true }
+      })
+    } else if (checkIn) {
+      useSessionStore.setState({ isReady: true, checkInUnavailable: true })
+    } else if (error instanceof SessionCoordinationError) {
+      useSessionStore.setState({
+        isReady: false,
+        requiredVerification: { reason: 'restored', failed: true }
+      })
+    } else if (!state.needsVerification) {
+      state.clearSession()
+    } else {
+      useSessionStore.setState({ isReady: true })
+    }
+    return 'error'
+  }
+}
