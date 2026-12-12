@@ -36,7 +36,21 @@ Con el entorno activado:
 python -m api_sqlite
 ```
 
-El servidor local escucha en `127.0.0.1:3002`. Configura `PORT` para cambiar el puerto. `SQLITE_DATABASE_URL` es obligatoria y no tiene valor por defecto: `data-access/sqlite` la lee al abrir la conexión para el health o las rutas de sesiones. Si falta, la API responde `503`. Para arrancar en local, defínela antes, por ejemplo con `sqlite:///./api-sqlite.sqlite`; esa base es independiente de la de Electron. Compose ya la define.
+El servidor local escucha en `127.0.0.1:3002`. Configura `PORT` para cambiar el puerto. `SQLITE_DATABASE_URL` es obligatoria y no tiene valor por defecto: `data-access/sqlite` la lee al abrir la conexión para el health o las rutas de sesiones. Si falta, la API responde `503`. Para arrancar en local, defínela antes; esa base es independiente de la de Electron. Compose ya la define.
+
+Windows PowerShell:
+
+```powershell
+$env:SQLITE_DATABASE_URL = "sqlite:///./api-sqlite.sqlite"
+python -m api_sqlite
+```
+
+macOS/Linux:
+
+```sh
+export SQLITE_DATABASE_URL=sqlite:///./api-sqlite.sqlite
+python -m api_sqlite
+```
 
 ## Pruebas
 
