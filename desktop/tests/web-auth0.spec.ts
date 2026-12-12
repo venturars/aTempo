@@ -232,13 +232,21 @@ test('keeps a pending class QR check-in through Ada login', async ({ page }) => 
 test.describe('class QR check-in through the router', () => {
   const scannedAt = new Date('2026-11-25T09:04:00+01:00')
   const qr = '/student/check-in?code=ATEMPO-CLASE-1109-123456'
-  const savedAccounts = JSON.stringify([exampleStudent])
+  const savedAccounts = [exampleStudent]
 
   async function seedCheckInHistory(page: Page): Promise<void> {
     await page.evaluate(({ key, accounts }) => localStorage.setItem(key, accounts), {
       key: storageKeys.accounts,
-      accounts: savedAccounts
+      accounts: JSON.stringify(savedAccounts)
     })
+  }
+
+  async function expectAccountsUnchanged(page: Page): Promise<void> {
+    const accounts = await page.evaluate(
+      (key) => JSON.parse(localStorage[key]),
+      storageKeys.accounts
+    )
+    expect(accounts).toEqual(savedAccounts)
   }
 
   test.beforeEach(async ({ page }) => {
@@ -276,25 +284,26 @@ test.describe('class QR check-in through the router', () => {
     ['an absence with a time', { status: 200, json: { ...arrival, status: 'absent' } }],
     ['a new mark without a time', { status: 201, json: { ...arrival, checkedInAt: null } }],
     ['an invalid date', { status: 201, json: { ...arrival, checkedInAt: '2026-02-30T08:00:00Z' } }],
+    ['an invalid hour', { status: 201, json: { ...arrival, checkedInAt: '2026-11-25T24:00:00Z' } }],
     ['an invalid revision time', { status: 200, json: { ...arrival, updatedAt: 'yesterday' } }],
     ['an unsupported success status', { status: 202, json: arrival }]
   ]
 
   for (const [description, answer] of invalidAnswers) {
-    test(`rejects ${description} and preserves the saved history`, async ({ page }) => {
+    test(`rejects ${description} and preserves the saved accounts`, async ({ page }) => {
       await seedCheckInHistory(page)
       await mockCheckIns(page.context(), () => answer)
       await page.goto(qr)
 
       await expect(page.getByRole('heading', { name: /no se ha podido registrar/i })).toBeVisible()
-      expect(await page.evaluate((key) => localStorage.getItem(key), storageKeys.accounts)).toBe(
-        savedAccounts
-      )
+      await expectAccountsUnchanged(page)
     })
   }
 
   for (const status of ['present', 'late', 'absent']) {
-    test(`preserves the history for a prior ${status} mark without a time`, async ({ page }) => {
+    test(`preserves the saved accounts for a prior ${status} mark without a time`, async ({
+      page
+    }) => {
       await seedCheckInHistory(page)
       await mockCheckIns(page.context(), () => ({
         status: 200,
@@ -303,9 +312,7 @@ test.describe('class QR check-in through the router', () => {
       await page.goto(qr)
 
       await expect(page.getByRole('heading', { name: /ya ha pasado lista/i })).toBeVisible()
-      expect(await page.evaluate((key) => localStorage.getItem(key), storageKeys.accounts)).toBe(
-        savedAccounts
-      )
+      await expectAccountsUnchanged(page)
     })
   }
 
@@ -371,9 +378,7 @@ test.describe('class QR check-in through the router', () => {
     await expect(previousMark).toHaveCount(0)
     const correctedMark = page.getByRole('row').filter({ hasText: '07:39' })
     await expect(correctedMark.getByRole('cell', { name: 'Presente' })).toBeVisible()
-    expect(await page.evaluate((key) => localStorage.getItem(key), storageKeys.accounts)).toBe(
-      savedAccounts
-    )
+    await expectAccountsUnchanged(page)
   })
 
   for (const [description, body] of [

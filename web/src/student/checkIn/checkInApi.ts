@@ -58,7 +58,7 @@ function isJsonObject(value: unknown): value is Record<string, unknown> {
 }
 
 const checkInTimestamp =
-  /^(\d{4}-\d{2}-(\d{2}))T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/i
+  /^(\d{4}-\d{2}-(\d{2}))T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)$/i
 
 function readCheckInTime(value: unknown): string | null {
   if (typeof value !== 'string') return null
