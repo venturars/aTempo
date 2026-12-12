@@ -11,6 +11,7 @@ import {
   JwtPayload,
 } from './auth0-shapes'
 import { Auth0SigningKeys } from './auth0-signing-keys'
+import type { VerifiedIdentity } from './identity-provider'
 
 type DecodedToken = {
   header: JwtHeader
@@ -30,7 +31,7 @@ export class Auth0TokenVerifier {
   async verify(
     accessToken: string,
     config: Auth0Config,
-  ): Promise<{ email: string }> {
+  ): Promise<VerifiedIdentity> {
     const token = this.decode(accessToken)
     const key = await this.signingKeys.findSigningKey(
       config.issuer,
@@ -43,7 +44,12 @@ export class Auth0TokenVerifier {
       throw this.invalidToken()
     }
 
-    return { email: this.sdk.normalizeEmail(token.payload.email) }
+    const subject = token.payload.sub
+    const email = this.sdk.normalizeEmail(token.payload.email)
+    if (token.payload.email_verified === true) {
+      return { subject, email, emailOwnership: { subject, email } }
+    }
+    return { subject, email }
   }
 
   private decode(accessToken: string): DecodedToken {

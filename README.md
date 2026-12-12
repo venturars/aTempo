@@ -72,12 +72,14 @@ Las invitaciones activadas y los cambios de contraseña duran hasta que recargas
 
 ## Probar Próxima clase en Electron
 
-1. Arranca `pnpm run atempo` con la configuración de [Auth0 de prueba](#arranque-rápido-con-auth0). Entra en la [administración web](http://localhost:5191/admin) con la cuenta administradora de una organización de prueba.
-2. En **Personas**, da de alta a un profesor. Da de alta como alumno a `ada.lopez@clase.test`, el correo de la cuenta de prueba de Auth0 que usarás en Electron. En **Cursos**, crea tres cursos con ese profesor y selecciona al alumno al guardar dos de ellos.
+1. Arranca `pnpm run atempo` con la configuración de [Auth0 de prueba](#arranque-rápido-con-auth0) y usa cuentas de prueba autorizadas. Auth0 debe emitir el token de acceso del alumno con su `sub`, su `email` y el indicador booleano `email_verified` en `true`. Entra en la [administración web](http://localhost:5191/admin) con la cuenta administradora de una organización de prueba.
+2. En **Personas**, da de alta a un profesor y registra al alumno con el correo de la cuenta de prueba que usarás en Electron. En **Cursos**, crea tres cursos con ese profesor y selecciona al alumno al guardar dos de ellos.
 3. En la ficha de cada curso, usa **Programar sesión**. Programa una sesión pasada y dos futuras entre los cursos con matrícula. En el curso sin matrícula, programa una sesión futura que empiece antes que las otras dos. Usa la fecha y hora locales del equipo que ejecuta Electron.
 4. En Electron, inicia sesión con la cuenta Auth0 del alumno y abre **Próxima clase** desde `#/student/dashboard`. Comprueba que muestra el curso, la fecha y la hora de inicio de la primera sesión futura de sus cursos. Pulsa **Volver** para regresar al dashboard.
 5. En administración, reprograma la primera sesión para que empiece después de la segunda. Abre de nuevo **Próxima clase** y comprueba que muestra la segunda. Pulsa **Volver**.
-6. Cambia las fechas u horas de las sesiones de los cursos del alumno para que todas hayan empezado. Abre **Próxima clase**, comprueba el estado vacío y pulsa **Volver**. Después, quita al alumno de los cursos desde **Editar curso** y comprueba el vacío y el regreso con la sesión futura del otro curso todavía en el calendario.
+6. Cambia las fechas u horas de las sesiones de los cursos del alumno para que todas hayan empezado. Abre **Próxima clase**, comprueba el estado vacío y pulsa **Volver**.
+7. En uno de los cursos con matrícula, reprograma una de sus sesiones para que empiece en el futuro. Abre **Próxima clase**, comprueba que aparece esa sesión y pulsa **Volver**.
+8. Retira al alumno de ese curso desde **Editar curso** y deja la misma sesión futura en el calendario. Abre **Próxima clase**, comprueba el estado vacío y pulsa **Volver** para regresar al dashboard.
 
 La demo aislada muestra el estado vacío con su cuenta de ejemplo. Para consultar el calendario persistido, usa el arranque integrado con Auth0 y la cuenta de prueba matriculada.
 

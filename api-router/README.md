@@ -16,7 +16,7 @@ El router verifica el JWT de Auth0 y exige ser administrador de la organización
 
 ## Próxima clase del alumno
 
-`GET /students/me/next-scheduled-session?time_zone=Europe%2FMadrid` exige `Authorization: Bearer <accessToken>` de Auth0. `time_zone` es el único parámetro admitido y debe contener una zona horaria IANA. El router usa esa zona para convertir el instante de recepción al día y minuto civiles del cliente. El correo del token verificado identifica al alumno. La SDK lee sus matrículas y el calendario de planificación persistido en PostgreSQL y elige el primer inicio posterior a ese minuto.
+`GET /students/me/next-scheduled-session?time_zone=Europe%2FMadrid` exige `Authorization: Bearer <accessToken>` de Auth0. Antes de consultar la SDK, el router exige que el token firmado contenga `email_verified` con el valor booleano `true` y que la prueba de titularidad coincida con el `sub` y el correo normalizado de la identidad verificada. La SDK usa ese correo para identificar al alumno, leer sus matrículas y consultar el calendario de planificación persistido en PostgreSQL. `time_zone` es el único parámetro admitido y debe contener una zona horaria IANA. El router usa esa zona para convertir el instante de recepción al día y minuto civiles del cliente. La SDK elige el primer inicio posterior a ese minuto.
 
 La respuesta `200` lleva `Cache-Control: no-store` y devuelve `{ "session": { "date": "2026-12-15", "starts_at": "09:00", "course_name": "Matemáticas" } }`. `date` usa `YYYY-MM-DD` y `starts_at` usa `HH:mm`. Si el alumno carece de matrícula o de sesiones futuras, devuelve `{ "session": null }`.
 
@@ -24,7 +24,7 @@ La respuesta `200` lleva `Cache-Control: no-store` y devuelve `{ "session": { "d
 | --- | --- | --- |
 | `400` | `VALIDATION_FAILED` | Zona ausente, inválida o repetida, o un parámetro adicional. |
 | `401` | `INVALID_TOKEN` | Bearer ausente, inválido o caducado. |
-| `403` | `FORBIDDEN` | La identidad carece de perfil de alumno en el directorio. |
+| `403` | `FORBIDDEN` | Prueba de titularidad ausente, falsa, mal formada o referida a otro sujeto o correo, o identidad sin perfil de alumno en el directorio. |
 | `503` | `AUTH_PROVIDER_UNAVAILABLE` | Auth0 falla o falta su configuración. |
 | `503` | `POSTGRES_API_UNAVAILABLE` | Falla la lectura del directorio o falta su configuración. |
 

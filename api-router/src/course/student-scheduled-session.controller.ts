@@ -60,7 +60,7 @@ export class StudentScheduledSessionController {
     @Query() query: Record<string, unknown>,
   ): Promise<StudentScheduledSessionResponseDto> {
     const asOf = Date.now()
-    const { email } = await this.verifyAccessToken(authorization)
+    const email = await this.requireEmailOwnership(authorization)
     const { date, time } = civilDateAndTime(query, asOf)
     const session = unwrapSdk(
       await this.sdk.getNextScheduledSession({ actorEmail: email, date, time }),
@@ -77,9 +77,9 @@ export class StudentScheduledSessionController {
     }
   }
 
-  private async verifyAccessToken(authorization: string | undefined) {
+  private async requireEmailOwnership(authorization: string | undefined) {
     try {
-      return await this.auth.verifyAccessToken(authorization)
+      return await this.auth.requireEmailOwnership(authorization)
     } catch (error) {
       if (error instanceof ServiceUnavailableException) {
         throw new ServiceUnavailableException({

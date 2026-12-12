@@ -1,9 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import {
-  INestApplication,
-  ServiceUnavailableException,
-  UnauthorizedException,
-} from '@nestjs/common'
+import { INestApplication } from '@nestjs/common'
 import type { OpenAPIObject } from '@nestjs/swagger'
 import { Test } from '@nestjs/testing'
 import {
@@ -17,6 +13,13 @@ import { AppModule } from '../src/app.module'
 import { IdentityProvider } from '../src/auth/identity-provider'
 import { configureApp } from '../src/configure-app'
 import { ATEMPO_SDK } from '../src/shared/atempo-sdk.token'
+import {
+  auth0AccessToken,
+  auth0Config,
+  auth0JwksResponse,
+  auth0JwksUrl,
+  withInvalidSignature,
+} from './support/auth0-token'
 
 const route = '/students/me/next-scheduled-session'
 const madridQuery = '?time_zone=Europe%2FMadrid'
@@ -24,33 +27,35 @@ const postgresApi = 'http://api-postgresql:3001'
 const directoryCredential = 'directory-fixture'
 const currentInstant = Date.parse('2026-12-12T23:00:35Z')
 const civilDate = '2026-12-13'
+const signingKeyId = 'planning-key'
+const tokenExpiresAt = Math.floor(currentInstant / 1000) + 3600
 
-const firstStudent = {
-  token: 'first-student-fixture',
-  email: 'first-student@atempo.test',
-  id: randomUUID(),
+function makeIdentityFixture(subject: string, email: string) {
+  const token = auth0AccessToken(signingKeyId, {
+    sub: subject,
+    email: `  ${email.toUpperCase()}  `,
+    email_verified: true,
+    exp: tokenExpiresAt,
+  })
+  return { token, subject, email, id: randomUUID() }
 }
-const secondStudent = {
-  token: 'second-student-fixture',
-  email: 'second-student@atempo.test',
-  id: randomUUID(),
-}
-const teacher = {
-  token: 'teacher-fixture',
-  email: 'teacher@atempo.test',
-  id: randomUUID(),
-}
-const expiredStudent = {
-  ...firstStudent,
-  token: 'expired-student-fixture',
-  expiresAt: Date.parse('2026-12-12T22:59:00Z'),
-}
-const identities: { token: string; email: string; expiresAt?: number }[] = [
-  firstStudent,
-  secondStudent,
-  teacher,
-  expiredStudent,
-]
+
+const firstStudent = makeIdentityFixture(
+  'auth0|First-Student',
+  'first-student@atempo.test',
+)
+const secondStudent = makeIdentityFixture(
+  'auth0|Second-Student',
+  'second-student@atempo.test',
+)
+const teacher = makeIdentityFixture('auth0|Teacher', 'teacher@atempo.test')
+const expiredToken = auth0AccessToken(signingKeyId, {
+  sub: firstStudent.subject,
+  email: firstStudent.email,
+  email_verified: true,
+  exp: Math.floor(Date.parse('2026-12-12T22:59:00Z') / 1000),
+})
+const invalidSignatureToken = withInvalidSignature(firstStudent.token)
 
 function makePlanningState(): AdminDirectoryState {
   const organizationId = randomUUID()
@@ -146,20 +151,30 @@ describe('Next scheduled student session (HTTP)', () => {
   let app: INestApplication<App>
   let state: AdminDirectoryState
   let revision: number
+  let originalEnvironment: NodeJS.ProcessEnv
+  let fetchAuth0: jest.SpyInstance
+  let verifyAccessToken: jest.SpyInstance<
+    ReturnType<IdentityProvider['verifyAccessToken']>,
+    Parameters<IdentityProvider['verifyAccessToken']>
+  >
 
   const fetchDirectory = jest.fn<
     ReturnType<typeof fetch>,
     Parameters<typeof fetch>
   >()
-  const verifyAccessToken = jest.fn<
-    ReturnType<IdentityProvider['verifyAccessToken']>,
-    Parameters<IdentityProvider['verifyAccessToken']>
-  >()
 
   beforeEach(async () => {
+    originalEnvironment = { ...process.env }
+    Object.assign(process.env, auth0Config)
     state = makePlanningState()
     revision = 1
     jest.spyOn(Date, 'now').mockReturnValue(currentInstant)
+    fetchAuth0 = jest
+      .spyOn(global, 'fetch')
+      .mockImplementation(async (input) => {
+        expect(input).toBe(auth0JwksUrl)
+        return auth0JwksResponse(signingKeyId)
+      })
     fetchDirectory.mockReset().mockImplementation(async (input, init) => {
       expect(input).toBe(
         `${postgresApi}/internal/admin-directory-state?format=2`,
@@ -170,14 +185,6 @@ describe('Next scheduled student session (HTTP)', () => {
       )
       return Response.json({ revision, state })
     })
-    verifyAccessToken.mockReset().mockImplementation(async (token) => {
-      const identity = identities.find((candidate) => candidate.token === token)
-      if (!identity || (identity.expiresAt ?? Infinity) <= Date.now()) {
-        throw new UnauthorizedException({ code: 'INVALID_TOKEN' })
-      }
-      return { email: identity.email }
-    })
-
     const adminState = createPostgresAdminDirectoryStore({
       readApiUrl: () => postgresApi,
       readToken: () => directoryCredential,
@@ -188,17 +195,23 @@ describe('Next scheduled student session (HTTP)', () => {
     })
       .overrideProvider(ATEMPO_SDK)
       .useValue(createSdk({ adminState }))
-      .overrideProvider(IdentityProvider)
-      .useValue({ verifyAccessToken })
       .compile()
     app = moduleFixture.createNestApplication()
     configureApp(app)
     await app.init()
+    verifyAccessToken = jest.spyOn(
+      app.get(IdentityProvider),
+      'verifyAccessToken',
+    )
   })
 
   afterEach(async () => {
-    jest.restoreAllMocks()
     await app.close()
+    jest.restoreAllMocks()
+    for (const key of Object.keys(process.env)) {
+      if (!(key in originalEnvironment)) delete process.env[key]
+    }
+    Object.assign(process.env, originalEnvironment)
   })
 
   function getNext(token = firstStudent.token, query = madridQuery) {
@@ -300,6 +313,59 @@ describe('Next scheduled student session (HTTP)', () => {
   })
 
   it.each([
+    ['absent', undefined],
+    ['false', false],
+    ['a string', 'true'],
+  ])(
+    'forbids a signed identity when email_verified is %s',
+    async (_label, emailVerified) => {
+      const token = auth0AccessToken(signingKeyId, {
+        sub: firstStudent.subject,
+        email: firstStudent.email,
+        email_verified: emailVerified,
+      })
+
+      await getNext(token).expect(403, { code: 'FORBIDDEN' })
+      expect(fetchDirectory).not.toHaveBeenCalled()
+
+      await getNext().expect(200, {
+        session: {
+          date: civilDate,
+          starts_at: '00:20',
+          course_name: 'Álgebra',
+        },
+      })
+      expect(fetchDirectory).toHaveBeenCalledTimes(1)
+    },
+  )
+
+  it.each([
+    ['subject', { subject: secondStudent.subject, email: firstStudent.email }],
+    ['email', { subject: firstStudent.subject, email: secondStudent.email }],
+  ])(
+    'forbids proof for another %s before reading the directory',
+    async (_label, emailOwnership) => {
+      verifyAccessToken.mockResolvedValueOnce({
+        subject: firstStudent.subject,
+        email: firstStudent.email,
+        emailOwnership,
+      })
+
+      await getNext().expect(403, { code: 'FORBIDDEN' })
+      expect(fetchDirectory).not.toHaveBeenCalled()
+
+      await getNext().expect(200, {
+        session: {
+          date: civilDate,
+          starts_at: '00:20',
+          course_name: 'Álgebra',
+        },
+      })
+      expect(fetchDirectory).toHaveBeenCalledTimes(1)
+    },
+  )
+
+  it.each([
     ['missing', ''],
     ['invalid', '?time_zone=Europe%2FUnknown'],
     ['repeated', `${madridQuery}&time_zone=UTC`],
@@ -327,10 +393,11 @@ describe('Next scheduled student session (HTTP)', () => {
       { Authorization: 'Bearer invalid-student-fixture' },
       [['invalid-student-fixture']],
     ],
+    ['expired', { Authorization: `Bearer ${expiredToken}` }, [[expiredToken]]],
     [
-      'expired',
-      { Authorization: `Bearer ${expiredStudent.token}` },
-      [[expiredStudent.token]],
+      'with an invalid signature',
+      { Authorization: `Bearer ${invalidSignatureToken}` },
+      [[invalidSignatureToken]],
     ],
   ])(
     'rejects a credential that is %s',
@@ -365,9 +432,7 @@ describe('Next scheduled student session (HTTP)', () => {
   })
 
   it('preserves unavailable error codes (identity provider)', async () => {
-    verifyAccessToken.mockRejectedValueOnce(
-      new ServiceUnavailableException({ code: 'AUTH_PROVIDER_UNAVAILABLE' }),
-    )
+    fetchAuth0.mockRejectedValueOnce(new Error('JWKS unavailable'))
 
     await getNext().expect(503, { code: 'AUTH_PROVIDER_UNAVAILABLE' })
     expect(fetchDirectory).not.toHaveBeenCalled()
