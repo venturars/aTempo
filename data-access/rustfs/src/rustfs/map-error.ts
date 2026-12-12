@@ -38,47 +38,31 @@ function isMissingBucket(error: object): boolean {
   return name === 'NoSuchBucket' || code === 'NoSuchBucket'
 }
 
-function isMissingObject(error: object): boolean {
-  if (error instanceof NoSuchKey || error instanceof NotFound) {
-    return true
+export function isMissingKey(error: unknown, method: 'GET' | 'HEAD'): boolean {
+  if (typeof error !== 'object' || error === null) {
+    return false
+  }
+  const status = httpStatus(error)
+  if ((status !== undefined && status !== 404) || isMissingBucket(error)) {
+    return false
+  }
+  const code = s3Code(error)
+  if (code) {
+    return code === 'NoSuchKey' || (method === 'HEAD' && code === 'NotFound')
   }
   const name = s3Name(error)
-  const code = s3Code(error)
+  if (error instanceof NoSuchKey || name === 'NoSuchKey') {
+    return true
+  }
+  // El SDK también da NotFound para un GET con un 404 vacío.
+  return method === 'HEAD' && (error instanceof NotFound || name === 'NotFound')
+}
+
+/** HeadBucket puede dar 403 a unas credenciales que solo ven objetos. */
+export function isBucketAccessDeniedOnHead(error: unknown): boolean {
   return (
-    name === 'NotFound' ||
-    name === 'NoSuchKey' ||
-    code === 'NotFound' ||
-    code === 'NoSuchKey'
+    typeof error === 'object' && error !== null && httpStatus(error) === 403
   )
-}
-
-/**
- * Un HEAD de la clave dio 404. Un HEAD no lleva cuerpo: S3 responde el mismo
- * 404 NotFound si falta la clave o si falta el bucket. Un 404 sin nombre de S3
- * (un proxy, una ruta mal puesta) no dice que falte la clave.
- */
-export function isMissingKeyOnHead(error: unknown): boolean {
-  if (typeof error !== 'object' || error === null) {
-    return false
-  }
-  if (isMissingBucket(error)) {
-    return false
-  }
-  return isMissingObject(error)
-}
-
-/**
- * Un GET de la clave dio 404. Un GET sí lleva cuerpo: S3 nombra NoSuchBucket
- * cuando falta el bucket. Cualquier otro 404 es una clave que no existe.
- */
-export function isMissingKeyOnGet(error: unknown): boolean {
-  if (typeof error !== 'object' || error === null) {
-    return false
-  }
-  if (isMissingBucket(error)) {
-    return false
-  }
-  return isMissingObject(error) || httpStatus(error) === 404
 }
 
 /** HeadBucket dio 404: el bucket no existe. Un 403 no dice nada del bucket. */
@@ -86,11 +70,11 @@ export function isMissingBucketOnHead(error: unknown): boolean {
   if (typeof error !== 'object' || error === null) {
     return false
   }
-  return (
-    isMissingBucket(error) ||
-    isMissingObject(error) ||
-    httpStatus(error) === 404
-  )
+  const status = httpStatus(error)
+  if (status !== undefined) {
+    return status === 404
+  }
+  return isMissingBucket(error) || isMissingKey(error, 'HEAD')
 }
 
 /**
