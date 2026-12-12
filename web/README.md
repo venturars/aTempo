@@ -71,7 +71,9 @@ El escaneo continúa tras un error aislado del lector, mientras la cámara esper
 
 La web manda el código, el correo verificado y el identificador del intento a `POST /check-ins`. El router coteja el correo con el de la cookie, comprueba el código, la lista abierta y la matrícula, y registra la llegada como presente o tarde. Con `pnpm run atempo`, la pestaña Hoy de Electron usa ese mismo router y la llegada aparece en la lista del profesor en unos segundos. En la demo, el alumno de la clase con cuenta en Auth0 es `ada.lopez@clase.test`.
 
-Si la respuesta se pierde y el mismo alumno vuelve a autenticarse, la web reanuda el intento con su código e identificador originales. Si el router rechaza el código, la web consulta el recibo del intento. Si el servidor había guardado la llegada, el historial muestra una sola entrada con la hora y el estado originales, aunque el QR ya haya caducado. Si el primer envío nunca llegó y el QR caducó, el alumno ve el aviso de caducidad y ambas listas conservan sus datos. La web descarta las respuestas de la sesión de acceso anterior, incluso si llegan después de la confirmación recuperada.
+Si se pierde la respuesta y el mismo alumno vuelve a autenticarse, la web consulta primero el recibo del intento, incluso si el QR sigue vigente. Si encuentra el recibo, el historial muestra una sola entrada con la hora y el estado de la llegada original. Si el profesor corrigió después la asistencia, su lista conserva la corrección.
+
+Solo cuando el router confirma que falta el recibo, la web vuelve a enviar el código y el identificador originales. Si el primer envío nunca llegó y el QR ya caducó, el alumno ve el aviso de caducidad y ambas listas conservan sus datos. La web descarta las respuestas de la sesión de acceso anterior, incluso si llegan después de recuperar la confirmación.
 
 ## Probar el historial y las rutas del alumno
 
@@ -89,11 +91,11 @@ Si falla la lectura del historial local, la pantalla muestra un error de carga y
 
 ## Comprobar los cambios
 
-Desde `web/`, `pnpm lint` pasa ESLint y `pnpm build` comprueba los tipos y genera `dist/`. Las pruebas de la web viven en `desktop/tests/` y reutilizan Playwright: las focales de administración y `web-student.spec.ts`, que captura las pantallas del alumno a 390 px en los dos temas. Desde la raíz, con las dependencias nativas de `desktop/` instaladas:
+Desde `web/`, `pnpm lint` pasa ESLint y `pnpm build` comprueba los tipos y genera `dist/`. Las pruebas de la web viven en `desktop/tests/` y usan Playwright. Incluyen las pruebas de administración y `web-student.spec.ts`, que captura las pantallas del alumno a 390 px en los dos temas. Para ejecutar la suite desde la raíz, necesitas las dependencias de `desktop/` y `web/`, Chromium de Playwright y Docker Compose.
 
 ```sh
 cd desktop
 pnpm exec playwright test --config playwright.admin.config.ts --workers=1 --retries=0 --update-snapshots=none
 ```
 
-La configuración sirve y cierra su propio Vite en el puerto 5193; no necesita que abras el servidor de desarrollo del puerto 5191.
+Playwright abre Vite en el puerto 5193 y lo cierra al terminar. Las pruebas de fichaje usan Docker Compose para instalar las dependencias de la SDK y del router con las versiones fijadas en sus ficheros de bloqueo. Arrancan el router y lo detienen al terminar. En un checkout limpio puedes ejecutarlas sin crear un fichero `.env` ni configurar PostgreSQL.
