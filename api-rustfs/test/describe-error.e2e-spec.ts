@@ -94,6 +94,10 @@ describe('describeFailure', () => {
 
   it.each([
     { label: 'an unknown Node code', fields: { code: 'EOTHER' } },
+    {
+      label: 'an unknown Node code even when S3 Code is recognized',
+      fields: { code: 'EOTHER', Code: 'AccessDenied' },
+    },
     { label: 'an unknown S3 Code', fields: { Code: 'OtherBucketStatus' } },
     { label: 'a Node code object', fields: { code: { value: 'ENOTFOUND' } } },
     { label: 'an S3 Code object', fields: { Code: { value: 'AccessDenied' } } },
