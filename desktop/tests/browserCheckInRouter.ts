@@ -1,11 +1,18 @@
-import { execFile } from 'node:child_process'
+import { execFile, type ExecFileOptions } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { expect, test as base, type APIRequestContext } from '@playwright/test'
 
 const run = promisify(execFile)
-const cwd = resolve(__dirname, '../..')
+
+function composeOptions(): ExecFileOptions {
+  // Compose exige este valor al leer el proyecto aunque el router arranque con --no-deps.
+  return {
+    cwd: resolve(__dirname, '../..'),
+    env: { ...process.env, ATEMPO_POSTGRES_PASSWORD: randomUUID() }
+  }
+}
 
 export const test = base.extend<object, { withCheckInRouter: typeof withCheckInRouter }>({
   withCheckInRouter: [
@@ -19,7 +26,7 @@ export const test = base.extend<object, { withCheckInRouter: typeof withCheckInR
       await run(
         'docker',
         ['compose', 'run', '--rm', '--no-deps', 'api-router', 'sh', '-ec', prepare],
-        { cwd }
+        composeOptions()
       )
       await use(withCheckInRouter)
     },
@@ -59,7 +66,7 @@ async function withCheckInRouter(
       'tsconfig-paths/register',
       'test/support/browser-check-in-server.ts'
     ],
-    { cwd }
+    composeOptions()
   )
   try {
     const { stdout } = await run('docker', ['port', name, '3000/tcp'])

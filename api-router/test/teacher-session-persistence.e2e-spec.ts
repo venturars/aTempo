@@ -210,6 +210,11 @@ describe('Teacher session persistence (e2e)', () => {
         .set(web)
         .send({ ...identity, code })
         .expect(201)
+      const originalReceipt = {
+        status: arrival.body.status,
+        checkedInAt: arrival.body.checkedInAt,
+        updatedAt: arrival.body.updatedAt,
+      }
       await router
         .post('/check-ins')
         .set(web)
@@ -232,6 +237,18 @@ describe('Teacher session persistence (e2e)', () => {
             updatedBy: null,
           }),
         )
+      router = await restartRouter(input)
+      await router
+        .get(`${path}/check-in-code`)
+        .set(teacher)
+        .expect(200)
+        .expect(({ body }) => expect(body.code).toBe(code))
+      await router
+        .post('/check-ins/receipt')
+        .set(web)
+        .send(identity)
+        .expect(200, originalReceipt)
+
       clock.mockReturnValue(instant + 240_000)
       await router
         .post('/check-ins')
@@ -253,11 +270,7 @@ describe('Teacher session persistence (e2e)', () => {
         .post('/check-ins/receipt')
         .set(web)
         .send({ ...identity, session_id: `session-${date}` })
-        .expect(200, {
-          status: arrival.body.status,
-          checkedInAt: arrival.body.checkedInAt,
-          updatedAt: arrival.body.updatedAt,
-        })
+        .expect(200, originalReceipt)
       const missing = await router
         .post('/check-ins/receipt')
         .set(web)

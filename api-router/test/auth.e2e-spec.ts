@@ -167,11 +167,12 @@ describe('Authentication (e2e)', () => {
       }
       const token = createAccessToken(claims)
       const cookie = `atempo_access=${token}`
-      const adminCookie = `atempo_access=${createAccessToken({
+      const adminToken = createAccessToken({
         ...claims,
         sub: 'auth0|test-admin',
         email: 'profesor@atempo.test',
-      })}`
+      })
+      const adminCookie = `atempo_access=${adminToken}`
       const origin = 'http://localhost:5191'
       const api = request(app.getHttpServer())
       await api
@@ -233,7 +234,7 @@ describe('Authentication (e2e)', () => {
 
       await api
         .post('/sessions/session-2026-11-30/open')
-        .set('Authorization', `Bearer ${token}`)
+        .set('Authorization', `Bearer ${adminToken}`)
         .expect(200)
       const code = { code: codeForPeriod(codePeriodOf(now)) }
       const webCheckIn = { ...code, expected_email: 'ada.lopez@clase.test' }
@@ -323,9 +324,14 @@ describe('Authentication (e2e)', () => {
         .set('Origin', origin)
         .send({ ...webCheckIn, ...receiptRequest })
         .expect(201)
-      expect(first.body).toMatchObject({
+      expect(first.body).toEqual({
         studentId: 'student-ada-lopez',
+        name: 'Ada López',
         status: 'present',
+        checkedInAt: new Date(now).toISOString(),
+        updatedAt: new Date(now).toISOString(),
+        updatedBy: 'student-ada-lopez',
+        reason: null,
       })
       await api
         .post('/check-ins')
@@ -381,6 +387,46 @@ describe('Authentication (e2e)', () => {
           checkedInAt: first.body.checkedInAt,
           updatedAt: first.body.updatedAt,
         })
+
+      const roster = '/sessions/session-2026-11-30/attendances'
+      const reason = 'Corrección de prueba'
+      const teacher = { Authorization: `Bearer ${adminToken}` }
+      clock.mockReturnValue(now + 1000)
+      const correction = await api
+        .put(`${roster}/student-ada-lopez`)
+        .set(teacher)
+        .send({ status: 'absent', reason })
+        .expect(200)
+      const publicRecord = {
+        studentId: first.body.studentId,
+        name: first.body.name,
+        status: 'absent',
+        checkedInAt: null,
+        updatedAt: new Date(now + 1000).toISOString(),
+        updatedBy: null,
+        reason: null,
+      }
+      const teacherRecord = {
+        ...publicRecord,
+        updatedBy: 'teacher-ventura-rodriguez',
+        reason,
+      }
+      expect(correction.body).toEqual(teacherRecord)
+      for (const body of [code, webCheckIn, { ...code, ...receiptRequest }]) {
+        await api
+          .post('/check-ins')
+          .set('Cookie', cookie)
+          .set('Origin', origin)
+          .send(body)
+          .expect(200, publicRecord)
+      }
+      await api
+        .post('/check-ins')
+        .set('Authorization', `Bearer ${token}`)
+        .send(code)
+        .expect(200, publicRecord)
+      const list = await api.get(roster).set(teacher).expect(200)
+      expect(list.body).toContainEqual(teacherRecord)
       jest
         .spyOn(teacherSessionRepository, 'findCheckInReceipt')
         .mockResolvedValueOnce(

@@ -176,6 +176,12 @@ function checkInError(status: number, code: string): CheckInAnswer {
   return { status, json: { statusCode: status, code, message: code } }
 }
 
+async function mockMissingReceipt(page: Page): Promise<void> {
+  await page.route('**/api/check-ins/receipt', (route) =>
+    route.fulfill(checkInError(404, 'CHECK_IN_RECEIPT_NOT_FOUND'))
+  )
+}
+
 async function localArrivals(page: Page): Promise<unknown[]> {
   return page.evaluate(
     ({ key, email }) => {
@@ -209,13 +215,14 @@ async function delayCheckIns(
   page: Page,
   count: number,
   scannedAt: Date,
-  statuses: readonly (200 | 201)[] = []
+  repeat?: CheckInAnswer
 ): Promise<{ requests: { attempt_id: string }[]; held: HeldCheckIn[] }> {
   const requests: { attempt_id: string }[] = []
   const held = Array.from({ length: count }, () => ({
     requested: Promise.withResolvers<void>(),
     release: Promise.withResolvers<void>()
   }))
+  await mockMissingReceipt(page)
   await page.route('**/api/check-ins', async (route) => {
     expect(route.request().method()).toBe('POST')
     const index = requests.length
@@ -225,8 +232,7 @@ async function delayCheckIns(
       attempt.requested.resolve()
       await attempt.release.promise
     }
-    const record = checkInRecord('present', scannedAt)
-    await route.fulfill({ ...record, status: statuses[index] ?? record.status })
+    await route.fulfill(index > 0 && repeat ? repeat : checkInRecord('present', scannedAt))
   })
   return { requests, held }
 }
@@ -656,8 +662,12 @@ test.describe('class QR check-in through the router', () => {
     ])
   })
 
-  for (const reachedRouter of [true, false]) {
-    test(`resumes a QR after server expiry when the first request ${reachedRouter ? 'was committed' : 'never arrived'}`, async ({
+  for (const scenario of [
+    'was committed before server expiry',
+    'never arrived before server expiry',
+    'was corrected while the QR was still valid'
+  ] as const) {
+    test(`resumes a QR when the first request ${scenario}`, async ({
       page,
       context,
       request,
@@ -667,6 +677,8 @@ test.describe('class QR check-in through the router', () => {
       test.setTimeout(120_000)
       const signInTab = await openSignInTab(context)
       const teacher = { Authorization: 'Bearer teacher' }
+      const reachedRouter = scenario !== 'never arrived before server expiry'
+      const corrected = scenario === 'was corrected while the QR was still valid'
       await withCheckInRouter(request, baseURL!, async (router) => {
         const session = `${router}/sessions/session-2026-11-25`
         expect((await request.post(`${session}/open`, { headers: teacher })).status()).toBe(200)
@@ -679,11 +691,11 @@ test.describe('class QR check-in through the router', () => {
         const before = await roster()
         const firstHandled = Promise.withResolvers<void>()
         const release = Promise.withResolvers<void>()
-        const bodies: { attempt_id: string; expected_email: string }[] = []
+        const calls: { path: string; body: { attempt_id: string } }[] = []
         await page.route(/\/api\/check-ins(?:\/receipt)?$/, async (route) => {
           const path = new URL(route.request().url()).pathname.slice('/api'.length)
-          bodies.push(route.request().postDataJSON())
-          const first = bodies.length === 1
+          calls.push({ path, body: route.request().postDataJSON() })
+          const first = calls.length === 1
           if (first && !reachedRouter) {
             firstHandled.resolve()
             await release.promise
@@ -715,12 +727,40 @@ test.describe('class QR check-in through the router', () => {
             expect(committed).toEqual(before)
           }
           expect(await localArrivals(page)).toEqual([])
-          expect((await request.post(`${router}/test/expire-qr`)).status()).toBe(204)
-          const expired = page.waitForResponse('**/api/check-ins')
+          if (corrected) {
+            const correction = await request.put(`${session}/attendances/student-ada-lopez`, {
+              headers: teacher,
+              data: { status: 'absent', reason: 'Corrección de prueba' }
+            })
+            expect(correction.status()).toBe(200)
+            expect(await correction.json()).toMatchObject({
+              status: 'absent',
+              reason: 'Corrección de prueba',
+              updatedBy: 'teacher-ventura-rodriguez'
+            })
+            expect(await roster()).toContainEqual(await correction.json())
+            const currentCode = await request.get(`${session}/check-in-code`, { headers: teacher })
+            expect(currentCode.status()).toBe(200)
+            expect((await currentCode.json()).code).toBe(code.code)
+          } else {
+            expect((await request.post(`${router}/test/expire-qr`)).status()).toBe(204)
+          }
+          const teacherList = await roster()
           const receipt = page.waitForResponse('**/api/check-ins/receipt')
+          const expired = reachedRouter ? undefined : page.waitForResponse('**/api/check-ins')
           await signIn(signInTab, studentEmail)
-          expect(await (await expired).json()).toMatchObject({ code: 'CHECK_IN_CODE_EXPIRED' })
-          expect((await receipt).status()).toBe(reachedRouter ? 200 : 404)
+          const lookup = await receipt
+          expect(lookup.status()).toBe(reachedRouter ? 200 : 404)
+          if (reachedRouter) {
+            expect(await lookup.json()).toEqual({
+              status: 'present',
+              checkedInAt: scannedAt.toISOString(),
+              updatedAt: scannedAt.toISOString()
+            })
+          }
+          if (expired) {
+            expect(await (await expired).json()).toMatchObject({ code: 'CHECK_IN_CODE_EXPIRED' })
+          }
           const heading = page.getByRole('heading', {
             name: reachedRouter ? 'Disfruta la clase' : 'Este QR ya no vale'
           })
@@ -730,18 +770,20 @@ test.describe('class QR check-in through the router', () => {
             : []
           expect(await localArrivals(page)).toEqual(expected)
           const firstFinished = reachedRouter
-            ? page.waitForResponse('**/api/check-ins')
+            ? page.waitForResponse('**/api/check-ins').then((response) => response.finished())
             : page.waitForEvent('requestfailed')
           release.resolve()
           await firstFinished
           await expect(heading).toBeVisible()
           expect(await localArrivals(page)).toEqual(expected)
-          expect(await roster()).toEqual(committed)
-          expect(bodies.map(({ attempt_id }) => attempt_id)).toEqual([
-            attemptId,
-            bodies[0].attempt_id,
-            bodies[0].attempt_id
-          ])
+          expect(await roster()).toEqual(teacherList)
+          const identity = { expected_email: studentEmail, attempt_id: calls[0].body.attempt_id }
+          expect(identity.attempt_id).toEqual(attemptId)
+          const submit = { path: '/check-ins', body: { ...identity, code: code.code } }
+          const lookupCall = { path: '/check-ins/receipt', body: identity }
+          expect(calls).toEqual(
+            reachedRouter ? [submit, lookupCall] : [submit, lookupCall, submit, lookupCall]
+          )
         } finally {
           release.resolve()
         }
@@ -749,7 +791,7 @@ test.describe('class QR check-in through the router', () => {
     })
   }
 
-  test('signing in again as the same student retries a pending QR with the current session', async ({
+  test('signing in again recovers the first arrival when the QR retry finds a teacher correction', async ({
     page,
     context
   }) => {
@@ -759,7 +801,32 @@ test.describe('class QR check-in through the router', () => {
     const {
       requests,
       held: [first, retry]
-    } = await delayCheckIns(page, 2, scannedAt, [201, 200])
+    } = await delayCheckIns(page, 2, scannedAt, {
+      status: 200,
+      json: {
+        studentId: 'student-ada-lopez',
+        name: 'Ada López',
+        status: 'absent',
+        checkedInAt: null,
+        updatedAt: scannedAt.toISOString(),
+        updatedBy: null,
+        reason: null
+      }
+    })
+    const lookups: unknown[] = []
+    await page.route('**/api/check-ins/receipt', (route) => {
+      lookups.push(route.request().postDataJSON())
+      if (lookups.length === 1)
+        return route.fulfill(checkInError(404, 'CHECK_IN_RECEIPT_NOT_FOUND'))
+      return route.fulfill({
+        status: 200,
+        json: {
+          status: 'present',
+          checkedInAt: scannedAt.toISOString(),
+          updatedAt: scannedAt.toISOString()
+        }
+      })
+    })
     const checkInRequest = { code: '123456', expected_email: studentEmail, attempt_id: attemptId }
     const previous = page.waitForResponse(
       (response) => response.url().endsWith('/api/check-ins') && response.status() === 201
@@ -789,6 +856,8 @@ test.describe('class QR check-in through the router', () => {
         { date: '2026-11-25', arrival: '09:04', status: 'presente' }
       ])
       expect(requests).toEqual([checkInRequest, checkInRequest])
+      const identity = { expected_email: studentEmail, attempt_id: requests[0].attempt_id }
+      expect(lookups).toEqual([identity, identity])
     } finally {
       first.release.resolve()
       retry.release.resolve()
@@ -816,7 +885,10 @@ test.describe('class QR check-in through the router', () => {
       const {
         requests,
         held: [first, retry]
-      } = await delayCheckIns(page, 2, scannedAt, [201, 200])
+      } = await delayCheckIns(page, 2, scannedAt, {
+        ...checkInRecord('present', scannedAt),
+        status: 200
+      })
       const previous = page.waitForResponse(
         (response) => response.url().endsWith('/api/check-ins') && response.status() === 201
       )
@@ -895,6 +967,7 @@ test.describe('class QR check-in through the router', () => {
     const requested = Promise.withResolvers<void>()
     const release = Promise.withResolvers<void>()
     const received: unknown[] = []
+    await mockMissingReceipt(page)
     await page.route('**/api/check-ins', async (route) => {
       received.push(route.request().postDataJSON())
       const record = checkInRecord('present', scannedAt)
