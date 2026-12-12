@@ -1,10 +1,10 @@
 # aTempo
 
-aTempo registra la asistencia de los alumnos de una clase. Este repositorio tiene la app de escritorio del profesor (`desktop/`), la web del alumno y la administración (`web/`) y la guía visual compartida.
+aTempo registra la asistencia de los alumnos de una clase. Este repositorio tiene la app de escritorio (`desktop/`), la web del alumno (`web/`), la administración disponible en ambos clientes y la guía visual compartida.
 
 La visión, los perfiles y las decisiones de producto están en [principles.md](principles.md).
 
-La demo local de Electron puede funcionar con datos de ejemplo sin Auth0. La web del alumno y la administración requieren Auth0 y `api-router`. Para arrancar web y Electron juntos, ejecuta `pnpm run atempo` desde la raíz.
+La demo local de Electron funciona con datos de ejemplo sin Auth0. La web del alumno y la administración HTTP requieren Auth0 y `api-router`. Para arrancar web y Electron juntos, ejecuta `pnpm run atempo` desde la raíz.
 
 ## Arranque rápido con Auth0
 
@@ -18,7 +18,7 @@ El comando instala las dependencias de `web/` y `desktop/` si faltan, compila la
 
 El router escucha en el puerto 3000, la web en <http://localhost:5191> y Electron usa ese mismo router. Con `pnpm run atempo --port 3005` la web y Electron pasan a usar el puerto 3005. En un worktree dentro de `.worktrees/`, el script usa el `.env` de la copia principal si el worktree carece de uno. Los servicios Docker quedan arrancados al cerrar Electron. Para arrancar solo el router y sus servicios de persistencia, usa `pnpm run atempo --router-only`. Ese modo arranca `api-postgresql` con su base y `api-sqlite`. Usa las cuentas y contraseñas configuradas en Auth0.
 
-La administración guarda la organización, las personas, los cursos, las asignaciones y las sesiones programadas en PostgreSQL. El lanzador usa `ATEMPO_ADMIN_STATE_TOKEN` del entorno o del `.env` para comunicar el router con `api-postgresql`. Si falta, genera una credencial local y la reutiliza desde `.env.admin-state`, junto al `.env` y fuera de Git.
+La administración de Electron y la web guardan la organización, las personas, los cursos, las asignaciones y las sesiones programadas en PostgreSQL. Hoy guarda las sesiones de asistencia, los fichajes y sus correcciones en SQLite. El lanzador usa `ATEMPO_ADMIN_STATE_TOKEN` del entorno o del `.env` para comunicar el router con `api-postgresql`. Si falta, genera una credencial local y la reutiliza desde `.env.admin-state`, junto al `.env` y fuera de Git.
 
 ## Desarrollo aislado de Electron
 
@@ -46,7 +46,7 @@ Desde un arranque nuevo, usa el formulario **Entrar** con una de estas cuentas p
 
 La pestaña Hoy usa un cliente de la API con datos simulados. Para depurar otro escenario con Electron aislado, arranca desde la raíz con `pnpm run demo:desktop -- --api-fixture=<nombre>`: `empty` (sin clases hoy), `denied` (sin acceso), `unauthenticated` (sesión caducada: vuelve al login), `network` (las escrituras no llegan), `timeout` (las escrituras no responden en 10 segundos), `server-error` (las escrituras responden 500), `conflict` (la clase se abrió desde otro sitio), `expired-code` (el primer código del QR llega caducado) o `code-unavailable` (las dos primeras peticiones del código fallan).
 
-Para que la pestaña Hoy hable HTTP con `api-router`, arráncalo con `pnpm run atempo --router-only` y abre la app desde `desktop/` con `ATEMPO_API_ROUTER_URL=http://localhost:3000 pnpm exec electron-vite dev -- --api-transport=http`. El proceso principal añade el token de acceso del login a las peticiones. Si falta, el router responde `401` y la pestaña vuelve al login. `api-sqlite` guarda las sesiones, los fichajes y los datos de la última corrección de cada registro entre reinicios del router. «Simular llegada» y «Volver a abrir» son controles del modo demo y quedan desactivados con HTTP.
+Para conectar Hoy y Administración con `api-router`, arráncalo con `pnpm run atempo --router-only` y abre la app desde `desktop/` con `ATEMPO_API_ROUTER_URL=http://localhost:3000 pnpm exec electron-vite dev -- --api-transport=http`. Usa una cuenta de Auth0 con perfil admitido. Las personas administradoras activas pueden abrir su directorio y planificación. «Simular llegada» y «Volver a abrir» son controles del modo demo y quedan desactivados con HTTP. [Inicio de sesión y administración de Electron](desktop/README.md#login-con-auth0).
 
 ### Probar la invitación de profesor
 
@@ -123,10 +123,10 @@ Abre <http://localhost:5191/> para el alumno o <http://localhost:5191/admin> par
 
 | Carpeta | Qué es |
 | --- | --- |
-| `desktop/` | Prototipo para profesor y alumno con Electron y React; las demos usan datos en memoria. La pantalla de arranque es el login. Cada pantalla tiene su dirección en el hash, por ejemplo `#/student/dashboard` para el dashboard del alumno. |
+| `desktop/` | App Electron y React para profesor, alumno y administración. La demo usa datos en memoria. La pantalla de arranque es el login y cada pantalla tiene su dirección en el hash, como `#/student/dashboard`. |
 | `web/` | Portal del alumno y administración con Vite y React, en el puerto 5191. |
 | `api-router/` | API REST con NestJS entre los frontends y `atempo-sdk`. Auth0 vive en `src/auth/`, orquestado por `AuthService`; tras login, register y `me` llama a `afterAuth`. |
-| `sdk/` | Paquete `atempo-sdk` con las reglas de administración, sesión y asistencia. Usa `api-postgresql/` para el directorio, que consulta al resolver `afterAuth({ email })`, y `api-sqlite/` para las sesiones y asistencias de Hoy. El router expone los casos de uso por HTTP. |
+| `sdk/` | Paquete `atempo-sdk` con las reglas de administración, sesión y asistencia. Usa `api-postgresql/` para el directorio y la planificación administrativa, y `api-sqlite/` para las sesiones y asistencias de Hoy. El router expone los casos de uso por HTTP. |
 | `ui/` | Paquete `atempo-ui`: componentes de interfaz compartidos por `desktop/`, `web/` y Storybook. Tiene los estilos compartidos (tokens, temas y fuentes) y la paginación. |
 | `data-access/` | Acceso a datos. `postgres/` (TypeScript, `@atempo/data-access-postgres`) es la SDK de PostgreSQL, `sqlite/` (Python, `atempo-data-access-sqlite`) la de SQLite de fichaje y `rustfs/` (TypeScript, `@atempo/data-access-rustfs`) la de justificantes en RustFS. No es un servicio HTTP. `api-postgresql/` usa `postgres/`, `api-sqlite/` usa `sqlite/` para el health y las sesiones del panel y `api-rustfs/` usa `rustfs/`. |
 | `errors/` | `node/` es el paquete local `@atempo/errors` (clases de error y fábrica `createErrorFactory`); lo enlazan `data-access/postgres/` y `data-access/rustfs/` con `link:../../errors/node`, y `api-postgresql/` y `api-rustfs/` con `link:../errors/node`, y no se publica en npm. `python/` es el paquete local `atempo-errors` (clases de error y fábrica `create_error_factory`); lo enlaza `data-access/sqlite/` con uv (`[tool.uv.sources]`), el entorno virtual de `api-sqlite/` lo instala editable desde su carpeta junto a `data-access/sqlite/`, y no se publica en PyPI. |

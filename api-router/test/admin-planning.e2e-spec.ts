@@ -288,6 +288,69 @@ describe('Planificación de cursos y sesiones (HTTP)', () => {
     while (apps.length > 0) await apps.pop()?.close()
   })
 
+  it('conserva docentes y matrículas concurrentes con un PATCH parcial de planificación', async () => {
+    const api = request(app.getHttpServer())
+    const listPath = `${coursesPath}?view=planning`
+    const { body: additionalTeacher } = await api
+      .post(`/organizations/${organizationId}/people`)
+      .set(credentials())
+      .send({
+        first_name: 'Eva',
+        last_name: 'Castro',
+        identification_document: '33333333C',
+        email: 'additional-teacher@atempo.test',
+        role: 'teacher',
+      })
+      .expect(201)
+    const fields = {
+      name: 'Inglés B1',
+      teacher_id: teacherId,
+      teacher_ids: [teacherId, (additionalTeacher as { id: string }).id],
+      student_ids: [],
+    }
+    const { body } = await api
+      .post(listPath)
+      .set(credentials())
+      .send(fields)
+      .expect(201)
+    const { id } = body as { id: string }
+    const path = `${coursesPath}/${id}?view=planning`
+    const enrolled = {
+      ...fields,
+      id,
+      organization_id: organizationId,
+      student_ids: [studentId],
+      version: 2,
+    }
+    await api
+      .patch(path)
+      .set(credentials())
+      .send({ version: 1, student_ids: [studentId] })
+      .expect(200, enrolled)
+    await api
+      .patch(path)
+      .set(credentials())
+      .send({ version: 1, name: 'Inglés B2' })
+      .expect(409)
+    await api.get(path).set(credentials()).expect(200, enrolled)
+    const renamed = { ...enrolled, name: 'Inglés B2', version: 3 }
+    await api
+      .patch(path)
+      .set(credentials())
+      .send({ version: 2, name: renamed.name })
+      .expect(200, renamed)
+
+    const restarted = request((await startApp()).getHttpServer())
+    await restarted.get(listPath).set(credentials()).expect(200, [renamed])
+    const updated = { ...renamed, student_ids: [], version: 4 }
+    await restarted
+      .patch(path)
+      .set(credentials())
+      .send({ version: 3, student_ids: [] })
+      .expect(200, updated)
+    await restarted.get(path).set(credentials()).expect(200, updated)
+  })
+
   it('conserva la identidad del administrador al editar su propia ficha', async () => {
     const api = request(app.getHttpServer())
     const { body: people } = await api

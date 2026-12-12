@@ -53,8 +53,18 @@ function isText(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0
 }
 
-function isStringArray(value: unknown): boolean {
+function isStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every(isText)
+}
+
+function validPlanningTeachers(course: RecordObject): boolean {
+  const { teacherId, teacherIds } = course
+  if (teacherIds === undefined) return true
+  return (
+    isStringArray(teacherIds) &&
+    teacherIds[0] === teacherId &&
+    new Set(teacherIds).size === teacherIds.length
+  )
 }
 
 function isVersion(value: unknown): boolean {
@@ -94,7 +104,9 @@ function isRecordList(name: string, value: unknown, legacy = false): boolean {
     if (name === 'people' && !isStringArray(item.roles)) return false
     if (
       name === 'planningCourses' &&
-      (!isStringArray(item.studentIds) || (!legacy && !isVersion(item.version)))
+      (!isStringArray(item.studentIds) ||
+        !validPlanningTeachers(item) ||
+        (!legacy && !isVersion(item.version)))
     )
       return false
     if (

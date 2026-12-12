@@ -7,6 +7,8 @@ import {
   type AdminApi,
   type AdminRequest
 } from '@web/admin/adminApi'
+import { useSessionStore } from '../session/sessionStore'
+import { normalizeEmail } from '../student/studentAccounts'
 
 const request: AdminRequest = async (path, method, body, idempotencyKey) => {
   try {
@@ -22,10 +24,15 @@ const request: AdminRequest = async (path, method, body, idempotencyKey) => {
 export const routerAdminApi: AdminApi = {
   ...createDirectoryApi(request),
   planning: createPlanningApi(request),
-  readSessionPerson: async () => {
+  readSessionPerson: async (signal) => {
+    const { email, sessionVersion } = useSessionStore.getState()
     try {
       const user = await window.api.auth.me()
+      if (signal?.aborted || useSessionStore.getState().sessionVersion !== sessionVersion) {
+        return connectionFailure
+      }
       if (user === null) return expiredSession
+      if (normalizeEmail(user.email) !== email) return expiredSession
       return { ok: true, value: user.person ?? null }
     } catch {
       return connectionFailure

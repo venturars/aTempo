@@ -49,7 +49,9 @@ export function AdminDesktopLayout(): React.JSX.Element {
     }
   }, [canOpenAdministration, loadState])
 
-  if (!canOpenAdministration) return <Navigate to="/" replace />
+  if (!canOpenAdministration) {
+    return <Navigate to={profile === 'teacher' ? '/teacher/panel' : '/'} replace />
+  }
 
   if (loadState === 'unavailable' || loadState === 'without-organization') {
     const unavailable = loadState === 'unavailable'

@@ -31,19 +31,24 @@ const ownLogout = ['/teacher/panel', '/student/dashboard']
 useSessionStore.subscribe((session, previous) => {
   if (
     previous.canOpenAdministration &&
-    (!session.canOpenAdministration || session.email !== previous.email)
+    (!session.canOpenAdministration || session.sessionVersion !== previous.sessionVersion)
   ) {
     useAdminStore.getState().clear()
   }
 })
 
 useAdminStore.subscribe((administration) => {
-  if (
-    administration.loadState === 'signed-out' &&
-    useSessionStore.getState().canOpenAdministration
-  ) {
-    useSessionStore.getState().clearSession()
+  const session = useSessionStore.getState()
+  if (!session.canOpenAdministration) return
+  if (administration.loadState === 'signed-out') {
+    session.clearSession()
     void router.navigate({ to: '/', replace: true })
+  } else if (administration.loadState === 'permission-lost') {
+    session.revokeAdministration()
+    void router.navigate({
+      to: session.profile === 'teacher' ? '/teacher/panel' : '/',
+      replace: true
+    })
   }
 })
 
@@ -58,6 +63,7 @@ export function AuthSessionBootstrap(): React.JSX.Element {
 
   useEffect(() => {
     let active = true
+    const { sessionVersion } = useSessionStore.getState()
     void window.api.auth
       .isConfigured()
       .then(async (isConfigured) => {
@@ -66,7 +72,8 @@ export function AuthSessionBootstrap(): React.JSX.Element {
         if (!isConfigured) return
         const user = await window.api.auth.me()
         // A pending restore must not clear a session created by a newer login.
-        if (!active || useSessionStore.getState().profile !== null) return
+        const session = useSessionStore.getState()
+        if (!active || session.profile !== null || session.sessionVersion !== sessionVersion) return
         if (user === null) {
           useSessionStore.getState().clearSession()
           await router.navigate({ to: '/' })
@@ -83,8 +90,9 @@ export function AuthSessionBootstrap(): React.JSX.Element {
         }
       })
       .catch(() => {
-        if (active && useSessionStore.getState().profile === null) {
-          useSessionStore.getState().clearSession()
+        const session = useSessionStore.getState()
+        if (active && session.profile === null && session.sessionVersion === sessionVersion) {
+          session.clearSession()
           void router.navigate({ to: '/' })
         }
       })

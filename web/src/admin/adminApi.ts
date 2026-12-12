@@ -1,4 +1,4 @@
-import { readWebSession } from '../auth/webSession'
+import { beginAdminSessionRequest, readWebSession } from '../auth/webSession'
 import type { ApiPerson, ApiRole } from '../shared/apiPerson'
 import type { AdminError } from './adminText'
 
@@ -37,12 +37,14 @@ export type ApiResult<T> =
 export type ApiCourseFields = {
   name: string
   teacher_id: string
+  teacher_ids?: string[]
   student_ids: string[]
 }
-type ApiCoursePatch = ApiCourseFields & { version: number }
-export type ApiCourse = ApiCoursePatch & {
+export type ApiCoursePatch = Partial<ApiCourseFields> & { version: number }
+export type ApiCourse = ApiCourseFields & {
   id: string
   organization_id: string
+  version: number
 }
 export type ApiSessionFields = {
   date: string
@@ -67,6 +69,7 @@ export type ApiSessionBatch = {
 
 export type AdminPlanningApi = {
   listCourses: (organizationId: string) => Promise<ApiResult<ApiCourse[]>>
+  getCourse: (organizationId: string, courseId: string) => Promise<ApiResult<ApiCourse>>
   createCourse: (
     organizationId: string,
     fields: ApiCourseFields,
@@ -166,7 +169,7 @@ export function adminResponse<T>(status: number, body: unknown): ApiResult<T> {
   return { ...connectionFailure, status }
 }
 
-const request: AdminRequest = async (path, method, body, idempotencyKey) => {
+const send: AdminRequest = async (path, method, body, idempotencyKey) => {
   const headers = new Headers()
   if (body !== undefined) headers.set('Content-Type', 'application/json')
   if (idempotencyKey !== undefined) headers.set('Idempotency-Key', idempotencyKey)
@@ -179,6 +182,25 @@ const request: AdminRequest = async (path, method, body, idempotencyKey) => {
       body: body === undefined ? undefined : JSON.stringify(body)
     })
     return adminResponse(response.status, await response.json().catch(() => null))
+  } catch {
+    return connectionFailure
+  }
+}
+
+const request: AdminRequest = async <T>(
+  ...args: Parameters<AdminRequest>
+): Promise<ApiResult<T>> => {
+  const session = beginAdminSessionRequest()
+  if (!session.isCurrent()) return connectionFailure
+  const response = await send<T>(...args)
+  if (!session.isCurrent()) return connectionFailure
+  if (response.ok || response.status !== 401) return response
+  try {
+    const renewed = await session.renew()
+    if (!session.isCurrent()) return connectionFailure
+    if (renewed === 'rejected') return expiredSession
+    const retried = await send<T>(...args)
+    return session.isCurrent() ? retried : connectionFailure
   } catch {
     return connectionFailure
   }
@@ -212,6 +234,8 @@ export function createDirectoryApi(
 export function createPlanningApi(request: AdminRequest): AdminPlanningApi {
   return {
     listCourses: (organizationId) => request(`${coursesPath(organizationId)}?view=planning`, 'GET'),
+    getCourse: (organizationId, courseId) =>
+      request(`${coursePath(organizationId, courseId)}?view=planning`, 'GET'),
     createCourse: (organizationId, fields, idempotencyKey) =>
       request(`${coursesPath(organizationId)}?view=planning`, 'POST', fields, idempotencyKey),
     patchCourse: (organizationId, courseId, fields) =>
@@ -271,5 +295,5 @@ export type NewOrganizationFields = {
 export function createOrganization(
   fields: NewOrganizationFields
 ): Promise<ApiResult<{ organization: ApiOrganization; person: ApiPerson }>> {
-  return request('/organizations', 'POST', fields)
+  return send('/organizations', 'POST', fields)
 }

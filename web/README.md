@@ -26,10 +26,10 @@ Durante el alta, la web conserva el acceso provisional vigente mientras falta la
 
 1. En **Personas**, pulsa **Invitar persona**. Mientras rellenas el formulario la tabla se oculta. Pide los campos de `person`: nombre, apellidos, documento de identidad, correo y, si quieres, fecha de nacimiento y teléfono. Elige **Alumno** o **Profesor** y pulsa **Preparar invitación**. La fila muestra el documento e **Invitación pendiente**. El documento y el correo no se pueden repetir en la organización.
 2. Solo hay un admin por organización. Con **Editar** en tu propia cuenta decides con **También soy profesor** si también das clase; no puedes dejarlo mientras tengas cursos.
-3. En **Cursos**, pulsa **Crear curso**. Añade nombre, profesor y alumnos, y guarda.
+3. En **Cursos**, pulsa **Crear curso**. Añade el nombre, uno o varios docentes y el alumnado, y guarda.
 4. Abre el curso y pulsa **Programar sesión**. Selecciona fecha, inicio, fin y aula. El fin debe ser posterior al inicio en el mismo día.
-5. Abre la sesión para ver el profesor, el alumnado y la asistencia pendiente.
-6. Para probar **Mis clases** con la cuenta demo de Ventura Rodríguez, asígnale el curso. Esa vista muestra sus cursos en modo lectura.
+5. Abre la sesión para ver los docentes, el alumnado y la asistencia pendiente.
+6. Para probar **Mis clases** con la cuenta demo de Ventura Rodríguez, asígnale el curso como docente principal o adicional. Esa vista muestra sus cursos en modo lectura.
 
 ### Sesiones semanales
 
@@ -43,19 +43,19 @@ Las fechas del rango son inclusivas y se calculan sin cambios por zona horaria o
 ### Editar y eliminar
 
 - **Editar** una persona conserva su identificador y estado. Eliminar un alumno también lo retira de los cursos donde estaba matriculado. Para eliminar a un profesor asignado, reasigna antes sus cursos. Si un cliente de la API quiere retirar el rol de alumno, antes debe quitar sus matrículas. [Contrato de administración](../api-router/README.md#administración-http)
-- Editar un curso permite cambiar nombre, profesor y alumnado. Las matrículas existentes que ya no cumplen los requisitos se muestran como **Matrícula no elegible**, con el nombre de la persona en la organización o su identificador. Desmárcalas para retirarlas y guarda los cambios con las demás matrículas elegibles seleccionadas. El selector solo permite añadir alumnos elegibles. Si la API devuelve un conflicto 409, el formulario conserva los campos. Recarga la ficha para obtener la versión vigente y vuelve a aplicar tus cambios. Eliminar el curso pide confirmación y elimina sus sesiones programadas. Las personas permanecen.
+- Editar un curso permite cambiar nombre, docentes y alumnado. Al guardar se envían solo los campos editados. Las matrículas existentes que ya no cumplen los requisitos se muestran como **Matrícula no elegible**, con el nombre de la persona en la organización o su identificador. Desmárcalas para retirarlas y guarda los cambios con las demás matrículas elegibles seleccionadas. El selector solo permite añadir alumnos elegibles. Si otra persona cambió las asignaciones mientras tú solo editabas el nombre, la web vuelve a leer la ficha y reintenta una vez si el nombre sigue siendo el original. Si el formulario muestra un conflicto, conserva los campos. Recarga la ficha para obtener la versión vigente y vuelve a aplicar tus cambios. Eliminar el curso pide confirmación y elimina sus sesiones programadas. Las personas permanecen.
 - Editar una sesión permite cambiar fecha, horario y aula. Si la sesión cambió desde que abriste la ficha, la API devuelve 409 `SCHEDULED_SESSION_VERSION_CONFLICT` y el formulario conserva los campos introducidos. Consulta la versión vigente de la ficha antes de volver a aplicar tus cambios. Eliminarla conserva el curso y su alumnado.
 - **Cancelar** conserva los datos. **Mis clases** sigue siendo de lectura.
 
-El calendario aplica una edición confirmada solo si la sesión sigue en el curso y la versión recibida es más reciente que la que se muestra. Si la baja se confirma antes de que llegue la respuesta de edición, la sesión sigue ausente. Solo un alta añade una sesión al calendario.
+El calendario aplica una edición confirmada solo si la sesión sigue en el curso y la versión recibida es más reciente que la que se muestra. Si la baja se confirma antes de que llegue la respuesta de edición, la sesión sigue ausente. Si se pierde la respuesta de una baja, al reintentar se consulta el estado de la ficha. La vista la retira cuando la API confirma su ausencia.
 
-La administración actualiza las listas al recibir la confirmación de la API. El formulario bloquea los campos mientras envía un alta de curso y mientras su resultado siga pendiente. Pulsa **Guardar** de nuevo para enviar la misma propuesta con la misma clave o **Cancelar** para salir. Si el reintento recibe un rechazo confirmado de validación, los campos conservan sus valores y vuelven a estar disponibles. Al guardar la propuesta corregida se usa una clave nueva. Recarga el navegador y reinicia `api-router` con el mismo volumen PostgreSQL. Al volver al curso, comprueba que figuran el profesor, el alumnado y las sesiones.
+La administración actualiza las listas al recibir la confirmación de la API. El formulario bloquea los campos mientras envía un alta de curso y mientras su resultado siga pendiente. Pulsa **Guardar** de nuevo para enviar la misma propuesta con la misma clave o **Cancelar** para salir. Si el reintento recibe un rechazo confirmado de validación, los campos conservan sus valores y vuelven a estar disponibles. Al guardar la propuesta corregida se usa una clave nueva. Recarga el navegador y reinicia `api-router` con el mismo volumen PostgreSQL. Al volver al curso, comprueba que figuran los docentes, el alumnado y las sesiones.
 
 Las cookies `atempo_access` y `atempo_refresh` son `HttpOnly`, `SameSite=Lax`, tienen `Path=/` y no llevan `Max-Age`. En HTTPS llevan `Secure`. La restauración habitual consulta `/api/auth/me` y, si hace falta, llama a `/api/auth/refresh`. **Cerrar sesión** revoca el refresh y borra las cookies.
 
 Las operaciones de acceso, registro, cierre y renovación que modifican las cookies se ejecutan de una en una por origen. La web usa Web Locks cuando está disponible y una transacción de IndexedDB sobre un almacén vacío cuando falta, como en HTTP en LAN. Si vence el plazo o la exclusión no está disponible, la operación falla de forma recuperable y puede volver a intentarse. Al entrar, crear una cuenta o salir, las demás pestañas abiertas del mismo origen reciben una señal opaca, invalidan la sesión, el panel y las respuestas pendientes de la cuenta anterior y consultan la identidad de la cookie. Una pestaña con sesión activa también comprueba la identidad al volver al foco y conserva la vista si sigue siendo la misma cuenta.
 
-Si la comprobación de cuenta falla, las rutas privadas quedan ocultas y ofrecen **Reintentar**.
+Si una comprobación necesaria para abrir las rutas privadas falla, esas rutas quedan ocultas y ofrecen **Reintentar**. Un fallo temporal al volver al foco conserva la vista administrativa ya verificada.
 
 ## Probar al alumno
 

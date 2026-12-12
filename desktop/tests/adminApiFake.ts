@@ -3,6 +3,7 @@ import type {
   AdminApi,
   ApiCourse,
   ApiCourseFields,
+  ApiCoursePatch,
   ApiOrganization,
   ApiPerson,
   ApiResult,
@@ -188,7 +189,7 @@ export class FakeAdminServer {
     )
     if (coursePath) {
       if (coursePath[1] !== this.organization.id) return notFound('La organización no existe.')
-      return this.handleCourse(method, coursePath[2], body as ApiCourseFields, idempotencyKey)
+      return this.handleCourse(method, coursePath[2], body, idempotencyKey)
     }
     const sessionPath = path.match(
       /^\/organizations\/([^/]+)\/courses\/([^/]+)\/sessions(?:\/([^/]+))?$/
@@ -235,11 +236,12 @@ export class FakeAdminServer {
   private handleCourse(
     method: string,
     id: string | undefined,
-    fields: ApiCourseFields & { version?: number },
+    body: unknown,
     idempotencyKey?: string
   ): FakeResponse {
     if (method === 'GET' && id === undefined) return { status: 200, json: this.courses }
     if (method === 'POST' && id === undefined) {
+      const fields = body as ApiCourseFields
       const requestFields = JSON.stringify(fields)
       const receipt = idempotencyKey && this.courseReceipts.get(idempotencyKey)
       if (receipt) {
@@ -263,12 +265,15 @@ export class FakeAdminServer {
     if (index === -1) return notFound('El curso no existe.')
     if (method === 'GET') return { status: 200, json: this.courses[index] }
     if (method === 'PATCH') {
+      const fields = body as ApiCoursePatch
       const current = this.courses[index]
       if (fields.version === undefined || !Number.isInteger(fields.version) || fields.version < 1)
         return { status: 400, json: { statusCode: 400, message: 'La versión es obligatoria.' } }
       if (fields.version !== current.version)
         return { status: 409, json: { statusCode: 409, message: 'El curso cambió.' } }
       const course = { ...current, ...fields, version: current.version + 1 }
+      if (fields.teacher_id !== undefined && fields.teacher_ids === undefined)
+        delete course.teacher_ids
       this.courses[index] = course
       return { status: 200, json: course }
     }

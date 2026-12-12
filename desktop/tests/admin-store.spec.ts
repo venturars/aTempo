@@ -11,7 +11,16 @@ import {
   type InvitePersonInput,
   type MutationResult
 } from '../../web/src/admin/adminStore'
-import { httpAdminApi } from '../../web/src/admin/adminApi'
+import {
+  adminResponse,
+  connectionFailure,
+  createPlanningApi,
+  httpAdminApi,
+  type AdminRequest,
+  type AdminSessionPerson,
+  type ApiCourse,
+  type ApiResult
+} from '../../web/src/admin/adminApi'
 import { demoAdminApi } from '../src/renderer/src/admin/demoAdminApi'
 import { FakeAdminServer, fakeAdminApi, localSeed } from './adminApiFake'
 
@@ -88,6 +97,15 @@ async function openAdmin(): Promise<void> {
 }
 
 test.beforeEach(openAdmin)
+
+const planningCourse = '/organizations/org-neoland/courses/course-web'
+const planningSessions = `${planningCourse}/sessions`
+
+function installPlanningApi(request: AdminRequest): void {
+  const loaded = useAdminStore.getState()
+  setAdminApi({ ...fakeAdminApi(api), planning: createPlanningApi(request) })
+  useAdminStore.setState(loaded)
+}
 
 test('the Electron demo adapter supports course and session changes in the store', async () => {
   setAdminApi(demoAdminApi)
@@ -384,6 +402,79 @@ test('a save finished after clear does not write into the closed administration'
   expect(result.ok).toBe(false)
   expect(useAdminStore.getState().people).toEqual([])
 })
+
+for (const loss of ['role', 'organization'] as const) {
+  test(`403 invalidates a pending directory read after a change of ${loss}`, async () => {
+    const loaded = useAdminStore.getState()
+    const activePerson = api.sessionPerson('profesor@atempo.test')!
+    const identity = Promise.withResolvers<ApiResult<AdminSessionPerson | null>>()
+    const oldCourses = Promise.withResolvers<ApiResult<ApiCourse[]>>()
+    const readStarted = Promise.withResolvers<void>()
+    let identityReads = 0
+    setAdminApi({
+      ...fakeAdminApi(api),
+      readSessionPerson: () => {
+        identityReads += 1
+        return identity.promise
+      },
+      patchPerson: async () => ({
+        ok: false,
+        status: 403,
+        error: 'errors.connection',
+        unauthenticated: false
+      }),
+      planning: {
+        ...createPlanningApi(async () => ({
+          ok: false,
+          error: 'errors.connection',
+          unauthenticated: false
+        })),
+        listCourses: () => {
+          readStarted.resolve()
+          return oldCourses.promise
+        }
+      }
+    })
+    useAdminStore.setState(loaded)
+    const oldRead = useAdminStore.getState().deletePerson('person-student-luis')
+    await readStarted.promise
+    const person = useAdminStore.getState().people.find(({ id }) => id === 'person-student-ana')!
+    const denied = await useAdminStore
+      .getState()
+      .updatePerson(person.id, { ...person, role: 'student' })
+    expect(denied.ok).toBe(false)
+    expect(identityReads).toBe(1)
+    expect(useAdminStore.getState()).toMatchObject({
+      loadState: 'checking-access',
+      currentPersonId: null
+    })
+    const requestsAfterDenial = api.requests.length
+    await expect(useAdminStore.getState().deletePerson(person.id)).resolves.toMatchObject({
+      ok: false
+    })
+    expect(api.requests).toHaveLength(requestsAfterDenial)
+
+    identity.resolve({
+      ok: true,
+      value:
+        loss === 'role'
+          ? { ...activePerson, roles: ['teacher'] }
+          : { ...activePerson, organization_id: 'org-other' }
+    })
+    await expect.poll(() => useAdminStore.getState().loadState).toBe('permission-lost')
+    const cleared = useAdminStore.getState()
+    expect(cleared).toMatchObject({
+      organization: { id: '' },
+      currentPersonId: null,
+      people: [],
+      courses: [],
+      sessions: []
+    })
+    oldCourses.resolve({ ok: true, value: api.courses })
+    await expect(oldRead).resolves.toMatchObject({ ok: false })
+    expect(useAdminStore.getState()).toBe(cleared)
+  })
+}
 
 test('a student cannot become a teacher, as in the SDK', async () => {
   const ana = useAdminStore.getState().people.find((person) => person.id === 'person-student-ana')!
@@ -705,6 +796,68 @@ test('deleting a course atomically removes only its own sessions and no people',
   }
 })
 
+for (const resource of ['course', 'session'] as const) {
+  for (const committed of [true, false]) {
+    test(`reconciles an uncertain ${resource} deletion when the resource ${committed ? 'is missing' : 'still exists'}`, async () => {
+      const deletePath =
+        resource === 'course'
+          ? `${planningCourse}?view=planning`
+          : `${planningSessions}/session-web`
+      const readPath = resource === 'course' ? deletePath : planningSessions
+      let firstDelete = true
+      let firstRead = true
+      installPlanningApi(async <T>(...args: Parameters<AdminRequest>) => {
+        const [path, method, body] = args
+        if (method === 'DELETE' && firstDelete) {
+          firstDelete = false
+          if (!committed) api.nextFailure = { status: 504, message: 'Servicio no disponible' }
+          api.handle(method, path, body)
+          return connectionFailure
+        }
+        if (method === 'GET' && firstRead) {
+          firstRead = false
+          api.nextFailure = { status: 503, message: 'Servicio no disponible' }
+        }
+        const response = api.handle(method, path, body)
+        return adminResponse<T>(response.status, response.json ?? null)
+      })
+      const state = useAdminStore.getState()
+      const remove = (): Promise<MutationResult<null>> =>
+        resource === 'course'
+          ? state.deleteCourse('course-web')
+          : state.deleteSession('session-web')
+      const requestsBefore = api.requests.length
+
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        expect(await remove()).toEqual({ ok: false, error: 'errors.deletionPending' })
+        expect(useAdminStore.getState().courses).toBe(state.courses)
+        expect(useAdminStore.getState().sessions).toBe(state.sessions)
+      }
+      if (committed) {
+        await valueOf(remove())
+      } else {
+        expect(await remove()).toEqual({ ok: false, error: 'errors.deletionUnconfirmed' })
+        expect(useAdminStore.getState().courses).toBe(state.courses)
+        expect(useAdminStore.getState().sessions).toBe(state.sessions)
+        await valueOf(remove())
+      }
+
+      const { courses, people, sessions } = useAdminStore.getState()
+      expect(courses.map(({ id }) => id)).toEqual(
+        resource === 'course' ? ['course-design'] : ['course-web', 'course-design']
+      )
+      expect(sessions.map(({ id }) => id)).toEqual(['session-design'])
+      expect(people).toBe(state.people)
+      expect(api.requests.slice(requestsBefore).map(({ method, path }) => [method, path])).toEqual([
+        ['DELETE', deletePath],
+        ['GET', readPath],
+        ['GET', readPath],
+        ...(committed ? [] : [['DELETE', deletePath]])
+      ])
+    })
+  }
+}
+
 test('session edits keep their course and deleting one leaves courses and other sessions intact', async () => {
   const before = useAdminStore.getState()
   const edited = await valueOf(
@@ -895,6 +1048,72 @@ const weeklyInput: RecurringSessionInput = {
   room: ' Aula semanal '
 }
 const weeklyDates = ['2026-11-02', '2026-11-04', '2026-11-09', '2026-11-11']
+
+for (const mutation of ['creation', 'edit', 'session deletion', 'course deletion'] as const) {
+  test(`a late post-batch list cannot undo a confirmed ${mutation}`, async () => {
+    expect(
+      api.handle('POST', planningSessions, {
+        date: weeklyDates[0],
+        starts_at: weeklyInput.startsAt,
+        ends_at: weeklyInput.endsAt,
+        room: 'Fecha ya programada'
+      }).status
+    ).toBe(201)
+    const listingStarted = Promise.withResolvers<void>()
+    const releaseListing = Promise.withResolvers<void>()
+    let listReads = 0
+    installPlanningApi(async <T>(...args: Parameters<AdminRequest>) => {
+      const [path, method, body] = args
+      const response = api.handle(method, path, body)
+      if (method === 'GET' && path === planningSessions && ++listReads === 1) {
+        listingStarted.resolve()
+        await releaseListing.promise
+      }
+      return adminResponse<T>(response.status, response.json ?? null)
+    })
+    const store = useAdminStore.getState()
+    const batch = store.createRecurringSessions(weeklyInput)
+    let unsubscribe: (() => void) | undefined
+    try {
+      await listingStarted.promise
+      if (mutation === 'creation') await valueOf(store.createSession(validSession))
+      if (mutation === 'edit') {
+        await valueOf(
+          store.updateSession('session-web', { ...validSession, version: 1, room: 'Aula editada' })
+        )
+      }
+      if (mutation === 'session deletion') await valueOf(store.deleteSession('session-web'))
+      if (mutation === 'course deletion') await valueOf(store.deleteCourse('course-web'))
+
+      const confirmed = useAdminStore.getState()
+      const observed: ClassSession[][] = []
+      unsubscribe = useAdminStore.subscribe(({ sessions }) => observed.push(sessions))
+      releaseListing.resolve()
+      if (mutation === 'course deletion') {
+        expect(await batch).toEqual({ ok: false, error: 'errors.courseMissing' })
+        expect(listReads).toBe(1)
+        expect(useAdminStore.getState().courses.map(({ id }) => id)).toEqual(['course-design'])
+        expect(useAdminStore.getState().sessions).toEqual(confirmed.sessions)
+        expect(observed).toEqual([])
+      } else {
+        expect(await valueOf(batch)).toMatchObject({ candidateCount: 4, skippedCount: 1 })
+        expect(listReads).toBe(2)
+        const sessions = useAdminStore.getState().sessions
+        expect(observed).toEqual([sessions])
+        expect(sessions).toHaveLength(api.sessions.length)
+        for (const saved of api.sessions)
+          expect(sessions.find(({ id }) => id === saved.id)).toMatchObject({
+            date: saved.date,
+            room: saved.room,
+            version: saved.version
+          })
+      }
+    } finally {
+      unsubscribe?.()
+      releaseListing.resolve()
+    }
+  })
+}
 
 test('weekly preview is read-only and one atomic batch creates independent occurrences', async () => {
   const before = useAdminStore.getState()

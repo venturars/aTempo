@@ -128,30 +128,39 @@ export async function sendRouterRequest(
   return { kind: 'response', status: response.status, statusText: response.statusText, body }
 }
 
+type NoResponse = Extract<RouterResponse, { kind: 'no-response' }>
+
+export type AccessTokenRenewal =
+  { kind: 'renewed'; token: string } | { kind: 'rejected' } | NoResponse
+
+const staleRequest: NoResponse = { kind: 'no-response', reason: 'network' }
+
 type RefreshOptions = {
   accessToken: string | null
   budget: number
-  // undefined means this request ran out of time while another is still refreshing.
-  refresh: (timeout: number) => Promise<string | null | undefined>
-  signOut: () => void
+  refresh: (timeout: number) => Promise<AccessTokenRenewal>
+  signOut: (rejectedToken: string | null) => boolean
+  isCurrent?: () => boolean
 }
 
 export async function sendWithRefresh(
   baseUrl: string,
   request: RouterRequest,
-  { accessToken, budget, refresh, signOut }: RefreshOptions
+  { accessToken, budget, refresh, signOut, isCurrent = () => true }: RefreshOptions
 ): Promise<RouterResponse> {
   const deadline = Date.now() + budget
   const remaining = (): number => Math.max(0, deadline - Date.now())
   const response = await sendRouterRequest(baseUrl, accessToken, request, remaining())
+  if (!isCurrent()) return staleRequest
   if (response.kind !== 'response' || response.status !== 401) return response
-  const nextAccessToken = accessToken === null ? null : await refresh(remaining())
-  if (nextAccessToken === undefined) return { kind: 'no-response', reason: 'timeout' }
-  if (nextAccessToken === null) {
-    signOut()
-    return response
+  const renewal = accessToken === null ? { kind: 'rejected' as const } : await refresh(remaining())
+  if (!isCurrent()) return staleRequest
+  if (renewal.kind === 'no-response') return renewal
+  if (renewal.kind === 'rejected') return signOut(accessToken) ? response : staleRequest
+  const retried = await sendRouterRequest(baseUrl, renewal.token, request, remaining())
+  if (!isCurrent()) return staleRequest
+  if (retried.kind === 'response' && retried.status === 401 && !signOut(renewal.token)) {
+    return staleRequest
   }
-  const retried = await sendRouterRequest(baseUrl, nextAccessToken, request, remaining())
-  if (retried.kind === 'response' && retried.status === 401) signOut()
   return retried
 }

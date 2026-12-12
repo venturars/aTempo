@@ -3,6 +3,8 @@ import type { AddressInfo } from 'node:net'
 import { resolve } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { launchHiddenElectron } from './helpers/electron'
+import { registerBuiltMain } from './helpers/main-process'
+import { FakeAdminServer } from './adminApiFake'
 import {
   belongsToAdminOrganization,
   isAdminRequest,
@@ -244,7 +246,7 @@ test('loads student history through the Electron main session, refreshes on focu
   }
 })
 
-async function openBuiltRenderer(page: Page): Promise<void> {
+async function openBuiltRenderer(page: Page, search = ''): Promise<void> {
   await page.addInitScript(() => localStorage.setItem('atempo-lang', 'es'))
   await page.route('http://desktop.test/**', (route) => {
     const path = new URL(route.request().url()).pathname
@@ -255,8 +257,146 @@ async function openBuiltRenderer(page: Page): Promise<void> {
     }
     return route.abort()
   })
-  await page.goto('http://desktop.test/#/')
+  await page.goto(`http://desktop.test/${search}#/`)
 }
+
+test('HTTP login checks identity and refresh failures preserve the admin form until rejection is confirmed', async ({
+  page
+}, testInfo) => {
+  const adminEmail = 'admin@organizacion.test'
+  const unsupportedEmail = 'sin-perfil@organizacion.test'
+  const coursePath = '/organizations/org-neoland/courses/course-web?view=planning'
+  const directory = new FakeAdminServer()
+  directory.people[0] = { ...directory.people[0], email: adminEmail, roles: ['organization_admin'] }
+  directory.courses[0].teacher_id = 'person-teacher'
+  let renewal: 'unused' | 'unavailable' | 'renewed' | 'rejected' = 'unused'
+  const stub = await startStub(({ url, authorization, method, body }) => {
+    if (url === '/auth/login') {
+      const email = (body as { email?: string }).email
+      if (email === unsupportedEmail) {
+        return {
+          status: 200,
+          body: { accessToken: 'unsupported', refreshToken: 'unsupported-refresh' }
+        }
+      }
+      if (email === adminEmail) {
+        return { status: 200, body: { accessToken: 'admin', refreshToken: 'admin-refresh' } }
+      }
+      return { status: 401, body: {} }
+    }
+    if (url === '/auth/me') {
+      if (authorization === 'Bearer unsupported') {
+        return { status: 200, body: { email: unsupportedEmail, person: null } }
+      }
+      if (authorization === 'Bearer admin' || authorization === 'Bearer renewed') {
+        return {
+          status: 200,
+          body: { email: adminEmail, person: directory.sessionPerson(adminEmail) }
+        }
+      }
+      return { status: 401, body: {} }
+    }
+    if (url === '/auth/logout') return { status: 200, body: {} }
+    if (url === '/auth/refresh') {
+      if (renewal === 'unavailable') return { status: 503, body: {} }
+      if (renewal === 'renewed') return { status: 200, body: { token: 'renewed' } }
+      return { status: 401, body: {} }
+    }
+    if (
+      url === coursePath &&
+      method === 'PATCH' &&
+      (renewal === 'rejected' || (renewal !== 'unused' && authorization !== 'Bearer renewed'))
+    ) {
+      return { status: 401, body: { code: 'UNAUTHENTICATED' } }
+    }
+    const result = directory.handle(method, url, body)
+    return { status: result.status, body: result.json }
+  })
+  let main: Awaited<ReturnType<typeof registerBuiltMain>> | undefined
+  try {
+    main = await registerBuiltMain(stub.url, testInfo.outputPath('main-user-data'))
+    await page.exposeFunction('invokeMain', main.invoke)
+    await page.addInitScript(() => {
+      const invoke = Reflect.get(window, 'invokeMain')
+      Object.defineProperty(window, 'api', {
+        value: {
+          auth: {
+            isConfigured: () => invoke('auth:is-configured'),
+            login: (credentials: unknown) => invoke('auth:login', credentials),
+            me: () => invoke('auth:me'),
+            logout: () => invoke('auth:logout')
+          },
+          router: { request: (request: RouterRequest) => invoke('api:request', request) }
+        }
+      })
+    })
+    await openBuiltRenderer(page, '?apiTransport=http')
+    const enter = page.getByRole('button', { name: 'Entrar', exact: true })
+    const submit = async (email: string): Promise<void> => {
+      await page.getByLabel('Correo', { exact: true }).fill(email)
+      await page.getByLabel('Contraseña', { exact: true }).fill('test-password')
+      await enter.click()
+    }
+    const byPath = (path: string): Request[] => stub.requests.filter(({ url }) => url === path)
+    await submit(unsupportedEmail)
+    await expect(page.getByRole('alert')).toBeVisible()
+    await expect
+      .poll(() => byPath('/auth/logout').map(({ body }) => body))
+      .toEqual([{ refreshToken: 'unsupported-refresh' }])
+    expect(byPath('/auth/me').map(({ authorization }) => authorization)).toEqual([
+      'Bearer unsupported'
+    ])
+    await expect(main.invoke('auth:me')).resolves.toBeNull()
+    expect(byPath('/auth/me')).toHaveLength(1)
+
+    await submit(adminEmail)
+    await expect(page.getByText('Neoland', { exact: true })).toBeVisible()
+    expect(byPath('/auth/me').some(({ authorization }) => authorization === 'Bearer admin')).toBe(
+      true
+    )
+    expect(byPath('/auth/logout')).toHaveLength(1)
+    await page
+      .getByRole('navigation', { name: 'Administración' })
+      .getByRole('link', { name: 'Cursos' })
+      .click()
+    await page.getByRole('link', { name: 'AI Engineering', exact: true }).click()
+    const edit = page.getByRole('button', { name: 'Editar curso', exact: true })
+    const name = page.getByLabel('Nombre del curso', { exact: true })
+    const save = page.getByRole('button', { name: 'Guardar cambios' })
+    await edit.click()
+    await name.fill('Curso tras recuperar el acceso')
+    renewal = 'unavailable'
+    await save.click()
+    await expect(page.getByRole('alert')).toBeVisible()
+    await expect(name).toHaveValue('Curso tras recuperar el acceso')
+    expect(directory.courses[0].name).toBe('AI Engineering')
+    expect(byPath('/auth/refresh')).toHaveLength(1)
+
+    renewal = 'renewed'
+    await save.click()
+    await expect(edit).toBeVisible()
+    await expect(page.getByRole('cell', { name: 'Aula 1', exact: true })).toBeVisible()
+    expect(directory.courses[0].name).toBe('Curso tras recuperar el acceso')
+    expect(
+      byPath(coursePath)
+        .filter(({ method }) => method === 'PATCH')
+        .map(({ authorization }) => authorization)
+    ).toEqual(['Bearer admin', 'Bearer admin', 'Bearer renewed'])
+
+    await edit.click()
+    await name.fill('Cambio con sesión vencida')
+    renewal = 'rejected'
+    await save.click()
+    await expect(enter).toBeVisible()
+    await expect(name).toHaveCount(0)
+    expect(byPath('/auth/refresh')).toHaveLength(3)
+    await expect(main.invoke('auth:me')).resolves.toBeNull()
+    expect(directory.courses[0].name).toBe('Curso tras recuperar el acceso')
+  } finally {
+    main?.close()
+    await stub.close()
+  }
+})
 
 test('the compiled student renderer renders both stored timestamp formats and recovers from invalid attendance timestamps', async ({
   page
@@ -501,9 +641,10 @@ test('refreshes the token once after a 401 and retries the request', async () =>
       {
         accessToken: 'stale',
         budget: 5_000,
-        refresh: async () => 'fresh',
+        refresh: async () => ({ kind: 'renewed', token: 'fresh' }),
         signOut: () => {
           signedOut++
+          return true
         }
       }
     )
@@ -518,30 +659,41 @@ test('refreshes the token once after a 401 and retries the request', async () =>
   }
 })
 
-test('signs out when the refresh fails or the retry is still rejected', async () => {
+test('signs out only when renewal is rejected or the renewed token is rejected', async () => {
   const stub = await startStub(() => ({ status: 401, body: { code: 'UNAUTHENTICATED' } }))
-  let signedOut = 0
-  const signOut = (): void => {
-    signedOut++
+  const rejectedTokens: (string | null)[] = []
+  const signOut = (token: string | null): boolean => {
+    rejectedTokens.push(token)
+    return true
   }
-  const request = { method: 'GET' as const, path: '/sessions?date=2026-11-24' }
+  const request = { method: 'GET' as const, path: '/organizations/org-neoland' }
+  const options = { accessToken: 'stale', budget: 5_000, signOut }
   try {
+    const unavailable = await sendWithRefresh(stub.url, request, {
+      ...options,
+      refresh: async () => ({ kind: 'no-response', reason: 'network' })
+    })
+    expect(unavailable).toEqual({ kind: 'no-response', reason: 'network' })
+    expect(rejectedTokens).toEqual([])
+    expect(stub.requests).toHaveLength(1)
+
     const failedRefresh = await sendWithRefresh(stub.url, request, {
-      accessToken: 'stale',
-      budget: 5_000,
-      refresh: async () => null,
-      signOut
+      ...options,
+      refresh: async () => ({ kind: 'rejected' })
     })
     expect(failedRefresh).toMatchObject({ status: 401 })
     const rejectedRetry = await sendWithRefresh(stub.url, request, {
-      accessToken: 'stale',
-      budget: 5_000,
-      refresh: async () => 'fresh',
-      signOut
+      ...options,
+      refresh: async () => ({ kind: 'renewed', token: 'fresh' })
     })
     expect(rejectedRetry).toMatchObject({ status: 401 })
-    expect(signedOut).toBe(2)
-    expect(stub.requests).toHaveLength(3)
+    expect(rejectedTokens).toEqual(['stale', 'fresh'])
+    expect(stub.requests.map(({ authorization }) => authorization)).toEqual([
+      'Bearer stale',
+      'Bearer stale',
+      'Bearer stale',
+      'Bearer fresh'
+    ])
   } finally {
     await stub.close()
   }
@@ -553,7 +705,12 @@ test('keeps the whole exchange inside the budget', async () => {
     const response = await sendWithRefresh(
       stub.url,
       { method: 'GET', path: '/sessions?date=2026-11-24' },
-      { accessToken: null, budget: 100, refresh: async () => null, signOut: () => {} }
+      {
+        accessToken: null,
+        budget: 100,
+        refresh: async () => ({ kind: 'rejected' }),
+        signOut: () => true
+      }
     )
     expect(response).toEqual({ kind: 'no-response', reason: 'timeout' })
   } finally {

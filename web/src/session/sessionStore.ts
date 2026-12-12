@@ -238,6 +238,8 @@ async function verifyWebSession(
       })
     } else if (checkIn) {
       useSessionStore.setState({ isReady: true, checkInUnavailable: true })
+    } else if (state.profile === 'admin' && !state.needsVerification) {
+      return 'error'
     } else if (error instanceof SessionCoordinationError) {
       useSessionStore.setState({
         isReady: false,

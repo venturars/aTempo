@@ -1,7 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { Person } from '../domain/person'
 import type { PersonRepository } from '../domain/person-repository'
-import type { PlanningCourse, PlanningCourseReceipt } from '../domain/planning'
+import {
+  planningTeacherIds,
+  type PlanningCourse,
+  type PlanningCourseReceipt,
+} from '../domain/planning'
 import type { PlanningRepository } from '../domain/planning-repository'
 import { isStudent, isTeacher } from '../domain/roles'
 import { asUuid, parseUuid, type Uuid } from '../domain/scalars'
@@ -16,57 +20,109 @@ import {
 
 export type PlanningCourseFields = {
   name: string
-  teacherId: string
+  teacherId?: string
+  teacherIds?: string[]
   studentIds: string[]
 }
 
-type CourseDetails = Pick<PlanningCourse, 'name' | 'teacherId' | 'studentIds'>
+type CourseTeachers = Pick<PlanningCourse, 'teacherId' | 'teacherIds'>
+type CourseDetails = CourseTeachers &
+  Pick<PlanningCourse, 'name' | 'studentIds'>
 type NewCourseReceipt = Omit<PlanningCourseReceipt, 'courseId'>
 type PlanningCourseDeps = {
   persons: PersonRepository
   planning: PlanningRepository
 }
 
-function parseFields(input: PlanningCourseFields): Result<CourseDetails> {
-  const name = parseNonEmptyText(input.name, 'El nombre')
-  if (!name.ok) return name
-  const teacherId = parseUuid(input.teacherId)
-  if (!teacherId.ok) return teacherId
-  const studentIds = new Set<Uuid>()
-  for (const id of input.studentIds) {
-    const studentId = parseUuid(id)
-    if (!studentId.ok) return studentId
-    const normalized = asUuid(studentId.value.toLowerCase())
-    if (studentIds.has(normalized)) {
-      return err(new AppError('VALIDATION', 'El alumnado no puede repetirse.'))
+function parseAssignmentIds(
+  ids: readonly string[],
+  label: string,
+): Result<Uuid[]> {
+  const parsedIds = new Set<Uuid>()
+  for (const id of ids) {
+    const parsed = parseUuid(id)
+    if (!parsed.ok) return parsed
+    const normalized = asUuid(parsed.value.toLowerCase())
+    if (parsedIds.has(normalized)) {
+      return err(new AppError('VALIDATION', label))
     }
-    studentIds.add(normalized)
+    parsedIds.add(normalized)
   }
-  return ok({
-    name: name.value,
-    teacherId: asUuid(teacherId.value.toLowerCase()),
-    studentIds: [...studentIds],
-  })
+  return ok([...parsedIds])
 }
 
-function validateAssignments(
-  people: Person[],
-  fields: CourseDetails,
-): Result<CourseDetails> {
-  const byId = new Map(
-    people.map((person) => [person.id.toLowerCase(), person]),
-  )
-  const teacher = byId.get(fields.teacherId)
-  if (!teacher || !isTeacher(teacher.roles) || isStudent(teacher.roles)) {
+function parseTeachers(
+  input: Partial<PlanningCourseFields>,
+): Result<CourseTeachers> {
+  const ids =
+    input.teacherIds ?? (input.teacherId === undefined ? [] : [input.teacherId])
+  const teachers = parseAssignmentIds(ids, 'El profesorado no puede repetirse.')
+  if (!teachers.ok) return teachers
+  const [teacherId] = teachers.value
+  if (
+    teacherId === undefined ||
+    (input.teacherId !== undefined &&
+      teacherId !== input.teacherId.toLowerCase())
+  ) {
     return err(
       new AppError(
         'VALIDATION',
-        'El profesor debe pertenecer a la organización.',
+        'Selecciona el profesorado y su primer profesor.',
       ),
     )
   }
+  return ok({
+    teacherId,
+    teacherIds: teachers.value.length > 1 ? teachers.value : undefined,
+  })
+}
+
+function parseFields(input: PlanningCourseFields): Result<CourseDetails> {
+  const name = parseNonEmptyText(input.name, 'El nombre')
+  if (!name.ok) return name
+  const teachers = parseTeachers(input)
+  if (!teachers.ok) return teachers
+  const studentIds = parseAssignmentIds(
+    input.studentIds,
+    'El alumnado no puede repetirse.',
+  )
+  if (!studentIds.ok) return studentIds
+  return ok({
+    name: name.value,
+    ...teachers.value,
+    studentIds: studentIds.value,
+  })
+}
+
+function validateTeachers(
+  byId: ReadonlyMap<string, Person>,
+  fields: CourseTeachers,
+): Result<CourseTeachers> {
+  const teacherIds: Uuid[] = []
+  for (const id of planningTeacherIds(fields)) {
+    const teacher = byId.get(id)
+    if (!teacher || !isTeacher(teacher.roles) || isStudent(teacher.roles)) {
+      return err(
+        new AppError(
+          'VALIDATION',
+          'El profesorado debe pertenecer a la organización.',
+        ),
+      )
+    }
+    teacherIds.push(teacher.id)
+  }
+  return ok({
+    teacherId: teacherIds[0]!,
+    teacherIds: teacherIds.length > 1 ? teacherIds : undefined,
+  })
+}
+
+function validateStudents(
+  byId: ReadonlyMap<string, Person>,
+  ids: readonly Uuid[],
+): Result<Uuid[]> {
   const studentIds: Uuid[] = []
-  for (const id of fields.studentIds) {
+  for (const id of ids) {
     const student = byId.get(id)
     if (!student || !isStudent(student.roles) || student.roles.length !== 1) {
       return err(
@@ -78,7 +134,11 @@ function validateAssignments(
     }
     studentIds.push(student.id)
   }
-  return ok({ ...fields, teacherId: teacher.id, studentIds })
+  return ok(studentIds)
+}
+
+function peopleById(people: Person[]): Map<string, Person> {
+  return new Map(people.map((person) => [person.id.toLowerCase(), person]))
 }
 
 function createReceipt(
@@ -88,7 +148,9 @@ function createReceipt(
 ): NewCourseReceipt {
   const canonicalFields = [
     fields.name,
-    fields.teacherId,
+    fields.teacherIds
+      ? [fields.teacherId, ...fields.teacherIds.slice(1).sort()]
+      : fields.teacherId,
     [...fields.studentIds].sort(),
   ]
   const fingerprint = createHash('sha256')
@@ -165,12 +227,17 @@ export function createPlanningCourses({
       const people = await persons.listByOrganization(organizationId)
       const confirmed = receipt && replayCourse(receipt)
       if (confirmed) return confirmed
-      const assignments = validateAssignments(people, fields.value)
-      if (!assignments.ok) return assignments
+      const byId = peopleById(people)
+      const teachers = validateTeachers(byId, fields.value)
+      if (!teachers.ok) return teachers
+      const students = validateStudents(byId, fields.value.studentIds)
+      if (!students.ok) return students
       const course = {
         id: asUuid(randomUUID()),
         organizationId,
-        ...assignments.value,
+        name: fields.value.name,
+        ...teachers.value,
+        studentIds: students.value,
         version: 1,
       }
       planning.saveCourse(course)
@@ -179,7 +246,8 @@ export function createPlanningCourses({
       return ok(course)
     },
     async modifyPlanningCourse(
-      input: PlanningCourseAccess & PlanningCourseFields & { version: number },
+      input: PlanningCourseAccess &
+        Partial<PlanningCourseFields> & { version: number },
     ): Promise<Result<PlanningCourse>> {
       if (!Number.isSafeInteger(input.version) || input.version < 1) {
         return err(
@@ -191,9 +259,15 @@ export function createPlanningCourses({
       }
       const course = await requireCourse(input)
       if (!course.ok) return course
-      const people = await persons.listByOrganization(
-        course.value.organizationId,
-      )
+      const changesTeachers =
+        input.teacherId !== undefined || input.teacherIds !== undefined
+      const changesStudents = input.studentIds !== undefined
+      const byId =
+        changesTeachers || changesStudents
+          ? peopleById(
+              await persons.listByOrganization(course.value.organizationId),
+            )
+          : new Map<string, Person>()
       const current = planning.findCourse(course.value.id)
       if (!current) return err(new AppError('NOT_FOUND', 'El curso no existe.'))
       if (current.version !== input.version) {
@@ -204,13 +278,37 @@ export function createPlanningCourses({
           ),
         )
       }
-      const fields = parseFields(input)
-      if (!fields.ok) return fields
-      const assignments = validateAssignments(people, fields.value)
-      if (!assignments.ok) return assignments
+      const name =
+        input.name === undefined
+          ? ok(current.name)
+          : parseNonEmptyText(input.name, 'El nombre')
+      if (!name.ok) return name
+      const teachers = changesTeachers ? parseTeachers(input) : ok(current)
+      if (!teachers.ok) return teachers
+      const confirmedTeachers = changesTeachers
+        ? validateTeachers(byId, teachers.value)
+        : ok(current)
+      if (!confirmedTeachers.ok) return confirmedTeachers
+      const students =
+        input.studentIds === undefined
+          ? ok(current.studentIds)
+          : parseAssignmentIds(
+              input.studentIds,
+              'El alumnado no puede repetirse.',
+            )
+      if (!students.ok) return students
+      const confirmedStudents = changesStudents
+        ? validateStudents(byId, students.value)
+        : students
+      if (!confirmedStudents.ok) return confirmedStudents
+      if (input.name === undefined && !changesTeachers && !changesStudents)
+        return ok(current)
       const next = {
         ...current,
-        ...assignments.value,
+        name: name.value,
+        teacherId: confirmedTeachers.value.teacherId,
+        teacherIds: confirmedTeachers.value.teacherIds,
+        studentIds: confirmedStudents.value,
         version: current.version + 1,
       }
       planning.saveCourse(next)

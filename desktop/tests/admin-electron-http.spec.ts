@@ -38,6 +38,8 @@ class AdminRouter {
   directory = new FakeAdminServer()
   signedIn = false
   loginCount = 0
+  dropBatchResponse = false
+  beforeIdentityRead?: () => Promise<void>
 
   constructor(private readonly email = adminEmail) {
     this.directory.courses = []
@@ -57,6 +59,10 @@ class AdminRouter {
   handle({ method, path, body, idempotencyKey }: RouterRequest): RouterResponse {
     if (!this.signedIn) return response(401)
     const result = this.directory.handle(method, path, body, idempotencyKey)
+    if (method === 'POST' && path.endsWith('/sessions/batch') && this.dropBatchResponse) {
+      this.dropBatchResponse = false
+      return { kind: 'no-response', reason: 'network' }
+    }
     return response(result.status, result.json)
   }
 
@@ -65,7 +71,10 @@ class AdminRouter {
       const person = this.directory.sessionPerson(this.email)
       return this.signedIn && person ? { email: this.email, person } : null
     }
-    await page.exposeFunction('desktopReadUser', identity)
+    await page.exposeFunction('desktopReadUser', async () => {
+      await this.beforeIdentityRead?.()
+      return identity()
+    })
     await page.exposeFunction('desktopLogin', ({ email }: { email: string }) => {
       if (email !== this.email) throw new Error('INVALID_CREDENTIALS')
       this.loginCount += 1
@@ -153,8 +162,14 @@ test('loads the authorized directory, retries HTTP writes, and restores server d
   await page.locator('#session-end-date').fill('2026-12-14')
   await page.getByRole('checkbox', { name: 'Lunes' }).check()
   await page.getByLabel('Aula', { exact: true }).fill('Aula HTTP')
+  router.dropBatchResponse = true
+  await page.getByRole('button', { name: 'Guardar sesiones' }).click()
+  await expect(page.getByRole('alert')).toBeVisible()
+  const committedSessions = router.directory.sessions.map(({ id }) => id)
+  expect(committedSessions).toHaveLength(2)
   await page.getByRole('button', { name: 'Guardar sesiones' }).click()
   await expect(page.getByRole('cell', { name: 'Aula HTTP' })).toHaveCount(2)
+  expect(router.directory.sessions.map(({ id }) => id)).toEqual(committedSessions)
   await page.getByRole('button', { name: 'Cerrar sesión', exact: true }).click()
   await login(page)
   await page.getByRole('link', { name: 'Mis clases', exact: true }).click()
@@ -165,6 +180,7 @@ test('loads the authorized directory, retries HTTP writes, and restores server d
   await expect(page.getByRole('cell', { name: 'Aula HTTP' })).toHaveCount(2)
   await expect(page.getByText('Ana López', { exact: true })).toBeVisible()
   await page.getByRole('row').filter({ hasText: 'Aula HTTP' }).first().getByRole('link').click()
+  await expect(page.locator('dd').filter({ hasText: /^Ventura Rodríguez$/ })).toBeVisible()
   await page.getByRole('button', { name: 'Editar sesión' }).click()
   await page.getByLabel('Aula', { exact: true }).fill('Aula actualizada')
   await page.getByRole('button', { name: 'Guardar cambios' }).click()
@@ -176,6 +192,7 @@ test('loads the authorized directory, retries HTTP writes, and restores server d
   await page.reload()
   await expect(page.getByRole('cell', { name: 'Aula HTTP' })).toHaveCount(1)
   await page.getByRole('button', { name: 'Editar curso' }).click()
+  await page.getByLabel('Nombre del curso', { exact: true }).fill('Edición sin credenciales')
   router.signedIn = false
   await page.getByRole('button', { name: 'Guardar cambios' }).click()
   await expect(page.getByRole('button', { name: 'Entrar', exact: true })).toBeVisible()
@@ -187,6 +204,88 @@ test('loads the authorized directory, retries HTTP writes, and restores server d
   await expect(page.getByRole('link', { name: 'Curso conectado' })).toHaveCount(0)
   expect(router.directory.courses).toHaveLength(0)
   expect(router.directory.sessions).toHaveLength(0)
+})
+
+test('preserves a concurrent enrollment and shows both saved teachers to the secondary teacher', async ({
+  page
+}) => {
+  const router = new AdminRouter()
+  await router.install(page)
+  await page.goto(`${url}?apiTransport=http`)
+  await login(page)
+  await page.getByRole('link', { name: 'Cursos', exact: true }).first().click()
+  await page.getByRole('button', { name: 'Crear curso', exact: true }).click()
+  const courseName = page.getByLabel('Nombre del curso', { exact: true })
+  await courseName.fill('Curso compartido')
+  await page.getByLabel('Profesor', { exact: true }).selectOption('person-teacher')
+  const secondary = page
+    .getByRole('group', { name: 'Otros profesores' })
+    .getByRole('checkbox', { name: 'Ventura Rodríguez' })
+  await secondary.check()
+  await page.getByRole('checkbox', { name: 'Ana López', exact: true }).check()
+  await page.getByRole('button', { name: 'Guardar curso', exact: true }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Curso compartido')
+  const course = router.directory.courses[0]
+  const teachers = ['person-teacher', 'person-admin']
+  expect(course).toMatchObject({ teacher_id: teachers[0], teacher_ids: teachers })
+
+  await page.getByRole('button', { name: 'Editar curso', exact: true }).click()
+  await expect(secondary).toBeChecked()
+  const luis = page.getByRole('checkbox', { name: 'Luis Martín', exact: true })
+  await expect(luis).not.toBeChecked()
+  const coursePath = `/organizations/${organizationId}/courses/${course.id}`
+  const planningPath = `${coursePath}?view=planning`
+  const students = ['person-student-ana', 'person-student-luis']
+  expect(
+    router.directory.handle('PATCH', planningPath, { version: 1, student_ids: students }).status
+  ).toBe(200)
+  const writesBeforeRename = router.directory.requests.length
+  await courseName.fill('Curso actualizado')
+  await page.getByRole('button', { name: 'Guardar cambios', exact: true }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Curso actualizado')
+  expect(router.directory.requests.slice(writesBeforeRename)).toEqual([
+    { method: 'PATCH', path: planningPath, body: { version: 1, name: 'Curso actualizado' } },
+    { method: 'GET', path: planningPath, body: undefined },
+    { method: 'PATCH', path: planningPath, body: { version: 2, name: 'Curso actualizado' } }
+  ])
+  expect(router.directory.courses[0]).toMatchObject({
+    teacher_ids: teachers,
+    student_ids: students
+  })
+
+  await page.getByRole('button', { name: 'Editar curso', exact: true }).click()
+  await expect(luis).toBeChecked()
+  await page.getByRole('checkbox', { name: 'Ana López', exact: true }).uncheck()
+  await page.getByRole('button', { name: 'Guardar cambios', exact: true }).click()
+  await expect(page.getByRole('form', { name: 'Editar curso' })).toHaveCount(0)
+  expect(router.directory.requests.at(-1)).toEqual({
+    method: 'PATCH',
+    path: planningPath,
+    body: { version: 3, student_ids: ['person-student-luis'] }
+  })
+  expect(
+    router.directory.handle('POST', `${coursePath}/sessions`, {
+      date: '2026-12-07',
+      starts_at: '09:00',
+      ends_at: '11:00',
+      room: 'Aula compartida'
+    }).status
+  ).toBe(201)
+
+  await page.reload()
+  const teacherNames = 'Lucía García, Ventura Rodríguez'
+  await expect(page.getByText(`Profesores: ${teacherNames}`, { exact: true })).toBeVisible()
+  await page.getByRole('link', { name: 'Cursos', exact: true }).first().click()
+  const row = page.getByRole('row').filter({ hasText: 'Curso actualizado' })
+  await expect(row.getByRole('cell', { name: teacherNames, exact: true })).toBeVisible()
+  await page.getByRole('link', { name: 'Mis clases', exact: true }).click()
+  await expect(row.getByRole('cell', { name: teacherNames, exact: true })).toBeVisible()
+  await row.getByRole('link', { name: 'Curso actualizado', exact: true }).click()
+  await expect(page.getByText(`Profesores: ${teacherNames}`, { exact: true })).toBeVisible()
+  await page.getByRole('table', { name: 'Sesiones del curso' }).getByRole('link').click()
+  await expect(page.locator('dd').filter({ hasText: teacherNames })).toBeVisible()
+  await expect(page.getByRole('row').filter({ hasText: 'Luis Martín' })).toBeVisible()
+  await expect(page.getByRole('row').filter({ hasText: 'Ana López' })).toHaveCount(0)
 })
 
 test('keeps Today as the entry point when the demo teacher also administers an organization', async ({
@@ -240,6 +339,48 @@ test('omits the administration action for a teacher without that role', async ({
   await expect(page).toHaveURL(/\/teacher\/panel$/)
   await page.locator('summary').filter({ hasText: teacherDemoAccount.name }).click()
   await expect(page.getByRole('button', { name: 'Administración', exact: true })).toHaveCount(0)
+})
+
+test('a directory denial hides records during the role check and returns the dual account to Today', async ({
+  page
+}) => {
+  const router = new AdminRouter(teacherDemoAccount.email)
+  await router.install(page)
+  await page.goto(`${url}?apiTransport=http`)
+  await login(page, teacherDemoAccount.email)
+  const accountMenu = page.locator('summary').filter({ hasText: teacherDemoAccount.name })
+  const administration = page.getByRole('button', { name: 'Administración', exact: true })
+  const navigation = page.getByRole('navigation', { name: 'Administración', exact: true })
+  await accountMenu.click()
+  await administration.click()
+  await navigation.getByRole('link', { name: 'Personas', exact: true }).click()
+  await expect(page.getByText('Ana López', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Editar Ana López', exact: true }).click()
+
+  const identityStarted = Promise.withResolvers<void>()
+  const releaseIdentity = Promise.withResolvers<void>()
+  router.beforeIdentityRead = async () => {
+    identityStarted.resolve()
+    await releaseIdentity.promise
+  }
+  try {
+    router.directory.nextFailure = { status: 403, message: 'Forbidden' }
+    await page.getByRole('button', { name: 'Guardar cambios' }).click()
+    await identityStarted.promise
+    await expect(navigation).toHaveCount(0)
+    await expect(page.getByText('Organización HTTP', { exact: true })).toHaveCount(0)
+    await expect(page.getByLabel('Nombre', { exact: true })).toHaveCount(0)
+    router.directory.people[0].roles = ['teacher']
+  } finally {
+    releaseIdentity.resolve()
+  }
+
+  await expect(page).toHaveURL(/\/teacher\/panel$/)
+  await accountMenu.click()
+  await expect(administration).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Cerrar sesión', exact: true })).toBeVisible()
+  expect(router.loginCount).toBe(1)
+  expect(router.signedIn).toBe(true)
 })
 
 test('loads the four demo people without the admin HTTP bridge', async ({ page }) => {

@@ -18,7 +18,9 @@ export const registerErrorCodes = {
 
 const sessionChangeKey = 'atempo-web-session-change'
 const sessionLogoutLock = 'atempo-web-session-logout'
+const cookieRenewalKey = 'atempo-web-cookie-renewal'
 let lastSessionChange = ''
+let lastCookieRenewal = ''
 let sessionChannel: BroadcastChannel | null = null
 let pendingLogout: Promise<void> | null = null
 
@@ -74,6 +76,14 @@ function readStoredSessionRevision(): string | null {
   }
 }
 
+function cookieRenewalRevision(): string {
+  try {
+    return localStorage.getItem(cookieRenewalKey) ?? lastCookieRenewal
+  } catch {
+    return lastCookieRenewal
+  }
+}
+
 function jsonRequest(
   path: string,
   method: 'POST' | 'GET',
@@ -93,6 +103,62 @@ function jsonRequest(
 
 async function consumeResponse(response: Response): Promise<void> {
   await response.arrayBuffer().catch(() => undefined)
+}
+
+async function refreshWebCookies(signal: AbortSignal): Promise<Response> {
+  const response = await jsonRequest('/api/auth/refresh', 'POST', {}, signal)
+  if (response.ok) {
+    lastCookieRenewal = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`
+    try {
+      localStorage.setItem(cookieRenewalKey, lastCookieRenewal)
+    } catch {
+      // La marca local sigue coordinando las solicitudes de esta pestaña.
+    }
+  }
+  return response
+}
+
+type AdminSessionRenewal = 'renewed' | 'rejected'
+type AdminSessionRequest = {
+  revision: string
+  cookieRevision: string
+  renewal?: Promise<AdminSessionRenewal>
+}
+let adminSessionRequest: AdminSessionRequest | undefined
+
+export function beginAdminSessionRequest(): {
+  isCurrent: () => boolean
+  renew: () => Promise<AdminSessionRenewal>
+} {
+  const revision = webSessionRevision()
+  const cookieRevision = cookieRenewalRevision()
+  if (
+    adminSessionRequest?.revision !== revision ||
+    adminSessionRequest.cookieRevision !== cookieRevision
+  ) {
+    adminSessionRequest = { revision, cookieRevision }
+  }
+  // Las solicitudes que usaron la misma cookie comparten el resultado aunque su 401 llegue tarde.
+  const request = adminSessionRequest
+
+  return {
+    isCurrent: () => pendingLogout === null && webSessionRevision() === revision,
+    renew: () => {
+      request.renewal ??= withSessionCookieLock(async (signal) => {
+        await assertCanRefresh(revision)
+        if (cookieRenewalRevision() !== cookieRevision) return 'renewed'
+        const renewed = await refreshWebCookies(signal)
+        await consumeResponse(renewed)
+        await assertCanRefresh(revision)
+        if (renewed.status === 401) return 'rejected'
+        if (!renewed.ok) throw sessionCheckError()
+        return 'renewed'
+      }).finally(() => {
+        if (adminSessionRequest === request) adminSessionRequest = undefined
+      })
+      return request.renewal
+    }
+  }
 }
 
 export async function loginWebSession(
@@ -189,7 +255,7 @@ function refreshSessionIfNeeded(
     // Un POST ya enviado puede cambiar la cookie aunque su lectura original quede obsoleta.
     await assertCanRefresh(revision)
     readSignal.throwIfAborted()
-    const renewed = await jsonRequest('/api/auth/refresh', 'POST', {}, operationSignal)
+    const renewed = await refreshWebCookies(operationSignal)
     if (checkIn && renewed.status === 401) {
       const code = await errorCode(renewed)
       // El router borra las cookies si falla la renovación o si el acceso renovado no vale.
