@@ -8,7 +8,12 @@ import {
   keepCheckInForLogin
 } from '../student/checkIn/pendingCheckIn'
 import { normalizeEmail } from '../student/studentExample'
-import { logoutWebSession, readWebSession, type WebProfile } from '../auth/webSession'
+import {
+  logoutWebSession,
+  readWebSession,
+  WebSessionRenewalError,
+  type WebProfile
+} from '../auth/webSession'
 
 const themeKey = storageKeys.theme
 const legacySessionKey = storageKeys.session
@@ -130,14 +135,18 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 
 type SessionVerification = 'current' | 'changed' | 'error' | 'stale'
 type SessionReadOptions = { checkIn?: boolean; refresh?: boolean }
-let pendingVerification: {
+type SessionVerificationRequest = {
   sessionVersion: number
-  request: AbortController
+  controller: AbortController
+  historyOnly: boolean
+}
+let pendingVerification: {
+  request: SessionVerificationRequest
   result: Promise<SessionVerification>
 } | null = null
 
 function resetAccountState(): void {
-  pendingVerification?.request.abort()
+  pendingVerification?.request.controller.abort()
   pendingVerification = null
   useAdminStore.getState().clear()
 }
@@ -165,33 +174,41 @@ function requireWebSessionVerification(
   reason: RequiredVerification['reason'],
   options?: SessionReadOptions
 ): void {
+  setRequiredWebSessionVerification({ reason, failed: false })
+  void rehydrateWebSession(options)
+}
+
+function setRequiredWebSessionVerification(verification: RequiredVerification): void {
   resetAccountState()
   useSessionStore.setState((state) => ({
     sessionVersion: state.sessionVersion + 1,
     isReady: false,
     needsVerification: true,
-    requiredVerification: { reason, failed: false },
+    requiredVerification: verification,
     checkInUnavailable: false,
     logoutError: ''
   }))
-  void rehydrateWebSession(options)
 }
 
-export function rehydrateWebSession(
-  options: SessionReadOptions = {}
-): Promise<SessionVerification> {
+export function rehydrateWebSession({
+  historyOnly = false,
+  ...options
+}: SessionReadOptions & { historyOnly?: boolean } = {}): Promise<SessionVerification> {
   const { sessionVersion, isLoggingOut, requiredVerification, checkInUnavailable } =
     useSessionStore.getState()
   if (isLoggingOut) return Promise.resolve('stale')
-  if (pendingVerification?.sessionVersion === sessionVersion) return pendingVerification.result
+  if (pendingVerification?.request.sessionVersion === sessionVersion) {
+    if (!historyOnly) pendingVerification.request.historyOnly = false
+    return pendingVerification.result
+  }
   if (requiredVerification?.failed) {
     useSessionStore.setState({ requiredVerification: { ...requiredVerification, failed: false } })
   }
   if (checkInUnavailable) useSessionStore.setState({ isReady: false, checkInUnavailable: false })
 
-  const request = new AbortController()
-  const result = verifyWebSession(sessionVersion, request.signal, options)
-  pendingVerification = { sessionVersion, request, result }
+  const request = { sessionVersion, controller: new AbortController(), historyOnly }
+  const result = verifyWebSession(request, options)
+  pendingVerification = { request, result }
   void result.then(() => {
     if (pendingVerification?.result === result) pendingVerification = null
   })
@@ -199,10 +216,11 @@ export function rehydrateWebSession(
 }
 
 async function verifyWebSession(
-  sessionVersion: number,
-  signal: AbortSignal,
+  request: SessionVerificationRequest,
   { checkIn = false, refresh = true }: SessionReadOptions
 ): Promise<SessionVerification> {
+  const { sessionVersion, controller } = request
+  const { signal } = controller
   try {
     const session = await readWebSession({ signal, refresh, checkIn })
     const state = useSessionStore.getState()
@@ -238,15 +256,10 @@ async function verifyWebSession(
       })
     } else if (checkIn) {
       useSessionStore.setState({ isReady: true, checkInUnavailable: true })
-    } else if (state.profile === 'admin' && !state.needsVerification) {
+    } else if (state.profile === 'admin' && error instanceof WebSessionRenewalError) {
       return 'error'
-    } else if (error instanceof SessionCoordinationError) {
-      useSessionStore.setState({
-        isReady: false,
-        requiredVerification: { reason: 'restored', failed: true }
-      })
-    } else if (!state.needsVerification) {
-      state.clearSession()
+    } else if (error instanceof SessionCoordinationError || !request.historyOnly) {
+      setRequiredWebSessionVerification({ reason: 'restored', failed: true })
     } else {
       useSessionStore.setState({ isReady: true })
     }

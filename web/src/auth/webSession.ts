@@ -216,6 +216,12 @@ function sessionCheckError(): Error {
   return new Error('WEB_SESSION_CHECK_FAILED')
 }
 
+export class WebSessionRenewalError extends Error {
+  constructor() {
+    super('WEB_SESSION_RENEWAL_FAILED')
+  }
+}
+
 async function errorCode(response: Response): Promise<unknown> {
   const error = (await response.json().catch(() => null)) as { code?: unknown } | null
   return error?.code
@@ -245,6 +251,7 @@ function refreshSessionIfNeeded(
   revision: string,
   signal?: AbortSignal
 ): Promise<Response | 'refreshed' | null> {
+  let renewalStarted = false
   return withSessionCookieLock(async (operationSignal) => {
     const readSignal = signal ? AbortSignal.any([signal, operationSignal]) : operationSignal
     assertCurrentRevision(revision)
@@ -255,6 +262,7 @@ function refreshSessionIfNeeded(
     // Un POST ya enviado puede cambiar la cookie aunque su lectura original quede obsoleta.
     await assertCanRefresh(revision)
     readSignal.throwIfAborted()
+    renewalStarted = true
     const renewed = await refreshWebCookies(operationSignal)
     if (checkIn && renewed.status === 401) {
       const code = await errorCode(renewed)
@@ -272,7 +280,10 @@ function refreshSessionIfNeeded(
     if (renewed.status === 401) return null
     if (!renewed.ok) throw sessionCheckError()
     return 'refreshed'
-  }, signal)
+  }, signal).catch((error: unknown) => {
+    if (renewalStarted) throw new WebSessionRenewalError()
+    throw error
+  })
 }
 
 export async function readWebSession({
