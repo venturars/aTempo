@@ -20,6 +20,40 @@ type ConfirmedCheckIn = {
   updatedAt: number | null
 }
 
+function isJsonObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+const checkInTimestamp =
+  /^(\d{4}-\d{2}-(\d{2}))T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/i
+
+function readCheckInTime(value: unknown): Date | null {
+  if (typeof value !== 'string') return null
+  const timestamp = value.replace(' ', 'T')
+  const match = checkInTimestamp.exec(timestamp)
+  if (match === null) return null
+  // Date normaliza fechas como el 30 de febrero. Comprueba el día antes de aplicar el desfase.
+  const [, calendarDate, day] = match
+  if (new Date(calendarDate).getUTCDate() !== Number(day)) return null
+  const time = new Date(timestamp)
+  return Number.isNaN(time.getTime()) ? null : time
+}
+
+function readCheckInConfirmation(
+  httpStatus: 200 | 201,
+  body: Record<string, unknown>
+): ConfirmedCheckIn | CheckInProblem {
+  const { status } = body
+  if (status !== 'present' && status !== 'late' && status !== 'absent') return 'unavailable'
+  const updatedAt = readCheckInTime(body.updatedAt)
+  if (body.updatedAt != null && updatedAt === null) return 'unavailable'
+
+  if (body.checkedInAt === null) return httpStatus === 200 ? 'already-marked' : 'unavailable'
+  const checkedInAt = readCheckInTime(body.checkedInAt)
+  if (checkedInAt === null || status === 'absent') return 'unavailable'
+  return { checkedInAt, status, updatedAt: updatedAt?.getTime() ?? null }
+}
+
 // POST /check-ins (contrato v1): el servidor comprueba el código, la sesión abierta y la
 // matrícula, y decide si es presente o tarde. La cookie de la sesión web identifica al alumno.
 async function sendCheckIn(code: string): Promise<ConfirmedCheckIn | CheckInProblem> {
@@ -35,26 +69,13 @@ async function sendCheckIn(code: string): Promise<ConfirmedCheckIn | CheckInProb
     return 'unavailable'
   }
   if (response.status === 401) return 'signed-out'
-  const body = (await response.json().catch(() => null)) as {
-    code?: unknown
-    status?: unknown
-    checkedInAt?: unknown
-    updatedAt?: unknown
-  } | null
-  if (response.ok) {
-    // 200 con la marca que puso el profesor (por ejemplo, ausente): no hay llegada que apuntar.
-    if (typeof body?.checkedInAt !== 'string') return 'already-marked'
-    const checkedInAt = new Date(body.checkedInAt)
-    if (Number.isNaN(checkedInAt.getTime())) return 'unavailable'
-    const updatedAt = typeof body.updatedAt === 'string' ? Date.parse(body.updatedAt) : NaN
-    return {
-      checkedInAt,
-      status: body.status === 'late' ? 'late' : 'present',
-      updatedAt: Number.isNaN(updatedAt) ? null : updatedAt
-    }
+  const json: unknown = await response.json().catch(() => null)
+  const body = isJsonObject(json) ? json : {}
+  if (response.status === 200 || response.status === 201) {
+    return readCheckInConfirmation(response.status, body)
   }
-  if (response.status === 404 && body?.code === 'STUDENT_NOT_ENROLLED') return 'not-enrolled'
-  if (response.status === 400 && body?.code === 'CHECK_IN_CODE_EXPIRED') return 'expired'
+  if (response.status === 404 && body.code === 'STUDENT_NOT_ENROLLED') return 'not-enrolled'
+  if (response.status === 400 && body.code === 'CHECK_IN_CODE_EXPIRED') return 'expired'
   if (response.status === 400) return 'wrong-class'
   return 'unavailable'
 }
