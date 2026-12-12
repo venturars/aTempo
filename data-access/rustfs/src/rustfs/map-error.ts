@@ -2,23 +2,21 @@ import { NoSuchBucket, NoSuchKey, NotFound } from '@aws-sdk/client-s3'
 import { AtempoError } from '@atempo/errors'
 import { fail } from '../shared/errors'
 
-function stringField(error: object, field: string): string | undefined {
-  if (!(field in error)) {
+function fieldValue(record: unknown, field: string): unknown {
+  if (typeof record !== 'object' || record === null) {
     return undefined
   }
-  const value = (error as Record<string, unknown>)[field]
+  return (record as Record<string, unknown>)[field]
+}
+
+function stringField(record: unknown, field: string): string | undefined {
+  const value = fieldValue(record, field)
   return typeof value === 'string' ? value : undefined
 }
 
 function httpStatus(error: object): number | undefined {
-  if (!('$metadata' in error)) {
-    return undefined
-  }
-  const metadata = (error as { $metadata?: { httpStatusCode?: unknown } })
-    .$metadata
-  return typeof metadata?.httpStatusCode === 'number'
-    ? metadata.httpStatusCode
-    : undefined
+  const status = fieldValue(fieldValue(error, '$metadata'), 'httpStatusCode')
+  return typeof status === 'number' ? status : undefined
 }
 
 function s3Name(error: object): string {
@@ -38,6 +36,20 @@ function isMissingBucket(error: object): boolean {
   return name === 'NoSuchBucket' || code === 'NoSuchBucket'
 }
 
+function isMissingKeyCode(code: string, method: 'GET' | 'HEAD'): boolean {
+  return code === 'NoSuchKey' || (method === 'HEAD' && code === 'NotFound')
+}
+
+function objectErrorName(error: object): string {
+  if (error instanceof NoSuchKey) {
+    return 'NoSuchKey'
+  }
+  if (error instanceof NotFound) {
+    return 'NotFound'
+  }
+  return s3Name(error)
+}
+
 export function isMissingKey(error: unknown, method: 'GET' | 'HEAD'): boolean {
   if (typeof error !== 'object' || error === null) {
     return false
@@ -46,16 +58,29 @@ export function isMissingKey(error: unknown, method: 'GET' | 'HEAD'): boolean {
   if ((status !== undefined && status !== 404) || isMissingBucket(error)) {
     return false
   }
-  const code = s3Code(error)
-  if (code) {
-    return code === 'NoSuchKey' || (method === 'HEAD' && code === 'NotFound')
+  const headers =
+    method === 'HEAD'
+      ? fieldValue(fieldValue(error, '$response'), 'headers')
+      : undefined
+  const headerCode = stringField(headers, 'x-amz-error-code')
+  if (headerCode && !isMissingKeyCode(headerCode, method)) {
+    return false
   }
-  const name = s3Name(error)
-  if (error instanceof NoSuchKey || name === 'NoSuchKey') {
+  const code = s3Code(error) || headerCode
+  if (code) {
+    return isMissingKeyCode(code, method)
+  }
+  const name = objectErrorName(error)
+  if (name === 'NoSuchKey') {
     return true
   }
-  // El SDK también da NotFound para un GET con un 404 vacío.
-  return method === 'HEAD' && (error instanceof NotFound || name === 'NotFound')
+  // El SDK también genera NotFound para un 404 vacío de un intermediario.
+  return (
+    method === 'HEAD' &&
+    status === 404 &&
+    name === 'NotFound' &&
+    Boolean(stringField(headers, 'x-amz-request-id')?.trim())
+  )
 }
 
 /** HeadBucket puede dar 403 a unas credenciales que solo ven objetos. */
@@ -74,7 +99,10 @@ export function isMissingBucketOnHead(error: unknown): boolean {
   if (status !== undefined) {
     return status === 404
   }
-  return isMissingBucket(error) || isMissingKey(error, 'HEAD')
+  return (
+    isMissingBucket(error) ||
+    isMissingKeyCode(s3Code(error) || objectErrorName(error), 'HEAD')
+  )
 }
 
 /**

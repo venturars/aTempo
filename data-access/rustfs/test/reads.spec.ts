@@ -1,8 +1,10 @@
+import { Readable } from 'node:stream'
 import {
   GetObjectCommand,
   HeadBucketCommand,
   HeadObjectCommand,
   NotFound,
+  S3Client,
 } from '@aws-sdk/client-s3'
 import {
   assertJustification,
@@ -146,23 +148,103 @@ describe('retrieveJustification', () => {
 })
 
 describe('checkDocumentIdTaken', () => {
-  it('devuelve { taken: false } si HeadBucket da 403 por credenciales que solo ven objetos', async () => {
+  async function checkWithHeadResponses(
+    objectHeaders: Record<string, string>,
+    bucketStatus = 200,
+  ) {
+    const client = new S3Client({
+      region: 'us-east-1',
+      endpoint: 'http://rustfs.test',
+      forcePathStyle: true,
+      credentials: { accessKeyId: 'test', secretAccessKey: 'test' },
+      requestHandler: {
+        handle: async (request: { path: string }) => {
+          const isObject = request.path === `/justifications/${DOCUMENT_ID}`
+          return {
+            response: {
+              statusCode: isObject ? 404 : bucketStatus,
+              headers: isObject ? objectHeaders : {},
+              body: Readable.from([]),
+            },
+          }
+        },
+      },
+    })
+    const failures: unknown[] = []
     const calls = mockSend(async (command) => {
-      if (command instanceof HeadObjectCommand) {
-        throw missingKeyError()
+      try {
+        if (command instanceof HeadObjectCommand)
+          return await client.send(command)
+        if (command instanceof HeadBucketCommand)
+          return await client.send(command)
+        throw new Error(`comando inesperado ${command.constructor.name}`)
+      } catch (error) {
+        failures.push(error)
+        throw error
       }
-      throw Object.assign(new Error('AccessDenied'), {
-        name: 'AccessDenied',
-        $metadata: { httpStatusCode: 403 },
-      })
     })
+    try {
+      const result = await checkDocumentIdTaken({ id: DOCUMENT_ID }).catch(
+        (error: unknown) => error,
+      )
+      return { result, calls, failures }
+    } finally {
+      client.destroy()
+    }
+  }
 
-    await expect(checkDocumentIdTaken({ id: DOCUMENT_ID })).resolves.toEqual({
-      taken: false,
-    })
+  it.each<[string, Record<string, string>]>([
+    ['sin cabeceras', {}],
+    ['con identificador genérico', { 'x-amzn-requestid': 'intermediario' }],
+    ['con identificador S3 en blanco', { 'x-amz-request-id': ' ' }],
+    [
+      'de otro bucket',
+      { 'x-amz-request-id': 'rustfs', 'x-amz-error-code': 'NoSuchBucket' },
+    ],
+    [
+      'de otra versión',
+      { 'x-amz-request-id': 'rustfs', 'x-amz-error-code': 'NoSuchVersion' },
+    ],
+  ])(
+    'conserva el 404 %s de HeadObject sin consultar el bucket',
+    async (_label, headers) => {
+      const { result, calls, failures } = await checkWithHeadResponses(headers)
+      expect(calls).toHaveLength(1)
+      expect(calls[0]).toBeInstanceOf(HeadObjectCommand)
+      expect(failures[0]).toBeInstanceOf(NotFound)
+      expect(failures[0]).toMatchObject({ $metadata: { httpStatusCode: 404 } })
+      expect(failures[0]).not.toHaveProperty('Code')
+      expect(result).toBeInstanceOf(PersistenceError)
+      expect((result as Error).cause).toBe(failures[0])
+    },
+  )
+
+  it.each([200, 403])(
+    'devuelve { taken: false } tras un 404 de RustFS y un %i de HeadBucket',
+    async (bucketStatus) => {
+      const { result, calls } = await checkWithHeadResponses(
+        { 'x-amz-request-id': 'rustfs' },
+        bucketStatus,
+      )
+      expect(result).toEqual({ taken: false })
+      expect(calls).toHaveLength(2)
+      expect(calls[0]).toBeInstanceOf(HeadObjectCommand)
+      expect(calls[1]).toBeInstanceOf(HeadBucketCommand)
+    },
+  )
+
+  it('conserva el segundo 404 cuando RustFS no encuentra el bucket', async () => {
+    const { result, calls, failures } = await checkWithHeadResponses(
+      { 'x-amz-request-id': 'rustfs' },
+      404,
+    )
     expect(calls).toHaveLength(2)
     expect(calls[0]).toBeInstanceOf(HeadObjectCommand)
     expect(calls[1]).toBeInstanceOf(HeadBucketCommand)
+    expect(failures).toHaveLength(2)
+    expect(result).toBeInstanceOf(PersistenceError)
+    expect(result).toMatchObject({ id: 'rustfs.bucket.missing_bucket' })
+    expect((result as Error).cause).toBe(failures[1])
   })
 
   it.each([
