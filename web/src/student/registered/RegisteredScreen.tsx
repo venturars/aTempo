@@ -11,6 +11,7 @@ import {
 } from '../history/studentAttendancesStore'
 import { Tempito } from '../mascot/Tempito'
 import { dateKey } from '../studentDate'
+import { todayClass } from '../studentExample'
 import { fireSideCannons } from './celebrate'
 
 // Primero se comprueba la sesión: sin ella, se va al login sin lanzar el confeti.
@@ -28,18 +29,27 @@ function RegisteredView(): React.JSX.Element | null {
   const history = useStudentAttendanceHistory()
   const status = useStudentAttendancesStore((state) => state.status)
   const loadAttendances = useStudentAttendancesStore((state) => state.loadAttendances)
-  const [confirmedArrival] = useState(
-    () => useStudentAttendancesStore.getState().confirmationArrival
-  )
+  const receipt = useStudentAttendancesStore((state) => state.checkInReceipt)
+  const [sessionId] = useState(() => useStudentAttendancesStore.getState().confirmationSessionId)
   const todayDate = dateKey(new Date())
-  const today = history.find((entry) => entry.date === todayDate && entry.arrival !== null)
-  const arrival = confirmedArrival ?? today?.arrival ?? null
+  const saved = history.find(
+    (entry) =>
+      entry.arrival !== null &&
+      (sessionId === null ? entry.date === todayDate : entry.sessionId === sessionId)
+  )
+  const confirmedArrival =
+    receipt?.classId === todayClass.id &&
+    (sessionId === null ? receipt.date === todayDate : receipt.sessionId === sessionId)
+      ? receipt.arrival
+      : null
+  const arrival = confirmedArrival ?? saved?.arrival ?? null
+  const hasArrival = arrival !== null
 
   useEffect(() => {
-    if (confirmedArrival !== null) {
-      useStudentAttendancesStore.getState().setConfirmationArrival(null)
+    if (sessionId !== null) {
+      useStudentAttendancesStore.getState().setConfirmationSessionId(null)
     }
-  }, [confirmedArrival])
+  }, [sessionId])
 
   useEffect(() => {
     if (status === 'idle') void loadAttendances()
@@ -47,8 +57,8 @@ function RegisteredView(): React.JSX.Element | null {
 
   // Al llegar a esta pantalla con la entrada de hoy, confeti. Al salir, se para.
   useEffect(() => {
-    if (arrival !== null) return fireSideCannons()
-  }, [arrival])
+    if (hasArrival) return fireSideCannons()
+  }, [hasArrival])
 
   // Sin entrada de hoy no hay nada que celebrar: vuelve al inicio.
   if (arrival === null && (status === 'idle' || status === 'loading')) return null

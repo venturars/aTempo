@@ -25,7 +25,17 @@ export class StudentAttendancesController {
 
   @Get()
   @ApiOperation({ summary: 'Lista las marcas del alumno autenticado' })
-  @ApiOkResponse({ type: StudentAttendanceDto, isArray: true })
+  @ApiOkResponse({
+    type: StudentAttendanceDto,
+    isArray: true,
+    headers: {
+      'X-Atempo-Student-Email': {
+        description:
+          'Correo verificado codificado para las peticiones web con cookie',
+        schema: { type: 'string' },
+      },
+    },
+  })
   @ApiResponse({ status: 401, description: 'Sesión ausente o no válida' })
   @ApiResponse({ status: 403, description: 'Origen de la web no permitido' })
   @ApiResponse({ status: 404, description: 'Alumno no matriculado' })
@@ -39,7 +49,14 @@ export class StudentAttendancesController {
     response.setHeader('Cache-Control', 'no-store')
     const bearer = authorization || this.cookieBearer(cookieHeader, origin)
     const { email } = await this.authService.verifyAccessToken(bearer)
-    return this.mockApi.listStudentAttendances(email)
+    const attendances = await this.mockApi.listStudentAttendances(email)
+    if (!authorization) {
+      response.setHeader(
+        'X-Atempo-Student-Email',
+        encodeURIComponent(email.trim().toLowerCase()),
+      )
+    }
+    return attendances
   }
 
   private cookieBearer(

@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import type { TextKey } from '../lang/messages'
 import { storageKeys } from '../storageKeys'
 import { normalizeEmail } from '../student/studentExample'
-import { logoutWebSession, readWebSession } from '../auth/webSession'
+import { logoutWebSession, readWebSession, type WebProfile } from '../auth/webSession'
 
 const themeKey = storageKeys.theme
 const legacySessionKey = storageKeys.session
@@ -17,15 +17,14 @@ export type ThemeName = 'atempo-oscuro' | 'atempo-claro'
 
 type SessionState = {
   email: string | null
-  profile: 'student' | 'admin' | null
+  profile: WebProfile | null
   sessionVersion: number
-  isLoading: boolean
   isReady: boolean
+  needsVerification: boolean
   isLoggingOut: boolean
   logoutError: TextKey | ''
-  setSession: (email: string, profile: 'student' | 'admin') => void
+  setSession: (email: string, profile: WebProfile) => void
   clearSession: () => void
-  setLoading: (isLoading: boolean) => void
   endStudentSession: () => Promise<boolean>
 }
 
@@ -51,8 +50,8 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   email: null,
   profile: null,
   sessionVersion: 0,
-  isLoading: false,
   isReady: false,
+  needsVerification: false,
   isLoggingOut: false,
   logoutError: '',
   setSession: (email, profile) =>
@@ -60,8 +59,8 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       email: normalizeEmail(email),
       profile,
       sessionVersion: state.sessionVersion + 1,
-      isLoading: false,
       isReady: true,
+      needsVerification: false,
       isLoggingOut: false,
       logoutError: ''
     })),
@@ -70,36 +69,73 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       email: null,
       profile: null,
       sessionVersion: state.sessionVersion + 1,
-      isLoading: false,
       isReady: true,
+      needsVerification: false,
       isLoggingOut: false,
       logoutError: ''
     })),
-  setLoading: (isLoading) => set({ isLoading, isReady: !isLoading }),
   endStudentSession: async () => {
-    const { sessionVersion } = get()
+    if (get().isLoggingOut) return false
     set({ isLoggingOut: true, logoutError: '' })
     try {
-      await logoutWebSession()
-      if (get().sessionVersion !== sessionVersion) return false
-      get().clearSession()
+      await logoutWebSession(get().clearSession)
       return true
     } catch {
       // Conserva la sesión visible si el router no confirma que borró la cookie.
-      if (get().sessionVersion === sessionVersion) {
+      if (get().isLoggingOut) {
         set({ isLoggingOut: false, logoutError: 'account.errors.logoutFailed' })
+        if (get().needsVerification) void rehydrateWebSession()
       }
       return false
     }
   }
 }))
 
-export async function restoreStudentSession(): Promise<boolean> {
-  const { email, sessionVersion } = useSessionStore.getState()
-  const session = await readWebSession().catch(() => null)
-  return (
-    useSessionStore.getState().sessionVersion === sessionVersion &&
-    session?.profile === 'student' &&
-    normalizeEmail(session.email) === email
-  )
+type SessionVerification = 'current' | 'changed' | 'error' | 'stale'
+let pendingVerification: {
+  sessionVersion: number
+  result: Promise<SessionVerification>
+} | null = null
+
+export function invalidateWebSession(): void {
+  useSessionStore.setState((state) => ({
+    sessionVersion: state.sessionVersion + 1,
+    isReady: false,
+    needsVerification: true
+  }))
+  void rehydrateWebSession()
+}
+
+export function rehydrateWebSession(): Promise<SessionVerification> {
+  const { sessionVersion, isLoggingOut } = useSessionStore.getState()
+  if (isLoggingOut) return Promise.resolve('stale')
+  if (pendingVerification?.sessionVersion === sessionVersion) return pendingVerification.result
+
+  const result = verifyWebSession(sessionVersion)
+  pendingVerification = { sessionVersion, result }
+  void result.then(() => {
+    if (pendingVerification?.result === result) pendingVerification = null
+  })
+  return result
+}
+
+async function verifyWebSession(sessionVersion: number): Promise<SessionVerification> {
+  try {
+    const session = await readWebSession()
+    const state = useSessionStore.getState()
+    if (state.sessionVersion !== sessionVersion || state.isLoggingOut) return 'stale'
+    const email = session === null ? null : normalizeEmail(session.email)
+    if (state.email === email && state.profile === (session?.profile ?? null)) {
+      useSessionStore.setState({ isReady: true, needsVerification: false })
+      return 'current'
+    }
+    if (session === null) state.clearSession()
+    else state.setSession(session.email, session.profile)
+    return 'changed'
+  } catch {
+    const state = useSessionStore.getState()
+    if (state.sessionVersion !== sessionVersion || state.isLoggingOut) return 'stale'
+    useSessionStore.setState({ isReady: true })
+    return 'error'
+  }
 }

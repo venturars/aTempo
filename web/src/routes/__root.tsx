@@ -1,9 +1,9 @@
-import { useEffect, useRef } from 'react'
+import { useEffect } from 'react'
 import { createRootRoute, Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
-import { readWebSession } from '../auth/webSession'
+import { subscribeToWebSessionChanges } from '../auth/webSession'
 import { useText } from '../lang/useText'
 import { LoginScreen } from '../login/LoginScreen'
-import { useSessionStore } from '../session/sessionStore'
+import { invalidateWebSession, rehydrateWebSession, useSessionStore } from '../session/sessionStore'
 import { hasPendingCheckIn } from '../student/checkIn/pendingCheckIn'
 
 export const Route = createRootRoute({
@@ -16,27 +16,29 @@ function RootLayout(): React.JSX.Element {
   const t = useText()
   const isReady = useSessionStore((state) => state.isReady)
   const profile = useSessionStore((state) => state.profile)
-  const setSession = useSessionStore((state) => state.setSession)
-  const setLoading = useSessionStore((state) => state.setLoading)
   const pathname = useRouterState({
     select: (state) => state.location.pathname
   })
   const navigate = useNavigate()
-  const pendingSession = useRef<ReturnType<typeof readWebSession> | null>(null)
-
   useEffect(() => {
-    let active = true
-    // Los dos efectos del modo estricto comparten la misma restauración de cookies.
-    pendingSession.current ??= readWebSession().catch(() => null)
-    void pendingSession.current.then((session) => {
-      if (!active) return
-      if (session) setSession(session.email, session.profile)
-      else setLoading(false)
-    })
-    return () => {
-      active = false
+    const unsubscribe = subscribeToWebSessionChanges(invalidateWebSession)
+    const revalidate = (): void => {
+      if (document.visibilityState === 'visible') void rehydrateWebSession()
     }
-  }, [setLoading, setSession])
+    const onPageShow = (event: PageTransitionEvent): void => {
+      if (event.persisted) invalidateWebSession()
+    }
+    window.addEventListener('focus', revalidate)
+    window.addEventListener('pageshow', onPageShow)
+    document.addEventListener('visibilitychange', revalidate)
+    void rehydrateWebSession()
+    return () => {
+      unsubscribe()
+      window.removeEventListener('focus', revalidate)
+      window.removeEventListener('pageshow', onPageShow)
+      document.removeEventListener('visibilitychange', revalidate)
+    }
+  }, [])
 
   useEffect(() => {
     if (!isReady || profile === null) return

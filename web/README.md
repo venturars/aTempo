@@ -51,7 +51,9 @@ Las fechas del rango son inclusivas y se calculan sin cambios por zona horaria o
 - Editar una sesión permite cambiar fecha, horario y aula. Eliminarla conserva el curso y su alumnado.
 - **Cancelar** conserva los datos. **Mis clases** sigue siendo de lectura.
 
-Al recargar el navegador, las personas siguen en `api-router`; los cursos y las sesiones, que aún viven en el navegador, empiezan vacíos. Las cookies `atempo_access` y `atempo_refresh` son `HttpOnly`, `SameSite=Lax`, tienen `Path=/` y no llevan `Max-Age`. El JavaScript no las lee; al recargar, la web llama a `/api/auth/me` y, si hace falta, a `/api/auth/refresh`. **Cerrar sesión** revoca el refresh y borra las cookies.
+Al recargar el navegador, las personas siguen en `api-router`; los cursos y las sesiones, que aún viven en el navegador, empiezan vacíos. Las cookies `atempo_access` y `atempo_refresh` son `HttpOnly`, `SameSite=Lax`, tienen `Path=/` y no llevan `Max-Age`. El JavaScript no las lee; al recargar, la web llama a `/api/auth/me` y, si hace falta, a `/api/auth/refresh`.
+
+**Cerrar sesión** espera a que termine la renovación en curso antes de revocar el refresh y borrar las cookies. Web Locks coordina la espera entre pestañas cuando el navegador lo admite. Tras un cierre, un inicio de sesión o un alta confirmados, la web envía un identificador de revisión opaco a las otras pestañas del mismo origen por `BroadcastChannel` y el evento `storage`, según la disponibilidad del navegador. La pestaña receptora descarta las peticiones y los datos de la sesión anterior y vuelve a comprobar el perfil. La web también comprueba la sesión al recuperar el foco o la visibilidad.
 
 ## Probar al alumno
 
@@ -63,17 +65,21 @@ Los avisos de la cuenta de ejemplo se guardan en el navegador. `/?reiniciar` lim
 
 Con `pnpm run atempo`, abre **Hoy → Abrir lista** en Electron. Como alumna, escanea el QR o escribe las seis cifras en **Registrar asistencia** en la web. El QR y el código cambian cada 30 segundos. [Probar el QR desde un móvil](../README.md#probar-el-qr-desde-un-móvil-en-la-misma-wifi)
 
-La web manda el código al router (`POST /check-ins`), que verifica la sesión, comprueba el código y la matrícula y registra la llegada con la lista abierta. La marca aparece en **Hoy** en unos segundos. La web muestra el resultado del registro y vuelve a consultar el historial tanto si se crea una marca (`201`) como si ya existía (`200`). Si esa consulta falla, puedes reintentar en **Resumen**.
+La web manda el código al router (`POST /check-ins`), que verifica la sesión, comprueba el código y la matrícula y registra la llegada con la lista abierta. La marca aparece en **Hoy** en unos segundos. Cuando el intento activo registra una llegada (`201`), la web la confirma en cuanto responde el POST. Si la marca ya existía (`200`), el intento activo muestra el aviso. La web vuelve a consultar el historial en ambos casos mientras la sesión siga vigente, incluso si saliste de la pantalla de registro. La confirmación visible actualiza su hora cuando el historial devuelve la marca de la sesión de clase identificada por el POST. Solo el intento vigente puede mostrar la confirmación o el aviso y cambiar de pantalla.
+
+Si falla la consulta del historial, **Inicio** conserva en memoria el comprobante con la hora confirmada de esa clase y muestra la asistencia como registrada. **Resumen** indica el fallo y ofrece **Reintentar**, que vuelve a consultar las marcas guardadas. Al recibir un historial válido, la web muestra las marcas de esa respuesta y retira el comprobante. Esto también se aplica si el historial llega vacío.
 
 ## Probar el historial y las rutas del alumno
 
 Sin sesión, abrir una pantalla privada del alumno devuelve al login Auth0. El enlace de registro de asistencia por QR pide iniciar sesión antes de guardar la entrada.
 
-**Resumen** consulta `GET /api/students/me/attendances` con la cookie de sesión y conserva las marcas en memoria mientras dure la sesión. Cada fila corresponde a una clase, aunque haya varias el mismo día. Si falta la hora de entrada, la fila conserva la fecha y el estado con «—» en la hora.
+**Resumen** consulta `GET /api/students/me/attendances` con la cookie de sesión. Antes de mostrar las marcas o el historial vacío, la web comprueba que la petición siga vigente y que el correo verificado en `X-Atempo-Student-Email` coincida con el perfil activo. Si la cabecera falta o el correo difiere, descarta la respuesta y vuelve a comprobar el perfil. Las marcas aceptadas se conservan en memoria mientras dure la sesión.
+
+Cada fila corresponde a una clase, aunque haya varias el mismo día. La web y Electron muestran la hora guardada tanto si la fecha y la hora están separadas por `T` como por un espacio. Si falta la hora de entrada, la fila conserva la fecha y el estado con «—» en la hora.
 
 Compara la fecha, la hora y el estado con **Hoy** en el panel del profesor. Tras una corrección, vuelve a abrir **Resumen** para ver el estado guardado. Puedes repetir la consulta desde otro navegador o desde **Resumen de asistencia** en Electron integrado con la misma cuenta. El lector de la demo aislada de Electron usa su historial de ejemplo en memoria.
 
-Ante un `401` al leer el historial, la web intenta restaurar la sesión y repite la consulta una vez si la recupera. Si la sesión sigue sin ser válida, descarta las marcas y vuelve al login. Al cerrar sesión o cambiar de cuenta, las marcas y peticiones anteriores se descartan.
+Ante un `401` al leer el historial, la web intenta restaurar la sesión y repite la consulta una vez si la recupera. Si la sesión sigue sin ser válida, descarta las marcas y vuelve al login.
 
 Con sesión iniciada y el servidor de desarrollo en marcha, abre estas rutas a 390 px en ambos temas:
 

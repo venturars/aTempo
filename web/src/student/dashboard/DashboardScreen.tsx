@@ -10,7 +10,8 @@ import { StudentLayout } from '../StudentLayout'
 import { Tempito } from '../mascot/Tempito'
 import { readNoticesFor } from '../notice/studentNotices'
 import { useCurrentStudent } from '../studentAccounts'
-import { greetingKeyForHour } from '../studentDate'
+import { dateKey, greetingKeyForHour } from '../studentDate'
+import { todayClass } from '../studentExample'
 import { canRegister, homeStateFor, moodFor, subtitleFor } from './homeState'
 
 const previewDays = ['dom', 'lun', 'mar', 'mie', 'jue', 'vie', 'sab']
@@ -61,6 +62,7 @@ function DashboardContent(): React.JSX.Element {
   const now = useNow()
   const student = useCurrentStudent()
   const history = useStudentAttendanceHistory()
+  const receipt = useStudentAttendancesStore((state) => state.checkInReceipt)
   const status = useStudentAttendancesStore((state) => state.status)
   const loadAttendances = useStudentAttendancesStore((state) => state.loadAttendances)
   useEffect(() => {
@@ -69,7 +71,9 @@ function DashboardContent(): React.JSX.Element {
   const firstName = student.name.trim().split(/\s+/)[0] ?? ''
   // Los avisos solo cambian desde Avisar, que vuelve a montar esta pantalla.
   const notices = useMemo(() => readNoticesFor(student.email), [student.email])
-  const state = homeStateFor(now, history, notices)
+  const confirmedArrival =
+    receipt?.classId === todayClass.id && receipt.date === dateKey(now) ? receipt.arrival : null
+  const state = homeStateFor(now, history, notices, confirmedArrival)
 
   return (
     <div className="flex w-full max-w-lg flex-col items-center gap-8 text-center">

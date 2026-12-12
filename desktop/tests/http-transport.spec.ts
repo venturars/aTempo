@@ -9,7 +9,7 @@ import { createHttpTransport, type SendToRouter } from '../src/renderer/src/api/
 import { localDay } from '../src/renderer/src/api/isoTime'
 import { sampleSession, sampleStudents } from '../src/renderer/src/api/fixtures'
 import { exampleStudent } from '../src/renderer/src/student/studentExample'
-import type { StudentAttendance } from '../src/renderer/src/student/history/studentAttendancesApi'
+import { invalidAttendanceTimestamps, mixedTimestampHistory } from './studentHistoryTestData'
 
 type Request = { method: string; url: string; authorization: string | null; body: unknown }
 type Handler = (request: Request) => { status: number; body: unknown; delay?: number }
@@ -118,18 +118,7 @@ test('main only forwards the contract routes', () => {
 
 const studentHistoryPath = '/students/me/attendances'
 const studentToken = 'test-student-access'
-const studentRow: StudentAttendance = {
-  sessionId: 'session-late',
-  date: '2026-11-11',
-  checkedInAt: '2026-11-11T23:59:00Z',
-  status: 'present'
-}
-const absenceRow: StudentAttendance = {
-  sessionId: 'session-morning',
-  date: '2026-11-11',
-  checkedInAt: null,
-  status: 'absent'
-}
+const historyReadCount = 5 + invalidAttendanceTimestamps.length * 2
 
 async function exerciseStudentHistory(
   page: Page,
@@ -158,16 +147,30 @@ async function exerciseStudentHistory(
   await simulateFocus()
   await expect(page.getByRole('alert')).toContainText('No se pudo cargar el historial')
   await expect(page.getByText('Todavía no tienes clases.', { exact: true })).toHaveCount(0)
-  setHistory({ status: 200, body: [studentRow, absenceRow] })
-  await page.getByRole('button', { name: 'Reintentar', exact: true }).click()
-  await expect(rows).toHaveCount(2)
-  await expect(rows.nth(0)).toContainText(/11 nov.*23:59.*Presente/)
-  await expect(rows.nth(1)).toContainText(/11 nov.*—.*Ausente/)
+  const retry = page.getByRole('button', { name: 'Reintentar', exact: true })
+  setHistory({ status: 200, body: mixedTimestampHistory })
+  await retry.click()
+  await expect(rows).toHaveCount(3)
+  await expect(rows.nth(0)).toContainText(/11 nov.*08:42.*Presente/)
+  await expect(rows.nth(1)).toContainText(/10 nov.*23:59.*Tarde/)
+  await expect(rows.nth(2)).toContainText(/9 nov.*—.*Ausente/)
+
+  const [studentRow] = mixedTimestampHistory
+  for (const checkedInAt of invalidAttendanceTimestamps) {
+    setHistory({ status: 200, body: [{ ...studentRow, checkedInAt }] })
+    await simulateFocus()
+    await expect(page.getByRole('alert')).toContainText('No se pudo cargar el historial')
+    await expect(rows).toHaveCount(0)
+    setHistory({ status: 200, body: mixedTimestampHistory })
+    await retry.click()
+    await expect(rows).toHaveCount(3)
+    await expect(rows.first()).toContainText('08:42')
+  }
 
   setHistory({ status: 200, body: [{ ...studentRow, status: 'late' }] })
   await simulateFocus()
   await expect(rows).toHaveCount(1)
-  await expect(rows.first()).toContainText(/11 nov.*23:59.*Tarde/)
+  await expect(rows.first()).toContainText(/11 nov.*08:42.*Tarde/)
 
   setHistory({ status: 401, body: { code: 'UNAUTHENTICATED' } })
   await simulateFocus()
@@ -204,7 +207,7 @@ test('loads student history through the Electron main session, refreshes on focu
         history = reply
       })
       const historyRequests = stub.requests.filter(({ url }) => url === studentHistoryPath)
-      expect(historyRequests).toHaveLength(5)
+      expect(historyRequests).toHaveLength(historyReadCount)
       expect(
         historyRequests.every(({ authorization }) => authorization === `Bearer ${studentToken}`)
       ).toBe(true)
@@ -233,7 +236,7 @@ async function openBuiltRenderer(page: Page): Promise<void> {
   await page.goto('http://desktop.test/#/')
 }
 
-test('the compiled student renderer handles authenticated history without a native window', async ({
+test('the compiled student renderer renders both stored timestamp formats and recovers from invalid attendance timestamps', async ({
   page
 }) => {
   let history: ReturnType<Handler> = { status: 200, body: [], delay: 500 }
@@ -267,7 +270,9 @@ test('the compiled student renderer handles authenticated history without a nati
     await exerciseStudentHistory(page, (reply) => {
       history = reply
     })
-    expect(stub.requests.map(({ url }) => url)).toEqual(Array(5).fill(studentHistoryPath))
+    expect(stub.requests.map(({ url }) => url)).toEqual(
+      Array(historyReadCount).fill(studentHistoryPath)
+    )
   } finally {
     await stub.close()
   }

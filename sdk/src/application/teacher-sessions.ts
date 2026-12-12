@@ -274,7 +274,7 @@ export function createTeacherSessions(repository: TeacherSessionRepository) {
       readonly now: number
     }) {
       let sessionId: string | undefined
-      return changeSession<Arrival>(
+      return changeSession<Arrival & { readonly sessionId: string }>(
         async () => {
           const current =
             sessionId === undefined
@@ -312,11 +312,12 @@ export function createTeacherSessions(repository: TeacherSessionRepository) {
           if (!arrival.ok) {
             return arrival
           }
-          if (!arrival.value.created) {
-            return ok({ value: arrival.value })
+          const value = { ...arrival.value, sessionId: current.session.id }
+          if (!value.created) {
+            return ok({ value })
           }
           return ok({
-            value: arrival.value,
+            value,
             snapshot: {
               session: current.session,
               openedAt: current.openedAt,

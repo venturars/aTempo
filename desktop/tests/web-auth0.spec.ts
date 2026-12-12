@@ -1,5 +1,6 @@
 import { expect, test, type BrowserContext, type Page, type Route } from '@playwright/test'
 import { codeForPeriod } from '../../web/src/student/classCode'
+import type { StudentAttendance } from '../../web/src/student/history/studentAttendancesApi'
 import { FakeAdminServer, routeAdminApi } from './adminApiFake'
 import { mockStudentAttendances } from './studentHistoryTestData'
 
@@ -85,31 +86,42 @@ async function signIn(page: Page, email: string): Promise<void> {
 }
 
 // POST /check-ins del router: cada prueba dice qué responde. Guarda los códigos que recibe.
-type CheckInAnswer = { status: number; json: unknown }
+type CheckInAnswer = { status: number; json: unknown; savedAttendance?: StudentAttendance }
 
 async function mockCheckIns(
   context: BrowserContext,
   answer: (code: string) => CheckInAnswer
 ): Promise<string[]> {
   const received: string[] = []
+  const saved: StudentAttendance[] = []
+  await mockStudentAttendances(context, saved)
   await context.route(/\/api\/check-ins$/, async (route) => {
     const { code } = route.request().postDataJSON() as { code: string }
     received.push(code)
-    await route.fulfill(answer(code))
+    const { savedAttendance, ...response } = answer(code)
+    if (savedAttendance === undefined) return route.fulfill(response)
+    saved[0] = savedAttendance
+    await route.fulfill({
+      ...response,
+      headers: { 'X-Atempo-CheckIn-Session': encodeURIComponent(savedAttendance.sessionId) }
+    })
   })
   return received
 }
 
 function checkInRecord(status: 'present' | 'late', checkedInAt: Date): CheckInAnswer {
+  const timestamp = checkedInAt.toISOString()
+  const date = timestamp.slice(0, 10)
   return {
     status: 201,
+    savedAttendance: { sessionId: `session-${date}`, date, checkedInAt: timestamp, status },
     json: {
       studentId: 'student-ada-lopez',
       name: 'Ada López',
       status,
-      checkedInAt: checkedInAt.toISOString(),
+      checkedInAt: timestamp,
       updatedBy: 'student-ada-lopez',
-      updatedAt: checkedInAt.toISOString(),
+      updatedAt: timestamp,
       reason: null
     }
   }

@@ -108,7 +108,11 @@ export class MockApiService {
   async checkIn(
     email: string,
     code: string,
-  ): Promise<{ record: AttendanceRecordDto; created: boolean }> {
+  ): Promise<{
+    record: AttendanceRecordDto
+    created: boolean
+    sessionId: string
+  }> {
     return unwrapAttendance(
       await this.sdk.teacherSessions.checkIn({
         email,

@@ -1,4 +1,5 @@
-import { useSessionStore } from '../../session/sessionStore'
+import { webSessionRevision } from '../../auth/webSession'
+import { invalidateWebSession, useSessionStore } from '../../session/sessionStore'
 import { clockTime, isAttendanceTimestamp } from '../attendanceStatus'
 import { readClassCode } from '../classCode'
 import { useStudentAttendancesStore } from '../history/studentAttendancesStore'
@@ -10,22 +11,62 @@ export type CheckInProblem =
   'wrong-class' | 'expired' | 'not-enrolled' | 'already-marked' | 'unavailable' | 'signed-out'
 
 export type CheckInResult =
-  { registered: true; arrival: string } | { registered: false; message: StudentMessage }
+  { registered: true; sessionId: string | null } | { registered: false; message: StudentMessage }
 
 export type CheckInOutcome =
   { result: CheckInResult } | { problem: CheckInProblem } | { discarded: true }
 
+type CheckInSession = { sessionVersion: number; revision: string }
+
+export function readCheckInSession(): CheckInSession {
+  return {
+    sessionVersion: useSessionStore.getState().sessionVersion,
+    revision: webSessionRevision()
+  }
+}
+
+function matchesCheckInSession({ sessionVersion, revision }: CheckInSession): boolean {
+  const session = useSessionStore.getState()
+  return (
+    session.isReady &&
+    session.sessionVersion === sessionVersion &&
+    webSessionRevision() === revision
+  )
+}
+
+export function isCurrentCheckInSession(session: CheckInSession): boolean {
+  return !useSessionStore.getState().isLoggingOut && matchesCheckInSession(session)
+}
+
+function readAttendanceSessionId(response: Response): string | null {
+  const sessionId = response.headers.get('X-Atempo-CheckIn-Session')
+  if (!sessionId) return null
+  try {
+    return decodeURIComponent(sessionId)
+  } catch {
+    return null
+  }
+}
+
 // POST /check-ins (contrato v1): el servidor comprueba el código, la sesión abierta y la
 // matrícula, y decide si es presente o tarde. La cookie de la sesión web identifica al alumno.
 async function sendCheckIn(
-  code: string
-): Promise<{ created: boolean; checkedInAt: unknown } | CheckInProblem> {
+  code: string,
+  email: string
+): Promise<
+  | { created: boolean; checkedInAt: unknown; sessionId: string | null }
+  | CheckInProblem
+  | 'session-changed'
+> {
   let response: Response
   try {
     response = await fetch('/api/check-ins', {
       method: 'POST',
       credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Atempo-Expected-Student': encodeURIComponent(email)
+      },
       body: JSON.stringify({ code })
     })
   } catch {
@@ -39,38 +80,62 @@ async function sendCheckIn(
   if (response.status === 200 || response.status === 201) {
     return {
       created: response.status === 201,
-      checkedInAt: body?.checkedInAt
+      checkedInAt: body?.checkedInAt,
+      sessionId: readAttendanceSessionId(response)
     }
   }
+  if (response.status === 409 && body?.code === 'WEB_SESSION_CHANGED') return 'session-changed'
   if (response.status === 404 && body?.code === 'STUDENT_NOT_ENROLLED') return 'not-enrolled'
   if (response.status === 400 && body?.code === 'CHECK_IN_CODE_EXPIRED') return 'expired'
   if (response.status === 400) return 'wrong-class'
   return 'unavailable'
 }
 
-export async function checkInWithCode(payload: string): Promise<CheckInOutcome> {
+export async function checkInWithCode(
+  payload: string,
+  session: CheckInSession,
+  isCurrentAttempt: () => boolean
+): Promise<CheckInOutcome> {
+  if (!isCurrentCheckInSession(session)) return { discarded: true }
+  const { email, profile } = useSessionStore.getState()
+  if (email === null) return { problem: 'signed-out' }
   const code = readClassCode(payload, todayClass.id)
   if (code === null) return { problem: 'wrong-class' }
-  const { profile, sessionVersion, isLoggingOut } = useSessionStore.getState()
-  if (isLoggingOut) return { discarded: true }
   if (profile !== 'student') return { problem: 'signed-out' }
 
-  const sent = await sendCheckIn(code)
-  const currentSession = useSessionStore.getState()
-  if (currentSession.sessionVersion !== sessionVersion || currentSession.isLoggingOut) {
+  const sent = await sendCheckIn(code, email)
+  if (sent === 'session-changed') {
+    if (useSessionStore.getState().sessionVersion === session.sessionVersion) {
+      invalidateWebSession()
+    }
     return { discarded: true }
   }
-  if (sent === 'signed-out') currentSession.clearSession()
-  if (typeof sent === 'string') return { problem: sent }
+  if (!matchesCheckInSession(session)) return { discarded: true }
+  const mayShowResult = isCurrentCheckInSession(session)
+  if (typeof sent === 'string') return mayShowResult ? { problem: sent } : { discarded: true }
+  if (!mayShowResult) {
+    useStudentAttendancesStore.getState().refreshAfterCheckIn(null)
+    return { discarded: true }
+  }
 
-  const arrival = isAttendanceTimestamp(sent.checkedInAt) ? clockTime(sent.checkedInAt) : null
-  useStudentAttendancesStore.getState().refreshAfterCheckIn()
-  if (arrival === null) {
+  const checkedInAt = isAttendanceTimestamp(sent.checkedInAt) ? sent.checkedInAt : null
+  const receipt =
+    checkedInAt === null
+      ? null
+      : {
+          classId: todayClass.id,
+          sessionId: sent.sessionId,
+          date: checkedInAt.slice(0, 10),
+          arrival: clockTime(checkedInAt)
+        }
+  useStudentAttendancesStore.getState().refreshAfterCheckIn(isCurrentAttempt() ? receipt : null)
+  if (receipt === null) {
     return {
       problem: !sent.created && sent.checkedInAt === null ? 'already-marked' : 'unavailable'
     }
   }
-  if (sent.created) return { result: { registered: true, arrival } }
+  const { arrival } = receipt
+  if (sent.created) return { result: { registered: true, sessionId: sent.sessionId } }
   return {
     result: {
       registered: false,

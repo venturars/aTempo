@@ -9,11 +9,13 @@ type StudentAttendancesResult =
   { kind: 'ready'; attendances: StudentAttendance[] } | { kind: 'signed-out' } | { kind: 'error' }
 
 function isAttendanceTimestamp(value: unknown): value is string {
-  return (
-    typeof value === 'string' &&
-    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value) &&
-    Number.isFinite(Date.parse(value))
-  )
+  const timestampPattern =
+    /^\d{4}-\d{2}-\d{2}[T ](?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:[Zz]|[+-](?:[01]\d|2[0-3]):?[0-5]\d)?$/
+  if (typeof value !== 'string' || !timestampPattern.test(value)) return false
+
+  const day = value.slice(0, 10)
+  const date = new Date(`${day}T00:00:00Z`)
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === day
 }
 
 function isStudentAttendance(value: unknown): value is StudentAttendance {

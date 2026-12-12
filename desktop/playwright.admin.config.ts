@@ -3,7 +3,7 @@ import { defineConfig } from '@playwright/test'
 export default defineConfig({
   testDir: './tests',
   testMatch:
-    /(admin-(store|web)|web-(invite|auth0|language|password|student-history-filters|student|history-filters)|list-pagination|capture-student-history-filters)\.spec\.ts/,
+    /(admin-(store|web)|web-(invite|auth0|language|password|student-history-filters|student-session|student|history-filters)|list-pagination|capture-student-history-filters)\.spec\.ts/,
   tsconfig: './tsconfig.playwright.json',
   snapshotPathTemplate: '{testDir}/snapshots/{arg}{ext}',
   workers: 1,

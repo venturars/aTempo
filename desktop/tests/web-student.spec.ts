@@ -1,7 +1,13 @@
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page, type Request } from '@playwright/test'
 import { storageKeys } from '../../web/src/storageKeys'
 import type { StudentAttendance } from '../../web/src/student/history/studentAttendancesApi'
 import type { StudentNotice } from '../../web/src/student/notice/studentNotices'
+import {
+  invalidAttendanceTimestamps,
+  mixedTimestampHistory,
+  mockStudentAttendances,
+  studentHistoryHeaders
+} from './studentHistoryTestData'
 import { classMorning, mockStudentSession, signIn } from './studentSession'
 
 // Las pantallas del alumno en el móvil, en los dos temas.
@@ -15,10 +21,15 @@ async function pauseClassMorning(page: Page): Promise<void> {
 
 // POST /check-ins del router responde que Ada ha llegado a su hora.
 async function mockArrival(page: Page): Promise<void> {
-  await page.context().route(/\/api\/check-ins$/, async (route) => {
-    await route.fulfill({
+  const saved: StudentAttendance[] = []
+  await mockStudentAttendances(page.context(), saved)
+  await page.context().route(checkInUrl, (route) => {
+    const arrival = { ...adaMark, checkedInAt: '2026-11-11T08:40:00+01:00' }
+    saved[0] = arrival
+    return route.fulfill({
       status: 201,
-      json: { status: 'present', checkedInAt: '2026-11-11T08:40:00+01:00' }
+      json: arrival,
+      headers: { 'X-Atempo-CheckIn-Session': encodeURIComponent(arrival.sessionId) }
     })
   })
 }
@@ -171,6 +182,440 @@ function historyRows(page: Page): Locator {
   return page.getByRole('table').locator('tbody').getByRole('row')
 }
 
+const checkInUrl = /\/api\/check-ins$/
+const qrPath = '/student/check-in?code=ATEMPO-CLASE-1109-'
+const originalArrival = { ...adaMark, checkedInAt: '2026-11-11T08:42:00+01:00' }
+const correctedArrival = { ...adaMark, checkedInAt: '2026-11-11T08:53:00+01:00' }
+const adaEmail = 'ada.lopez@clase.test'
+const replacementEmail = 'diego-molero@atempo.test'
+
+async function cookieStudent(request: Request): Promise<string> {
+  const cookie = (await request.headerValue('cookie')) ?? ''
+  return /(?:^|;\s*)atempo_access=test-diego(?:;|$)/.test(cookie) ? replacementEmail : adaEmail
+}
+
+async function replaceStudentCookie(page: Page): Promise<void> {
+  const context = page.context()
+  await context.route(/\/api\/auth\/me$/, async (route) => {
+    if ((await cookieStudent(route.request())) !== replacementEmail) return route.fallback()
+    return route.fulfill({ json: { email: replacementEmail, profile: 'student', person: null } })
+  })
+  await context.addCookies([
+    {
+      name: 'atempo_access',
+      value: 'test-diego',
+      url: new URL('/', page.url()).href,
+      httpOnly: true
+    }
+  ])
+}
+
+async function signalStudentCookieChange(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const key = 'atempo-web-session-change'
+    localStorage.setItem(key, 'switch')
+    window.dispatchEvent(new StorageEvent('storage', { key, newValue: 'switch' }))
+  })
+}
+
+async function openStudentHome(page: Page): Promise<void> {
+  await page.clock.setFixedTime(classMorning)
+  await page.goto('/')
+  await page.locator('#email').fill(adaEmail)
+  const password = page.locator('#password')
+  await password.fill('auth0-password')
+  await password.press('Enter')
+  await expect(page.getByRole('link', { name: 'aTempo', exact: true })).toBeVisible()
+}
+
+async function changeStudentPath(page: Page, path: string): Promise<void> {
+  // El QR aún no tiene controles mientras espera el POST. Cambia la ruta en el mismo documento.
+  await page.evaluate((next) => window.history.pushState(window.history.state, '', next), path)
+}
+
+for (const method of ['manual code', 'QR link'] as const) {
+  test(`late ${method} results cannot replace corrected attendance`, async ({ page, context }) => {
+    await mockStudentSession(context)
+    const firstPost = Promise.withResolvers<void>()
+    const releasePost = Promise.withResolvers<void>()
+    let rows: StudentAttendance[] = []
+    await context.route(studentHistoryUrl, (route) =>
+      route.fulfill({ json: rows, headers: studentHistoryHeaders() })
+    )
+    await context.route(checkInUrl, async (route) => {
+      const { code } = route.request().postDataJSON() as { code: string }
+      if (code === '123456') {
+        firstPost.resolve()
+        await releasePost.promise
+        await route.fulfill({ status: 201, json: originalArrival })
+        return
+      }
+      expect(code).toBe('654321')
+      await route.fulfill({ status: 201, json: correctedArrival })
+    })
+
+    async function submitCode(code: string): Promise<void> {
+      if (method === 'QR link') {
+        await changeStudentPath(page, qrPath + code)
+        return
+      }
+      await changeStudentPath(page, '/student/scan?escribir=true')
+      const input = page.locator('#codigo-clase')
+      await input.fill(code)
+      await input.press('Enter')
+    }
+
+    try {
+      await openStudentHome(page)
+      await submitCode('123456')
+      await firstPost.promise
+      if (method === 'QR link') {
+        await changeStudentPath(page, '/student/dashboard')
+      } else {
+        await page.getByRole('link', { name: 'Cerrar', exact: true }).click()
+      }
+      await expect(page).toHaveURL(/\/student\/dashboard$/)
+      rows = [correctedArrival]
+      await submitCode('654321')
+      await expect(page).toHaveURL(/\/student\/registered$/)
+      await expect(page.getByText('08:53', { exact: true })).toBeVisible()
+      await page.getByRole('link', { name: 'Volver al inicio', exact: true }).click()
+      await page.getByRole('link', { name: 'Resumen', exact: true }).click()
+      await expect(historyRows(page)).toHaveCount(1)
+      await expect(historyRows(page).first()).toContainText('08:53')
+
+      const refreshed = page.waitForResponse(
+        (response) => studentHistoryUrl.test(response.url()) && response.ok()
+      )
+      releasePost.resolve()
+      expect(await (await refreshed).json()).toEqual([correctedArrival])
+      await expect(page).toHaveURL(/\/student\/history$/)
+      await expect(historyRows(page).first()).toContainText('08:53')
+      await expect(page.getByText('08:42', { exact: true })).toHaveCount(0)
+      await expect(page.getByRole('alert')).toHaveCount(0)
+    } finally {
+      releasePost.resolve()
+    }
+  })
+}
+
+for (const correction of ['updated', 'removed'] as const) {
+  test(`keeps a confirmed arrival until history succeeds (${correction})`, async ({
+    page,
+    context
+  }) => {
+    await mockStudentSession(context)
+    let posts = 0
+    let historyAvailable = false
+    await context.route(studentHistoryUrl, (route) => {
+      if (posts > 0 && !historyAvailable) return route.fulfill({ status: 503, json: {} })
+      const rows = posts > 0 && correction === 'updated' ? [correctedArrival] : []
+      return route.fulfill({ json: rows, headers: studentHistoryHeaders() })
+    })
+    await context.route(checkInUrl, (route) => {
+      posts += 1
+      return route.fulfill({ status: 201, json: originalArrival })
+    })
+    await openStudentHome(page)
+    const failedHistory = page.waitForResponse(
+      (response) => studentHistoryUrl.test(response.url()) && response.status() === 503
+    )
+    await changeStudentPath(page, qrPath + '123456')
+    await expect(page).toHaveURL(/\/student\/registered$/)
+    await expect(page.getByText('08:42', { exact: true })).toBeVisible()
+    await failedHistory
+    await page.getByRole('link', { name: 'Volver al inicio', exact: true }).click()
+    const home = page.getByRole('main')
+    await expect(home).toContainText('08:42')
+    const register = page.getByRole('link', { name: 'Registrar asistencia', exact: true })
+    await expect(register).toHaveCount(0)
+
+    await page.getByRole('link', { name: 'Resumen', exact: true }).click()
+    await expect(page.getByRole('alert')).toContainText('No hemos podido cargar tu asistencia')
+    await expect(historyRows(page)).toHaveCount(0)
+    historyAvailable = true
+    await page.getByRole('button', { name: 'Reintentar', exact: true }).click()
+    if (correction === 'updated') {
+      await expect(historyRows(page).first()).toContainText('08:53')
+    } else {
+      await expect(page.getByText(/Aún no tienes clases/)).toBeVisible()
+    }
+    await page.getByRole('link', { name: 'aTempo', exact: true }).click()
+    if (correction === 'updated') {
+      await expect(home).toContainText('08:53')
+    } else {
+      await expect(register).toBeVisible()
+    }
+    await expect(home).not.toContainText('08:42')
+    expect(posts).toBe(1)
+  })
+}
+
+for (const correction of ['updated', 'removed'] as const) {
+  test(`open confirmation follows the reconciled attendance (${correction})`, async ({
+    page,
+    context
+  }) => {
+    await mockStudentSession(context)
+    const firstRead = Promise.withResolvers<void>()
+    const releaseRead = Promise.withResolvers<void>()
+    const confirmedMark = { ...originalArrival, sessionId: 'session:morning' }
+    const anotherClass = {
+      ...adaMark,
+      sessionId: 'session-afternoon',
+      checkedInAt: '2026-11-11T09:13:00+01:00'
+    }
+    let posts = 0
+    let readsAfterPost = 0
+    await context.route(studentHistoryUrl, async (route) => {
+      if (posts > 0 && ++readsAfterPost === 1) {
+        firstRead.resolve()
+        await releaseRead.promise
+        return route.fulfill({ status: 503, json: {} })
+      }
+      const rows = posts > 0 ? [anotherClass] : []
+      if (posts > 0 && correction === 'updated') {
+        rows.push({ ...correctedArrival, sessionId: confirmedMark.sessionId })
+      }
+      return route.fulfill({ json: rows, headers: studentHistoryHeaders() })
+    })
+    await context.route(checkInUrl, (route) => {
+      posts += 1
+      return route.fulfill({
+        status: 201,
+        json: confirmedMark,
+        headers: { 'X-Atempo-CheckIn-Session': encodeURIComponent(confirmedMark.sessionId) }
+      })
+    })
+    try {
+      await openStudentHome(page)
+      await changeStudentPath(page, qrPath + '123456')
+      await firstRead.promise
+      await expect(page).toHaveURL(/\/student\/registered$/)
+      const receipt = page.getByText('08:42', { exact: true })
+      await expect(receipt).toBeVisible()
+      releaseRead.resolve()
+
+      const historyStorePath = '/src/student/history/studentAttendancesStore.ts'
+      await expect
+        .poll(() =>
+          page.evaluate(async (path) => {
+            const store: typeof import('../../web/src/student/history/studentAttendancesStore') =
+              await import(path)
+            return store.useStudentAttendancesStore.getState().status
+          }, historyStorePath)
+        )
+        .toBe('error')
+      await expect(receipt).toBeVisible()
+
+      // Repite la lectura sin desmontar la confirmación.
+      await page.evaluate(async (path) => {
+        const store: typeof import('../../web/src/student/history/studentAttendancesStore') =
+          await import(path)
+        await store.useStudentAttendancesStore.getState().loadAttendances()
+      }, historyStorePath)
+      if (correction === 'updated') {
+        await expect(page).toHaveURL(/\/student\/registered$/)
+        await expect(page.getByText('08:53', { exact: true })).toBeVisible()
+        await expect(page.getByText('09:13', { exact: true })).toHaveCount(0)
+      } else {
+        await expect(page).toHaveURL(/\/student\/dashboard$/)
+        await expect(page.getByRole('link', { name: 'Resumen', exact: true })).toBeVisible()
+      }
+      await expect(receipt).toHaveCount(0)
+      expect(posts).toBe(1)
+    } finally {
+      releaseRead.resolve()
+    }
+  })
+}
+
+for (const logoutResult of ['rejected', 'confirmed', 'account changed'] as const) {
+  test(`settles an accepted check-in after pending logout (${logoutResult})`, async ({
+    page,
+    context
+  }) => {
+    await mockStudentSession(context)
+    const postStarted = Promise.withResolvers<void>()
+    const releasePost = Promise.withResolvers<void>()
+    const logoutStarted = Promise.withResolvers<void>()
+    const releaseLogout = Promise.withResolvers<void>()
+    const deferredReadStarted = Promise.withResolvers<void>()
+    const releaseDeferredRead = Promise.withResolvers<void>()
+    const readsAfterPost: string[] = []
+    let posts = 0
+    const status = logoutResult === 'rejected' ? 200 : 201
+    await context.route(studentHistoryUrl, async (route) => {
+      const email = await cookieStudent(route.request())
+      if (posts > 0) {
+        readsAfterPost.push(email)
+        if (logoutResult === 'rejected') {
+          deferredReadStarted.resolve()
+          await releaseDeferredRead.promise
+        }
+      }
+      const rows = email === adaEmail && posts > 0 ? [correctedArrival] : []
+      return route.fulfill({ json: rows, headers: studentHistoryHeaders(email) })
+    })
+    await context.route(checkInUrl, async (route) => {
+      posts += 1
+      postStarted.resolve()
+      await releasePost.promise
+      await route.fulfill({ status, json: originalArrival })
+    })
+    await context.route(/\/api\/auth\/logout$/, async (route) => {
+      logoutStarted.resolve()
+      await releaseLogout.promise
+      if (logoutResult === 'confirmed') return route.fallback()
+      return route.fulfill({ status: 503, json: {} })
+    })
+    try {
+      const initialHistory = page.waitForResponse((response) =>
+        studentHistoryUrl.test(response.url())
+      )
+      await openStudentHome(page)
+      await initialHistory
+      await changeStudentPath(page, '/student/scan?escribir=true')
+      const code = page.getByLabel('Código de la clase', { exact: true })
+      await code.fill('123456')
+      await code.press('Enter')
+      await postStarted.promise
+      await page.getByRole('link', { name: 'Cerrar', exact: true }).click()
+      const account = page.getByLabel('Cuenta', { exact: true })
+      await account.click()
+      await page.getByRole('button', { name: 'Cerrar sesión', exact: true }).click()
+      await logoutStarted.promise
+
+      const accepted = page.waitForResponse((response) => checkInUrl.test(response.url()))
+      releasePost.resolve()
+      const response = await accepted
+      expect(response.status()).toBe(status)
+      await response.finished()
+      await account.click()
+      await expect(page.getByRole('button', { name: /Cerrando sesión/ })).toBeDisabled()
+      await expect(page).toHaveURL(/\/student\/dashboard$/)
+      const register = page.getByRole('link', { name: 'Registrar asistencia' })
+      await expect(register).toBeVisible()
+      await expect(page.getByRole('status')).toHaveCount(0)
+      expect(readsAfterPost).toEqual([])
+
+      if (logoutResult === 'account changed') {
+        await replaceStudentCookie(page)
+        await signalStudentCookieChange(page)
+        await expect(account).toHaveCount(0)
+      }
+      releaseLogout.resolve()
+      if (logoutResult === 'rejected') {
+        await expect(page.getByRole('alert')).toContainText('No se pudo cerrar la sesión')
+        await deferredReadStarted.promise
+        await expect(register).toBeVisible()
+        await expect(page.getByRole('status')).toHaveCount(0)
+        releaseDeferredRead.resolve()
+        await expect(page.getByRole('main')).toContainText('08:53')
+        expect(readsAfterPost).toEqual([adaEmail])
+      } else if (logoutResult === 'confirmed') {
+        await expect(page.getByRole('button', { name: 'Entrar', exact: true })).toBeVisible()
+        expect(readsAfterPost).toEqual([])
+      } else {
+        await expect(page.getByRole('heading', { level: 1 })).toContainText(replacementEmail)
+        await expect(register).toBeVisible()
+        await expect.poll(() => readsAfterPost).toEqual([replacementEmail])
+      }
+      await expect(page.getByText('08:42', { exact: true })).toHaveCount(0)
+      expect(posts).toBe(1)
+    } finally {
+      releasePost.resolve()
+      releaseLogout.resolve()
+      releaseDeferredRead.resolve()
+    }
+  })
+}
+
+for (const rehydrateOn of ['409 response', 'session signal'] as const) {
+  test(`check-in rehydrates after the cookie changes via ${rehydrateOn} without repeating the POST`, async ({
+    page,
+    context
+  }) => {
+    await mockStudentSession(context)
+    const releaseResponse = Promise.withResolvers<void>()
+    const postedStudents: (string | undefined)[] = []
+    await context.route(studentHistoryUrl, async (route) => {
+      const email = await cookieStudent(route.request())
+      return route.fulfill({ json: [], headers: studentHistoryHeaders(email) })
+    })
+    await context.route(checkInUrl, async (route) => {
+      postedStudents.push(route.request().headers()['x-atempo-expected-student'])
+      await releaseResponse.promise
+      return route.fulfill({ status: 409, json: { code: 'WEB_SESSION_CHANGED' } })
+    })
+    try {
+      await openStudentHome(page)
+      await replaceStudentCookie(page)
+      const heading = page.getByRole('heading', { level: 1 })
+      await expect(heading).toContainText('Ada')
+
+      const posted = page.waitForRequest((request) => checkInUrl.test(request.url()))
+      const conflict = page.waitForResponse(
+        (response) => checkInUrl.test(response.url()) && response.status() === 409
+      )
+      await changeStudentPath(page, qrPath + '123456')
+      const request = await posted
+      expect(await request.headerValue('x-atempo-expected-student')).toBe(
+        encodeURIComponent(adaEmail)
+      )
+      expect(await cookieStudent(request)).toBe(replacementEmail)
+      if (rehydrateOn === 'session signal') {
+        await signalStudentCookieChange(page)
+        await expect(heading).toContainText(replacementEmail)
+        expect(postedStudents).toEqual([encodeURIComponent(adaEmail)])
+      }
+      releaseResponse.resolve()
+      await conflict
+      await expect(page).toHaveURL(/\/student\/dashboard$/)
+      await expect(heading).toContainText(replacementEmail)
+      await expect(page.getByRole('link', { name: 'Registrar asistencia' })).toBeVisible()
+      await expect(page.getByRole('status')).toHaveCount(0)
+      await expect(page.getByRole('alert')).toHaveCount(0)
+      expect(postedStudents).toEqual([encodeURIComponent(adaEmail)])
+    } finally {
+      releaseResponse.resolve()
+    }
+  })
+}
+
+test('reads a mixed timestamp history', async ({ context, page }) => {
+  await mockStudentSession(context)
+  await context.route(studentHistoryUrl, (route) =>
+    route.fulfill({ json: mixedTimestampHistory, headers: studentHistoryHeaders() })
+  )
+  await openStudentHome(page)
+  await page.getByRole('link', { name: 'Resumen', exact: true }).click()
+  const rows = historyRows(page)
+  await expect(rows).toHaveCount(3)
+  await expect(rows.nth(0)).toContainText(/11.*nov.*08:42.*Presente/i)
+  await expect(rows.nth(1)).toContainText(/10.*nov.*23:59.*Tarde/i)
+  await expect(rows.nth(2)).toContainText(/9.*nov.*—.*Ausente/i)
+})
+
+test('recovers from invalid attendance timestamps', async ({ context, page }) => {
+  await mockStudentSession(context)
+  let rows: StudentAttendance[] = []
+  await context.route(studentHistoryUrl, (route) =>
+    route.fulfill({ json: rows, headers: studentHistoryHeaders() })
+  )
+  await openStudentHome(page)
+  for (const checkedInAt of invalidAttendanceTimestamps) {
+    rows = [{ ...adaMark, checkedInAt }]
+    await page.getByRole('link', { name: 'Resumen', exact: true }).click()
+    await expect(page.getByRole('alert')).toContainText('No hemos podido cargar tu asistencia')
+    await expect(historyRows(page)).toHaveCount(0)
+    rows = [adaMark]
+    await page.getByRole('button', { name: 'Reintentar', exact: true }).click()
+    await expect(historyRows(page).first()).toContainText('23:59')
+    await page.getByRole('link', { name: 'aTempo', exact: true }).click()
+  }
+})
+
 test('confirmed check-in appears in history after reload and in a new browser session', async ({
   page,
   context,
@@ -186,7 +631,9 @@ test('confirmed check-in appears in history after reload and in a new browser se
   let history = [secondClass, priorAbsence]
   const readHistory = async (target: typeof context): Promise<void> => {
     await mockStudentSession(target)
-    await target.route(studentHistoryUrl, (route) => route.fulfill({ json: history }))
+    await target.route(studentHistoryUrl, (route) =>
+      route.fulfill({ json: history, headers: studentHistoryHeaders() })
+    )
   }
   await readHistory(context)
   await context.route(/\/api\/check-ins$/, (route) => {
@@ -244,7 +691,7 @@ test('student history distinguishes a delayed response, an empty list, and a ret
   const firstRead = Promise.withResolvers<void>()
   await context.route(studentHistoryUrl, async (route) => {
     await firstRead.promise
-    await route.fulfill({ status, json: rows })
+    await route.fulfill({ status, json: rows, headers: studentHistoryHeaders() })
   })
   try {
     await page.goto('/')
@@ -300,13 +747,16 @@ test('student history discards a late response from the signed-out account and c
       oldRead.resolve()
       await releaseOldRead.promise
       try {
-        await route.fulfill({ json: [adaMark] })
+        await route.fulfill({ json: [adaMark], headers: studentHistoryHeaders(ada) })
       } finally {
         oldReadFinished.resolve()
       }
       return
     }
-    return route.fulfill({ json: email === ada ? [adaMark] : [priorAbsence] })
+    return route.fulfill({
+      json: email === ada ? [adaMark] : [priorAbsence],
+      headers: studentHistoryHeaders(email)
+    })
   })
   try {
     await page.goto('/')
@@ -394,7 +844,7 @@ test.describe('server attendance when local storage is unavailable', () => {
       const savedMark = { ...adaMark, checkedInAt: '2026-11-11T08:42:00Z' }
       let checkedIn = false
       await page.route(studentHistoryUrl, (route) =>
-        route.fulfill({ json: checkedIn ? [savedMark] : [] })
+        route.fulfill({ json: checkedIn ? [savedMark] : [], headers: studentHistoryHeaders() })
       )
       await page.route('**/api/check-ins', async (route) => {
         checkedIn = true

@@ -8,7 +8,10 @@ export type StudentAttendance = {
 }
 
 type StudentAttendancesResult =
-  { kind: 'ready'; attendances: StudentAttendance[] } | { kind: 'signed-out' } | { kind: 'error' }
+  | { kind: 'ready'; attendances: StudentAttendance[] }
+  | { kind: 'signed-out' }
+  | { kind: 'identity-mismatch' }
+  | { kind: 'error' }
 
 function isStudentAttendance(value: unknown): value is StudentAttendance {
   if (typeof value !== 'object' || value === null) return false
@@ -23,6 +26,7 @@ function isStudentAttendance(value: unknown): value is StudentAttendance {
 }
 
 export async function listStudentAttendances(
+  email: string,
   signal: AbortSignal
 ): Promise<StudentAttendancesResult> {
   try {
@@ -32,6 +36,9 @@ export async function listStudentAttendances(
     })
     if (response.status === 401) return { kind: 'signed-out' }
     if (!response.ok) return { kind: 'error' }
+    if (response.headers.get('X-Atempo-Student-Email') !== encodeURIComponent(email)) {
+      return { kind: 'identity-mismatch' }
+    }
     const attendances: unknown = await response.json()
     if (!Array.isArray(attendances) || !attendances.every(isStudentAttendance)) {
       return { kind: 'error' }

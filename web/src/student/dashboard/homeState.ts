@@ -19,11 +19,13 @@ export type HomeState =
 export function homeStateFor(
   now: Date,
   history: ClassEntry[],
-  notices: StudentNotice[]
+  notices: StudentNotice[],
+  confirmedArrival: string | null
 ): HomeState {
   if (!todayClass.weekdays.includes(now.getDay())) return { kind: 'no-class' }
 
   const today = dateKey(now)
+  if (confirmedArrival !== null) return { kind: 'registered', arrival: confirmedArrival }
   const entry = history.find((item) => item.date === today && item.arrival !== null)
   if (entry?.arrival) return { kind: 'registered', arrival: entry.arrival }
 

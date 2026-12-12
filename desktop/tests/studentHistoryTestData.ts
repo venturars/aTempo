@@ -12,6 +12,23 @@ export const exampleHistory: ClassEntry[] = [
   { date: '2026-11-02', arrival: '09:13', status: 'tarde' }
 ]
 
+export const mixedTimestampHistory: StudentAttendance[] = [
+  {
+    sessionId: 'legacy',
+    date: '2026-11-11',
+    checkedInAt: '2026-11-11 08:42:00+01:00',
+    status: 'present'
+  },
+  { sessionId: 'iso', date: '2026-11-10', checkedInAt: '2026-11-10T23:59:00Z', status: 'late' },
+  { sessionId: 'no-time', date: '2026-11-09', checkedInAt: null, status: 'absent' }
+]
+
+export const invalidAttendanceTimestamps = [
+  '2026-11-11T25:42:00+01:00',
+  '2026-02-30 08:42:00+01:00',
+  '2026-11-11 08:42:00+01:00 extra'
+]
+
 const savedStatus: Record<ClassEntry['status'], StudentAttendance['status']> = {
   presente: 'present',
   tarde: 'late',
@@ -40,11 +57,15 @@ export function paginationHistory(): StudentAttendance[] {
   })
 }
 
+export function studentHistoryHeaders(email = 'ada.lopez@clase.test'): Record<string, string> {
+  return { 'X-Atempo-Student-Email': encodeURIComponent(email.trim().toLowerCase()) }
+}
+
 export async function mockStudentAttendances(
   context: BrowserContext,
   attendances = exampleAttendances
 ): Promise<void> {
   await context.route(/\/api\/students\/me\/attendances$/, async (route) => {
-    await route.fulfill({ json: attendances })
+    await route.fulfill({ json: attendances, headers: studentHistoryHeaders() })
   })
 }
