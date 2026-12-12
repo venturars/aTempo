@@ -2,7 +2,7 @@
 
 SDK TypeScript de aTempo. Paquete librería dentro de `data-access/`, con nombre npm `@atempo/data-access-postgres`. Tipos del core, lecturas, escrituras y reglas de PostgreSQL. No es un servicio HTTP. `role` es tabla semilla: no se escribe.
 
-El flujo de producto es Frontend → `api-postgresql` → `data-access/postgres` → PostgreSQL. Este paquete abre la base. Nest no escribe SQL.
+La administración llega por el router y `atempo-sdk` a `api-postgresql`, que delega en este paquete. `data-access/postgres` abre la conexión y ejecuta las consultas.
 
 El código se agrupa por funcionalidad, no por tabla:
 
@@ -13,6 +13,7 @@ El código se agrupa por funcionalidad, no por tabla:
 | `src/roles/` | `assignRole`, `revokeRole`, `changeRole`, `retrieveAllRoles`, `retrieveAllPersonRoles`, `retrieveAllRolesByPerson`, `retrieveAllPersonsByRole` |
 | `src/courses/` | `addCourse`, `modifyCourse`, `removeCourse`, `retrieveCourseById`, `retrieveAllCourses`, `retrieveAllCoursesByOrganization` |
 | `src/enrollment/` | `enrollPerson`, `unenrollPerson`, `retrieveAllPersonCourses`, `retrieveAllPersonsByCourse`, `retrieveAllCoursesByPerson` |
+| `src/admin-directory/` | `retrieveAdminDirectoryState` lee revisión y registros juntos. `patchAdminDirectoryState` aplica cambios por registro. `saveAdminDirectoryState` adapta los reemplazos v1. Las dos escrituras comprueban la revisión y confirman en una transacción. |
 
 Los módulos `organizations/`, `people/`, `roles/` y `courses/` tienen un `rules.ts` con las comprobaciones `ensure*`. Lanzan si la regla falla. No se exportan desde `src/index.ts`; cada `ensure*` tiene `export` dentro de su fichero.
 
@@ -24,7 +25,7 @@ Los módulos `organizations/`, `people/`, `roles/` y `courses/` tienen un `rules
 
 `changeRole({ personId, from, to })` quita `from` y pone `to` en la misma transacción. Lanza `person_role.role.protected` si toca `organization_admin`, `person_role.role.unchanged` si `from` y `to` coinciden, `person_role.missing` si la persona no tiene `from` y `person_role.role.enrolled` si la persona está en algún curso. `revokeRole` aplica la misma regla a student y teacher; `organization_admin` se revoca sin mirar cursos.
 
-Ninguna escritura devuelve `null`: si sale bien devuelve la fila, y si no, lanza. Si un INSERT o UPDATE no devuelve fila, se lanza `PersistenceError` (`course.not_created`, `course.not_updated`). Los borrados (`remove*`, `unenrollPerson`, `revokeRole`) hacen `DELETE … RETURNING` y devuelven la fila borrada (`{ person }`, `{ personCourse }`…); si no había nada que borrar, lanzan `NotFoundError` (`person.missing`, `person_course.missing`). Las lecturas por `id` devuelven `null` dentro de su clave si la fila no existe: `{ person: null }`, `{ course: null }` u `{ organization: null }`.
+Las escrituras del core devuelven la fila guardada o lanzan un error. Si un INSERT o UPDATE no devuelve fila, se lanza `PersistenceError` (`course.not_created`, `course.not_updated`). Los borrados (`remove*`, `unenrollPerson`, `revokeRole`) hacen `DELETE … RETURNING` y devuelven la fila borrada (`{ person }`, `{ personCourse }`…); si no había nada que borrar, lanzan `NotFoundError` (`person.missing`, `person_course.missing`). Las lecturas por `id` devuelven `null` dentro de su clave si la fila no existe: `{ person: null }`, `{ course: null }` u `{ organization: null }`.
 
 Los casos de uso con parámetros reciben un objeto (RORO). Las `retrieveAll*` sin filtro no reciben parámetros, pero devuelven un objeto igualmente.
 

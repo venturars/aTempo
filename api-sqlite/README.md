@@ -62,11 +62,13 @@ Para ejecutarlo con un entorno virtual local, instala `'.[dev]'` en lugar de `.`
 
 ## Sesiones del panel
 
-La SDK llama a estas rutas internas. Cada lectura con datos devuelve `{ revision, session, openedAt, records }`. `openedAt` representa el instante de apertura en milisegundos desde epoch o `null`.
+La SDK llama a estas rutas internas. Las lecturas de sesión devuelven `{ revision, session, openedAt, records }` cuando encuentran una sesión. `openedAt` representa el instante de apertura en milisegundos desde epoch o `null`.
 
 - `GET /teacher-sessions/:sessionId` devuelve la sesión o `404`.
 - `GET /teacher-sessions/open` devuelve la primera sesión abierta por orden de inserción o `null`.
 - `PUT /teacher-sessions/:sessionId` guarda el objeto completo. Con `revision: null` lo inserta y devuelve la revisión `1`. Con una revisión entera, escribe solo si coincide con la almacenada y devuelve la revisión incrementada. Un cuerpo o identificador inválido devuelve `400`. Un alta duplicada o una revisión obsoleta devuelve `409`.
+- En ese `PUT`, el campo opcional `receipt` lleva `studentId`, `attemptId`, `status`, `checkedInAt` y `updatedAt`. La escritura guarda el recibo y la nueva revisión de la sesión en la misma transacción. Si el alumno ya tiene un recibo con ese identificador de intento, la operación devuelve `409` y conserva la revisión anterior.
+- `POST /teacher-sessions/check-in-receipts/lookup` consulta por `studentId`, `attemptId` y, opcionalmente, `sessionId`. Devuelve `200` con `{ status, checkedInAt, updatedAt }` si coincide o `null` si falta el recibo. Un cuerpo inválido devuelve `400`.
 
 Un fallo de configuración o de acceso a SQLite devuelve `503`. El log conserva el identificador del error. Los datos de sesión y asistencia quedan en la base.
 

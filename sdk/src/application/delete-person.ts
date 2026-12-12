@@ -1,6 +1,7 @@
 import { AssignedCourseCount } from '../domain/assigned-course-count'
 import { EnrollmentRepository } from '../domain/enrollment-repository'
 import { PersonRepository } from '../domain/person-repository'
+import type { PlanningRepository } from '../domain/planning-repository'
 import { isOrganizationAdmin, isTeacher } from '../domain/roles'
 import { parseUuid } from '../domain/scalars'
 import { AppError } from '../shared/app-error'
@@ -12,6 +13,7 @@ export type DeletePersonDeps = {
   persons: PersonRepository
   enrollments: EnrollmentRepository
   assignedCourseCount: AssignedCourseCount
+  planning?: Pick<PlanningRepository, 'removeStudent'>
 }
 
 export function createDeletePerson(deps: DeletePersonDeps) {
@@ -47,6 +49,10 @@ export function createDeletePerson(deps: DeletePersonDeps) {
       }
     }
     await deps.enrollments.deleteAllForPerson(parsedId.value)
+    deps.planning?.removeStudent({
+      personId: person.id,
+      organizationId: person.organizationId,
+    })
     await deps.persons.delete(parsedId.value)
     return ok(undefined)
   }

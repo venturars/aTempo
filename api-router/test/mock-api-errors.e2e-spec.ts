@@ -39,12 +39,12 @@ describe('Mock API v1 errors (e2e)', () => {
       )
       .overrideProvider(AuthService)
       .useValue({
-        getAuthenticatedUser: async (authorization?: string) => {
+        getCheckInEmail: async (authorization?: string) => {
           const email = emailsByToken[authorization ?? '']
           if (email === undefined) {
             throw new UnauthorizedException({ code: 'INVALID_TOKEN' })
           }
-          return { email }
+          return email
         },
       })
       .compile()

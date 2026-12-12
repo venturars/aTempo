@@ -40,7 +40,11 @@ describe('Teacher session persistence (e2e)', () => {
       .useValue(createSdk(input))
       .overrideProvider(AuthService)
       .useValue({
-        getAuthenticatedUser: async () => ({ email: 'ada.lopez@clase.test' }),
+        getCheckInEmail: async () => 'ada.lopez@clase.test',
+        getCheckInStudentEmail: async (bearer: string) =>
+          bearer === 'Bearer victor'
+            ? 'victor-chang@atempo.test'
+            : 'ada.lopez@clase.test',
       })
       .compile()
     app = moduleRef.createNestApplication()
@@ -170,6 +174,123 @@ describe('Teacher session persistence (e2e)', () => {
           }),
         ]),
       )
+    },
+  )
+
+  it.each(sqliteBackends)(
+    'recovers only the original web attempt after expiry, correction and restart with $backend',
+    async ({ url }) => {
+      const date = '2026-12-03'
+      const instant = Date.parse(`${date}T08:03:00Z`)
+      const clock = jest.spyOn(Date, 'now').mockReturnValue(instant)
+      const input =
+        url === undefined
+          ? { teacherSessionRepository: createTestTeacherSessionRepository() }
+          : { readSqliteApiUrl: () => url }
+      let router = await restartRouter(input)
+      const path = `/sessions/session-${date}`
+      const web = {
+        Cookie: 'atempo_access=ada',
+        Origin: process.env.ATEMPO_WEB_ORIGIN || 'http://localhost:5191',
+      }
+      const identity = {
+        expected_email: 'ada.lopez@clase.test',
+        attempt_id: 'eca4b3b0-b792-42d7-baa0-dfb0bf58fdbb',
+      }
+      const another = {
+        ...identity,
+        attempt_id: '672b2075-d4e6-40ce-b45c-ef832d6f89d4',
+      }
+      await router.post(`${path}/open`).set(teacher).expect(200)
+      const {
+        body: { code },
+      } = await router.get(`${path}/check-in-code`).set(teacher).expect(200)
+      const arrival = await router
+        .post('/check-ins')
+        .set(web)
+        .send({ ...identity, code })
+        .expect(201)
+      const originalReceipt = {
+        status: arrival.body.status,
+        checkedInAt: arrival.body.checkedInAt,
+        updatedAt: arrival.body.updatedAt,
+      }
+      await router
+        .post('/check-ins')
+        .set(web)
+        .send({ ...another, code })
+        .expect(200)
+      await router
+        .put(`${path}/attendances/student-ada-lopez`)
+        .set(teacher)
+        .send({ status: 'absent', reason: 'Corrección de prueba' })
+        .expect(200)
+      await router
+        .post('/check-ins')
+        .set(web)
+        .send({ ...another, code })
+        .expect(200)
+        .expect(({ body }) =>
+          expect(body).toMatchObject({
+            status: 'absent',
+            reason: null,
+            updatedBy: null,
+          }),
+        )
+      router = await restartRouter(input)
+      await router
+        .get(`${path}/check-in-code`)
+        .set(teacher)
+        .expect(200)
+        .expect(({ body }) => expect(body.code).toBe(code))
+      await router
+        .post('/check-ins/receipt')
+        .set(web)
+        .send(identity)
+        .expect(200, originalReceipt)
+
+      clock.mockReturnValue(instant + 240_000)
+      await router
+        .post('/check-ins')
+        .set(student)
+        .send({ code })
+        .expect(400)
+        .expect(({ body }) => expect(body.code).toBe('CHECK_IN_CODE_EXPIRED'))
+      await router.post(`${path}/close`).set(teacher).expect(200)
+      const originalList = await router
+        .get(`${path}/attendances`)
+        .set(teacher)
+        .expect(200)
+      expect(JSON.stringify(originalList.body)).not.toContain(
+        identity.attempt_id,
+      )
+
+      router = await restartRouter(input)
+      await router
+        .post('/check-ins/receipt')
+        .set(web)
+        .send({ ...identity, session_id: `session-${date}` })
+        .expect(200, originalReceipt)
+      const missing = await router
+        .post('/check-ins/receipt')
+        .set(web)
+        .send(another)
+        .expect(404)
+      expect(missing.body.code).toBe('CHECK_IN_RECEIPT_NOT_FOUND')
+      await router
+        .post('/check-ins/receipt')
+        .set(web)
+        .send({ ...identity, session_id: 'session-unrelated' })
+        .expect(404, missing.body)
+      await router
+        .post('/check-ins/receipt')
+        .set({ ...web, Cookie: 'atempo_access=victor' })
+        .send({ ...identity, expected_email: 'victor-chang@atempo.test' })
+        .expect(404, missing.body)
+      await router
+        .get(`${path}/attendances`)
+        .set(teacher)
+        .expect(200, originalList.body)
     },
   )
 

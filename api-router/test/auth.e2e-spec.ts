@@ -1,12 +1,21 @@
 import { generateKeyPairSync, sign } from 'node:crypto'
 import { INestApplication } from '@nestjs/common'
 import { Test, TestingModule } from '@nestjs/testing'
-import { AppError, err, type Sdk } from 'atempo-sdk'
+import {
+  AppError,
+  createPostgresAdminDirectoryStore,
+  createSdk,
+  err,
+  type Sdk,
+} from 'atempo-sdk'
 import request from 'supertest'
 import { App } from 'supertest/types'
 import { AppModule } from '../src/app.module'
 import { ATEMPO_SDK } from '../src/shared/atempo-sdk.token'
 import { configureApp } from '../src/configure-app'
+import { MockApiModule } from '../src/mock-api/mock-api.module'
+import { codeForPeriod, codePeriodOf } from '../src/mock-api/sample-data'
+import { createTestTeacherSessionRepository } from './support/teacher-session-repository'
 
 const auth0Config = {
   AUTH0_DOMAIN: 'tenant.example.test',
@@ -58,6 +67,19 @@ describe('Authentication (e2e)', () => {
   let fetchMock: jest.Mock
   let originalEnvironment: NodeJS.ProcessEnv
 
+  async function startApp(rootModule = AppModule, sdk?: Sdk) {
+    const builder = Test.createTestingModule({
+      imports: [rootModule],
+    })
+    if (sdk !== undefined) builder.overrideProvider(ATEMPO_SDK).useValue(sdk)
+    const moduleFixture: TestingModule = await builder.compile()
+    const instance =
+      moduleFixture.createNestApplication<INestApplication<App>>()
+    configureApp(instance)
+    await instance.init()
+    return instance
+  }
+
   beforeEach(async () => {
     originalEnvironment = { ...process.env }
     Object.assign(process.env, auth0Config)
@@ -71,13 +93,7 @@ describe('Authentication (e2e)', () => {
       throw new Error(`Unexpected fetch: ${url}`)
     })
 
-    const moduleFixture: TestingModule = await Test.createTestingModule({
-      imports: [AppModule],
-    }).compile()
-
-    app = moduleFixture.createNestApplication()
-    configureApp(app)
-    await app.init()
+    app = await startApp()
   })
 
   afterEach(async () => {
@@ -104,6 +120,329 @@ describe('Authentication (e2e)', () => {
       throw new Error(`Unexpected fetch: ${url}`)
     })
   }
+
+  it('ficha con el JWT verificado y health disponible aunque falle el directorio', async () => {
+    await app.close()
+    process.env.ATEMPO_ADMIN_STATE_TOKEN = 'check-in-directory-test'
+    process.env.ATEMPO_WEB_ORIGIN = 'http://localhost:5191'
+    const now = Date.parse('2026-11-30T08:05:00Z')
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(now)
+    let postgresAvailable = true
+    const directory = jest.fn(() => auth0Response({}, 503))
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/.well-known/jwks.json'))
+        return auth0Response({ keys: [signingKey] })
+      if (url.endsWith('/internal/admin-directory-state?format=2'))
+        return directory()
+      if (url.endsWith('/health'))
+        return auth0Response(
+          { status: postgresAvailable ? 'ok' : 'error' },
+          postgresAvailable ? 200 : 503,
+        )
+      throw new Error(`Unexpected fetch: ${url}`)
+    })
+    try {
+      const teacherSessionRepository = createTestTeacherSessionRepository()
+      const findOpenSession = jest.spyOn(
+        teacherSessionRepository,
+        'findFirstOpen',
+      )
+      app = await startApp(
+        MockApiModule,
+        createSdk({
+          adminState: createPostgresAdminDirectoryStore({
+            readApiUrl: () => process.env.API_POSTGRESQL_URL,
+            readToken: () => process.env.ATEMPO_ADMIN_STATE_TOKEN,
+          }),
+          teacherSessionRepository,
+        }),
+      )
+      const claims = {
+        iss: 'https://tenant.example.test/',
+        aud: auth0Config.AUTH0_AUDIENCE,
+        exp: Math.floor(now / 1000) + 300,
+        sub: 'auth0|test-student',
+        email: '  ADA.LOPEZ@CLASE.TEST ',
+      }
+      const token = createAccessToken(claims)
+      const cookie = `atempo_access=${token}`
+      const adminToken = createAccessToken({
+        ...claims,
+        sub: 'auth0|test-admin',
+        email: 'profesor@atempo.test',
+      })
+      const adminCookie = `atempo_access=${adminToken}`
+      const origin = 'http://localhost:5191'
+      const api = request(app.getHttpServer())
+      await api
+        .get('/auth/me')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(503)
+        .expect(({ body }) =>
+          expect(body.code).toBe('POSTGRES_API_UNAVAILABLE'),
+        )
+      await api
+        .get('/auth/me')
+        .set('Cookie', cookie)
+        .expect(503)
+        .expect(({ body }) =>
+          expect(body.code).toBe('POSTGRES_API_UNAVAILABLE'),
+        )
+      expect(directory).toHaveBeenCalledTimes(2)
+      directory.mockClear()
+
+      await api
+        .post('/auth/check-in-session')
+        .set('Cookie', cookie)
+        .set('Origin', origin)
+        .expect('Cache-Control', 'no-store')
+        .expect(200, {
+          email: 'ada.lopez@clase.test',
+          profile: 'student',
+          person: null,
+        })
+      for (const foreignOrigin of ['https://other.example.test', null]) {
+        const check = api.post('/auth/check-in-session').set('Cookie', cookie)
+        if (foreignOrigin !== null) check.set('Origin', foreignOrigin)
+        await check
+          .expect(403)
+          .expect(({ body }) =>
+            expect(body.code).toBe('WEB_ORIGIN_NOT_ALLOWED'),
+          )
+      }
+      await api
+        .post('/auth/check-in-session')
+        .set('Origin', origin)
+        .set('Authorization', `Bearer ${token}`)
+        .expect(401)
+        .expect(({ body }) => expect(body.code).toBe('INVALID_TOKEN'))
+      await api
+        .post('/auth/check-in-session')
+        .set('Origin', origin)
+        .set('Cookie', 'atempo_access=invalid')
+        .expect(401)
+        .expect(({ body }) => expect(body.code).toBe('INVALID_TOKEN'))
+      await api
+        .post('/auth/check-in-session')
+        .set('Origin', origin)
+        .set('Cookie', adminCookie)
+        .expect(403)
+        .expect(({ body }) =>
+          expect(body.code).toBe('CHECK_IN_STUDENT_REQUIRED'),
+        )
+
+      await api
+        .post('/sessions/session-2026-11-30/open')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .expect(200)
+      const code = { code: codeForPeriod(codePeriodOf(now)) }
+      const webCheckIn = { ...code, expected_email: 'ada.lopez@clase.test' }
+      await api
+        .post('/check-ins')
+        .set('Cookie', cookie)
+        .set('Origin', 'https://other.example.test')
+        .send(code)
+        .expect(403)
+        .expect(({ body }) => expect(body.code).toBe('WEB_ORIGIN_NOT_ALLOWED'))
+      await api
+        .post('/check-ins')
+        .set('Authorization', `Bearer ${token}`)
+        .set('Origin', origin)
+        .send(webCheckIn)
+        .expect(401)
+      await api
+        .post('/check-ins')
+        .set('Cookie', cookie)
+        .set('Origin', origin)
+        .send({ ...webCheckIn, expected_email: 'otra@clase.test' })
+        .expect(409)
+        .expect(({ body }) =>
+          expect(body.code).toBe('CHECK_IN_SESSION_CHANGED'),
+        )
+      await api
+        .post('/check-ins')
+        .set('Cookie', adminCookie)
+        .set('Origin', origin)
+        .send(webCheckIn)
+        .expect(403)
+        .expect(({ body }) =>
+          expect(body.code).toBe('CHECK_IN_STUDENT_REQUIRED'),
+        )
+      await api
+        .post('/check-ins')
+        .set('Authorization', 'Bearer invalid')
+        .send(code)
+        .expect(401)
+        .expect(({ body }) => expect(body.code).toBe('INVALID_TOKEN'))
+      const invalidEmailToken = createAccessToken({
+        ...claims,
+        email: 'sin-correo-valido',
+      })
+      await api
+        .post('/check-ins')
+        .set('Authorization', `Bearer ${invalidEmailToken}`)
+        .send(code)
+        .expect(400)
+        .expect(({ body }) => expect(body.code).toBe('VALIDATION'))
+      postgresAvailable = false
+      await api
+        .post('/auth/check-in-session')
+        .set('Cookie', cookie)
+        .set('Origin', origin)
+        .expect(503)
+        .expect(({ body }) =>
+          expect(body.code).toBe('POSTGRES_API_UNAVAILABLE'),
+        )
+      await api
+        .post('/check-ins')
+        .set('Authorization', `Bearer ${token}`)
+        .send(code)
+        .expect(503)
+        .expect(({ body }) =>
+          expect(body.code).toBe('POSTGRES_API_UNAVAILABLE'),
+        )
+      expect(findOpenSession).not.toHaveBeenCalled()
+      postgresAvailable = true
+      findOpenSession.mockResolvedValueOnce(
+        err(new AppError('PERSISTENCE', 'Attendance is unavailable')),
+      )
+      await api
+        .post('/check-ins')
+        .set('Authorization', `Bearer ${token}`)
+        .send(code)
+        .expect(503)
+        .expect(({ body }) => expect(body.code).toBe('SERVICE_UNAVAILABLE'))
+
+      const receiptRequest = {
+        expected_email: webCheckIn.expected_email,
+        attempt_id: '76008e42-74ab-4e4a-9afa-4cc9d32f9820',
+      }
+      const first = await api
+        .post('/check-ins')
+        .set('Cookie', cookie)
+        .set('Origin', origin)
+        .send({ ...webCheckIn, ...receiptRequest })
+        .expect(201)
+      expect(first.body).toEqual({
+        studentId: 'student-ada-lopez',
+        name: 'Ada López',
+        status: 'present',
+        checkedInAt: new Date(now).toISOString(),
+        updatedAt: new Date(now).toISOString(),
+        updatedBy: 'student-ada-lopez',
+        reason: null,
+      })
+      await api
+        .post('/check-ins')
+        .set('Cookie', cookie)
+        .set('Origin', origin)
+        .send(webCheckIn)
+        .expect(200, first.body)
+      await api
+        .post('/check-ins')
+        .set('Cookie', cookie)
+        .set('Origin', origin)
+        .send(code)
+        .expect(200, first.body)
+      await api
+        .post('/check-ins')
+        .set('Authorization', `Bearer ${token}`)
+        .send(code)
+        .expect(200, first.body)
+      const receipt = () => api.post('/check-ins/receipt')
+      await receipt()
+        .set('Authorization', `Bearer ${token}`)
+        .set('Origin', origin)
+        .send(receiptRequest)
+        .expect(401)
+      await receipt()
+        .set('Cookie', cookie)
+        .set('Origin', 'https://other.example.test')
+        .send(receiptRequest)
+        .expect(403)
+      await receipt()
+        .set('Cookie', 'atempo_access=invalid')
+        .set('Origin', origin)
+        .send(receiptRequest)
+        .expect(401)
+      await receipt()
+        .set('Cookie', adminCookie)
+        .set('Origin', origin)
+        .send(receiptRequest)
+        .expect(403)
+      await receipt()
+        .set('Cookie', cookie)
+        .set('Origin', origin)
+        .send({ ...receiptRequest, expected_email: 'otro@clase.test' })
+        .expect(409)
+      await receipt()
+        .set('Cookie', cookie)
+        .set('Origin', origin)
+        .send(receiptRequest)
+        .expect(200)
+        .expect('Cache-Control', 'no-store')
+        .expect({
+          status: first.body.status,
+          checkedInAt: first.body.checkedInAt,
+          updatedAt: first.body.updatedAt,
+        })
+
+      const roster = '/sessions/session-2026-11-30/attendances'
+      const reason = 'Corrección de prueba'
+      const teacher = { Authorization: `Bearer ${adminToken}` }
+      clock.mockReturnValue(now + 1000)
+      const correction = await api
+        .put(`${roster}/student-ada-lopez`)
+        .set(teacher)
+        .send({ status: 'absent', reason })
+        .expect(200)
+      const publicRecord = {
+        studentId: first.body.studentId,
+        name: first.body.name,
+        status: 'absent',
+        checkedInAt: null,
+        updatedAt: new Date(now + 1000).toISOString(),
+        updatedBy: null,
+        reason: null,
+      }
+      const teacherRecord = {
+        ...publicRecord,
+        updatedBy: 'teacher-ventura-rodriguez',
+        reason,
+      }
+      expect(correction.body).toEqual(teacherRecord)
+      for (const body of [code, webCheckIn, { ...code, ...receiptRequest }]) {
+        await api
+          .post('/check-ins')
+          .set('Cookie', cookie)
+          .set('Origin', origin)
+          .send(body)
+          .expect(200, publicRecord)
+      }
+      await api
+        .post('/check-ins')
+        .set('Authorization', `Bearer ${token}`)
+        .send(code)
+        .expect(200, publicRecord)
+      const list = await api.get(roster).set(teacher).expect(200)
+      expect(list.body).toContainEqual(teacherRecord)
+      jest
+        .spyOn(teacherSessionRepository, 'findCheckInReceipt')
+        .mockResolvedValueOnce(
+          err(new AppError('PERSISTENCE', 'SQLite unavailable')),
+        )
+      await receipt()
+        .set('Cookie', cookie)
+        .set('Origin', origin)
+        .send(receiptRequest)
+        .expect(503)
+        .expect(({ body }) => expect(body.code).toBe('SERVICE_UNAVAILABLE'))
+      expect(directory).not.toHaveBeenCalled()
+    } finally {
+      clock.mockRestore()
+    }
+  })
 
   it('POST /auth/login exchanges credentials and returns the Access Token', async () => {
     fetchMock.mockResolvedValueOnce(

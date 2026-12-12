@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { registerErrorCodes, registerWebSession } from '../auth/webSession'
-import { useSessionStore } from '../session/sessionStore'
+import { getSessionGeneration, notifySessionChanged, useSessionStore } from '../session/sessionStore'
 import { isValidDocument, isValidEmail, normalizeDocument } from '../shared/identity'
 import { createOrganization } from './adminApi'
 import type { AdminError, AdminTextKey } from './adminText'
@@ -21,8 +21,8 @@ type SignUpState = {
   errors: SignUpErrors
   formError: AdminError | null
   isSubmitting: boolean
-  // Correo con acceso ya creado: si falla la organización, el reintento no vuelve a registrarlo.
-  registeredEmail: string | null
+  // Si falla la organización, el reintento reutiliza el acceso de la misma sesión.
+  registration: { email: string; generation: number } | null
   setValue: (field: SignUpField, value: string) => void
   reset: () => void
   submit: () => Promise<boolean>
@@ -58,7 +58,7 @@ export const useSignUpStore = create<SignUpState>((set, get) => ({
   errors: {},
   formError: null,
   isSubmitting: false,
-  registeredEmail: null,
+  registration: null,
   setValue: (field, value) =>
     set((state) => ({
       values: { ...state.values, [field]: value },
@@ -66,9 +66,9 @@ export const useSignUpStore = create<SignUpState>((set, get) => ({
       formError: null
     })),
   reset: () =>
-    set({ values: emptyValues, errors: {}, formError: null, isSubmitting: false, registeredEmail: null }),
+    set({ values: emptyValues, errors: {}, formError: null, isSubmitting: false, registration: null }),
   submit: async () => {
-    const { values } = get()
+    const { values, registration } = get()
     const errors = validate(values)
     if (Object.keys(errors).length > 0) {
       set({ errors, formError: null })
@@ -78,10 +78,11 @@ export const useSignUpStore = create<SignUpState>((set, get) => ({
     const email = values.email.trim().toLowerCase()
     const document = normalizeDocument(values.document)
     set({ errors: {}, formError: null, isSubmitting: true })
+    let started = getSessionGeneration()
 
-    if (get().registeredEmail !== email) {
+    if (registration?.email !== email || registration.generation !== started) {
       try {
-        await registerWebSession(email, values.password)
+        await registerWebSession(email, values.password, notifySessionChanged)
       } catch (error) {
         const code = error instanceof Error ? error.message : ''
         if (code === registerErrorCodes.existingAccount)
@@ -93,7 +94,14 @@ export const useSignUpStore = create<SignUpState>((set, get) => ({
           })
         return false
       }
-      set({ registeredEmail: email })
+      if (started !== getSessionGeneration()) {
+        await useSessionStore.getState().revalidateSession(true)
+        set({ formError: 'errors.closed', isSubmitting: false })
+        return false
+      }
+      useSessionStore.getState().clearSession()
+      started = getSessionGeneration()
+      set({ registration: { email, generation: started } })
     }
 
     // El documento es a la vez el CIF de la organización y el documento del admin (Ventura, 25 de noviembre).
@@ -105,6 +113,10 @@ export const useSignUpStore = create<SignUpState>((set, get) => ({
       identification_document: document,
       email
     })
+    if (started !== getSessionGeneration()) {
+      set({ formError: 'errors.closed', isSubmitting: false })
+      return false
+    }
     if (!result.ok) {
       // Los 409 de la SDK: «El tax_id ya existe.», «El documento ya existe.» o «El correo ya existe.».
       const serverText = typeof result.error === 'string' ? '' : result.error.server
@@ -118,6 +130,7 @@ export const useSignUpStore = create<SignUpState>((set, get) => ({
     }
 
     useSessionStore.getState().setSession(email, 'admin')
+    notifySessionChanged()
     get().reset()
     return true
   }

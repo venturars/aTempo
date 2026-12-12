@@ -1,0 +1,116 @@
+import { createAfterAuth } from '../application/after-auth'
+import { createCreateCourse } from '../application/create-course'
+import { createCreateOrganization } from '../application/create-organization'
+import { createDeletePerson } from '../application/delete-person'
+import { createEnrollPersonInCourse } from '../application/enroll-person-in-course'
+import { createGetCourse } from '../application/get-course'
+import { createGetOrganization } from '../application/get-organization'
+import { createGetPerson } from '../application/get-person'
+import { createInvitePerson } from '../application/invite-person'
+import { createListCoursePeople } from '../application/list-course-people'
+import { createListCourseStudents } from '../application/list-course-students'
+import { createListCourses } from '../application/list-courses'
+import { createListPeople } from '../application/list-people'
+import { createPatchOrganization } from '../application/patch-organization'
+import { createPatchPerson } from '../application/patch-person'
+import { createUnenrollPersonFromCourse } from '../application/unenroll-person-from-course'
+import { createModifyCourse } from '../application/modify-course'
+import { createRemoveCourse } from '../application/remove-course'
+import { createPlanningCourses } from '../application/manage-planning-courses'
+import { createScheduledSessions } from '../application/manage-scheduled-sessions'
+import {
+  createEnrollmentAssignedCourseCount,
+  type AssignedCourseCount,
+} from '../domain/assigned-course-count'
+import type { CourseRepository } from '../domain/course-repository'
+import type { EnrollmentRepository } from '../domain/enrollment-repository'
+import type { OrganizationRepository } from '../domain/organization-repository'
+import type { InMemoryPersonRepository } from '../infrastructure/in-memory-person-repository'
+import type { InMemoryPlanningRepository } from '../infrastructure/in-memory-planning-repository'
+import {
+  createPostgresHealthClient,
+  type FetchLike,
+} from '../infrastructure/postgres-health-client'
+
+type DirectoryInput = {
+  persons: InMemoryPersonRepository
+  courses: CourseRepository & EnrollmentRepository
+  planning: InMemoryPlanningRepository
+  assignedCourseCount?: AssignedCourseCount
+  fetch?: FetchLike
+  healthTimeoutMs?: number
+  readPostgresApiUrl?: () => string | undefined
+}
+
+export function createDirectory(input: DirectoryInput) {
+  const { persons, courses, planning } = input
+  const organizations: OrganizationRepository = {
+    findById: (organizationId) => persons.findOrganizationById(organizationId),
+    findByTaxId: (taxId) => persons.findByTaxId(taxId),
+    save: (organization) => persons.saveOrganization(organization),
+  }
+  const defaultCount =
+    input.assignedCourseCount ?? createEnrollmentAssignedCourseCount(courses)
+  const assignedCourseCount: AssignedCourseCount = {
+    async countAssignedCourses(command) {
+      return (
+        (await defaultCount.countAssignedCourses(command)) +
+        planning.countTeachingAssignments(command.personId)
+      )
+    },
+  }
+  const checkHealth = createPostgresHealthClient({
+    fetch: input.fetch ?? globalThis.fetch.bind(globalThis),
+    timeoutMs: input.healthTimeoutMs,
+  })
+  const afterAuth = createAfterAuth({
+    readPostgresApiUrl:
+      input.readPostgresApiUrl ?? (() => process.env.API_POSTGRESQL_URL),
+    checkHealth,
+    persons,
+  })
+  const directory = { organizations, persons, courses }
+
+  return {
+    afterAuth,
+    createOrganization: createCreateOrganization(directory),
+    getOrganization: createGetOrganization({ organizations }),
+    patchOrganization: createPatchOrganization({ organizations }),
+    invitePerson: createInvitePerson(directory),
+    listPeople: createListPeople(directory),
+    getPerson: createGetPerson({ persons }),
+    patchPerson: createPatchPerson({ persons, assignedCourseCount, planning }),
+    deletePerson: createDeletePerson({
+      persons,
+      enrollments: courses,
+      assignedCourseCount,
+      planning,
+    }),
+    createCourse: createCreateCourse({ organizations, courses }),
+    listCourses: createListCourses({ organizations, courses }),
+    getCourse: createGetCourse({ courses }),
+    modifyCourse: createModifyCourse({ courses }),
+    removeCourse: createRemoveCourse({ courses }),
+    enrollPersonInCourse: createEnrollPersonInCourse({
+      persons,
+      courses,
+      enrollments: courses,
+    }),
+    unenrollPersonFromCourse: createUnenrollPersonFromCourse({
+      courses,
+      enrollments: courses,
+    }),
+    listCoursePeople: createListCoursePeople({
+      persons,
+      courses,
+      enrollments: courses,
+    }),
+    listCourseStudents: createListCourseStudents({
+      persons,
+      courses,
+      enrollments: courses,
+    }),
+    ...createPlanningCourses({ persons, planning }),
+    ...createScheduledSessions({ persons, planning }),
+  }
+}

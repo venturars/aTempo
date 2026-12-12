@@ -11,6 +11,7 @@ import {
   installDependencies,
   main,
   prepareDependencies,
+  startBackend,
   startProcess,
   superviseFrontends,
   stopProcess,
@@ -274,9 +275,22 @@ test('la preparación de api-sqlite instala errors/python, data-access/sqlite y 
   assert.match(apiSqliteInstallScript, /--disable-pip-version-check --no-cache-dir/)
 })
 
-test('prepara SQLite antes de iniciar el router con --router-only', async (t) => {
+test('el arranque completo mantiene las APIs y Datasette', () => {
+  const commands = []
+  startBackend(['compose'], {}, false, (args) => commands.push(args.slice(1)))
+
+  assert.deepEqual(commands.slice(0, -1).map((args) => args[3]), [
+    'sdk', 'api-router', 'api-postgresql', 'api-sqlite', 'api-rustfs'
+  ])
+  assert.deepEqual(commands.at(-1), [
+    'up', '-d', '--wait', 'api-router', 'api-postgresql', 'api-sqlite', 'api-rustfs', 'datasette'
+  ])
+})
+
+test('prepara y arranca el router, PostgreSQL y SQLite con --router-only', async (t) => {
   const originalArgs = process.argv
   const originalExists = fs.existsSync
+  const originalToken = process.env.ATEMPO_ADMIN_STATE_TOKEN
   const docker = t.mock.method(childProcess, 'spawnSync', () => ({ status: 0 }))
   t.mock.method(fs, 'existsSync', (path) => path.endsWith('.env') || originalExists(path))
   const health = t.mock.method(globalThis, 'fetch', async () => ({
@@ -286,27 +300,35 @@ test('prepara SQLite antes de iniciar el router con --router-only', async (t) =>
   t.mock.method(console, 'log', () => {})
   syncBuiltinESMExports()
   process.argv = [...originalArgs.slice(0, 2), '--router-only', '--port', '3005']
+  process.env.ATEMPO_ADMIN_STATE_TOKEN = 'token-de-prueba'
   try {
     await main()
   } finally {
     process.argv = originalArgs
+    if (originalToken === undefined) delete process.env.ATEMPO_ADMIN_STATE_TOKEN
+    else process.env.ATEMPO_ADMIN_STATE_TOKEN = originalToken
     t.mock.restoreAll()
     syncBuiltinESMExports()
   }
 
-  const compose = docker.mock.calls
-    .map(({ arguments: [command, args] }) => {
-      assert.equal(command, 'docker')
-      return args
-    })
-    .filter(([operation]) => operation === 'compose')
-    .map((args) => args.slice(5))
-  assert.deepEqual(compose.map((args) => args.slice(0, 4)), [
-    ['run', '--rm', '--no-deps', 'sdk'],
-    ['run', '--rm', '--no-deps', 'api-router'],
-    ['run', '--rm', '--no-deps', 'api-sqlite'],
-    ['up', '-d', '--wait', 'api-router']
+  const [info, ...compose] = docker.mock.calls.map(({ arguments: [command, args, options] }) => {
+    assert.equal(command, 'docker')
+    if (args[0] !== 'compose') return args
+
+    assert.equal(args[1], '--env-file')
+    assert.match(args[2], /\.env$/)
+    assert.deepEqual(args.slice(3, 5), ['-p', 'atempo'])
+    assert.equal(options.env.ATEMPO_API_ROUTER_PORT, '3005')
+    assert.equal(options.env.ATEMPO_ADMIN_STATE_TOKEN, 'token-de-prueba')
+    return args.slice(5)
+  })
+  assert.deepEqual(info, ['info', '--format', '{{.ServerVersion}}'])
+  assert.deepEqual(compose, [
+    ['run', '--rm', '--no-deps', 'sdk', 'sh', '-ec', 'pnpm install --frozen-lockfile && pnpm build'],
+    ['run', '--rm', '--no-deps', 'api-router', 'pnpm', 'install', '--frozen-lockfile', '--force'],
+    ['run', '--rm', '--no-deps', 'api-postgresql', 'pnpm', 'install', '--frozen-lockfile'],
+    ['run', '--rm', '--no-deps', 'api-sqlite', 'sh', '-c', apiSqliteInstallScript],
+    ['up', '-d', '--wait', 'api-router', 'api-postgresql', 'api-sqlite']
   ])
-  assert.equal(compose[2].at(-1), apiSqliteInstallScript)
   assert.equal(health.mock.calls[0].arguments[0], 'http://localhost:3005/health')
 })

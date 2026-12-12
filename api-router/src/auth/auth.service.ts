@@ -1,4 +1,5 @@
 import {
+  ForbiddenException,
   Inject,
   Injectable,
   Logger,
@@ -8,7 +9,10 @@ import {
 import type { Person, Sdk } from 'atempo-sdk'
 import { ATEMPO_SDK } from '../shared/atempo-sdk.token'
 import { toPersonJson } from '../person/person-response.dto'
-import { readAfterAuthResult } from './after-auth-result'
+import {
+  assertAfterAuthAvailable,
+  readAfterAuthResult,
+} from './after-auth-result'
 import { IdentityProvider } from './identity-provider'
 import { LoginResponseDto } from './login-response.dto'
 import { LogoutResponseDto } from './logout-response.dto'
@@ -74,6 +78,23 @@ export class AuthService {
     const { email } = await this.verifyAccessToken(authorization)
     const person = await this.findPersonAfterAuth(email)
     return { email, person: person === null ? null : toPersonJson(person) }
+  }
+
+  async getCheckInEmail(authorization?: string): Promise<string> {
+    const { email } = await this.verifyAccessToken(authorization)
+    const result = await this.sdk.getAuthenticatedEmail({ email })
+    assertAfterAuthAvailable(result, this.logger)
+    return email
+  }
+
+  async getCheckInStudentEmail(authorization: string): Promise<string> {
+    const email = this.sdk.normalizeEmail(
+      await this.getCheckInEmail(authorization),
+    )
+    if (this.sdk.findDemoWebProfile(email) !== 'student') {
+      throw new ForbiddenException({ code: 'CHECK_IN_STUDENT_REQUIRED' })
+    }
+    return email
   }
 
   private async findPersonAfterAuth(email: string): Promise<Person | null> {

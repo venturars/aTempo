@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from '@tanstack/react-router'
-import { useAdminStore, type Course } from './adminStore'
+import { isCourseStudent, useAdminStore, type Course, type CreateCourseInput } from './adminStore'
 import { useAdminText, type AdminError } from './adminText'
 import { FormError } from './adminUi'
+import { newCreationKey } from '../shared/newCreationKey'
 
 export function CourseForm({
   course,
@@ -18,19 +19,48 @@ export function CourseForm({
   const [name, setName] = useState(course?.name ?? '')
   const [teacherId, setTeacherId] = useState(course?.teacherId ?? '')
   const [studentIds, setStudentIds] = useState<string[]>(course?.studentIds ?? [])
+  const [editing] = useState(() => course ? { id: course.id, version: course.version } : null)
+  const [pendingCreation, setPendingCreation] = useState<{
+    key: string
+    input: CreateCourseInput
+  } | null>(null)
   const [error, setError] = useState<AdminError | ''>('')
+  const [isSaving, setIsSaving] = useState(false)
   const t = useAdminText()
-  const teachers = people.filter(
-    (person) => person.organizationId === organization.id && person.roles.includes('teacher')
-  )
-  const students = people.filter(
-    (person) => person.organizationId === organization.id && person.roles.includes('student')
-  )
+  const organizationPeople = people.filter((person) => person.organizationId === organization.id)
+  const teachers = organizationPeople.filter((person) => person.roles.includes('teacher'))
+  const students = people.filter((person) => isCourseStudent(person, organization.id))
+  const eligibleStudentIds = new Set(students.map((person) => person.id))
+  const ineligibleStudentIds = studentIds.filter((id) => !eligibleStudentIds.has(id))
 
-  function onSubmit(event: FormEvent<HTMLFormElement>): void {
+  async function onSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
+    if (isSaving) return
+    setError('')
+    setIsSaving(true)
     const input = { name, teacherId, studentIds }
-    const result = course ? updateCourse(course.id, input) : createCourse(input)
+    let result: Awaited<ReturnType<typeof updateCourse>>
+    try {
+      if (editing) {
+        result = await updateCourse(editing.id, { ...input, version: editing.version })
+      } else {
+        const submitted = pendingCreation ?? { key: newCreationKey(), input }
+        const creation = await createCourse(submitted.input, {
+          key: submitted.key,
+          retry: pendingCreation !== null
+        })
+        if (!creation.ok && creation.confirmationPending) {
+          setPendingCreation(submitted)
+          setError('errors.courseCreationPending')
+          return
+        }
+        if (creation.ok) setPendingCreation(submitted)
+        if (!creation.ok && creation.validationRejected) setPendingCreation(null)
+        result = creation
+      }
+    } finally {
+      setIsSaving(false)
+    }
     if (!result.ok) {
       setError(result.error)
       return
@@ -49,7 +79,7 @@ export function CourseForm({
     <form
       noValidate
       className="flex max-w-lg flex-col gap-5"
-      onSubmit={onSubmit}
+      onSubmit={(event) => void onSubmit(event)}
       aria-label={course ? t('courseForm.edit') : t('courseForm.create')}
     >
       <h2 className="text-lg font-semibold">
@@ -61,6 +91,7 @@ export function CourseForm({
           autoFocus
           id="course-name"
           className="input w-full"
+          disabled={isSaving || pendingCreation !== null}
           value={name}
           onChange={(event) => setName(event.target.value)}
         />
@@ -70,6 +101,7 @@ export function CourseForm({
         <select
           id="course-teacher"
           className="select w-full"
+          disabled={isSaving || pendingCreation !== null}
           value={teacherId}
           onChange={(event) => setTeacherId(event.target.value)}
         >
@@ -85,7 +117,7 @@ export function CourseForm({
           ))}
         </select>
       </div>
-      <fieldset className="field">
+      <fieldset className="field" disabled={isSaving || pendingCreation !== null}>
         <legend>{t('common.students')}</legend>
         <div className="flex max-h-64 flex-col gap-3 overflow-y-auto py-2">
           {students.map((person) => (
@@ -112,14 +144,32 @@ export function CourseForm({
               </span>
             </label>
           ))}
+          {ineligibleStudentIds.map((id) => (
+            <label className="flex items-start gap-3 text-sm" key={id}>
+              <input
+                className="checkbox checkbox-sm mt-0.5"
+                type="checkbox"
+                checked
+                onChange={() =>
+                  setStudentIds((current) => current.filter((studentId) => studentId !== id))
+                }
+              />
+              <span>
+                {organizationPeople.find((person) => person.id === id)?.name ?? id}
+                <span className="block text-xs text-base-content/60">
+                  {t('courseForm.ineligibleEnrollment')}
+                </span>
+              </span>
+            </label>
+          ))}
         </div>
       </fieldset>
       <FormError message={error} />
       <div className="flex flex-wrap gap-3">
-        <button className="btn btn-primary" type="submit">
-          {course ? t('common.saveChanges') : t('courseForm.save')}
+        <button className="btn btn-primary" type="submit" disabled={isSaving}>
+          {isSaving ? t('common.saving') : course ? t('common.saveChanges') : t('courseForm.save')}
         </button>
-        <button className="btn btn-ghost" type="button" onClick={onCancel}>
+        <button className="btn btn-ghost" type="button" onClick={onCancel} disabled={isSaving}>
           {t('common.cancel')}
         </button>
       </div>
