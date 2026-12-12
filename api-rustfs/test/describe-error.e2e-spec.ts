@@ -65,8 +65,53 @@ describe('describeFailure', () => {
     expect(describeFailure(error)).toBe('Error ENOTFOUND')
   })
 
+  it('keeps a recognized S3 error name', () => {
+    const error = Object.assign(new Error(), { name: 'NoSuchBucket' })
+
+    expect(describeFailure(error)).toBe('NoSuchBucket')
+  })
+
+  it('keeps the catalog id and valid code when the cause name is unknown', () => {
+    const cause = Object.assign(new Error(), {
+      name: 'UnexpectedStorageError',
+      Code: 'AccessDenied',
+    })
+    const error = new PersistenceError('Fallo de almacenamiento', {
+      id: 'rustfs.unmapped',
+      cause,
+    })
+
+    expect(describeFailure(error)).toBe(
+      'rustfs.unmapped, causa: Error AccessDenied',
+    )
+  })
+
+  it('uses Error when the name is an object', () => {
+    const error = Object.assign(new Error(), { name: { value: 'TypeError' } })
+
+    expect(describeFailure(error)).toBe('Error')
+  })
+
+  it.each([
+    { label: 'an unknown Node code', fields: { code: 'EOTHER' } },
+    {
+      label: 'an unknown Node code even when S3 Code is recognized',
+      fields: { code: 'EOTHER', Code: 'AccessDenied' },
+    },
+    { label: 'an unknown S3 Code', fields: { Code: 'OtherBucketStatus' } },
+    { label: 'a Node code object', fields: { code: { value: 'ENOTFOUND' } } },
+    { label: 'an S3 Code object', fields: { Code: { value: 'AccessDenied' } } },
+  ])('omits $label and keeps the error type', ({ fields }) => {
+    const error = Object.assign(new TypeError(), fields)
+
+    expect(describeFailure(error)).toBe('TypeError')
+  })
+
   it('returns desconocida for a value that is not an Error', () => {
     expect(describeFailure('texto suelto')).toBe('desconocida')
     expect(describeFailure(undefined)).toBe('desconocida')
+    expect(describeFailure({ name: 'Error', code: 'ETIMEDOUT' })).toBe(
+      'desconocida',
+    )
   })
 })
