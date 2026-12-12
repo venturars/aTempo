@@ -118,7 +118,8 @@
       "notAllowed": "There's no permission to use the camera. You can turn it on in your browser settings.",
       "notFound": "We couldn't find a camera on this device.",
       "inUse": "Another app is using the camera. Close it and try again.",
-      "failed": "The camera couldn't be opened."
+      "failed": "The camera couldn't be opened.",
+      "readerFailed": "The QR reader stopped working. Enter the 6 digits below the QR code."
     },
     "errors": {
       "wrongClass": "That code isn't for this class. Check it and try again.",
