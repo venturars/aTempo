@@ -181,11 +181,13 @@ export type {
   SessionWithRecords,
 } from './domain/class-session'
 export type {
+  CheckInReceiptLookup,
   StoredTeacherSession,
   TeacherSessionRepository,
   TeacherSessionSnapshot,
   TeacherSessionWrite,
 } from './domain/teacher-session-repository'
+export type { CheckInReceipt } from './domain/arrival'
 export type { TeacherSessionFetch } from './infrastructure/sqlite-teacher-session-client'
 export { AppError } from './shared/app-error'
 export type { AppErrorCode } from './shared/app-error'

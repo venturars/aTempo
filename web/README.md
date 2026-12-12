@@ -45,6 +45,8 @@ Las fechas del rango son inclusivas y se calculan sin cambios por zona horaria o
 - Editar una sesión permite cambiar fecha, horario y aula. Si la sesión cambió desde que abriste la ficha, la API devuelve 409 `SCHEDULED_SESSION_VERSION_CONFLICT` y el formulario conserva los campos introducidos. Consulta la versión vigente de la ficha antes de volver a aplicar tus cambios. Eliminarla conserva el curso y su alumnado.
 - **Cancelar** conserva los datos. **Mis clases** sigue siendo de lectura.
 
+El calendario aplica una edición confirmada solo si la sesión sigue en el curso y la versión recibida es más reciente que la que se muestra. Si la baja se confirma antes de que llegue la respuesta de edición, la sesión sigue ausente. Solo un alta añade una sesión al calendario.
+
 La administración actualiza las listas al recibir la confirmación de la API. El formulario bloquea los campos mientras envía un alta de curso y mientras su resultado siga pendiente. Pulsa **Guardar** de nuevo para enviar la misma propuesta con la misma clave o **Cancelar** para salir. Si el reintento recibe un rechazo confirmado de validación, los campos conservan sus valores y vuelven a estar disponibles. Al guardar la propuesta corregida se usa una clave nueva. Recarga el navegador y reinicia `api-router` con el mismo volumen PostgreSQL. Al volver al curso, comprueba que figuran el profesor, el alumnado y las sesiones.
 
 Las cookies `atempo_access` y `atempo_refresh` son `HttpOnly`, `SameSite=Lax`, tienen `Path=/` y no llevan `Max-Age`. En HTTPS llevan `Secure`. La restauración habitual consulta `/api/auth/me` y, si hace falta, llama a `/api/auth/refresh`. **Cerrar sesión** revoca el refresh y borra las cookies.
@@ -63,7 +65,9 @@ La web del alumno sale en el idioma del navegador, o en español si el navegador
 
 Para registrar asistencia, abre **Hoy → Abrir lista** en Electron. Escanea su QR o escribe en la web las seis cifras que aparecen debajo. Ambos cambian cada 30 segundos. Consulta los pasos para probar con un móvil en [el PR #123](https://github.com/venturars/aTempo/pull/123).
 
-La web manda el código y el correo verificado de la sesión a `POST /check-ins`. El router coteja ese correo con el de la cookie, valida el código, comprueba que la lista está abierta y que el alumno está en la clase, y decide si es presente o tarde. La confirmación y el historial local corresponden al correo verificado para esa llegada. Si la web vuelve a verificar al mismo alumno mientras el escáner espera la confirmación, retoma el fichaje con el código original. Si cambia la cuenta durante el envío, la web descarta el resultado de la cuenta anterior. Con `pnpm run atempo`, la pestaña Hoy de Electron usa ese mismo router y la llegada aparece en la lista del profesor en unos segundos. En la demo, el alumno de la clase con cuenta en Auth0 es `ada.lopez@clase.test`.
+La web manda el código, el correo verificado y el identificador del intento a `POST /check-ins`. El router coteja el correo con el de la cookie, comprueba el código, la lista abierta y la matrícula, y registra la llegada como presente o tarde. Con `pnpm run atempo`, la pestaña Hoy de Electron usa ese mismo router y la llegada aparece en la lista del profesor en unos segundos. En la demo, el alumno de la clase con cuenta en Auth0 es `ada.lopez@clase.test`.
+
+Si la respuesta se pierde y el mismo alumno vuelve a autenticarse, la web reanuda el intento con su código e identificador originales. Si el router rechaza el código, la web consulta el recibo del intento. Si el servidor había guardado la llegada, el historial muestra una sola entrada con la hora y el estado originales, aunque el QR ya haya caducado. Si el primer envío nunca llegó y el QR caducó, el alumno ve el aviso de caducidad y ambas listas conservan sus datos. La web descarta las respuestas de la sesión de acceso anterior, incluso si llegan después de la confirmación recuperada.
 
 ## Probar el historial y las rutas del alumno
 

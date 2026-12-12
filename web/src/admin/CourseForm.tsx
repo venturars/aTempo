@@ -3,16 +3,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { isCourseStudent, useAdminStore, type Course, type CreateCourseInput } from './adminStore'
 import { useAdminText, type AdminError } from './adminText'
 import { FormError } from './adminUi'
-
-function newCreationKey(): string {
-  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID()
-  // randomUUID requiere HTTPS o localhost. getRandomValues también funciona con Vite en la red local.
-  const bytes = crypto.getRandomValues(new Uint8Array(16))
-  bytes[6] = (bytes[6] & 0x0f) | 0x40
-  bytes[8] = (bytes[8] & 0x3f) | 0x80
-  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
-  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-')
-}
+import { newCreationKey } from '../shared/newCreationKey'
 
 export function CourseForm({
   course,

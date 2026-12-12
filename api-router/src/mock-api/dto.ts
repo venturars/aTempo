@@ -5,6 +5,7 @@ import {
   IsISO8601,
   IsOptional,
   IsString,
+  IsUUID,
   Matches,
   ValidateIf,
 } from 'class-validator'
@@ -98,9 +99,45 @@ export class CheckInRequestDto {
     example: 'ada.lopez@clase.test',
     description: 'Correo verificado de la sesión web desde la que se ficha',
   })
-  @ValidateIf((_body, email: unknown) => email !== undefined)
+  @ValidateIf(
+    (body: CheckInRequestDto, email: unknown) =>
+      body.attempt_id !== undefined || email !== undefined,
+  )
   @IsEmail()
   expected_email?: string
+
+  @ApiPropertyOptional({ format: 'uuid' })
+  @ValidateIf((_body, attempt: unknown) => attempt !== undefined)
+  @IsUUID('4')
+  attempt_id?: string
+}
+
+export class CheckInReceiptRequestDto {
+  @ApiProperty()
+  @IsEmail()
+  expected_email!: string
+
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID('4')
+  attempt_id!: string
+
+  @ApiPropertyOptional({
+    description: 'Si se conoce, exigir esta sesión de clase',
+  })
+  @ValidateIf((_body, id: unknown) => id !== undefined)
+  @IsString()
+  session_id?: string
+}
+
+export class CheckInReceiptDto {
+  @ApiProperty({ enum: ['present', 'late'] })
+  status!: 'present' | 'late'
+
+  @ApiProperty()
+  checkedInAt!: string
+
+  @ApiProperty()
+  updatedAt!: string
 }
 
 export class SessionsQueryDto {

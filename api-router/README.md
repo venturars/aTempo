@@ -51,9 +51,15 @@ El router verifica el JWT de Auth0 y la SDK comprueba el correo y la salud de Po
 
 El código sale de la SDK (`sdk/src/domain/check-in-code.ts`) y cambia cada 30 segundos con la misma regla que la web del alumno (`web/src/student/classCode.ts`). Vale el del periodo actual y el anterior. La ruta devuelve `201` para una llegada nueva. La marca como presente hasta el inicio más `lateMinutes`, ese instante incluido, y como tarde después. Devuelve `200` si ya estaba registrada, `400 CHECK_IN_CODE_EXPIRED` si el código caducó, `400 CHECK_IN_CODE_INVALID` si falta la lista abierta o el código es incorrecto, y `404 STUDENT_NOT_ENROLLED` si el correo falta en la lista.
 
+Para recuperar la confirmación de un intento, la web envía también `attempt_id` (UUID v4) en `POST /check-ins`. Este campo exige `expected_email`. Solo una llegada nueva genera un recibo, que queda asociado al intento, al alumno autenticado y a la sesión de clase en la que fichó.
+
+`POST /check-ins/receipt` es una consulta de solo lectura. Recibe `expected_email` y `attempt_id`. El campo opcional `session_id` limita la consulta a esa clase. Exige la cookie de alumno desde `ATEMPO_WEB_ORIGIN` y el mismo cotejo del correo que el fichaje web. Una cookie ausente o inválida recibe `401`, un origen o perfil indebido recibe `403` y un correo distinto al autenticado recibe `409 CHECK_IN_SESSION_CHANGED`.
+
+El recibo se puede consultar aunque haya caducado el QR o se haya cerrado la lista. La respuesta `200` lleva `Cache-Control: no-store` y devuelve solo `status` (`present` o `late`), `checkedInAt` y `updatedAt`, tal como quedaron al registrar la llegada. Una corrección posterior conserva el recibo original. Un intento inexistente, de otro alumno o de otra clase al indicar `session_id` recibe el mismo `404 CHECK_IN_RECEIPT_NOT_FOUND`. Un fallo de persistencia devuelve `503 SERVICE_UNAVAILABLE`.
+
 Los errores siguen la sección «Errores» del contrato: `statusCode`, `error`, `code`, `message` y, en validación, `details`. Lo hacen `src/contract/` y el `exceptionFactory` del `ValidationPipe`, que valen también para los endpoints reales.
 
-Compose arranca el router con `API_MOCK=true` y solo lo publica en `127.0.0.1`. Sin la variable, sirve `/health`, `/auth`, `/docs` y las rutas de organización, personas y cursos, pero no los ocho endpoints de la lista ni `POST /check-ins`.
+Compose arranca el router con `API_MOCK=true` y solo lo publica en `127.0.0.1`. Los ocho endpoints de la lista, `POST /check-ins` y `POST /check-ins/receipt` requieren esa variable. Sin ella, sirve `/health`, `/auth`, `/docs` y las rutas de organización, personas y cursos.
 
 ## Arranque
 

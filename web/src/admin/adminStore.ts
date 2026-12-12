@@ -943,6 +943,21 @@ export const useAdminStore = create<AdminStore>((set, get) => {
         return { ok: false, error: 'errors.sessionVersionConflict' }
       const result = validateSession(state, input)
       if (!result.ok) return result
+      function applyEdit(saved: ClassSession): ClassSession {
+        const { sessions } = get()
+        const current = sessions.find((session) => session.id === id)
+        if (!current) return saved
+        if (
+          saved.id !== id ||
+          saved.organizationId !== current.organizationId ||
+          saved.courseId !== current.courseId ||
+          saved.version <= current.version
+        ) {
+          return current
+        }
+        set({ sessions: sessions.map((session) => (session === current ? saved : session)) })
+        return saved
+      }
       if (planning) {
         return confirmPlanning(
           () =>
@@ -950,10 +965,10 @@ export const useAdminStore = create<AdminStore>((set, get) => {
               ...toApiSessionFields(result.value),
               version: input.version
             }),
-          (saved) => saveSession(toSession(saved))
+          (saved) => applyEdit(toSession(saved))
         )
       }
-      const session = saveSession({ ...existing, ...result.value, version: existing.version + 1 })
+      const session = applyEdit({ ...existing, ...result.value, version: existing.version + 1 })
       return { ok: true, value: session }
     },
     deleteSession: async (id) => {

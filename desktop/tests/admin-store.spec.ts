@@ -5,11 +5,13 @@ import {
   previewRecurringSessions,
   setAdminApi,
   type RecurringSessionInput,
+  type ClassSession,
   type CreateCourseInput,
   type CreateSessionInput,
   type InvitePersonInput,
   type MutationResult
 } from '../../web/src/admin/adminStore'
+import { httpAdminApi } from '../../web/src/admin/adminApi'
 import { demoAdminApi } from '../src/renderer/src/admin/demoAdminApi'
 import { FakeAdminServer, fakeAdminApi, localSeed } from './adminApiFake'
 
@@ -749,6 +751,42 @@ test('session edits keep their course and deleting one leaves courses and other 
   expect(useAdminStore.getState().sessions.map((session) => session.id)).toEqual(['session-design'])
   expect(useAdminStore.getState().courses).toBe(before.courses)
   expect(useAdminStore.getState().people).toBe(before.people)
+})
+
+test('a late edit keeps the newer confirmed session version', async () => {
+  const started = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  const current = api.sessions.find(({ id }) => id === 'session-web')!
+  const loaded = useAdminStore.getState()
+  setAdminApi({
+    ...fakeAdminApi(api),
+    planning: {
+      ...httpAdminApi.planning,
+      patchSession: async (_organization, _course, _id, fields) => {
+        const saved = { ...current, ...fields, version: fields.version + 1 }
+        if (fields.version === 1) {
+          started.resolve()
+          await release.promise
+        }
+        return { ok: true, value: saved }
+      }
+    }
+  })
+  const store = useAdminStore.getState()
+  useAdminStore.setState(loaded)
+  const first = store.updateSession(current.id, { ...validSession, version: 1, room: 'Primera' })
+  try {
+    await started.promise
+    await valueOf(store.updateSession(current.id, { ...validSession, version: 2, room: 'Segunda' }))
+    const row = (): ClassSession | undefined =>
+      useAdminStore.getState().sessions.find(({ id }) => id === current.id)
+    expect(row()).toMatchObject({ version: 3, room: 'Segunda' })
+    release.resolve()
+    await valueOf(first)
+    expect(row()).toMatchObject({ version: 3, room: 'Segunda' })
+  } finally {
+    release.resolve()
+  }
 })
 
 test('new IDs never reuse deleted people, courses or sessions in the same run', async () => {

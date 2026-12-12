@@ -40,7 +40,7 @@ export function LoginScreen(): React.JSX.Element {
       const pending = takePendingCheckIn()
       if (pending === null) void navigate({ to: '/student/dashboard' })
       else {
-        startCheckIn(pending.code, pending.scannedAt)
+        startCheckIn(pending.code, pending.scannedAt, pending)
         void navigate({ to: '/student/check-in', search: { code: pending.code }, replace: true })
       }
     }

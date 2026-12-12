@@ -313,11 +313,15 @@ describe('Authentication (e2e)', () => {
         .expect(503)
         .expect(({ body }) => expect(body.code).toBe('SERVICE_UNAVAILABLE'))
 
+      const receiptRequest = {
+        expected_email: webCheckIn.expected_email,
+        attempt_id: '76008e42-74ab-4e4a-9afa-4cc9d32f9820',
+      }
       const first = await api
         .post('/check-ins')
         .set('Cookie', cookie)
         .set('Origin', origin)
-        .send(webCheckIn)
+        .send({ ...webCheckIn, ...receiptRequest })
         .expect(201)
       expect(first.body).toMatchObject({
         studentId: 'student-ada-lopez',
@@ -340,6 +344,54 @@ describe('Authentication (e2e)', () => {
         .set('Authorization', `Bearer ${token}`)
         .send(code)
         .expect(200, first.body)
+      const receipt = () => api.post('/check-ins/receipt')
+      await receipt()
+        .set('Authorization', `Bearer ${token}`)
+        .set('Origin', origin)
+        .send(receiptRequest)
+        .expect(401)
+      await receipt()
+        .set('Cookie', cookie)
+        .set('Origin', 'https://other.example.test')
+        .send(receiptRequest)
+        .expect(403)
+      await receipt()
+        .set('Cookie', 'atempo_access=invalid')
+        .set('Origin', origin)
+        .send(receiptRequest)
+        .expect(401)
+      await receipt()
+        .set('Cookie', adminCookie)
+        .set('Origin', origin)
+        .send(receiptRequest)
+        .expect(403)
+      await receipt()
+        .set('Cookie', cookie)
+        .set('Origin', origin)
+        .send({ ...receiptRequest, expected_email: 'otro@clase.test' })
+        .expect(409)
+      await receipt()
+        .set('Cookie', cookie)
+        .set('Origin', origin)
+        .send(receiptRequest)
+        .expect(200)
+        .expect('Cache-Control', 'no-store')
+        .expect({
+          status: first.body.status,
+          checkedInAt: first.body.checkedInAt,
+          updatedAt: first.body.updatedAt,
+        })
+      jest
+        .spyOn(teacherSessionRepository, 'findCheckInReceipt')
+        .mockResolvedValueOnce(
+          err(new AppError('PERSISTENCE', 'SQLite unavailable')),
+        )
+      await receipt()
+        .set('Cookie', cookie)
+        .set('Origin', origin)
+        .send(receiptRequest)
+        .expect(503)
+        .expect(({ body }) => expect(body.code).toBe('SERVICE_UNAVAILABLE'))
       expect(directory).not.toHaveBeenCalled()
     } finally {
       clock.mockRestore()

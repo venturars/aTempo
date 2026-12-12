@@ -2,6 +2,7 @@
 // Se guarda el código escaneado y, al terminar de entrar, se manda al servidor (POST /check-ins).
 // El servidor acepta el código actual y el anterior: si el alumno tarda más en entrar, ve que el
 // código ha caducado y escribe el que se ve en la pantalla de clase.
+import { newCreationKey } from '../../shared/newCreationKey'
 import { storageKeys } from '../../storageKeys'
 import { useFlashStore } from '../flashStore'
 import type { CheckInOutcome } from './checkInApi'
@@ -11,11 +12,12 @@ const pendingCheckInKey = storageKeys.pendingCheckIn
 // Si tarda más que esto en entrar, el escaneo ya no cuenta.
 const maxWaitMilliseconds = 10 * 60 * 1000
 
-type PendingCheckIn = { code: string; scannedAt: number }
+type PendingCheckIn = { code: string; scannedAt: number; attemptId?: string; submittedBy?: string }
 export type ScannerMode = 'scan' | 'code'
 export type CheckInAttempt = PendingCheckIn & {
+  attemptId: string
   scannerMode?: ScannerMode
-  submission?: { email: string; generation: number; response: Promise<CheckInOutcome> }
+  submission?: { generation: number; response: Promise<CheckInOutcome> }
 }
 
 // Los cambios de sesión pueden desmontar la pantalla mientras el servidor responde.
@@ -23,9 +25,18 @@ let activeAttempt: CheckInAttempt | null = null
 let pendingInTab: PendingCheckIn | null = null
 let consumedPending: PendingCheckIn | null = null
 
-export function startCheckIn(code: string, scannedAt = Date.now()): CheckInAttempt {
-  const pending = availablePending()
-  activeAttempt = { code, scannedAt: firstScanTime(code, scannedAt, pending) }
+export function startCheckIn(
+  code: string,
+  scannedAt = Date.now(),
+  pending = availablePending()
+): CheckInAttempt {
+  const prior = pending?.code === code ? pending : null
+  activeAttempt = {
+    code,
+    scannedAt: firstScanTime(code, scannedAt, prior),
+    attemptId: prior?.attemptId ?? newCreationKey(),
+    submittedBy: prior?.submittedBy
+  }
   return activeAttempt
 }
 
@@ -35,7 +46,7 @@ export function currentOrNewCheckIn(code: string): CheckInAttempt {
 }
 
 export function startScannerCheckIn(code: string, mode: ScannerMode): CheckInAttempt {
-  const attempt = startCheckIn(code)
+  const attempt = startCheckIn(code, Date.now(), null)
   attempt.scannerMode = mode
   return attempt
 }
@@ -46,7 +57,9 @@ export function findScannerCheckIn(
 ): CheckInAttempt | null {
   if (activeAttempt?.scannerMode === undefined) return null
   const submission = activeAttempt.submission
-  return submission?.email === email && submission.generation !== generation ? activeAttempt : null
+  return submission && activeAttempt.submittedBy === email && submission.generation !== generation
+    ? activeAttempt
+    : null
 }
 
 export function isActiveCheckIn(attempt: CheckInAttempt): boolean {
@@ -64,15 +77,15 @@ export function discardCheckInOutside(pathname: string): void {
 }
 
 export function discardScannerCheckInForOtherStudent(email: string | null): void {
-  if (activeAttempt?.scannerMode !== undefined && activeAttempt.submission?.email !== email)
+  if (activeAttempt?.scannerMode !== undefined && activeAttempt.submittedBy !== email)
     finishCheckIn()
 }
 
 export function keepCheckInForLogin(attempt = activeAttempt): void {
   if (attempt === null || activeAttempt !== attempt) return
   activeAttempt = null
-  const { code, scannedAt } = attempt
-  pendingInTab = { code, scannedAt }
+  const { code, scannedAt, attemptId, submittedBy } = attempt
+  pendingInTab = { code, scannedAt, attemptId, submittedBy }
   try {
     pendingInTab.scannedAt = firstScanTime(code, scannedAt, readPending())
     localStorage.setItem(pendingCheckInKey, JSON.stringify(pendingInTab))
@@ -93,7 +106,12 @@ function readPending(): PendingCheckIn | null {
       !Number.isFinite(parsed.scannedAt)
     )
       return null
-    return { code: parsed.code, scannedAt: parsed.scannedAt }
+    return {
+      code: parsed.code,
+      scannedAt: parsed.scannedAt,
+      attemptId: typeof parsed.attemptId === 'string' ? parsed.attemptId : undefined,
+      submittedBy: typeof parsed.submittedBy === 'string' ? parsed.submittedBy : undefined
+    }
   } catch {
     return null
   }
@@ -118,7 +136,8 @@ function sameCheckIn(left: PendingCheckIn | null, right: PendingCheckIn | null):
     left !== null &&
     right !== null &&
     left.code === right.code &&
-    left.scannedAt === right.scannedAt
+    left.scannedAt === right.scannedAt &&
+    left.attemptId === right.attemptId
   )
 }
 

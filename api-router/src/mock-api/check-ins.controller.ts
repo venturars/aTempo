@@ -1,10 +1,19 @@
-import { Body, Controller, Headers, Post, Res } from '@nestjs/common'
+import {
+  Body,
+  Controller,
+  Header,
+  Headers,
+  HttpCode,
+  Post,
+  Res,
+} from '@nestjs/common'
 import type { Response } from 'express'
 import {
   ApiBearerAuth,
   ApiConflictResponse,
   ApiCreatedResponse,
   ApiOkResponse,
+  ApiNotFoundResponse,
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger'
@@ -15,7 +24,12 @@ import {
   configuredWebOrigin,
   readCookie,
 } from '../shared/cookies'
-import { AttendanceRecordDto, CheckInRequestDto } from './dto'
+import {
+  AttendanceRecordDto,
+  CheckInReceiptDto,
+  CheckInReceiptRequestDto,
+  CheckInRequestDto,
+} from './dto'
 import { MockApiService } from './mock-api.service'
 
 // A diferencia del resto del mock, aquí hace falta saber quién es el alumno: el token se valida
@@ -55,18 +69,66 @@ export class CheckInsController {
         ? await this.authService.getCheckInEmail(
             authorization || this.cookieBearer(cookieHeader, origin),
           )
-        : await this.authService.getCheckInStudentEmail(
-            this.cookieBearer(cookieHeader, origin),
-          )
-    if (expectedEmail !== undefined && expectedEmail !== email) {
+        : await this.webStudentEmail(expectedEmail, cookieHeader, origin)
+    const { record, created } = await this.mockApi.checkIn(
+      email,
+      body.code,
+      body.attempt_id,
+    )
+    response.status(created ? 201 : 200)
+    // Una corrección del profesor puede contener su identidad o datos de terceros.
+    return {
+      studentId: record.studentId,
+      name: record.name,
+      status: record.status,
+      checkedInAt: record.checkedInAt,
+      updatedAt: record.updatedAt,
+      updatedBy:
+        record.updatedBy === record.studentId ? record.updatedBy : null,
+      reason: null,
+    }
+  }
+
+  @Post('receipt')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({
+    summary: 'Recupera la llegada confirmada de un intento del alumno',
+  })
+  @ApiOkResponse({ type: CheckInReceiptDto })
+  @ApiNotFoundResponse({ description: 'No hay recibo para este intento' })
+  async getCheckInReceipt(
+    @Body() body: CheckInReceiptRequestDto,
+    @Headers('cookie') cookieHeader: string | undefined,
+    @Headers('origin') origin: string | undefined,
+  ): Promise<CheckInReceiptDto> {
+    const email = await this.webStudentEmail(
+      body.expected_email,
+      cookieHeader,
+      origin,
+    )
+    return this.mockApi.getCheckInReceipt(
+      email,
+      body.attempt_id,
+      body.session_id,
+    )
+  }
+
+  private async webStudentEmail(
+    expectedEmail: string,
+    cookieHeader: string | undefined,
+    origin: string | undefined,
+  ): Promise<string> {
+    const email = await this.authService.getCheckInStudentEmail(
+      this.cookieBearer(cookieHeader, origin),
+    )
+    if (expectedEmail !== email) {
       throw conflict(
         'CHECK_IN_SESSION_CHANGED',
         'La cuenta de la sesión cambió.',
       )
     }
-    const { record, created } = await this.mockApi.checkIn(email, body.code)
-    response.status(created ? 201 : 200)
-    return record
+    return email
   }
 
   private cookieBearer(

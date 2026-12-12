@@ -1275,6 +1275,57 @@ test('session editing is prefilled and validated; deleting it preserves its cour
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('AI Engineering')
 })
 
+test('a delayed edit cannot restore a session deleted from its course', async ({ page }) => {
+  await openSeedCourse(page)
+  const sessionLink = page.getByRole('table', { name: 'Sesiones del curso' }).getByRole('link')
+  await sessionLink.click()
+  await page.getByRole('button', { name: 'Editar sesión', exact: true }).click()
+  const path = `${courseSessionsPath('course-web')}/session-web`
+  const committed = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  await page.route(`**/api${path}`, async (route) => {
+    if (route.request().method() !== 'PATCH') return route.fallback()
+    const response = api.handle('PATCH', path, route.request().postDataJSON())
+    expect(response.status).toBe(200)
+    committed.resolve()
+    await release.promise
+    await route.fulfill(response)
+  })
+  const empty = page.getByText('Todavía no hay sesiones programadas.', { exact: true })
+  try {
+    await page.getByLabel('Aula', { exact: true }).fill('Edición retenida')
+    await page.getByRole('button', { name: 'Guardar cambios', exact: true }).click()
+    await committed.promise
+    await adminNav(page, 'Cursos')
+    await page.getByRole('link', { name: 'AI Engineering', exact: true }).click()
+    await sessionLink.click()
+    await page.getByRole('button', { name: 'Eliminar sesión', exact: true }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Eliminar', exact: true }).click()
+    await expect(empty).toBeVisible()
+    await page.evaluate(() => {
+      const readJson = Response.prototype.json
+      Response.prototype.json = async function (this: Response): Promise<unknown> {
+        const value = await readJson.call(this)
+        if (this.url.endsWith('/sessions/session-web') && value?.room === 'Edición retenida') {
+          setTimeout(() => {
+            document.documentElement.dataset.editDelivered = 'true'
+          }, 0)
+          Response.prototype.json = readJson
+        }
+        return value
+      }
+    })
+    release.resolve()
+    await expect(page.locator('html')).toHaveAttribute('data-edit-delivered', 'true')
+    await expect(empty).toBeVisible()
+    await expect(sessionLink).toHaveCount(0)
+    await page.reload()
+    await expect(empty).toBeVisible()
+  } finally {
+    release.resolve()
+  }
+})
+
 test('a stale scheduled session sends its original version and keeps the unsaved fields', async ({
   page,
   context
