@@ -527,3 +527,84 @@ test('keeps history recoverable when its automatic retry loses the connection', 
   await expect(rowAt(page, '08:42')).toBeVisible()
   await expect(alert).toHaveCount(0)
 })
+
+test('focus verification hides an absence draft after a history verification failure', async ({
+  context,
+  page
+}) => {
+  let historyRejected = false
+  let sessionUnavailable = true
+  await mockSession(context, {
+    onHistory: (route) => {
+      historyRejected = true
+      return route.fulfill(signedOut)
+    }
+  })
+  await page.route(/\/api\/auth\/me$/, (route) => {
+    if (historyRejected && sessionUnavailable) return route.fulfill({ status: 503, json: {} })
+    return route.fallback()
+  })
+
+  await page.goto('/')
+  await signIn(page, ada.email)
+  await page.getByRole('link', { name: 'Resumen', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('No hemos podido cargar tu asistencia')
+  await expect(account(page)).toBeVisible()
+
+  await page.getByRole('link', { name: 'Avisar', exact: true }).click()
+  await page.getByRole('button', { name: 'No puedo ir', exact: true }).click()
+  const reason = page.getByRole('textbox', { name: /Quieres contar por qué/ })
+  await reason.fill('Motivo de prueba')
+  await expect(reason).toHaveValue('Motivo de prueba')
+
+  const failedVerification = page.waitForResponse('**/api/auth/me')
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  expect((await failedVerification).status()).toBe(503)
+  await expect(page.getByRole('alert')).toContainText(/comprobar la sesión/i)
+  await expect(reason).toHaveCount(0)
+  await expect(account(page)).toHaveCount(0)
+
+  sessionUnavailable = false
+  await page.getByRole('button', { name: 'Reintentar', exact: true }).click()
+  await expect(page).toHaveURL(/\/student\/notice$/)
+  await expect(reason).toBeVisible()
+  await expect(account(page)).toBeVisible()
+})
+
+test('focus verification keeps the general warning when it shares a history request', async ({
+  context,
+  page
+}) => {
+  const sessionReadStarted = Promise.withResolvers<void>()
+  const releaseSessionRead = Promise.withResolvers<void>()
+  let historyRejected = false
+  let sessionReads = 0
+  await mockSession(context, {
+    onHistory: (route) => {
+      historyRejected = true
+      return route.fulfill(signedOut)
+    }
+  })
+  await page.route(/\/api\/auth\/me$/, async (route) => {
+    if (!historyRejected) return route.fallback()
+    sessionReads += 1
+    sessionReadStarted.resolve()
+    await releaseSessionRead.promise
+    await route.fulfill({ status: 503, json: {} })
+  })
+
+  await page.goto('/')
+  await signIn(page, ada.email)
+  try {
+    await page.getByRole('link', { name: 'Resumen', exact: true }).click()
+    await sessionReadStarted.promise
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  } finally {
+    releaseSessionRead.resolve()
+  }
+
+  await expect(page.getByRole('alert')).toContainText(/comprobar la sesión/i)
+  await expect(page.getByRole('button', { name: 'Reintentar', exact: true })).toBeVisible()
+  await expect(account(page)).toHaveCount(0)
+  expect(sessionReads).toBe(1)
+})
