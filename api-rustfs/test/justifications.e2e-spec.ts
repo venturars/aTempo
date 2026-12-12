@@ -1,9 +1,10 @@
+import { randomUUID } from 'node:crypto'
 import {
   ConfigurationError,
   ConflictError,
   PersistenceError,
 } from '@atempo/errors'
-import request from 'supertest'
+import request, { type Response } from 'supertest'
 import type { App } from 'supertest/types'
 
 import { createApp } from '../src/create-app'
@@ -42,6 +43,16 @@ function agentFor(
   return request(
     createApp(undefined, { storage, serviceToken }) as unknown as App,
   )
+}
+
+function parseBytes(
+  incoming: Response,
+  done: (error: Error | null, bytes?: Buffer) => void,
+) {
+  const chunks: Buffer[] = []
+  incoming.on('data', (chunk: Buffer) => chunks.push(chunk))
+  incoming.on('end', () => done(null, Buffer.concat(chunks)))
+  incoming.on('error', done)
 }
 
 describe('Justifications (e2e)', () => {
@@ -99,12 +110,7 @@ describe('Justifications (e2e)', () => {
         .get(uppercasePath)
         .set('Authorization', bearer)
         .buffer(true)
-        .parse((incoming, done) => {
-          const chunks: Buffer[] = []
-          incoming.on('data', (chunk: Buffer) => chunks.push(chunk))
-          incoming.on('end', () => done(null, Buffer.concat(chunks)))
-          incoming.on('error', done)
-        })
+        .parse(parseBytes)
         .expect(200)
         .expect('Content-Type', contentType)
         .expect('Cache-Control', 'no-store')
@@ -117,6 +123,46 @@ describe('Justifications (e2e)', () => {
         id: documentId,
       })
       expect(storage.submitJustification).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each([
+    ['text/plain', Buffer.from([0x61, 0xf1, 0xe9, 0xff, 0x0a])],
+    ['application/pdf;', pdfBytes],
+    ['application/pdf; ; profile="a;b";', pdfBytes],
+    [String.raw`application/pdf; profile="a\"b";`, pdfBytes],
+  ] as const)(
+    'round-trips the exact MIME and bytes for %s',
+    async (contentType, body) => {
+      const id = randomUUID()
+      const objectPath = `/justifications/${id}`
+      storage.submitJustification.mockImplementation(
+        async ({ justification }) => {
+          storage.retrieveJustification.mockResolvedValue({ justification })
+        },
+      )
+
+      await agent
+        .put(objectPath)
+        .set('Authorization', bearer)
+        .set('Content-Type', contentType)
+        .send(body)
+        .expect(201)
+        .expect('Location', objectPath)
+      expect(storage.submitJustification).toHaveBeenCalledWith({
+        justification: { document_id: id, content_type: contentType, body },
+      })
+
+      const response = await agent
+        .get(objectPath)
+        .set('Authorization', bearer)
+        .buffer(true)
+        .parse(parseBytes)
+        .expect(200)
+        .expect('Content-Type', contentType)
+
+      expect(response.body).toEqual(body)
+      expect(storage.retrieveJustification).toHaveBeenCalledWith({ id })
     },
   )
 
@@ -297,12 +343,28 @@ describe('Justifications (e2e)', () => {
     { label: 'invalid MIME', headers: { 'Content-Type': 'invalid' } },
     { label: 'wildcard MIME', headers: { 'Content-Type': 'application/*' } },
     {
+      label: 'a bare parameter name',
+      headers: { 'Content-Type': 'application/pdf; profile' },
+    },
+    {
+      label: 'an empty parameter value',
+      headers: { 'Content-Type': 'application/pdf; profile=;' },
+    },
+    {
+      label: 'an unterminated quoted value',
+      headers: { 'Content-Type': 'application/pdf; profile="a;b;' },
+    },
+    {
+      label: 'whitespace around a parameter equals sign',
+      headers: { 'Content-Type': 'application/pdf; profile =value' },
+    },
+    {
       label: 'compressed content',
       headers: { 'Content-Type': binaryType, 'Content-Encoding': 'gzip' },
     },
   ])('returns 415 for $label', async ({ headers }) => {
     await agent
-      .put(path)
+      .put(`/justifications/${randomUUID()}`)
       .set('Authorization', bearer)
       .set(headers)
       .send(pdfBytes)

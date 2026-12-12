@@ -20,8 +20,10 @@ import { requireServiceToken } from './require-service-token'
 const maximumUploadBytes = 10 * 1024 * 1024
 const httpToken = "[!#$%&'*+.^_`|~0-9A-Za-z-]+"
 const quotedParameter = String.raw`"(?:[\t !#-\[\]-~\x80-\xff]|\\[\t -~\x80-\xff])*"`
+const optionalWhitespace = String.raw`[\t ]*`
+const mediaTypeParameter = `${httpToken}=(?:${httpToken}|${quotedParameter})`
 const mediaTypePattern = new RegExp(
-  `^(${httpToken}/${httpToken})(?:[\\t ]*;[\\t ]*${httpToken}=(?:${httpToken}|${quotedParameter}))*$`,
+  `^(${httpToken}/${httpToken})(?:${optionalWhitespace};(?:${optionalWhitespace}${mediaTypeParameter})?)*${optionalWhitespace}$`,
 )
 
 type JustificationsRouterOptions = {
@@ -155,9 +157,9 @@ export function createJustificationsRouter({
     }
 
     const body = Buffer.from(justification.body)
+    response.setHeader('Content-Type', justification.content_type)
     response
       .set({
-        'Content-Type': justification.content_type,
         'Content-Disposition': 'attachment',
         'X-Content-Type-Options': 'nosniff',
       })

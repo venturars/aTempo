@@ -99,6 +99,7 @@ describe('Swagger (e2e)', () => {
           headers: { 'Cache-Control': { schema: { enum: ['no-store'] } } },
         })
       }
+      expect(responses['503'].description).toMatch(/plazo de almacenamiento/)
       expect(responses['401'].headers).toMatchObject({
         'WWW-Authenticate': { schema: { enum: ['Bearer'] } },
       })

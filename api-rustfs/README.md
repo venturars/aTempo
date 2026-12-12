@@ -11,9 +11,11 @@ Las dos operaciones exigen `Authorization: Bearer <credencial>`. El servicio com
 | `PUT /justifications/{document_id}` | Cuerpo binario de 1 byte a 10 MiB (10 485 760 bytes) y `Content-Type` concreto válido | `201`, cuerpo vacío y `Location: /justifications/{uuid-canónico}` |
 | `GET /justifications/{document_id}` | UUID del objeto | `200`, bytes originales y `Content-Type` guardado |
 
-El límite de subida se aplica aunque falte `Content-Length`. Envía los bytes del archivo directamente y omite `Content-Encoding` o usa `identity`. RustFS guarda el MIME con sus parámetros y usa el UUID en minúsculas como clave en el bucket privado `justifications`. La escritura condicional conserva el primer archivo aunque el UUID llegue con otro uso de mayúsculas o haya peticiones simultáneas. En una carrera, una escritura aún en curso puede dar `503` y, una vez guardado el objeto, el reintento devuelve `409`.
+El límite de subida se aplica aunque falte `Content-Length`. Envía los bytes del archivo directamente y omite `Content-Encoding` o usa `identity`. La subida admite parámetros MIME vacíos y RustFS guarda el valor de `Content-Type` recibido. RustFS usa el UUID en minúsculas como clave en el bucket privado `justifications`. La escritura condicional conserva el primer archivo aunque el UUID llegue con otro uso de mayúsculas o haya peticiones simultáneas. En una carrera, una escritura aún en curso puede dar `503` y, una vez guardado el objeto, el reintento devuelve `409`.
 
-Las respuestas de objetos llevan `Cache-Control: no-store`. La descarga añade `Content-Disposition: attachment` y `X-Content-Type-Options: nosniff`. Para objetos antiguos sin MIME, la descarga usa `application/octet-stream`.
+Las respuestas de objetos llevan `Cache-Control: no-store`. La descarga añade `Content-Disposition: attachment` y `X-Content-Type-Options: nosniff`. Devuelve el `Content-Type` tal como está guardado, incluido `text/plain` sin `charset`. Para objetos antiguos sin MIME, la descarga usa `application/octet-stream`.
+
+Cada `PUT` y `GET` tiene 10 segundos para completar su operación con RustFS. El plazo abarca los reintentos y la lectura completa del objeto antes de iniciar la descarga. Si se agota, la API cancela la operación pendiente y responde `503`. Si venció un `PUT`, RustFS puede haber guardado el objeto antes de que se perdiera la respuesta. Consulta el mismo UUID con `GET` o reintenta el `PUT` con ese UUID. Si el objeto ya está guardado, el `PUT` devuelve `409`.
 
 | HTTP | `code` en la respuesta JSON | Motivo |
 | --- | --- | --- |
@@ -23,7 +25,7 @@ Las respuestas de objetos llevan `Cache-Control: no-store`. La descarga añade `
 | `409` | `JUSTIFICATION_ALREADY_EXISTS` | Clave ocupada |
 | `413` | `PAYLOAD_TOO_LARGE` | El cuerpo supera el límite |
 | `415` | `UNSUPPORTED_MEDIA_TYPE` | MIME ausente, inválido o comodín, o codificación no admitida |
-| `503` | `SERVICE_UNAVAILABLE` | Token de servicio sin configurar o almacén, bucket o configuración indisponible |
+| `503` | `SERVICE_UNAVAILABLE` | Token de servicio sin configurar, almacén, bucket o configuración indisponible, o plazo de almacenamiento vencido |
 | `500` | `INTERNAL_ERROR` | Error inesperado |
 
 El contrato de error y los registros omiten bytes, identificadores, datos del alumno, credenciales, URL de conexión y detalles libres de errores.

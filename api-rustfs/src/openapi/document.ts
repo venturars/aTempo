@@ -49,7 +49,7 @@ const objectErrorResponses = {
   ),
   '500': errorResponse('Fallo interno inesperado', 'INTERNAL_ERROR'),
   '503': errorResponse(
-    'Falta la credencial del servicio o RustFS no está disponible',
+    'Falta la credencial del servicio, RustFS no está disponible o venció el plazo de almacenamiento',
     'SERVICE_UNAVAILABLE',
   ),
 } as const

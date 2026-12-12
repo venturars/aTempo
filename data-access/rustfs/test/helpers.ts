@@ -58,9 +58,9 @@ export function mockSend(impl?: S3Send): RustfsS3Command[] {
   const fallback: S3Send = async () => ({})
   const run = impl ?? fallback
 
-  substituteSend(async (command) => {
+  substituteSend(async (command, options) => {
     calls.push(command)
-    return run(command)
+    return run(command, options)
   })
 
   return calls
