@@ -263,7 +263,7 @@ export function createTeacherSessions(repository: TeacherSessionRepository) {
             return validation
           }
           const student = findStudentByEmail(input.students, input.email)
-          const existing = current.records.find(
+          const existing = current.records.findLast(
             (record) => record.studentId === student?.studentId,
           )
           const arrival = registerArrival({
