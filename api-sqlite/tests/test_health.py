@@ -107,6 +107,31 @@ class HealthEndpointTests(unittest.TestCase):
         self.assertNotIn("health_user", line)
         self.assertNotIn("health_secret", line)
 
+    def test_unknown_sqlite_driver_returns_service_unavailable_and_logs_code(
+        self,
+    ) -> None:
+        self.app.config["TESTING"] = False
+        for url in (
+            f"sqlite+missingdriver:///{self.database_path}",
+            "sqlite+dml:///:memory:",
+        ):
+            with self.subTest(url=url):
+                self.use_database_url(url)
+                with self.assertLogs(self.app.logger, level="DEBUG") as logs:
+                    response = self.client.get("/health")
+
+                self.assertEqual(response.status_code, 503)
+                self.assertEqual(response.get_json(), {"error": "database unavailable"})
+                self.assertEqual(len(logs.records), 1)
+                record = logs.records[0]
+                self.assertEqual(record.levelname, "ERROR")
+                self.assertIsNone(record.exc_info)
+                self.assertEqual(len(logs.output[0].splitlines()), 1)
+                self.assertEqual(
+                    record.getMessage(),
+                    "SQLite health unavailable: código sqlite.SQLITE_DATABASE_URL.invalid_url",
+                )
+
     def test_extra_json_field_is_rejected_before_database_access(self) -> None:
         with patch("api_sqlite.health.check") as database_check:
             response = self.client.get("/health", json={"unexpected": True})
