@@ -29,12 +29,13 @@ const checkInTimestamp =
 
 function readCheckInTime(value: unknown): Date | null {
   if (typeof value !== 'string') return null
-  const match = checkInTimestamp.exec(value)
+  const timestamp = value.replace(' ', 'T')
+  const match = checkInTimestamp.exec(timestamp)
   if (match === null) return null
   // Date normaliza fechas como el 30 de febrero. Comprueba el día antes de aplicar el desfase.
   const [, calendarDate, day] = match
   if (new Date(calendarDate).getUTCDate() !== Number(day)) return null
-  const time = new Date(value)
+  const time = new Date(timestamp)
   return Number.isNaN(time.getTime()) ? null : time
 }
 

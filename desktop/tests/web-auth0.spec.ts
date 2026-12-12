@@ -307,6 +307,56 @@ test.describe('class QR check-in through the router', () => {
     ])
   })
 
+  test('recovers a corrected mark with a space-separated timestamp and respects its revision', async ({
+    page
+  }) => {
+    await seedCheckInHistory(page)
+    let confirmation = {
+      status: 'late',
+      checkedInAt: '2026-11-24 23:42:00-08:00',
+      updatedAt: '2026-11-25T08:02:00.001Z'
+    }
+    await mockCheckIns(page.context(), () => ({ status: 200, json: confirmation }))
+
+    async function submitCode(): Promise<void> {
+      await page.getByLabel('Código de la clase', { exact: true }).fill('123456')
+      await page.getByRole('button', { name: 'Registrar', exact: true }).click()
+    }
+
+    async function expectHistory(arrival: string, status: 'tarde' | 'presente'): Promise<void> {
+      const saved = await page.evaluate(
+        (key) => JSON.parse(localStorage[key]),
+        storageKeys.accounts
+      )
+      expect(saved).toEqual([
+        {
+          ...exampleStudent,
+          history: [{ date: '2026-11-25', arrival, status }, ...exampleStudent.history]
+        }
+      ])
+    }
+
+    await page.goto('/student/scan?escribir=true')
+    await submitCode()
+    await expect(page).toHaveURL(/\/student\/registered/)
+    await expectHistory('08:42', 'tarde')
+
+    await page.goBack()
+    confirmation = {
+      status: 'present',
+      checkedInAt: '2026-11-25T07:39:00Z',
+      updatedAt: '2026-11-25T08:02:00.000Z'
+    }
+    await submitCode()
+    await expect(page.getByText(/ya estás dentro desde las 0?8:42/i)).toBeVisible()
+    await expectHistory('08:42', 'tarde')
+
+    confirmation = { ...confirmation, updatedAt: '2026-11-25T08:02:00.002Z' }
+    await submitCode()
+    await expect(page).toHaveURL(/\/student\/registered/)
+    await expectHistory('08:39', 'presente')
+  })
+
   for (const [description, body] of [
     ['empty', ''],
     ['malformed', '{']
