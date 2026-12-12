@@ -120,6 +120,22 @@ class OperationalSessionTests(unittest.TestCase):
         )
         return body["attendance"]
 
+    def assert_persisted_date_error(self, method, path, body, code, stored_date):
+        with self.assertLogs(self.app.logger, level="ERROR") as errors:
+            response = self.request(method, path, 503, json=body)
+        self.assertEqual(response, {"error": "database unavailable"})
+        record, = errors.records
+        self.assertIsNone(record.exc_info)
+        self.assertIsNone(record.stack_info)
+        message = record.getMessage()
+        self.assertIn(f"código {code}", message)
+        self.assertEqual(len(message.splitlines()), 1)
+        for value in (
+            stored_date, self.token, os.environ["SQLITE_DATABASE_URL"], "Traceback",
+            "attendance.checked_in_at", "session.start_at", "session.end_at",
+        ):
+            self.assertNotIn(value, message)
+
     @contextmanager
     def flask_process(self, name):
         port_path = self.directory / f"{name}.port"
@@ -237,6 +253,7 @@ class OperationalSessionTests(unittest.TestCase):
             ({"checked_in_at": None}, "attendance.checked_in_at.required"),
             ({"status": "absent"}, "attendance.check_in_method.forbidden"),
             ({"status": "absent", "check_in_method": None}, "attendance.checked_in_at.forbidden"),
+            ({"checked_in_at": "2026-09-31T08:25:00Z"}, "attendance.checked_in_at.date"),
             ({"checked_in_at": "2026-09-01T11:00:01Z"}, "attendance.checked_in_at.window"),
         )
         for fields, error in invalid_marks:
@@ -246,6 +263,56 @@ class OperationalSessionTests(unittest.TestCase):
                 )
                 self.assertEqual(result, {"error": error})
                 self.assertEqual(self.request("GET", path, 200), {"attendances": [original]})
+
+    def test_replace_session_with_an_impossible_stored_check_in_date(self) -> None:
+        session = self.create_session()
+        original_mark = self.record_attendance(session["id"])
+        stored_date = "2026-02-30T08:05:00.000Z"
+        with closing(sqlite3.connect(self.database_path)) as database, database:
+            database.execute(
+                "UPDATE attendance SET checked_in_at = ? WHERE session_id = ? AND student_id = ?",
+                (stored_date, session["id"], original_mark["student_id"]),
+            )
+
+        path = f"/sessions/{session['id']}"
+        replacement = {**SESSION_WRITE, "status": "closing", "late_after_minutes": 15}
+        self.assert_persisted_date_error(
+            "PUT", path, replacement, "attendance.unreadable_row", stored_date,
+        )
+        self.assertEqual(self.request("GET", path, 200), {
+            "session": session,
+            "attendances": [{**original_mark, "checked_in_at": stored_date}],
+        })
+
+    def test_write_attendance_with_an_impossible_stored_session_date(self) -> None:
+        for field, stored_date in (
+            ("start_at", "2026-02-30T10:00:00.000Z"),
+            ("end_at", "2026-11-31T10:00:00.000Z"),
+        ):
+            with self.subTest(field=field):
+                session = self.create_session()
+                original_mark = self.record_attendance(session["id"])
+                stored_session = {**session, field: stored_date}
+                with closing(sqlite3.connect(self.database_path)) as database, database:
+                    database.execute(
+                        "UPDATE session SET start_at = :start_at, end_at = :end_at WHERE id = :id",
+                        stored_session,
+                    )
+
+                path = f"/sessions/{session['id']}"
+                marks_path = f"{path}/attendances"
+                for method, target, body in (
+                    ("POST", marks_path, {**ATTENDANCE_WRITE, "student_id": str(uuid4())}),
+                    ("PUT", f"{marks_path}/{STUDENT_ID}", ATTENDANCE_CORRECTION),
+                ):
+                    with self.subTest(method=method):
+                        self.assert_persisted_date_error(
+                            method, target, body, "session.unreadable_row", stored_date,
+                        )
+                        self.assertEqual(self.request("GET", path, 200), {
+                            "session": stored_session,
+                            "attendances": [original_mark],
+                        })
 
     def test_duplicate_attendance_is_conflict(self) -> None:
         session_id = self.create_session()["id"]

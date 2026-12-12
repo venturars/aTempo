@@ -50,6 +50,7 @@ class OperationalSchemaTests(unittest.TestCase):
     def run_bootstrap(self, schema: Path = SCHEMA_PATH) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             [sys.executable, "-m", "data_access_sqlite.sqlite.bootstrap", str(schema)],
+            cwd=self.database_path.parent,
             capture_output=True,
             text=True,
             timeout=10,
@@ -91,6 +92,7 @@ class OperationalSchemaTests(unittest.TestCase):
             "sqlite://",
             "sqlite:///:memory:",
             "sqlite:///file::memory:?cache=shared&uri=true",
+            "sqlite:///file:%3Amemory%3A?uri=true",
             "sqlite:///file:operational-test?mode=memory&uri=true",
         ):
             with self.subTest(url=url):
@@ -99,6 +101,39 @@ class OperationalSchemaTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("base en disco", result.stderr)
                 self.assertIn("Flask", result.stderr)
+
+    def test_cli_rejects_memdb_even_when_its_name_matches_an_existing_file(self) -> None:
+        uri = f"{self.database_path.as_uri()}?vfs=memdb"
+        try:
+            connection = sqlite3.connect(uri, uri=True)
+        except sqlite3.OperationalError as error:
+            if "no such vfs: memdb" in str(error):
+                self.skipTest("SQLite does not provide the memdb VFS")
+            raise
+        connection.close()
+
+        with closing(sqlite3.connect(self.database_path)) as database, database:
+            database.execute("CREATE TABLE disk_marker (id INTEGER)")
+        definitions = self.table_definitions()
+
+        with patch.dict(os.environ, {"SQLITE_DATABASE_URL": f"sqlite:///{uri}&uri=true"}):
+            result = self.run_bootstrap()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("base en disco", result.stderr)
+        self.assertIn("Flask", result.stderr)
+        self.assertEqual(self.table_definitions(), definitions)
+
+    @unittest.skipIf(os.name == "nt", "Windows does not allow colons in filenames")
+    def test_cli_initializes_a_real_file_whose_name_starts_with_memory(self) -> None:
+        filename = ":memory:.sqlite"
+        url = f"sqlite:///file:{filename}?uri=true"
+        with patch.dict(os.environ, {"SQLITE_DATABASE_URL": url}):
+            self.bootstrap()
+
+        path = self.database_path.with_name(filename)
+        with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as database:
+            tables = database.execute("SELECT name FROM sqlite_schema WHERE type = 'table'")
+            self.assertCountEqual(tables, [("session",), ("attendance",)])
 
     def test_in_process_bootstrap_keeps_the_in_memory_database_readable(self) -> None:
         with patch.dict(os.environ, {"SQLITE_DATABASE_URL": "sqlite:///:memory:"}):
