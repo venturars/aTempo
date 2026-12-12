@@ -140,7 +140,8 @@ async function readCodeOnceWithCamera(page: Page, code: string): Promise<void> {
 }
 
 // POST /check-ins del router: cada prueba dice qué responde. Guarda los códigos que recibe.
-type CheckInAnswer = { status: number; json: unknown } | { status: number; body: string }
+type JsonCheckInAnswer = { status: number; json: unknown }
+type CheckInAnswer = JsonCheckInAnswer | { status: number; body: string }
 
 async function mockCheckIns(
   context: BrowserContext,
@@ -158,7 +159,7 @@ async function mockCheckIns(
   return received
 }
 
-function checkInRecord(status: 'present' | 'late', checkedInAt: Date): CheckInAnswer {
+function checkInRecord(status: 'present' | 'late', checkedInAt: Date): JsonCheckInAnswer {
   return {
     status: 201,
     json: {
@@ -173,7 +174,7 @@ function checkInRecord(status: 'present' | 'late', checkedInAt: Date): CheckInAn
   }
 }
 
-function checkInError(status: number, code: string): CheckInAnswer {
+function checkInError(status: number, code: string): JsonCheckInAnswer {
   return { status, json: { statusCode: status, code, message: code } }
 }
 
