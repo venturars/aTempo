@@ -239,7 +239,7 @@ data-access/
       sqlite/
         columns.py
         pool.py             # SQLITE_DATABASE_URL, BEGIN y BEGIN IMMEDIATE
-        check.py            # check(): SELECT 1
+        check.py            # check(): lee el catálogo principal de SQLite
         map_error.py        # UNIQUE/FK a errores de aTempo
         queries/            # SQL por entidad
           teacher_sessions.py # tabla del contrato HTTP del panel

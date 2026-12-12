@@ -509,7 +509,7 @@ python -m api_sqlite
 
 En macOS/Linux usa `python3 -m venv .venv`, `source .venv/bin/activate`, la misma orden `python -m pip`, `export SQLITE_DATABASE_URL=sqlite:///./api-sqlite.sqlite` y `python -m api_sqlite`. El servicio escucha en `http://127.0.0.1:3002`; `PORT` cambia el puerto. `SQLITE_DATABASE_URL` no tiene valor por defecto: sin ella, el health responde `503`.
 
-`GET /health` llama a `check()` de `data-access/sqlite`, que ejecuta `SELECT 1`, y responde `{ "status": "ok" }` si SQLite está disponible. Si no, responde `503` y deja en el log una línea `ERROR` con `código <id>`, sin el mensaje del error ni la URL; el detalle está en el [README de `api-sqlite`](api-sqlite/README.md#health-y-swagger). Swagger UI está en <http://localhost:3002/docs> y el documento JSON en <http://localhost:3002/docs-json>. No se anuncia cuerpo para el GET. Si se envía JSON, solo se acepta `{}`; campos extra producen `400` antes del acceso a SQLite.
+`GET /health` llama a `check()` de `data-access/sqlite` y responde `{ "status": "ok" }` si SQLite puede leer el catálogo principal de la base. Si no, responde `503` y deja en el log una línea `ERROR` con `código <id>`, sin el mensaje del error ni la URL; el detalle está en el [README de `api-sqlite`](api-sqlite/README.md#health-y-swagger). Swagger UI está en <http://localhost:3002/docs> y el documento JSON en <http://localhost:3002/docs-json>. No se anuncia cuerpo para el GET. Si se envía JSON, solo se acepta `{}`; campos extra producen `400` antes del acceso a SQLite.
 
 Más detalle en [api-sqlite/README.md](api-sqlite/README.md).
 

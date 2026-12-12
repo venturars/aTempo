@@ -43,4 +43,6 @@ Una `SQLITE_DATABASE_URL` que no se puede leer o que no es de SQLite produce un 
 
 ## Conexión
 
-La conexión real usa `SQLITE_DATABASE_URL`. `check()` ejecuta `SELECT 1` y devuelve `{ "ok": True }`. `sqlite/schema.sql` crea las tablas operativas `session` y `attendance`. El paquete crea la tabla del panel `teacher_sessions` al acceder a ella.
+La conexión usa `SQLITE_DATABASE_URL`. `check()` lee el catálogo principal de SQLite y devuelve `{ "ok": True }` si la lectura tiene éxito, también cuando el catálogo está vacío. La comprobación conserva las tablas y filas existentes.
+
+`sqlite/schema.sql` crea las tablas operativas `session` y `attendance`. El paquete crea la tabla del panel `teacher_sessions` al acceder a ella.
