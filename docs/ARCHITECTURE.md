@@ -432,10 +432,10 @@ Se aplica la primera fila que encaja. Una celda con «—» indica que esa colum
 | La causa es un número: el estado HTTP que guarda la SDK cuando `/health` no responde ok | — | — | `código 503` | — |
 | La causa es un error con nombre `TimeoutError` (el tiempo agotado de `AbortSignal.timeout`) | — | — | `tiempo agotado` | — |
 | La causa no es un `Error` | No se da: el paquete siempre recibe un `Error` | `desconocida` | `sin código` | `desconocida` |
-| El error trae código | `código ECONNRESET` | Tipo y código: `Error ECONNRESET` | `código ECONNRESET` | Tipo y código, también el `Code` de S3: `Error ENOTFOUND` |
+| El error trae código | `código ECONNRESET` | Tipo y código: `Error ECONNRESET` | `código ECONNRESET` | El nombre del error. Añade el `code` de Node si lo reconoce (por ejemplo, `Error ENOTFOUND`). Si falta `code`, añade el `Code` de S3 si lo reconoce. |
 | No trae código y su causa es un error con código (el `TypeError` de `fetch` con `api-postgresql` apagado) | — | — | El código de esa causa: `código ECONNREFUSED` | — |
 | No trae código y su mensaje es `Connection terminated unexpectedly` | `cierre inesperado` | `Error cierre inesperado` | `cierre inesperado` | — |
-| Cualquier otro caso | `sin código` | Solo el tipo: `Error` | `sin código` | Solo el tipo: `Error` |
+| Cualquier otro caso | `sin código` | Solo el tipo: `Error` | `sin código` | Solo el nombre del error |
 
 `api-router` baja un solo nivel a la causa de la causa y de ella solo lee el código, nunca su mensaje.
 
@@ -443,7 +443,7 @@ El paquete escribe con `console.error` la línea `postgres: se ha roto una conex
 
 `api-router` escribe con el `Logger` de NestJS, y la función que describe la causa está en `api-router/src/contract/describe-failure.ts`.
 
-`api-rustfs` escribe con `console.error` la línea `health: RustFS no responde (…)`, con el `id` del error y la causa, sin la traza. Si el fallo no es un `AtempoError`, escribe solo la causa. La función que la describe es `describeFailure`, en `api-rustfs/src/shared/describe-error.ts`.
+`api-rustfs` escribe con `console.error` la línea `health: RustFS no responde (…)`, con el `id` del error y la causa, sin la traza. Si el fallo no es un `AtempoError`, escribe solo la causa. Cuando la causa es un `Error`, conserva su nombre si lo reconoce y usa `Error` para los demás nombres. La función que la describe es `describeFailure`, en `api-rustfs/src/shared/describe-error.ts`.
 
 En cada 503 `POSTGRES_API_UNAVAILABLE`, `api-router` escribe el código del `AppError` (`CONFIGURATION` o `PERSISTENCE`), el servicio `api-postgresql` y la causa. Lo escribe `mapAppError` (`src/contract/map-app-error.ts`) en las rutas de administración y `readAfterAuthResult` (`src/auth/after-auth-result.ts`), con el `Logger` de `AuthService`, cuando `afterAuth` falla.
 
