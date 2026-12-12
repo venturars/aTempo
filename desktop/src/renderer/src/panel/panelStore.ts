@@ -210,12 +210,18 @@ export const usePanelStore = create<PanelState>((set, get) => {
   let attendanceRequest: AbortController | null = null
   let todayReads = new AbortController()
   let codeRequest = 0
+  let recoveryCodeRequest: {
+    session: Session
+    signal: AbortSignal
+    promise: Promise<void>
+  } | null = null
 
   function invalidateTodayReads(): AbortSignal {
     attendanceRequest?.abort()
     attendanceRequest = null
     todayReads.abort()
     todayReads = new AbortController()
+    recoveryCodeRequest = null
     return todayReads.signal
   }
 
@@ -318,7 +324,13 @@ export const usePanelStore = create<PanelState>((set, get) => {
       attendanceRefreshPending: null
     })
     if (recovering && session.state === 'open') {
-      void refreshSessionCode(session, true)
+      const signal = todayReads.signal
+      const promise = refreshSessionCode(session, true).finally(() => {
+        if (recoveryCodeRequest?.promise === promise) {
+          recoveryCodeRequest = null
+        }
+      })
+      recoveryCodeRequest = { session, signal, promise }
     } else {
       showCodeError(codeResult.error)
     }
@@ -493,11 +505,20 @@ export const usePanelStore = create<PanelState>((set, get) => {
       }
     },
     refreshCheckInCode: async () => {
-      const session = get().session
-      if (session === null || session.state !== 'open' || get().busy) {
+      const { session, busy, checkInCode } = get()
+      if (session === null || session.state !== 'open' || busy) {
         return false
       }
-      await refreshSessionCode(session)
+      const recovery = recoveryCodeRequest
+      if (
+        checkInCode === null &&
+        recovery?.session === session &&
+        recovery.signal === todayReads.signal
+      ) {
+        await recovery.promise
+      } else {
+        await refreshSessionCode(session)
+      }
       return true
     },
     // Con la lista abierta, las llegadas de los alumnos (POST /check-ins desde la web) entran en el

@@ -252,8 +252,13 @@ test('recovers a scheduled session only after both session and attendance reads 
   const qr = Promise.withResolvers<CheckInCode>()
   const code = { code: '123456', expiresAt: new Date(Date.now() + 60_000).toISOString() }
   let finished = false
+  let codeReads = 0
+  let renewal: ReturnType<Store['refreshCheckInCode']> | undefined
   client.listAttendances = async () => [record]
-  client.getCheckInCode = () => qr.promise
+  client.getCheckInCode = () => {
+    codeReads += 1
+    return qr.promise
+  }
   const refresh = store()
     .refreshAttendances()
     .then(() => {
@@ -268,6 +273,9 @@ test('recovers a scheduled session only after both session and attendance reads 
     expect(store().todayError).toBe('panel.errors.sessionNotScheduled')
     expect(store().checkInCode).toBeNull()
 
+    renewal = store().refreshCheckInCode()
+    expect(codeReads).toBe(1)
+
     const nextRecord = { ...record, status: 'late' as const }
     client.listAttendances = async () => [nextRecord]
     await store().refreshAttendances()
@@ -275,8 +283,37 @@ test('recovers a scheduled session only after both session and attendance reads 
   } finally {
     qr.resolve(code)
     await refresh
+    await renewal
   }
   await expect.poll(() => store().checkInCode).toEqual(code)
+  expect(codeReads).toBe(1)
+})
+
+test('allows another renewal after the shared first QR request fails', async () => {
+  await freshToday()
+  const client = getApiClient()
+  const session = { ...store().session!, state: 'open' as const }
+  const qr = Promise.withResolvers<CheckInCode>()
+  const code = { code: '456789', expiresAt: new Date(Date.now() + 60_000).toISOString() }
+  let codeReads = 0
+  usePanelStore.setState({ attendanceRefreshPending: 'session' })
+  client.getSession = async () => session
+  client.listAttendances = async () => []
+  client.getCheckInCode = async () => {
+    codeReads += 1
+    return codeReads === 1 ? qr.promise : code
+  }
+
+  await store().refreshAttendances()
+  const renewal = store().refreshCheckInCode()
+  qr.reject(new ApiError(503, 'Unavailable', 'SERVICE_UNAVAILABLE', 'No disponible.'))
+  await renewal
+  expect(codeReads).toBe(1)
+  expect(store().checkInCode).toBeNull()
+
+  await store().refreshCheckInCode()
+  expect(codeReads).toBe(2)
+  expect(store().checkInCode).toEqual(code)
 })
 
 async function openSessionWithPendingReread(): Promise<{ client: ApiClient; code: CheckInCode }> {
