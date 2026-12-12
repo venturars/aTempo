@@ -165,16 +165,20 @@ function requireWebSessionVerification(
   reason: RequiredVerification['reason'],
   options?: SessionReadOptions
 ): void {
+  setRequiredWebSessionVerification({ reason, failed: false })
+  void rehydrateWebSession(options)
+}
+
+function setRequiredWebSessionVerification(verification: RequiredVerification): void {
   resetAccountState()
   useSessionStore.setState((state) => ({
     sessionVersion: state.sessionVersion + 1,
     isReady: false,
     needsVerification: true,
-    requiredVerification: { reason, failed: false },
+    requiredVerification: verification,
     checkInUnavailable: false,
     logoutError: ''
   }))
-  void rehydrateWebSession(options)
 }
 
 export function rehydrateWebSession(
@@ -238,13 +242,8 @@ async function verifyWebSession(
       })
     } else if (checkIn) {
       useSessionStore.setState({ isReady: true, checkInUnavailable: true })
-    } else if (error instanceof SessionCoordinationError) {
-      useSessionStore.setState({
-        isReady: false,
-        requiredVerification: { reason: 'restored', failed: true }
-      })
-    } else if (!state.needsVerification) {
-      state.clearSession()
+    } else if (error instanceof SessionCoordinationError || !state.needsVerification) {
+      setRequiredWebSessionVerification({ reason: 'restored', failed: true })
     } else {
       useSessionStore.setState({ isReady: true })
     }
