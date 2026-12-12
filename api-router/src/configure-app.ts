@@ -14,6 +14,7 @@ export function configureApp(app: INestApplication): void {
       'REST entre los frontends y la SDK de lógica de negocio (futura carpeta sdk/).',
     )
     .setVersion('1.0.0')
+    .addBearerAuth()
     .build()
 
   const document = SwaggerModule.createDocument(app, documentConfig)

@@ -1,0 +1,444 @@
+import { randomUUID } from 'node:crypto'
+import {
+  INestApplication,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common'
+import type { OpenAPIObject } from '@nestjs/swagger'
+import { Test } from '@nestjs/testing'
+import {
+  type AdminDirectoryState,
+  createPostgresAdminDirectoryStore,
+  createSdk,
+} from 'atempo-sdk'
+import request from 'supertest'
+import { App } from 'supertest/types'
+import { AppModule } from '../src/app.module'
+import { IdentityProvider } from '../src/auth/identity-provider'
+import { configureApp } from '../src/configure-app'
+import { ATEMPO_SDK } from '../src/shared/atempo-sdk.token'
+
+const route = '/students/me/next-scheduled-session'
+const madridQuery = '?time_zone=Europe%2FMadrid'
+const postgresApi = 'http://api-postgresql:3001'
+const directoryCredential = 'directory-fixture'
+const currentInstant = Date.parse('2026-12-12T23:00:35Z')
+const civilDate = '2026-12-13'
+
+const firstStudent = {
+  token: 'first-student-fixture',
+  email: 'first-student@atempo.test',
+  id: randomUUID(),
+}
+const secondStudent = {
+  token: 'second-student-fixture',
+  email: 'second-student@atempo.test',
+  id: randomUUID(),
+}
+const teacher = {
+  token: 'teacher-fixture',
+  email: 'teacher@atempo.test',
+  id: randomUUID(),
+}
+const expiredStudent = {
+  ...firstStudent,
+  token: 'expired-student-fixture',
+  expiresAt: Date.parse('2026-12-12T22:59:00Z'),
+}
+const identities: { token: string; email: string; expiresAt?: number }[] = [
+  firstStudent,
+  secondStudent,
+  teacher,
+  expiredStudent,
+]
+
+function makePlanningState(): AdminDirectoryState {
+  const organizationId = randomUUID()
+  const foreignOrganizationId = randomUUID()
+  const course = {
+    id: randomUUID(),
+    organizationId,
+    name: 'Álgebra',
+    teacherId: teacher.id,
+    studentIds: [firstStudent.id],
+    version: 1,
+  }
+  const laterCourse = { ...course, id: randomUUID(), name: 'Estadística' }
+  const otherCourse = {
+    ...course,
+    id: randomUUID(),
+    name: 'Historia',
+    studentIds: [secondStudent.id],
+  }
+  const foreignCourse = {
+    ...course,
+    id: randomUUID(),
+    organizationId: foreignOrganizationId,
+    name: 'Curso de otra organización',
+  }
+  const session = {
+    organizationId,
+    courseId: course.id,
+    date: civilDate,
+    startsAt: '00:20',
+    endsAt: '03:00',
+    room: 'Aula 1',
+    version: 1,
+  }
+  return {
+    version: 2,
+    organizations: [
+      { id: organizationId, name: 'Academia', taxId: 'B87654321' },
+      { id: foreignOrganizationId, name: 'Otra academia', taxId: 'B12345678' },
+    ],
+    people: [firstStudent, secondStudent, teacher].map(
+      ({ email, id }, index) => ({
+        id,
+        organizationId,
+        identificationDocument: `1234567${index}A`,
+        email,
+        firstName: 'Ada',
+        lastName: 'López',
+        birthDate: null,
+        phone: null,
+        invitationStatus: 'active',
+        roles: id === teacher.id ? ['teacher'] : ['student'],
+      }),
+    ),
+    courses: [],
+    enrollments: [],
+    planningCourseReceipts: [],
+    planningCourses: [course, laterCourse, otherCourse, foreignCourse],
+    sessions: [
+      { ...session, id: randomUUID() },
+      {
+        ...session,
+        id: randomUUID(),
+        date: '2026-12-12',
+        startsAt: '23:30',
+        endsAt: '23:55',
+      },
+      { ...session, id: randomUUID(), startsAt: '00:00' },
+      {
+        ...session,
+        id: randomUUID(),
+        courseId: laterCourse.id,
+        startsAt: '02:00',
+      },
+      {
+        ...session,
+        id: randomUUID(),
+        courseId: otherCourse.id,
+        startsAt: '00:05',
+      },
+      {
+        ...session,
+        id: randomUUID(),
+        organizationId: foreignOrganizationId,
+        courseId: foreignCourse.id,
+        startsAt: '00:01',
+      },
+    ],
+  }
+}
+
+describe('Next scheduled student session (HTTP)', () => {
+  let app: INestApplication<App>
+  let state: AdminDirectoryState
+  let revision: number
+
+  const fetchDirectory = jest.fn<
+    ReturnType<typeof fetch>,
+    Parameters<typeof fetch>
+  >()
+  const verifyAccessToken = jest.fn<
+    ReturnType<IdentityProvider['verifyAccessToken']>,
+    Parameters<IdentityProvider['verifyAccessToken']>
+  >()
+
+  beforeEach(async () => {
+    state = makePlanningState()
+    revision = 1
+    jest.spyOn(Date, 'now').mockReturnValue(currentInstant)
+    fetchDirectory.mockReset().mockImplementation(async (input, init) => {
+      expect(input).toBe(
+        `${postgresApi}/internal/admin-directory-state?format=2`,
+      )
+      expect(init?.method ?? 'GET').toBe('GET')
+      expect(new Headers(init?.headers).get('authorization')).toBe(
+        `Bearer ${directoryCredential}`,
+      )
+      return Response.json({ revision, state })
+    })
+    verifyAccessToken.mockReset().mockImplementation(async (token) => {
+      const identity = identities.find((candidate) => candidate.token === token)
+      if (!identity || (identity.expiresAt ?? Infinity) <= Date.now()) {
+        throw new UnauthorizedException({ code: 'INVALID_TOKEN' })
+      }
+      return { email: identity.email }
+    })
+
+    const adminState = createPostgresAdminDirectoryStore({
+      readApiUrl: () => postgresApi,
+      readToken: () => directoryCredential,
+      fetch: fetchDirectory,
+    })
+    const moduleFixture = await Test.createTestingModule({
+      imports: [AppModule],
+    })
+      .overrideProvider(ATEMPO_SDK)
+      .useValue(createSdk({ adminState }))
+      .overrideProvider(IdentityProvider)
+      .useValue({ verifyAccessToken })
+      .compile()
+    app = moduleFixture.createNestApplication()
+    configureApp(app)
+    await app.init()
+  })
+
+  afterEach(async () => {
+    jest.restoreAllMocks()
+    await app.close()
+  })
+
+  function getNext(token = firstStudent.token, query = madridQuery) {
+    return request(app.getHttpServer())
+      .get(`${route}${query}`)
+      .set('Authorization', `Bearer ${token}`)
+  }
+
+  it('returns a projection from the current planning revision', async () => {
+    await getNext()
+      .expect('Cache-Control', 'no-store')
+      .expect(200, {
+        session: {
+          date: civilDate,
+          starts_at: '00:20',
+          course_name: 'Álgebra',
+        },
+      })
+
+    const [course, ...courses] = state.planningCourses
+    const [session, ...sessions] = state.sessions
+    revision += 1
+    state.planningCourses = [
+      { ...course, name: 'Geometría', version: 2 },
+      ...courses,
+    ]
+    state.sessions = [
+      { ...session, startsAt: '00:30', version: 2 },
+      ...sessions,
+    ]
+
+    await getNext()
+      .expect('Cache-Control', 'no-store')
+      .expect(200, {
+        session: {
+          date: civilDate,
+          starts_at: '00:30',
+          course_name: 'Geometría',
+        },
+      })
+    expect(fetchDirectory).toHaveBeenCalledTimes(2)
+  })
+
+  it.each(['no enrollments', 'no future sessions'])(
+    'returns session null without an upcoming class (%s)',
+    async (emptyReason) => {
+      if (emptyReason === 'no enrollments') {
+        state.planningCourses = state.planningCourses.map((course) => ({
+          ...course,
+          studentIds: course.studentIds.filter((id) => id !== firstStudent.id),
+        }))
+      } else {
+        state.sessions = state.sessions.filter(
+          (session) => session.date < civilDate,
+        )
+      }
+      await getNext()
+        .expect('Cache-Control', 'no-store')
+        .expect(200, { session: null })
+      expect(fetchDirectory).toHaveBeenCalledTimes(1)
+    },
+  )
+
+  it('compares against the desktop time zone across midnight', async () => {
+    await getNext().expect(200, {
+      session: { date: civilDate, starts_at: '00:20', course_name: 'Álgebra' },
+    })
+    await getNext(firstStudent.token, '?time_zone=UTC').expect(200, {
+      session: {
+        date: '2026-12-12',
+        starts_at: '23:30',
+        course_name: 'Álgebra',
+      },
+    })
+  })
+
+  it('authorizes by bearer and rejects identity selectors', async () => {
+    await getNext().expect(200, {
+      session: { date: civilDate, starts_at: '00:20', course_name: 'Álgebra' },
+    })
+    await getNext(secondStudent.token)
+      .set('Cookie', `atempo_access=${firstStudent.token}`)
+      .expect(200, {
+        session: {
+          date: civilDate,
+          starts_at: '00:05',
+          course_name: 'Historia',
+        },
+      })
+    expect(verifyAccessToken).toHaveBeenNthCalledWith(1, firstStudent.token)
+    expect(verifyAccessToken).toHaveBeenNthCalledWith(2, secondStudent.token)
+
+    const spoofed = await getNext(
+      firstStudent.token,
+      `${madridQuery}&student_id=${secondStudent.id}`,
+    ).expect(400)
+    expect(spoofed.body.code).toBe('VALIDATION_FAILED')
+    expect(fetchDirectory).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([
+    ['missing', ''],
+    ['invalid', '?time_zone=Europe%2FUnknown'],
+    ['repeated', `${madridQuery}&time_zone=UTC`],
+    ['extra query parameter', `${madridQuery}&course=any`],
+  ])('rejects a malformed time zone query (%s)', async (_label, query) => {
+    const { body } = await getNext(firstStudent.token, query).expect(400)
+    expect(body.code).toBe('VALIDATION_FAILED')
+    expect(fetchDirectory).not.toHaveBeenCalled()
+  })
+
+  it('rejects a cookie without a bearer', async () => {
+    await request(app.getHttpServer())
+      .get(`${route}${madridQuery}`)
+      .set('Cookie', `atempo_access=${firstStudent.token}`)
+      .expect(401, { code: 'INVALID_TOKEN' })
+    expect(verifyAccessToken).not.toHaveBeenCalled()
+    expect(fetchDirectory).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['missing', {}, []],
+    ['malformed', { Authorization: `Basic ${firstStudent.token}` }, []],
+    [
+      'invalid',
+      { Authorization: 'Bearer invalid-student-fixture' },
+      [['invalid-student-fixture']],
+    ],
+    [
+      'expired',
+      { Authorization: `Bearer ${expiredStudent.token}` },
+      [[expiredStudent.token]],
+    ],
+  ])(
+    'rejects a credential that is %s',
+    async (_kind, headers, verificationCalls) => {
+      await request(app.getHttpServer())
+        .get(`${route}${madridQuery}`)
+        .set(headers)
+        .expect(401, { code: 'INVALID_TOKEN' })
+      expect(verifyAccessToken.mock.calls).toEqual(verificationCalls)
+      expect(fetchDirectory).not.toHaveBeenCalled()
+    },
+  )
+
+  it('forbids an authenticated person without a student role', async () => {
+    const { body } = await getNext(teacher.token).expect(403)
+    expect(body.code).toBe('FORBIDDEN')
+    expect(body).not.toHaveProperty('session')
+  })
+
+  it('preserves unavailable error codes (directory)', async () => {
+    fetchDirectory.mockResolvedValueOnce(new Response(null, { status: 503 }))
+
+    const { body } = await getNext().expect(503)
+    expect(body.code).toBe('POSTGRES_API_UNAVAILABLE')
+    expect(body).not.toHaveProperty('session')
+
+    state.sessions = []
+    await getNext()
+      .expect('Cache-Control', 'no-store')
+      .expect(200, { session: null })
+    expect(fetchDirectory).toHaveBeenCalledTimes(2)
+  })
+
+  it('preserves unavailable error codes (identity provider)', async () => {
+    verifyAccessToken.mockRejectedValueOnce(
+      new ServiceUnavailableException({ code: 'AUTH_PROVIDER_UNAVAILABLE' }),
+    )
+
+    await getNext().expect(503, { code: 'AUTH_PROVIDER_UNAVAILABLE' })
+    expect(fetchDirectory).not.toHaveBeenCalled()
+    await getNext().expect(200, {
+      session: { date: civilDate, starts_at: '00:20', course_name: 'Álgebra' },
+    })
+    expect(fetchDirectory).toHaveBeenCalledTimes(1)
+  })
+
+  it('distinguishes malformed directory data from an empty calendar', async () => {
+    fetchDirectory.mockResolvedValueOnce(Response.json({ revision, state: {} }))
+
+    const { body } = await getNext().expect(503)
+    expect(body.code).toBe('POSTGRES_API_UNAVAILABLE')
+    expect(body).not.toHaveProperty('session')
+  })
+
+  it('documents bearer, the IANA query, and the nullable projection in Swagger', async () => {
+    const { body } = await request(app.getHttpServer())
+      .get('/docs-json')
+      .expect(200)
+    const document = body as OpenAPIObject
+    expect(document.paths[route]?.get).toMatchObject({
+      security: [{ bearer: [] }],
+      parameters: [
+        {
+          in: 'query',
+          name: 'time_zone',
+          required: true,
+          schema: { type: 'string' },
+        },
+      ],
+      responses: {
+        '200': {
+          headers: { 'Cache-Control': { schema: { enum: ['no-store'] } } },
+          content: {
+            'application/json': {
+              schema: {
+                $ref: '#/components/schemas/StudentScheduledSessionResponseDto',
+              },
+            },
+          },
+        },
+        '400': expect.any(Object),
+        '401': expect.any(Object),
+        '403': expect.any(Object),
+        '503': expect.any(Object),
+      },
+    })
+    expect(document.components?.securitySchemes?.bearer).toMatchObject({
+      type: 'http',
+      scheme: 'bearer',
+    })
+    expect(
+      document.components?.schemas?.StudentScheduledSessionResponseDto,
+    ).toMatchObject({
+      type: 'object',
+      required: ['session'],
+      properties: {
+        session: {
+          type: 'object',
+          nullable: true,
+          additionalProperties: false,
+          required: ['date', 'starts_at', 'course_name'],
+          properties: {
+            date: { type: 'string', format: 'date' },
+            starts_at: { type: 'string' },
+            course_name: { type: 'string' },
+          },
+        },
+      },
+    })
+  })
+})
