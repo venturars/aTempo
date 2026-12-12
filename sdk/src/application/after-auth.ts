@@ -1,4 +1,4 @@
-import { parseEmail } from '../domain/email'
+import { parseEmail, type Email } from '../domain/email'
 import { Person } from '../domain/person'
 import { PersonRepository } from '../domain/person-repository'
 import { AppError } from '../shared/app-error'
@@ -17,10 +17,12 @@ export type AfterAuthDeps = {
   persons: PersonRepository
 }
 
-export function createAfterAuth(deps: AfterAuthDeps) {
-  return async function afterAuth({
+export function createCheckAuthenticatedEmail(
+  deps: Pick<AfterAuthDeps, 'readPostgresApiUrl' | 'checkHealth'>,
+) {
+  return async function checkAuthenticatedEmail({
     email,
-  }: AfterAuthInput): Promise<Result<AfterAuthValue>> {
+  }: AfterAuthInput): Promise<Result<Email>> {
     const normalized = parseEmail(email)
     if (!normalized.ok) {
       return normalized
@@ -32,10 +34,17 @@ export function createAfterAuth(deps: AfterAuthDeps) {
     }
 
     const health = await deps.checkHealth(postgresApiUrl)
-    if (!health.ok) {
-      return health
-    }
+    return health.ok ? normalized : health
+  }
+}
 
+export function createAfterAuth(deps: AfterAuthDeps) {
+  const checkAuthenticatedEmail = createCheckAuthenticatedEmail(deps)
+  return async function afterAuth(
+    input: AfterAuthInput,
+  ): Promise<Result<AfterAuthValue>> {
+    const normalized = await checkAuthenticatedEmail(input)
+    if (!normalized.ok) return normalized
     const person = await deps.persons.findByEmail(normalized.value)
     return ok({ email: normalized.value, person })
   }

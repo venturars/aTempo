@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 from data_access_sqlite import ConfigurationError, ConflictError, PersistenceError
 from data_access_sqlite.teacher_sessions import (
     StoredTeacherSession,
+    find_check_in_receipt,
     find_first_open_teacher_session,
     find_teacher_session,
     list_teacher_session_attendances,
@@ -48,11 +49,29 @@ class AttendanceRecord(TeacherSessionModel):
     reason: str | None
 
 
+class CheckInReceipt(TeacherSessionModel):
+    status: Literal["present", "late"]
+    checked_in_at: NonEmptyString
+    updated_at: NonEmptyString
+
+
+class CheckInReceiptWrite(CheckInReceipt):
+    student_id: NonEmptyString
+    attempt_id: NonEmptyString
+
+
+class CheckInReceiptLookup(TeacherSessionModel):
+    student_id: NonEmptyString
+    attempt_id: NonEmptyString
+    session_id: NonEmptyString | None = None
+
+
 class TeacherSessionWrite(TeacherSessionModel):
     revision: Revision | None
     session: ClassSession
     opened_at: int | None
     records: list[AttendanceRecord]
+    receipt: CheckInReceiptWrite | None = None
 
 
 class TeacherSessionAttendancesQuery(TeacherSessionModel):
@@ -93,6 +112,24 @@ def get_teacher_session_attendances_by_student():
     )
 
 
+@teacher_sessions_blueprint.post("/teacher-sessions/check-in-receipts/lookup")
+def get_check_in_receipt():
+    try:
+        lookup = CheckInReceiptLookup.model_validate(request.get_json(silent=True))
+    except ValidationError:
+        return jsonify({"error": "invalid receipt lookup"}), 400
+    receipt = find_check_in_receipt(lookup.model_dump())
+    if receipt is None:
+        return jsonify(None)
+    return jsonify({
+        "sessionId": receipt["session_id"],
+        "startsAt": receipt["starts_at"],
+        "status": receipt["status"],
+        "checkedInAt": receipt["checked_in_at"],
+        "updatedAt": receipt["updated_at"],
+    })
+
+
 @teacher_sessions_blueprint.get("/teacher-sessions/open")
 def get_first_open_teacher_session():
     stored = find_first_open_teacher_session()
@@ -118,7 +155,7 @@ def put_teacher_session(session_id: str):
     if write.session.id != session_id or session_id == "open":
         return jsonify({"error": "invalid teacher session id"}), 400
 
-    payload = write.model_dump(by_alias=True, exclude={"revision"})
+    payload = write.model_dump(by_alias=True, exclude={"revision", "receipt"})
     try:
         stored = save_teacher_session(
             {
@@ -126,6 +163,7 @@ def put_teacher_session(session_id: str):
                 "state": write.session.state,
                 "revision": write.revision,
                 "payload": payload,
+                "receipt": write.receipt.model_dump() if write.receipt else None,
             }
         )
     except ConflictError:

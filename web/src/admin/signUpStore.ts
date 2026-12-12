@@ -11,12 +11,7 @@ import { createOrganization } from './adminApi'
 import type { AdminError, AdminTextKey } from './adminText'
 
 export type SignUpField =
-  | 'organizationName'
-  | 'document'
-  | 'firstName'
-  | 'lastName'
-  | 'email'
-  | 'password'
+  'organizationName' | 'document' | 'firstName' | 'lastName' | 'email' | 'password'
 
 type SignUpValues = Record<SignUpField, string>
 type SignUpErrors = Partial<Record<SignUpField, AdminTextKey>>
@@ -49,8 +44,10 @@ const registerErrorText: Record<string, AdminTextKey> = {
 
 function validate(values: SignUpValues): SignUpErrors {
   const errors: SignUpErrors = {}
-  if (values.organizationName.trim() === '') errors.organizationName = 'signUp.errors.organizationName'
-  if (!isValidDocument(normalizeDocument(values.document))) errors.document = 'signUp.errors.document'
+  if (values.organizationName.trim() === '')
+    errors.organizationName = 'signUp.errors.organizationName'
+  if (!isValidDocument(normalizeDocument(values.document)))
+    errors.document = 'signUp.errors.document'
   if (values.firstName.trim() === '') errors.firstName = 'signUp.errors.firstName'
   if (values.lastName.trim() === '') errors.lastName = 'signUp.errors.lastName'
   if (!isValidEmail(values.email)) errors.email = 'signUp.errors.email'
@@ -71,7 +68,13 @@ export const useSignUpStore = create<SignUpState>((set, get) => ({
       formError: null
     })),
   reset: () =>
-    set({ values: emptyValues, errors: {}, formError: null, isSubmitting: false, registration: null }),
+    set({
+      values: emptyValues,
+      errors: {},
+      formError: null,
+      isSubmitting: false,
+      registration: null
+    }),
   submit: async () => {
     const { values } = get()
     const errors = validate(values)

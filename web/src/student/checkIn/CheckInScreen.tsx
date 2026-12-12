@@ -1,19 +1,19 @@
-import { useLayoutEffect, useRef, useState } from 'react'
-import { Link, useNavigate, useRouter } from '@tanstack/react-router'
+import { useEffect, useRef, useState } from 'react'
+import { Link, useNavigate } from '@tanstack/react-router'
 import type { TextKey } from '../../lang/messages'
 import { useText } from '../../lang/useText'
 import { useSessionStore } from '../../session/sessionStore'
-import { useStudentAttendancesStore } from '../history/studentAttendancesStore'
 import { useFlashStore } from '../flashStore'
 import { flowTopWithoutHeader } from '../flowLayout'
+import { useStudentAttendancesStore } from '../history/studentAttendancesStore'
+import { checkInWithCode, type CheckInProblem } from './checkInApi'
 import {
-  checkInWithCode,
-  isCurrentCheckInSession,
-  readCheckInSession,
-  type CheckInOutcome,
-  type CheckInProblem
-} from './checkInApi'
-import { rememberCheckIn } from './pendingCheckIn'
+  currentOrNewCheckIn,
+  finishCheckIn,
+  isActiveCheckIn,
+  keepCheckInForLogin,
+  type CheckInAttempt
+} from './pendingCheckIn'
 
 // Aquí llega el alumno al escanear el QR de clase con la cámara del móvil:
 // /student/check-in?code=ATEMPO-CLASE-1109-123456
@@ -31,63 +31,63 @@ const problemText: Record<
   unavailable: { title: 'checkIn.unavailable.title', body: 'checkIn.unavailable.body' }
 }
 
-const qrAttemptSessions = new WeakMap<
-  ReturnType<typeof useRouter>,
-  { code: string; sessionVersion: number }
->()
-
-export function CheckInScreen({ code }: { code: string }): React.JSX.Element {
+export function CheckInScreen({ code }: { code: string }): React.JSX.Element | null {
   const sessionVersion = useSessionStore((state) => state.sessionVersion)
   return <CheckInView key={`${sessionVersion}:${code}`} code={code} />
 }
 
 function CheckInView({ code }: { code: string }): React.JSX.Element | null {
   const t = useText()
-  const router = useRouter()
   const navigate = useNavigate()
-  const viewActive = useRef(false)
-  const request = useRef<{
-    session: ReturnType<typeof readCheckInSession>
-    result: Promise<CheckInOutcome>
+  const profile = useSessionStore((state) => state.profile)
+  const checkInUnavailable = useSessionStore((state) => state.checkInUnavailable)
+  const submitted = useRef<CheckInAttempt | null>(null)
+  const redirectedCode = useRef<string | null>(null)
+  const [failure, setFailure] = useState<{
+    code: string
+    problem: Exclude<CheckInProblem, 'signed-out'>
   } | null>(null)
-  const [problem, setProblem] = useState<Exclude<CheckInProblem, 'signed-out'> | null>(null)
 
-  useLayoutEffect(() => {
-    // StrictMode vuelve a suscribir el efecto a la misma petición.
-    if (request.current === null) {
-      const session = readCheckInSession()
-      const attempt = qrAttemptSessions.get(router)
-      // Rehidratar puede volver a montar esta misma ubicación con otra cuenta.
-      if (attempt?.code === code && attempt.sessionVersion !== session.sessionVersion) {
-        void navigate({ to: '/student/dashboard', replace: true }).then(() => {
-          if (qrAttemptSessions.get(router) === attempt) qrAttemptSessions.delete(router)
-        })
-        return
-      }
-      if (useSessionStore.getState().profile === 'student' && isCurrentCheckInSession(session)) {
-        qrAttemptSessions.set(router, { code, sessionVersion: session.sessionVersion })
-      }
-      request.current = {
-        session,
-        result: checkInWithCode(code, session, () => viewActive.current)
-      }
+  useEffect(() => {
+    if (checkInUnavailable || profile === 'admin') return
+
+    function signInFirst(attempt: CheckInAttempt): void {
+      redirectedCode.current = code
+      keepCheckInForLogin(attempt)
+      const session = useSessionStore.getState()
+      if (session.profile === 'student') session.clearSession()
+      void navigate({ to: '/', replace: true })
     }
-    let subscribed = true
-    viewActive.current = true
-    const { session, result } = request.current
-    void result.then((outcome) => {
-      if (!subscribed || !isCurrentCheckInSession(session) || 'discarded' in outcome) return
+
+    if (profile === null) {
+      if (redirectedCode.current !== code) signInFirst(currentOrNewCheckIn(code))
+      return
+    }
+    if (submitted.current?.code === code) return
+    const attempt = currentOrNewCheckIn(code)
+    submitted.current = attempt
+    const { email, sessionVersion } = useSessionStore.getState()
+    if (attempt.submittedBy !== undefined && attempt.submittedBy !== email) {
+      // La salida de la ruta descarta el intento cuando termina la navegación.
+      void navigate({ to: '/student/dashboard', replace: true })
+      return
+    }
+    void checkInWithCode(attempt).then((outcome) => {
+      if (
+        'discarded' in outcome ||
+        !isActiveCheckIn(attempt) ||
+        sessionVersion !== useSessionStore.getState().sessionVersion
+      )
+        return
       if ('problem' in outcome) {
-        if (outcome.problem === 'signed-out') {
-          const currentSession = useSessionStore.getState()
-          if (currentSession.profile === 'student') currentSession.clearSession()
-          rememberCheckIn(code, new Date())
-          void navigate({ to: '/', replace: true })
-        } else {
-          setProblem(outcome.problem)
+        if (outcome.problem === 'signed-out') signInFirst(attempt)
+        else {
+          finishCheckIn(attempt)
+          setFailure({ code, problem: outcome.problem })
         }
         return
       }
+      finishCheckIn(attempt)
       if (outcome.result.registered) {
         useStudentAttendancesStore.getState().prepareConfirmation(outcome.result.sessionId)
         void navigate({ to: '/student/registered', replace: true })
@@ -96,26 +96,22 @@ function CheckInView({ code }: { code: string }): React.JSX.Element | null {
       useFlashStore.getState().showFlash(outcome.result.message)
       void navigate({ to: '/student/dashboard', replace: true })
     })
-    return () => {
-      subscribed = false
-      viewActive.current = false
-      if (
-        router.history.location.pathname !== '/student/check-in' &&
-        qrAttemptSessions.get(router)?.code === code
-      ) {
-        qrAttemptSessions.delete(router)
-      }
-    }
-  }, [code, navigate, router])
+  }, [checkInUnavailable, code, navigate, profile])
 
-  if (problem === null) return null
+  const problem = failure?.code === code ? failure.problem : null
+  const visibleProblem = checkInUnavailable ? 'unavailable' : problem
+  if (visibleProblem === null) return null
 
   return (
     <main
       className={`page-enter flex min-h-screen flex-col items-center justify-center gap-3 p-6 text-center ${flowTopWithoutHeader}`}
     >
-      <h1 className="text-2xl font-semibold tracking-tight">{t(problemText[problem].title)}</h1>
-      <p className="max-w-xs text-base text-base-content/60">{t(problemText[problem].body)}</p>
+      <h1 className="text-2xl font-semibold tracking-tight">
+        {t(problemText[visibleProblem].title)}
+      </h1>
+      <p className="max-w-xs text-base text-base-content/60">
+        {t(problemText[visibleProblem].body)}
+      </p>
       <Link
         className="btn btn-primary btn-lg mt-5 w-full max-w-xs"
         to="/student/scan"

@@ -1,8 +1,13 @@
 import { ok } from 'atempo-sdk'
-import type { StoredTeacherSession, TeacherSessionRepository } from 'atempo-sdk'
+import type {
+  StoredCheckInReceipt,
+  StoredTeacherSession,
+  TeacherSessionRepository,
+} from 'atempo-sdk'
 
 export function createTestTeacherSessionRepository(): TeacherSessionRepository {
   const sessions = new Map<string, StoredTeacherSession>()
+  const receipts = new Map<string, StoredCheckInReceipt>()
   return {
     async findById(sessionId) {
       return ok(sessions.get(sessionId) ?? null)
@@ -33,10 +38,26 @@ export function createTestTeacherSessionRepository(): TeacherSessionRepository {
         }),
       )
     },
-    async save(write) {
+    async findCheckInReceipt({ attemptId, studentId, sessionId }) {
+      const receipt = receipts.get(JSON.stringify([studentId, attemptId]))
+      if (sessionId !== undefined && sessionId !== receipt?.sessionId)
+        return ok(null)
+      return ok(receipt ?? null)
+    },
+    async save({ receipt, ...write }) {
       const current = sessions.get(write.session.id)
       if ((current?.revision ?? null) !== write.revision) {
         return ok('stale-revision')
+      }
+      if (receipt) {
+        const { studentId, attemptId, ...result } = receipt
+        const key = JSON.stringify([studentId, attemptId])
+        if (receipts.has(key)) return ok('stale-revision')
+        receipts.set(key, {
+          ...result,
+          sessionId: write.session.id,
+          startsAt: write.session.startsAt,
+        })
       }
       const stored = { ...write, revision: (current?.revision ?? 0) + 1 }
       sessions.set(stored.session.id, stored)

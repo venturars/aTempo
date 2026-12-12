@@ -814,6 +814,9 @@ for (const rehydrateOn of ['409 response', 'session signal'] as const) {
       )
       expect(await cookieStudent(request)).toBe(replacementEmail)
       if (rehydrateOn === 'session signal') {
+        await context.route('**/api/auth/check-in-session', (route) =>
+          route.fulfill({ json: { email: replacementEmail, profile: 'student', person: null } })
+        )
         await signalStudentCookieChange(page)
         await expect(heading).toContainText(replacementEmail)
         expect(postedStudents).toEqual([encodeURIComponent(adaEmail)])

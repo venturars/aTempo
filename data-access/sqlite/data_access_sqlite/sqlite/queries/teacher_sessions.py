@@ -46,3 +46,35 @@ UPDATE teacher_sessions
 SET state = :state, revision = :next_revision, payload = :payload
 WHERE id = :id AND revision = :revision
 """
+
+CREATE_CHECK_IN_RECEIPTS = """
+CREATE TABLE IF NOT EXISTS check_in_receipts (
+    student_id TEXT NOT NULL,
+    attempt_id TEXT NOT NULL,
+    session_id TEXT NOT NULL REFERENCES teacher_sessions(id) ON DELETE CASCADE,
+    status TEXT NOT NULL,
+    checked_in_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (student_id, attempt_id)
+)
+"""
+
+CHECK_IN_RECEIPTS_EXIST = """
+SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'check_in_receipts'
+"""
+
+GET_CHECK_IN_RECEIPT = """
+SELECT receipt.session_id, receipt.status, receipt.checked_in_at, receipt.updated_at,
+       json_extract(session.payload, '$.session.startsAt') AS starts_at
+FROM check_in_receipts AS receipt
+JOIN teacher_sessions AS session ON session.id = receipt.session_id
+WHERE receipt.student_id = :student_id AND receipt.attempt_id = :attempt_id
+  AND (:session_id IS NULL OR receipt.session_id = :session_id)
+"""
+
+INSERT_CHECK_IN_RECEIPT = """
+INSERT INTO check_in_receipts
+    (student_id, attempt_id, session_id, status, checked_in_at, updated_at)
+VALUES (:student_id, :attempt_id, :session_id, :status, :checked_in_at, :updated_at)
+ON CONFLICT(student_id, attempt_id) DO NOTHING
+"""

@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useCallback, useEffect } from 'react'
 import {
   createRootRoute,
   Outlet,
@@ -15,7 +15,7 @@ import {
   useSessionStore,
   verifyRestoredWebSession
 } from '../session/sessionStore'
-import { hasPendingCheckIn } from '../student/checkIn/pendingCheckIn'
+import { discardCheckInOutside, hasPendingCheckIn } from '../student/checkIn/pendingCheckIn'
 import { useStudentAttendancesStore } from '../student/history/studentAttendancesStore'
 
 export const Route = createRootRoute({
@@ -34,15 +34,33 @@ function RootLayout(): React.JSX.Element {
   })
   const navigate = useNavigate()
   const router = useRouter()
+  const restoreSession = useCallback((): void => {
+    const currentPath = router.state.location.pathname
+    const checkIn = currentPath === '/student/check-in' || currentPath === '/student/check-in/'
+    void rehydrateWebSession({ checkIn })
+  }, [router])
+
   useEffect(() => {
-    const unsubscribe = subscribeToWebSessionChanges(invalidateWebSession)
+    const unsubscribe = subscribeToWebSessionChanges(() => {
+      const currentPath = router.state.location.pathname
+      const checkIn = currentPath === '/student/check-in' || currentPath === '/student/check-in/'
+      invalidateWebSession({ checkIn, refresh: false })
+    })
     const unsubscribeHistory = router.history.subscribe(({ location }) => {
+      discardCheckInOutside(location.pathname)
       const entryKey =
         location.pathname === '/student/registered' ? (location.state.__TSR_key ?? null) : null
       useStudentAttendancesStore.getState().trackConfirmationEntry(entryKey)
     })
     const revalidate = (): void => {
-      if (document.visibilityState === 'visible') void rehydrateWebSession()
+      const { profile, checkInUnavailable, requiredVerification } = useSessionStore.getState()
+      if (
+        document.visibilityState === 'visible' &&
+        (profile !== null || checkInUnavailable || requiredVerification !== null)
+      ) {
+        if (requiredVerification?.reason === 'identity-mismatch') void rehydrateWebSession()
+        else restoreSession()
+      }
     }
     const onPageShow = (event: PageTransitionEvent): void => {
       if (event.persisted) verifyRestoredWebSession()
@@ -50,7 +68,7 @@ function RootLayout(): React.JSX.Element {
     window.addEventListener('focus', revalidate)
     window.addEventListener('pageshow', onPageShow)
     document.addEventListener('visibilitychange', revalidate)
-    void rehydrateWebSession()
+    restoreSession()
     return () => {
       unsubscribe()
       unsubscribeHistory()
@@ -58,7 +76,7 @@ function RootLayout(): React.JSX.Element {
       window.removeEventListener('pageshow', onPageShow)
       document.removeEventListener('visibilitychange', revalidate)
     }
-  }, [router])
+  }, [restoreSession, router])
 
   useEffect(() => {
     if (!isReady || profile === null) return
@@ -76,14 +94,18 @@ function RootLayout(): React.JSX.Element {
       return (
         <main className="flex min-h-screen flex-col items-center justify-center gap-4 px-4">
           <p className="alert alert-soft alert-error max-w-sm" role="alert">
-            {t('app.sessionCheckFailed')}
+            {t('app.sessionRestoreFailed')}
           </p>
           <button
             type="button"
             className="btn btn-primary"
-            onClick={() => void rehydrateWebSession()}
+            onClick={() => {
+              if (useSessionStore.getState().requiredVerification?.reason === 'identity-mismatch') {
+                void rehydrateWebSession()
+              } else restoreSession()
+            }}
           >
-            {t('app.retrySessionCheck')}
+            {t('app.retrySession')}
           </button>
         </main>
       )

@@ -1,7 +1,7 @@
 import { create } from 'zustand'
-import { loginWebSession } from '../auth/webSession'
+import { invalidLoginErrorCode, loginWebSession, webSessionRevision } from '../auth/webSession'
 import type { TextKey } from '../lang/messages'
-import { useSessionStore } from '../session/sessionStore'
+import { rehydrateWebSession, useSessionStore } from '../session/sessionStore'
 import { validateLogin } from './validateLogin'
 
 type LoginState = {
@@ -38,10 +38,31 @@ export const useLoginStore = create<LoginState>((set, get) => ({
     }
 
     set({ isSubmitting: true, loginError: '' })
+    const started = useSessionStore.getState().sessionVersion
     try {
-      await loginWebSession(email, password, (session) => {
-        useSessionStore.getState().setSession(session.email, session.profile)
+      let acceptedRevision: string | null = null
+      const session = await loginWebSession(email, password, (revision) => {
+        acceptedRevision = revision
       })
+      const sessionStore = useSessionStore.getState()
+      const generationChanged =
+        started !== sessionStore.sessionVersion || acceptedRevision !== webSessionRevision()
+      const normalizedEmail = email.trim().toLowerCase()
+      if (generationChanged || session?.email.trim().toLowerCase() !== normalizedEmail) {
+        await rehydrateWebSession()
+        const current = useSessionStore.getState()
+        if (generationChanged || current.email !== normalizedEmail || current.profile === null) {
+          set({
+            password: '',
+            loginError:
+              !generationChanged && current.profile === null ? 'login.errors.unavailable' : '',
+            isSubmitting: false
+          })
+          return false
+        }
+      } else {
+        sessionStore.setSession(session.email, session.profile)
+      }
       set({
         email: '',
         password: '',
@@ -51,11 +72,14 @@ export const useLoginStore = create<LoginState>((set, get) => ({
         isSubmitting: false
       })
       return true
-    } catch {
+    } catch (error) {
+      const invalidCredentials = error instanceof Error && error.message === invalidLoginErrorCode
       set({
         emailError: '',
         passwordError: '',
-        loginError: 'login.errors.wrongCredentials',
+        loginError: invalidCredentials
+          ? 'login.errors.wrongCredentials'
+          : 'login.errors.unavailable',
         isSubmitting: false
       })
       return false

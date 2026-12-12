@@ -40,6 +40,7 @@ type SessionInput = {
 type SessionChange<T> = {
   readonly value: T
   readonly snapshot?: TeacherSessionSnapshot
+  readonly receipt?: TeacherSessionWrite['receipt']
 }
 
 export type StudentAttendance = {
@@ -73,6 +74,10 @@ function scheduledSession(session: ClassSession): TeacherSessionWrite {
 
 function dateOfSession(startsAt: string): string {
   return startsAt.slice(0, 10)
+}
+
+function checkInSessionMetadata(sessionId: string, startsAt: string) {
+  return { sessionId, sessionDate: dateOfSession(startsAt) }
 }
 
 function replaceAttendance(
@@ -133,6 +138,7 @@ export function createTeacherSessions(repository: TeacherSessionRepository) {
       }
       const saved = await repository.save({
         ...change.value.snapshot,
+        receipt: change.value.receipt,
         revision: current.value.revision,
       })
       if (!saved.ok) {
@@ -278,7 +284,27 @@ export function createTeacherSessions(repository: TeacherSessionRepository) {
         : stored
     },
 
+    async getCheckInReceipt(input: {
+      readonly students: readonly ClassStudent[]
+      readonly email: string
+      readonly attemptId: string
+      readonly sessionId?: string
+    }) {
+      const student = findStudentByEmail(input.students, input.email)
+      if (student === undefined) return ok(null)
+      const found = await repository.findCheckInReceipt({
+        studentId: student.studentId,
+        attemptId: input.attemptId,
+        sessionId: input.sessionId,
+      })
+      if (!found.ok) return found
+      if (found.value === null) return ok(null)
+      const { sessionId, startsAt, ...receipt } = found.value
+      return ok({ receipt, ...checkInSessionMetadata(sessionId, startsAt) })
+    },
+
     checkIn(input: {
+      readonly attemptId?: string
       readonly students: readonly ClassStudent[]
       readonly email: string
       readonly code: string
@@ -327,14 +353,28 @@ export function createTeacherSessions(repository: TeacherSessionRepository) {
           }
           const value = {
             ...arrival.value,
-            sessionId: current.session.id,
-            sessionDate: dateOfSession(current.session.startsAt),
+            ...checkInSessionMetadata(
+              current.session.id,
+              current.session.startsAt,
+            ),
           }
-          if (!value.created) {
+          if (!arrival.value.created) {
             return ok({ value })
           }
+          const { studentId, checkedInAt, status, updatedAt } =
+            arrival.value.record
           return ok({
             value,
+            receipt:
+              input.attemptId === undefined
+                ? undefined
+                : {
+                    attemptId: input.attemptId,
+                    studentId,
+                    checkedInAt,
+                    status,
+                    updatedAt,
+                  },
             snapshot: {
               session: current.session,
               openedAt: current.openedAt,

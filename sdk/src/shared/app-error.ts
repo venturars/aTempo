@@ -4,6 +4,7 @@ export type AppErrorCode =
   | 'PERSISTENCE'
   | 'CONFLICT'
   | 'NOT_FOUND'
+  | 'FORBIDDEN'
   | 'AI_UNAVAILABLE'
 
 export class AppError {

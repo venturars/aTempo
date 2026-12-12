@@ -108,6 +108,7 @@ export class MockApiService {
   async checkIn(
     email: string,
     code: string,
+    attemptId?: string,
   ): Promise<{
     record: AttendanceRecordDto
     created: boolean
@@ -118,10 +119,33 @@ export class MockApiService {
       await this.sdk.teacherSessions.checkIn({
         email,
         code,
+        attemptId,
         students: this.students,
         now: Date.now(),
       }),
     )
+  }
+
+  async getCheckInReceipt(
+    email: string,
+    attemptId: string,
+    sessionId?: string,
+  ) {
+    const receipt = unwrapAttendance(
+      await this.sdk.teacherSessions.getCheckInReceipt({
+        email,
+        attemptId,
+        sessionId,
+        students: this.students,
+      }),
+    )
+    if (receipt === null) {
+      throw notFound(
+        'CHECK_IN_RECEIPT_NOT_FOUND',
+        'No hay recibo para este intento.',
+      )
+    }
+    return receipt
   }
 
   async correctAttendance(

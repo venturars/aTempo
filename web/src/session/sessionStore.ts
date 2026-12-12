@@ -1,6 +1,12 @@
 import { create } from 'zustand'
+import { useAdminStore } from '../admin/adminStore'
+import { SessionCoordinationError } from '../auth/sessionCookieLock'
 import type { TextKey } from '../lang/messages'
 import { storageKeys } from '../storageKeys'
+import {
+  discardScannerCheckInForOtherStudent,
+  keepCheckInForLogin
+} from '../student/checkIn/pendingCheckIn'
 import { normalizeEmail } from '../student/studentExample'
 import { logoutWebSession, readWebSession, type WebProfile } from '../auth/webSession'
 
@@ -27,6 +33,7 @@ type SessionState = {
   isReady: boolean
   needsVerification: boolean
   requiredVerification: RequiredVerification | null
+  checkInUnavailable: boolean
   isLoggingOut: boolean
   logoutError: TextKey | ''
   setSession: (email: string, profile: WebProfile) => void
@@ -59,20 +66,27 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   isReady: false,
   needsVerification: false,
   requiredVerification: null,
+  checkInUnavailable: false,
   isLoggingOut: false,
   logoutError: '',
-  setSession: (email, profile) =>
+  setSession: (email, profile) => {
+    resetAccountState()
+    const normalizedEmail = normalizeEmail(email)
+    discardScannerCheckInForOtherStudent(profile === 'student' ? normalizedEmail : null)
     set((state) => ({
-      email: normalizeEmail(email),
+      email: normalizedEmail,
       profile,
       sessionVersion: state.sessionVersion + 1,
       isReady: true,
       needsVerification: false,
       requiredVerification: null,
+      checkInUnavailable: false,
       isLoggingOut: false,
       logoutError: ''
-    })),
-  clearSession: () =>
+    }))
+  },
+  clearSession: () => {
+    resetAccountState()
     set((state) => ({
       email: null,
       profile: null,
@@ -80,19 +94,33 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       isReady: true,
       needsVerification: false,
       requiredVerification: null,
+      checkInUnavailable: false,
       isLoggingOut: false,
       logoutError: ''
-    })),
+    }))
+  },
   endStudentSession: async () => {
     if (get().isLoggingOut) return false
+    const { sessionVersion } = get()
     set({ isLoggingOut: true, logoutError: '' })
     try {
-      await logoutWebSession(get().clearSession)
+      await logoutWebSession(() => {
+        if (get().sessionVersion !== sessionVersion) return
+        keepCheckInForLogin()
+        get().clearSession()
+      })
+      if (get().isLoggingOut) {
+        set({ isLoggingOut: false })
+        await rehydrateWebSession()
+        return get().profile === null
+      }
       return true
     } catch {
       // Conserva la sesión visible si el router no confirma que borró la cookie.
       if (get().isLoggingOut) {
-        set({ isLoggingOut: false, logoutError: 'account.errors.logoutFailed' })
+        const logoutError =
+          get().sessionVersion === sessionVersion ? 'account.errors.logoutFailed' : ''
+        set({ isLoggingOut: false, logoutError })
         if (get().needsVerification) void rehydrateWebSession()
       }
       return false
@@ -101,14 +129,23 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 }))
 
 type SessionVerification = 'current' | 'changed' | 'error' | 'stale'
+type SessionReadOptions = { checkIn?: boolean; refresh?: boolean }
 let pendingVerification: {
   sessionVersion: number
+  request: AbortController
   result: Promise<SessionVerification>
 } | null = null
 
-export function invalidateWebSession(): void {
+function resetAccountState(): void {
+  pendingVerification?.request.abort()
+  pendingVerification = null
+  useAdminStore.getState().clear()
+}
+
+export function invalidateWebSession(options?: SessionReadOptions): void {
   const reason = useSessionStore.getState().requiredVerification?.reason
-  requireWebSessionVerification(reason === 'identity-mismatch' ? reason : 'invalidated')
+  if (reason === 'identity-mismatch') requireWebSessionVerification(reason)
+  else requireWebSessionVerification('invalidated', options)
 }
 
 export function verifyMismatchedWebSession(): void {
@@ -123,35 +160,50 @@ export function verifyRestoredWebSession(): void {
   }
 }
 
-function requireWebSessionVerification(reason: RequiredVerification['reason']): void {
+function requireWebSessionVerification(
+  reason: RequiredVerification['reason'],
+  options?: SessionReadOptions
+): void {
+  resetAccountState()
   useSessionStore.setState((state) => ({
     sessionVersion: state.sessionVersion + 1,
     isReady: false,
     needsVerification: true,
-    requiredVerification: { reason, failed: false }
+    requiredVerification: { reason, failed: false },
+    checkInUnavailable: false,
+    logoutError: ''
   }))
-  void rehydrateWebSession()
+  void rehydrateWebSession(options)
 }
 
-export function rehydrateWebSession(): Promise<SessionVerification> {
-  const { sessionVersion, isLoggingOut, requiredVerification } = useSessionStore.getState()
+export function rehydrateWebSession(
+  options: SessionReadOptions = {}
+): Promise<SessionVerification> {
+  const { sessionVersion, isLoggingOut, requiredVerification, checkInUnavailable } =
+    useSessionStore.getState()
   if (isLoggingOut) return Promise.resolve('stale')
   if (pendingVerification?.sessionVersion === sessionVersion) return pendingVerification.result
   if (requiredVerification?.failed) {
     useSessionStore.setState({ requiredVerification: { ...requiredVerification, failed: false } })
   }
+  if (checkInUnavailable) useSessionStore.setState({ isReady: false, checkInUnavailable: false })
 
-  const result = verifyWebSession(sessionVersion)
-  pendingVerification = { sessionVersion, result }
+  const request = new AbortController()
+  const result = verifyWebSession(sessionVersion, request.signal, options)
+  pendingVerification = { sessionVersion, request, result }
   void result.then(() => {
     if (pendingVerification?.result === result) pendingVerification = null
   })
   return result
 }
 
-async function verifyWebSession(sessionVersion: number): Promise<SessionVerification> {
+async function verifyWebSession(
+  sessionVersion: number,
+  signal: AbortSignal,
+  { checkIn = false, refresh = true }: SessionReadOptions
+): Promise<SessionVerification> {
   try {
-    const session = await readWebSession()
+    const session = await readWebSession({ signal, refresh, checkIn })
     const state = useSessionStore.getState()
     if (state.sessionVersion !== sessionVersion || state.isLoggingOut) return 'stale'
     const email = session === null ? null : normalizeEmail(session.email)
@@ -165,20 +217,33 @@ async function verifyWebSession(sessionVersion: number): Promise<SessionVerifica
       useSessionStore.setState({
         isReady: true,
         needsVerification: false,
-        requiredVerification: null
+        requiredVerification: null,
+        checkInUnavailable: false
       })
       return 'current'
     }
-    if (session === null) state.clearSession()
-    else state.setSession(session.email, session.profile)
+    if (session === null) {
+      if (checkIn || state.profile === 'student') keepCheckInForLogin()
+      state.clearSession()
+    } else state.setSession(session.email, session.profile)
     return 'changed'
-  } catch {
+  } catch (error) {
     const state = useSessionStore.getState()
-    if (state.sessionVersion !== sessionVersion || state.isLoggingOut) return 'stale'
+    if (signal.aborted || state.sessionVersion !== sessionVersion || state.isLoggingOut)
+      return 'stale'
     if (state.requiredVerification) {
       useSessionStore.setState({
         requiredVerification: { ...state.requiredVerification, failed: true }
       })
+    } else if (checkIn) {
+      useSessionStore.setState({ isReady: true, checkInUnavailable: true })
+    } else if (error instanceof SessionCoordinationError) {
+      useSessionStore.setState({
+        isReady: false,
+        requiredVerification: { reason: 'restored', failed: true }
+      })
+    } else if (!state.needsVerification) {
+      state.clearSession()
     } else {
       useSessionStore.setState({ isReady: true })
     }
