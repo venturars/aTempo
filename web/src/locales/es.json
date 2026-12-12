@@ -5,6 +5,8 @@
   },
   "app": {
     "checkingSession": "Comprobando sesión",
+    "sessionCheckFailed": "No se pudo comprobar la sesión.",
+    "retrySessionCheck": "Reintentar",
     "darkTheme": "Tema oscuro",
     "dayLabel": "{weekday} {date}"
   },
@@ -169,7 +171,6 @@
     "title": "Tu asistencia",
     "loading": "Cargando tu asistencia…",
     "loadError": "No hemos podido cargar tu asistencia.",
-    "migrationError": "No se pudo guardar la actualización local de tu historial.",
     "retry": "Reintentar",
     "totals": "Totales",
     "attendance": "Asistencia",

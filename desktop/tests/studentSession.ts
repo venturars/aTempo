@@ -1,4 +1,5 @@
 import type { BrowserContext, Page, Route } from '@playwright/test'
+import { mockStudentAttendances } from './studentHistoryTestData'
 
 // Un miércoles con clase, veinte minutos antes de que empiece.
 export const classMorning = new Date('2026-11-11T08:40:00+01:00')
@@ -6,6 +7,7 @@ export const classMorning = new Date('2026-11-11T08:40:00+01:00')
 // Simula la sesión de Ada en /api/auth: entra con el login y sale con el logout.
 export async function mockStudentSession(context: BrowserContext): Promise<void> {
   let signedIn = false
+  await mockStudentAttendances(context)
   await context.route(/\/api\/auth\/(login|me|refresh|logout)$/, async (route: Route) => {
     const { pathname } = new URL(route.request().url())
     const session = { email: 'ada.lopez@clase.test', profile: 'student' }

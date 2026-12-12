@@ -8,6 +8,7 @@ import type {
   CheckInCodeDto,
   CourseStudentDto,
   SessionDto,
+  StudentAttendanceDto,
 } from './dto'
 import { mapAttendanceError } from './map-attendance-error'
 import {
@@ -59,6 +60,15 @@ export class MockApiService {
     )
   }
 
+  async listStudentAttendances(email: string): Promise<StudentAttendanceDto[]> {
+    return unwrapAttendance(
+      await this.sdk.teacherSessions.listStudentAttendances({
+        email,
+        students: this.students,
+      }),
+    )
+  }
+
   async openSession(sessionId: string): Promise<SessionDto> {
     const now = Date.now()
     const today = sampleDay(now)
@@ -98,7 +108,12 @@ export class MockApiService {
   async checkIn(
     email: string,
     code: string,
-  ): Promise<{ record: AttendanceRecordDto; created: boolean }> {
+  ): Promise<{
+    record: AttendanceRecordDto
+    created: boolean
+    sessionId: string
+    sessionDate: string
+  }> {
     return unwrapAttendance(
       await this.sdk.teacherSessions.checkIn({
         email,

@@ -7,7 +7,8 @@ const contractRoutes: Record<RouterRequest['method'], RegExp[]> = {
     RegExp(`^/sessions/${segment}$`),
     RegExp(`^/sessions/${segment}/attendances$`),
     RegExp(`^/sessions/${segment}/check-in-code$`),
-    RegExp(`^/courses/${segment}/students$`)
+    RegExp(`^/courses/${segment}/students$`),
+    /^\/students\/me\/attendances$/
   ],
   POST: [
     RegExp(`^/sessions/${segment}/open$`),
@@ -72,7 +73,8 @@ export async function sendRouterRequest(
 type RefreshOptions = {
   accessToken: string | null
   budget: number
-  refresh: (timeout: number) => Promise<string | null>
+  // undefined means this request ran out of time while another is still refreshing.
+  refresh: (timeout: number) => Promise<string | null | undefined>
   signOut: () => void
 }
 
@@ -86,6 +88,7 @@ export async function sendWithRefresh(
   const response = await sendRouterRequest(baseUrl, accessToken, request, remaining())
   if (response.kind !== 'response' || response.status !== 401) return response
   const nextAccessToken = accessToken === null ? null : await refresh(remaining())
+  if (nextAccessToken === undefined) return { kind: 'no-response', reason: 'timeout' }
   if (nextAccessToken === null) {
     signOut()
     return response

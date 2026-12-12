@@ -1,38 +1,67 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, Navigate } from '@tanstack/react-router'
 import { formatTime } from '../../lang/format'
 import { useText } from '../../lang/useText'
 import { RequireStudent } from '../../session/RequireStudent'
 import { useSessionStore } from '../../session/sessionStore'
 import { flowTopWithoutHeader } from '../flowLayout'
+import {
+  useStudentAttendanceHistory,
+  useStudentAttendancesStore
+} from '../history/studentAttendancesStore'
 import { Tempito } from '../mascot/Tempito'
-import { useStudentAccountsStore } from '../studentAccounts'
 import { dateKey } from '../studentDate'
+import { todayClass } from '../studentExample'
 import { fireSideCannons } from './celebrate'
 
 // Primero se comprueba la sesión: sin ella, se va al login sin lanzar el confeti.
 export function RegisteredScreen(): React.JSX.Element {
-  const email = useSessionStore((state) => state.email)
-  const todayDate = dateKey(new Date())
-  const arrival = useStudentAccountsStore((state) =>
-    email === null ? null : (state.findEntry(email, todayDate)?.arrival ?? null)
-  )
+  const sessionVersion = useSessionStore((state) => state.sessionVersion)
   return (
-    <RequireStudent allowUnloadedAccount={arrival !== null}>
-      <RegisteredView arrival={arrival} />
+    <RequireStudent>
+      <RegisteredView key={sessionVersion} />
     </RequireStudent>
   )
 }
 
-function RegisteredView({ arrival }: { arrival: string | null }): React.JSX.Element {
+function RegisteredView(): React.JSX.Element | null {
   const t = useText()
+  const history = useStudentAttendanceHistory()
+  const status = useStudentAttendancesStore((state) => state.status)
+  const loadAttendances = useStudentAttendancesStore((state) => state.loadAttendances)
+  const receipt = useStudentAttendancesStore((state) => state.checkInReceipt)
+  const [sessionId] = useState(() => useStudentAttendancesStore.getState().confirmationSessionId)
+  const todayDate = dateKey(new Date())
+  const saved = history.find(
+    (entry) =>
+      entry.arrival !== null &&
+      (sessionId === null ? entry.date === todayDate : entry.sessionId === sessionId)
+  )
+  const confirmedArrival =
+    receipt?.classId === todayClass.id &&
+    (sessionId === null ? receipt.date === todayDate : receipt.sessionId === sessionId)
+      ? receipt.arrival
+      : null
+  const arrival = confirmedArrival ?? saved?.arrival ?? null
+  const hasArrival = arrival !== null
+
+  useEffect(() => {
+    if (sessionId !== null) {
+      useStudentAttendancesStore.getState().setConfirmationSessionId(null)
+    }
+  }, [sessionId])
+
+  useEffect(() => {
+    if (status === 'idle') void loadAttendances()
+  }, [loadAttendances, status])
 
   // Al llegar a esta pantalla con la entrada de hoy, confeti. Al salir, se para.
   useEffect(() => {
-    if (arrival !== null) return fireSideCannons()
-  }, [arrival])
+    if (hasArrival) return fireSideCannons()
+  }, [hasArrival])
 
   // Sin entrada de hoy no hay nada que celebrar: vuelve al inicio.
+  if (arrival === null && (status === 'idle' || status === 'loading')) return null
   if (arrival === null) return <Navigate to="/student/dashboard" replace />
 
   return (

@@ -1,5 +1,4 @@
 import { expect, test } from '@playwright/test'
-import { exampleStudent } from '../../web/src/student/studentExample'
 import {
   attendancePercentValue,
   filterHistory,
@@ -7,9 +6,10 @@ import {
   historyFiltersActive,
   noHistoryFilters
 } from '../../web/src/student/history/studentHistoryFilters'
+import { exampleHistory } from './studentHistoryTestData'
 
 test.describe('historyFilters', () => {
-  const history = exampleStudent.history
+  const history = exampleHistory
 
   test('keeps every class without filters', () => {
     expect(filterHistory(history, noHistoryFilters)).toHaveLength(history.length)

@@ -39,8 +39,9 @@ export const useLoginStore = create<LoginState>((set, get) => ({
 
     set({ isSubmitting: true, loginError: '' })
     try {
-      const session = await loginWebSession(email, password)
-      useSessionStore.getState().setSession(session.email, session.profile)
+      await loginWebSession(email, password, (session) => {
+        useSessionStore.getState().setSession(session.email, session.profile)
+      })
       set({
         email: '',
         password: '',

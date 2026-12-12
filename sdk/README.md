@@ -25,6 +25,8 @@ Los errores salen de `attendanceError` (`attendance-errors.ts`) con un `reason` 
 
 `createSdk().teacherSessions` aplica las reglas del dominio sobre el estado leído mediante `TeacherSessionRepository`. Su adaptador HTTP en `src/infrastructure/sqlite-teacher-session-client.ts` usa `API_SQLITE_URL`. La escritura reúne la sesión, la hora de apertura y los registros. Si cambia la revisión durante una escritura, la SDK vuelve a leer el estado y aplica de nuevo la operación con un máximo de tres intentos.
 
+`teacherSessions.listStudentAttendances({ email, students })` busca el correo verificado en la lista del curso con la misma normalización que el check-in. Si falta matrícula, devuelve `STUDENT_NOT_ENROLLED`. Para el alumno matriculado, llama a `TeacherSessionRepository.listAttendancesForStudent({ studentId })`. El adaptador HTTP consulta `GET /teacher-sessions/attendances/by-student?studentId=…` en `api-sqlite` y valida la lista. El caso de uso omite `pending`, ordena por el instante de inicio descendente y desempata por `sessionId`. Devuelve `{ sessionId, date, checkedInAt, status }` por sesión. `date` conserva la fecha `YYYY-MM-DD` del `startsAt` guardado y `checkedInAt` conserva la hora registrada o `null`.
+
 ## Comprobaciones locales
 
 Desde `sdk/`:

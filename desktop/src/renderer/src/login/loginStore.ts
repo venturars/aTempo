@@ -128,7 +128,7 @@ export const useLoginStore = create<LoginState>((set, get) => ({
       if (isTeacher) {
         useSessionStore.getState().startTeacherSession(normalizedEmail, teacherDemoAccount.name)
       } else {
-        useSessionStore.getState().startStudentSession(normalizedEmail)
+        useSessionStore.getState().startStudentSession(normalizedEmail, 'router')
       }
       set({ ...emptyLoginForm, isSubmitting: false })
       return true

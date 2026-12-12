@@ -8,7 +8,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger'
 import { AuthService } from '../auth/auth.service'
-import { ContractException } from '../contract/contract-exception'
+import { conflict, ContractException } from '../contract/contract-exception'
 import {
   accessCookieName,
   configuredWebOrigin,
@@ -45,15 +45,28 @@ export class CheckInsController {
     @Headers('authorization') authorization: string | undefined,
     @Headers('cookie') cookieHeader: string | undefined,
     @Headers('origin') origin: string | undefined,
+    @Headers('x-atempo-expected-student') expectedStudent: string | undefined,
     @Res({ passthrough: true }) response: Response,
   ): Promise<AttendanceRecordDto> {
     const user = await this.authService.getAuthenticatedUser(
       this.bearerOf(authorization, cookieHeader, origin),
     )
-    const { record, created } = await this.mockApi.checkIn(
-      user.email,
-      body.code,
-    )
+    const hasWebPrecondition = !authorization && expectedStudent !== undefined
+    if (
+      hasWebPrecondition &&
+      expectedStudent !== encodeURIComponent(user.email.trim().toLowerCase())
+    ) {
+      throw conflict('WEB_SESSION_CHANGED', 'La sesión web ha cambiado.')
+    }
+    const { record, created, sessionId, sessionDate } =
+      await this.mockApi.checkIn(user.email, body.code)
+    if (hasWebPrecondition) {
+      response.setHeader(
+        'X-Atempo-CheckIn-Session',
+        encodeURIComponent(sessionId),
+      )
+      response.setHeader('X-Atempo-CheckIn-Date', sessionDate)
+    }
     response.status(created ? 201 : 200)
     return record
   }

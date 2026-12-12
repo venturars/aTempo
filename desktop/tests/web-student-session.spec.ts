@@ -1,0 +1,329 @@
+import {
+  expect,
+  test,
+  type BrowserContext,
+  type Locator,
+  type Page,
+  type Route
+} from '@playwright/test'
+import { studentHistoryHeaders } from './studentHistoryTestData'
+
+const ada = { email: 'ada.lopez@clase.test', profile: 'student', person: null }
+const diego = { email: 'diego.molero@clase.test', profile: 'student', person: null }
+const studentMarks = {
+  [ada.email]: [
+    {
+      sessionId: 'ada-class',
+      date: '2026-11-11',
+      checkedInAt: '2026-11-11T08:42:00+01:00',
+      status: 'present'
+    }
+  ],
+  [diego.email]: [
+    {
+      sessionId: 'diego-class',
+      date: '2026-11-11',
+      checkedInAt: '2026-11-11T09:13:00+01:00',
+      status: 'late'
+    }
+  ]
+}
+const accessCookie = 'atempo_access'
+const sessionCookie = (value: string): string =>
+  `${accessCookie}=${value}; Path=/; HttpOnly; SameSite=Lax`
+const signedOut = { status: 401, json: {} }
+
+type FixtureOptions = {
+  onRefresh?: (route: Route) => Promise<void>
+  onLogout?: () => void
+  onHistory?: (route: Route, email: string) => Promise<void>
+}
+
+type SessionState = { expired: boolean; logoutFails: boolean }
+
+async function mockSession(
+  context: BrowserContext,
+  options: FixtureOptions = {}
+): Promise<SessionState> {
+  const state = { expired: false, logoutFails: false }
+  function token(route: Route): string | undefined {
+    const cookie = route.request().headers().cookie ?? ''
+    return new RegExp(`(?:^|;\\s*)${accessCookie}=([^;]+)`).exec(cookie)?.[1]
+  }
+  function readSession(route: Route): typeof ada | typeof diego | null {
+    switch (token(route)) {
+      case 'ada-initial':
+        return state.expired ? null : ada
+      case 'ada-renewed':
+        return ada
+      case 'diego':
+        return diego
+      default:
+        return null
+    }
+  }
+  await context.route(/\/api\/auth\/(login|me|refresh|logout)$/, async (route) => {
+    switch (new URL(route.request().url()).pathname.split('/').pop()) {
+      case 'login': {
+        const { email } = route.request().postDataJSON()
+        const session = email === diego.email ? diego : ada
+        const access = session === diego ? 'diego' : 'ada-initial'
+        return route.fulfill({ json: session, headers: { 'set-cookie': sessionCookie(access) } })
+      }
+      case 'logout':
+        options.onLogout?.()
+        if (state.logoutFails) return route.fulfill({ status: 503, json: {} })
+        return route.fulfill({
+          json: { success: true },
+          headers: { 'set-cookie': `${sessionCookie('')}; Max-Age=0` }
+        })
+      case 'refresh':
+        if (token(route) === 'ada-initial' && options.onRefresh) return options.onRefresh(route)
+        return route.fulfill(signedOut)
+      default: {
+        const session = readSession(route)
+        return route.fulfill(session === null ? signedOut : { json: session })
+      }
+    }
+  })
+  await context.route(/\/api\/students\/me\/attendances$/, async (route) => {
+    const session = readSession(route)
+    if (session === null) return route.fulfill(signedOut)
+    if (options.onHistory) return options.onHistory(route, session.email)
+    return fulfillHistory(route, session.email)
+  })
+  return state
+}
+
+function fulfillHistory(route: Route, email: string): Promise<void> {
+  return route.fulfill({ json: studentMarks[email], headers: studentHistoryHeaders(email) })
+}
+
+function account(page: Page): Locator {
+  return page.getByLabel('Cuenta', { exact: true })
+}
+
+function loginButton(page: Page): Locator {
+  return page.getByRole('button', { name: 'Entrar', exact: true })
+}
+
+async function signIn(page: Page, email: string): Promise<void> {
+  await page.locator('#email').fill(email)
+  const password = page.locator('#password')
+  await password.fill('auth0-password')
+  await password.press('Enter')
+}
+
+async function signOut(page: Page): Promise<void> {
+  await account(page).click()
+  await page.getByRole('button', { name: 'Cerrar sesión', exact: true }).click()
+}
+
+function rowAt(page: Page, time: string): Locator {
+  return page.getByRole('cell', { name: time, exact: true })
+}
+
+async function openAdaInTwoTabs(page: Page, context: BrowserContext): Promise<Page> {
+  await page.goto('/')
+  await signIn(page, ada.email)
+  await page.getByRole('link', { name: 'Resumen', exact: true }).click()
+  await expect(rowAt(page, '08:42')).toBeVisible()
+  const secondTab = await context.newPage()
+  await secondTab.goto('/student/history')
+  await expect(rowAt(secondTab, '08:42')).toBeVisible()
+  return secondTab
+}
+
+test('logout waits for active refresh across tabs', async ({ context, page }) => {
+  const refreshStarted = Promise.withResolvers<void>()
+  const releaseRefresh = Promise.withResolvers<void>()
+  const requests: string[] = []
+  let firstRefresh = true
+  const state = await mockSession(context, {
+    onRefresh: async (route) => {
+      requests.push('refresh started')
+      if (!firstRefresh) return route.fulfill(signedOut)
+      firstRefresh = false
+      refreshStarted.resolve()
+      await releaseRefresh.promise
+      requests.push('refresh sends cookie')
+      await route.fulfill({ json: {}, headers: { 'set-cookie': sessionCookie('ada-renewed') } })
+    },
+    onLogout: () => {
+      requests.push('logout received')
+    }
+  })
+  const secondTab = await openAdaInTwoTabs(page, context)
+  try {
+    await page.getByRole('link', { name: 'aTempo', exact: true }).click()
+    state.expired = true
+    await page.getByRole('link', { name: 'Resumen', exact: true }).click()
+    await refreshStarted.promise
+    await signOut(secondTab)
+    await account(secondTab).click()
+    await expect(secondTab.getByRole('button', { name: /Cerrando sesión/ })).toBeDisabled()
+    await account(secondTab).click()
+    await secondTab.getByRole('link', { name: 'aTempo', exact: true }).click()
+    const anotherRead = secondTab.waitForResponse(
+      (response) =>
+        response.url().endsWith('/api/students/me/attendances') && response.status() === 401
+    )
+    await secondTab.getByRole('link', { name: 'Resumen', exact: true }).click()
+    await anotherRead
+    const refreshFinished = page.waitForResponse(
+      (response) => response.url().endsWith('/api/auth/refresh') && response.ok()
+    )
+    releaseRefresh.resolve()
+    await refreshFinished
+    await expect(loginButton(secondTab)).toBeVisible()
+    expect.soft(requests).toEqual(['refresh started', 'refresh sends cookie', 'logout received'])
+    const access = (await context.cookies()).find(({ name }) => name === accessCookie)?.value
+    expect.soft(access, 'the access cookie must remain deleted after logout').toBeUndefined()
+    for (const tab of [page, secondTab]) {
+      await tab.reload()
+      await expect.soft(loginButton(tab), 'reload must show the login in both tabs').toBeVisible()
+    }
+  } finally {
+    releaseRefresh.resolve()
+  }
+})
+
+test('failed logout preserves the session and can be retried', async ({ context, page }) => {
+  const state = await mockSession(context)
+  const secondTab = await openAdaInTwoTabs(page, context)
+  state.logoutFails = true
+  await signOut(page)
+  await expect(page.getByRole('alert')).toContainText('No se pudo cerrar la sesión')
+  await expect(rowAt(page, '08:42')).toBeVisible()
+  await secondTab.reload()
+  await expect(rowAt(secondTab, '08:42')).toBeVisible()
+
+  state.logoutFails = false
+  await signOut(page)
+  await expect(loginButton(page)).toBeVisible()
+  await expect(loginButton(secondTab)).toBeVisible()
+})
+
+test('history clears after logout in another tab', async ({ context, page }) => {
+  const readStarted = Promise.withResolvers<void>()
+  const releaseRead = Promise.withResolvers<void>()
+  const readFinished = Promise.withResolvers<void>()
+  let holdRead = false
+  await mockSession(context, {
+    onHistory: async (route, email) => {
+      if (!holdRead || route.request().frame().page() !== page) return fulfillHistory(route, email)
+      holdRead = false
+      readStarted.resolve()
+      try {
+        await releaseRead.promise
+        await fulfillHistory(route, email)
+      } finally {
+        readFinished.resolve()
+      }
+    }
+  })
+  const secondTab = await openAdaInTwoTabs(page, context)
+  try {
+    await page.getByRole('link', { name: 'aTempo', exact: true }).click()
+    holdRead = true
+    await page.getByRole('link', { name: 'Resumen', exact: true }).click()
+    await readStarted.promise
+    await signOut(secondTab)
+    await expect(loginButton(secondTab)).toBeVisible()
+    releaseRead.resolve()
+    await readFinished.promise
+    await page.bringToFront()
+    await expect(loginButton(page)).toBeVisible()
+    await expect(rowAt(page, '08:42')).toHaveCount(0)
+  } finally {
+    releaseRead.resolve()
+  }
+})
+
+test('keeps the previous student hidden when cross-tab session verification fails', async ({
+  context,
+  page
+}) => {
+  let verificationUnavailable = false
+  await mockSession(context, {
+    onLogout: () => {
+      verificationUnavailable = true
+    }
+  })
+  await page.route(/\/api\/auth\/me$/, (route) =>
+    verificationUnavailable ? route.fulfill({ status: 503, json: {} }) : route.fallback()
+  )
+  const secondTab = await openAdaInTwoTabs(page, context)
+  await page.getByRole('link', { name: 'aTempo', exact: true }).click()
+  const greeting = page.getByRole('heading', { level: 1 })
+  await expect(greeting).toContainText('Ada')
+  const failedVerification = page.waitForResponse(
+    (response) => response.url().endsWith('/api/auth/me') && response.status() === 503
+  )
+  await signOut(secondTab)
+  await expect(loginButton(secondTab)).toBeVisible()
+  await failedVerification
+
+  await expect(page.getByRole('alert')).toContainText(/comprobar la sesión/i)
+  await expect(greeting).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Avisar', exact: true })).toHaveCount(0)
+  await expect(account(page)).toHaveCount(0)
+  await expect(loginButton(page)).toHaveCount(0)
+
+  verificationUnavailable = false
+  await page.getByRole('button', { name: 'Reintentar', exact: true }).click()
+  await expect(loginButton(page)).toBeVisible()
+  await expect(page.getByText('Ada', { exact: true })).toHaveCount(0)
+})
+
+test('history checks identity on a successful response', async ({ context, page }) => {
+  // Retiene las notificaciones para forzar la comprobación de identidad de la respuesta 200.
+  await page.addInitScript(() => {
+    window.addEventListener('storage', (event) => event.stopImmediatePropagation(), true)
+    const NativeBroadcastChannel = window.BroadcastChannel
+    window.BroadcastChannel = class extends NativeBroadcastChannel {
+      constructor(name: string) {
+        super(name)
+        this.addEventListener('message', (event) => event.stopImmediatePropagation())
+      }
+    }
+  })
+  await context.addInitScript(
+    (accounts) => {
+      localStorage.setItem('atempo-student-accounts', JSON.stringify(accounts))
+    },
+    [
+      { email: ada.email, name: 'Ada López' },
+      { email: diego.email, name: 'Diego Molero' }
+    ]
+  )
+  await mockSession(context)
+  const secondTab = await openAdaInTwoTabs(page, context)
+  await page.getByRole('link', { name: 'aTempo', exact: true }).click()
+  await expect(account(page)).toHaveText('AL')
+  await page.evaluate(() => {
+    function detectForeignAttendance(): void {
+      const avatar = document.querySelector('[aria-label="Cuenta"]')?.textContent?.trim()
+      const hasDiegoMark = [...document.querySelectorAll('td')].some(
+        (cell) => cell.textContent?.trim() === '09:13'
+      )
+      if (avatar === 'AL' && hasDiegoMark) {
+        document.documentElement.dataset.foreignAttendanceShown = 'true'
+      }
+    }
+    const observer = new MutationObserver(detectForeignAttendance)
+    observer.observe(document.body, { childList: true, characterData: true, subtree: true })
+  })
+  await signOut(secondTab)
+  await signIn(secondTab, diego.email)
+  await expect(account(secondTab)).toHaveText('DM')
+  await page.getByRole('link', { name: 'Resumen', exact: true }).click()
+  await expect(rowAt(page, '09:13')).toBeVisible()
+  await expect(account(page), 'Diego’s mark must appear only under Diego’s identity').toHaveText(
+    'DM'
+  )
+  expect(
+    await page.evaluate(() => document.documentElement.dataset.foreignAttendanceShown),
+    'Diego’s mark must never appear under Ada’s avatar during the transition'
+  ).toBeUndefined()
+})

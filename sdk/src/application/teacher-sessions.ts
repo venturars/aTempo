@@ -14,6 +14,7 @@ import { attendanceError } from '../domain/attendance-errors'
 import {
   createPendingRecord,
   type AttendanceRecord,
+  type AttendanceStatus,
   type ClassStudent,
 } from '../domain/attendance-record'
 import { getCheckInCode, validateCheckInCode } from '../domain/check-in-code'
@@ -41,6 +42,13 @@ type SessionChange<T> = {
   readonly snapshot?: TeacherSessionSnapshot
 }
 
+export type StudentAttendance = {
+  readonly sessionId: string
+  readonly date: string
+  readonly checkedInAt: string | null
+  readonly status: Exclude<AttendanceStatus, 'pending'>
+}
+
 function sessionNotFound() {
   return new AppError(
     'NOT_FOUND',
@@ -61,6 +69,10 @@ function saveConflict() {
 
 function scheduledSession(session: ClassSession): TeacherSessionWrite {
   return { revision: null, session, openedAt: null, records: [] }
+}
+
+function dateOfSession(startsAt: string): string {
+  return startsAt.slice(0, 10)
 }
 
 function replaceAttendance(
@@ -184,6 +196,41 @@ export function createTeacherSessions(repository: TeacherSessionRepository) {
       )
     },
 
+    async listStudentAttendances(input: {
+      readonly email: string
+      readonly students: readonly ClassStudent[]
+    }): Promise<Result<StudentAttendance[]>> {
+      const student = findStudentByEmail(input.students, input.email)
+      if (student === undefined) {
+        return err(attendanceError('STUDENT_NOT_ENROLLED'))
+      }
+      const stored = await repository.listAttendancesForStudent({
+        studentId: student.studentId,
+      })
+      if (!stored.ok) {
+        return stored
+      }
+      const attendances = stored.value
+        .toSorted(
+          (left, right) =>
+            Date.parse(right.startsAt) - Date.parse(left.startsAt) ||
+            left.sessionId.localeCompare(right.sessionId),
+        )
+        .flatMap(({ sessionId, startsAt, checkedInAt, status }) =>
+          status === 'pending'
+            ? []
+            : [
+                {
+                  sessionId,
+                  date: dateOfSession(startsAt),
+                  checkedInAt,
+                  status,
+                },
+              ],
+        )
+      return ok(attendances)
+    },
+
     openSession(
       input: SessionInput & {
         readonly today: string
@@ -238,7 +285,9 @@ export function createTeacherSessions(repository: TeacherSessionRepository) {
       readonly now: number
     }) {
       let sessionId: string | undefined
-      return changeSession<Arrival>(
+      return changeSession<
+        Arrival & { readonly sessionId: string; readonly sessionDate: string }
+      >(
         async () => {
           const current =
             sessionId === undefined
@@ -276,11 +325,16 @@ export function createTeacherSessions(repository: TeacherSessionRepository) {
           if (!arrival.ok) {
             return arrival
           }
-          if (!arrival.value.created) {
-            return ok({ value: arrival.value })
+          const value = {
+            ...arrival.value,
+            sessionId: current.session.id,
+            sessionDate: dateOfSession(current.session.startsAt),
+          }
+          if (!value.created) {
+            return ok({ value })
           }
           return ok({
-            value: arrival.value,
+            value,
             snapshot: {
               session: current.session,
               openedAt: current.openedAt,

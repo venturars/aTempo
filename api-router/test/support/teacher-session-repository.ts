@@ -13,6 +13,26 @@ export function createTestTeacherSessionRepository(): TeacherSessionRepository {
       )
       return ok(session ?? null)
     },
+    async listAttendancesForStudent({ studentId }) {
+      return ok(
+        [...sessions.values()].flatMap(({ session, records }) => {
+          const record = records.findLast(
+            (item) => item.studentId === studentId,
+          )
+          if (record === undefined) {
+            return []
+          }
+          return [
+            {
+              sessionId: session.id,
+              startsAt: session.startsAt,
+              checkedInAt: record.checkedInAt,
+              status: record.status,
+            },
+          ]
+        }),
+      )
+    },
     async save(write) {
       const current = sessions.get(write.session.id)
       if ((current?.revision ?? null) !== write.revision) {

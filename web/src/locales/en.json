@@ -5,6 +5,8 @@
   },
   "app": {
     "checkingSession": "Checking your session",
+    "sessionCheckFailed": "We couldn't check your session.",
+    "retrySessionCheck": "Try again",
     "darkTheme": "Dark theme",
     "dayLabel": "{weekday}, {date}"
   },
@@ -169,7 +171,6 @@
     "title": "Your attendance",
     "loading": "Loading your attendance…",
     "loadError": "We couldn't load your attendance.",
-    "migrationError": "We couldn't save the local update to your attendance history.",
     "retry": "Try again",
     "totals": "Totals",
     "attendance": "Attendance",

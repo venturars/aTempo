@@ -1,11 +1,15 @@
 import { useEffect } from 'react'
 import { createRootRoute, Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
-import { readWebSession } from '../auth/webSession'
+import { subscribeToWebSessionChanges } from '../auth/webSession'
 import { useText } from '../lang/useText'
 import { LoginScreen } from '../login/LoginScreen'
-import { useSessionStore } from '../session/sessionStore'
+import {
+  invalidateWebSession,
+  rehydrateWebSession,
+  useSessionStore,
+  verifyRestoredWebSession
+} from '../session/sessionStore'
 import { hasPendingCheckIn } from '../student/checkIn/pendingCheckIn'
-import { useStudentAccountsStore } from '../student/studentAccounts'
 
 export const Route = createRootRoute({
   component: RootLayout,
@@ -16,28 +20,31 @@ export const Route = createRootRoute({
 function RootLayout(): React.JSX.Element {
   const t = useText()
   const isReady = useSessionStore((state) => state.isReady)
+  const verificationFailed = useSessionStore((state) => state.requiredVerification?.failed)
   const profile = useSessionStore((state) => state.profile)
-  const email = useSessionStore((state) => state.email)
-  const setSession = useSessionStore((state) => state.setSession)
-  const setLoading = useSessionStore((state) => state.setLoading)
-  const canOpenStudentPortal = useStudentAccountsStore(
-    (state) =>
-      email !== null &&
-      (state.historyLoadStatus === 'readError' || state.findByEmail(email) !== undefined)
-  )
   const pathname = useRouterState({
     select: (state) => state.location.pathname
   })
   const navigate = useNavigate()
-
   useEffect(() => {
-    void readWebSession()
-      .then((session) => {
-        if (session) setSession(session.email, session.profile)
-        else setLoading(false)
-      })
-      .catch(() => setLoading(false))
-  }, [setLoading, setSession])
+    const unsubscribe = subscribeToWebSessionChanges(invalidateWebSession)
+    const revalidate = (): void => {
+      if (document.visibilityState === 'visible') void rehydrateWebSession()
+    }
+    const onPageShow = (event: PageTransitionEvent): void => {
+      if (event.persisted) verifyRestoredWebSession()
+    }
+    window.addEventListener('focus', revalidate)
+    window.addEventListener('pageshow', onPageShow)
+    document.addEventListener('visibilitychange', revalidate)
+    void rehydrateWebSession()
+    return () => {
+      unsubscribe()
+      window.removeEventListener('focus', revalidate)
+      window.removeEventListener('pageshow', onPageShow)
+      document.removeEventListener('visibilitychange', revalidate)
+    }
+  }, [])
 
   useEffect(() => {
     if (!isReady || profile === null) return
@@ -45,17 +52,28 @@ function RootLayout(): React.JSX.Element {
       void navigate({ to: '/admin', replace: true })
     } else if (profile === 'student' && pathname.startsWith('/admin')) {
       void navigate({ to: '/student/dashboard', replace: true })
-    } else if (
-      profile === 'student' &&
-      canOpenStudentPortal &&
-      pathname === '/' &&
-      !hasPendingCheckIn()
-    ) {
+    } else if (profile === 'student' && pathname === '/' && !hasPendingCheckIn()) {
       void navigate({ to: '/student/dashboard', replace: true })
     }
-  }, [canOpenStudentPortal, isReady, navigate, pathname, profile])
+  }, [isReady, navigate, pathname, profile])
 
   if (!isReady) {
+    if (verificationFailed) {
+      return (
+        <main className="flex min-h-screen flex-col items-center justify-center gap-4 px-4">
+          <p className="alert alert-soft alert-error max-w-sm" role="alert">
+            {t('app.sessionCheckFailed')}
+          </p>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => void rehydrateWebSession()}
+          >
+            {t('app.retrySessionCheck')}
+          </button>
+        </main>
+      )
+    }
     return (
       <main className="flex min-h-screen items-center justify-center" role="status">
         <span

@@ -66,31 +66,36 @@ El comando simula el enlace de invitación. El envío de correo y la apertura de
 
 Las invitaciones activadas y los cambios de contraseña duran hasta que recargas el renderer o reinicias Electron.
 
-### Probar el QR y las correcciones
+## Probar el QR, el historial y las correcciones
 
-Como profesor, entra en **Hoy** y pulsa **Abrir lista** para ver la lista de alumnos y pasar lista. El QR y el código de 6 cifras de debajo cambian cada 30 segundos. Con `pnpm run atempo`, la pestaña Hoy usa el router: cuando Ada López (`ada.lopez@clase.test`) escanea el QR o escribe el código en la web, su llegada aparece en la lista en unos segundos. El QR es un enlace a la web del alumno, que el arranque integrado ya sirve en <http://localhost:5191>. Desde el móvil, `localhost` es el propio móvil. Para depurar el escaneo desde un móvil en la misma wifi, puedes arrancar la web y Electron por separado con la IP del ordenador:
+1. Arranca `pnpm run atempo`. Como profesor en Electron, entra en **Hoy** y pulsa **Abrir lista**. El QR y el código de seis cifras cambian cada 30 segundos.
+2. En la web del alumno, inicia sesión con Auth0 como Ada López (`ada.lopez@clase.test`). Abre el enlace del QR o escribe el código en **Registrar asistencia**. Comprueba en **Hoy** que la llegada de Ada aparece en unos segundos.
+3. Abre **Resumen** en la web y compara la fecha, la hora y el estado con la marca de **Hoy**. Puedes abrir el resumen en otro navegador con la misma cuenta. En Electron integrado, inicia sesión como Ada y abre **Resumen de asistencia**. Ambos historiales muestran la hora guardada, también si un espacio separa la fecha de la hora. Si quieres ver el panel del profesor y el historial de Electron en la misma ventana, alterna las cuentas. **Registrar asistencia** en Electron lleva a las instrucciones y al enlace para abrir el portal web.
+4. Como profesor, cambia el estado o la hora con la lista abierta o cerrada. Puedes añadir un motivo y consultar la corrección al pasar el ratón por el estado. Comprueba la marca corregida al volver a abrir **Resumen** en la web o **Resumen de asistencia** en Electron. Si el historial de Electron ya está abierto, se actualiza al recuperar el foco de la ventana.
 
-Configura `ATEMPO_WEB_ORIGIN=http://<ip-del-ordenador>:5191` en el `.env` de la raíz y arranca el router con `pnpm run atempo --router-only`. En otra terminal, ejecuta `pnpm --dir web dev --host 0.0.0.0` para que el móvil alcance Vite. El origen configurado debe coincidir con la dirección que abre el móvil. Arranca Electron desde `desktop/` con `VITE_STUDENT_SITE_URL` apuntando a esa misma dirección. El ejemplo siguiente usa la sintaxis de macOS/Linux; en PowerShell asigna `$env:VITE_STUDENT_SITE_URL` antes de ejecutar `pnpm dev`.
+La web confirma la llegada en cuanto se registra. Si falla la lectura posterior del historial, **Inicio** conserva la hora confirmada de esa clase. En **Resumen**, pulsa **Reintentar** para volver a leer las marcas guardadas. Si el profesor corrigió o retiró la marca, el reintento aplica ese cambio y **Inicio** deja de usar el comprobante temporal.
+
+El historial autenticado lee del servidor las marcas que usa el panel del profesor. Si caduca el acceso durante la lectura, el cliente intenta restaurar su sesión y reintenta una vez. Si la sesión sigue sin ser válida, descarta el historial y vuelve al login. Al cerrar sesión o cambiar de cuenta en otra pestaña del mismo origen, la web descarta el historial anterior y oculta las pantallas privadas hasta comprobar la sesión. Si la comprobación falla, ofrece **Reintentar**. También descarta cualquier `200` del historial cuyo correo verificado no coincide con la cuenta activa.
+
+### Probar el QR desde un móvil en la misma wifi
+
+El QR abre el sitio del alumno, que el arranque integrado sirve en <http://localhost:5191>. Desde un móvil, usa la IP del ordenador en la wifi. Configura `ATEMPO_WEB_ORIGIN=http://<ip-del-ordenador>:5191` en el `.env` de la raíz y arranca el router con `pnpm run atempo --router-only`. En otra terminal, ejecuta `pnpm --dir web dev --host 0.0.0.0` para que el móvil alcance Vite. El origen configurado debe coincidir con la dirección que abre el móvil. Desde `desktop/`, arranca Electron con el transporte HTTP y el sitio del alumno en esa dirección. El ejemplo usa macOS/Linux. En PowerShell, asigna las dos variables con `$env:` antes de ejecutar `pnpm`.
 
 ```sh
-VITE_STUDENT_SITE_URL=http://<ip-del-ordenador>:5191 pnpm dev
+VITE_STUDENT_SITE_URL="http://<ip-del-ordenador>:5191" ATEMPO_API_ROUTER_URL=http://localhost:3000 pnpm exec electron-vite dev -- --api-transport=http
 ```
 
-Con la lista abierta o cerrada, cambiar un estado o una hora deja escribir un motivo, que es opcional. Al pasar el ratón por encima del estado se ve quién lo cambió, cuándo y por qué.
+### Probar el lector simulado de Electron
 
-En el escritorio del alumno, pulsa **Cerrar sesión** en su inicio.
-
-Como alumno, pulsa **Registrar asistencia**, **Escanear** y **Llegar a las 08:58**. Debe aparecer el estado **Presente** con la hora **08:58**. Pulsa **Volver** y **Resumen de asistencia** para comprobar la nueva entrada en el historial.
+En la demo aislada, inicia sesión con la cuenta local de Ada. Pulsa **Registrar asistencia**, **Escanear** y **Llegar a las 08:58**. Debe aparecer el estado **Presente** con la hora **08:58**. Pulsa **Volver** y **Resumen de asistencia** para comprobar la nueva entrada en el historial de ejemplo.
 
 El correo admite mayúsculas y espacios laterales; la contraseña debe coincidir exactamente. Una contraseña incorrecta o un correo desconocido muestran un error y conservan el login.
 
 Las cuentas, las invitaciones activadas, la sesión, la asistencia y los cambios de ejemplo viven en memoria del renderer. Recargarlo o reiniciar completamente la aplicación vacía la sesión y restablece los datos de ejemplo. Para empezar desde cero, sal con **Cmd+Q** en macOS (cerrar solo la ventana no termina el proceso), detén `pnpm dev` con **Ctrl+C** y vuelve a ejecutarlo desde `desktop/`.
 
-El lector del alumno ofrece lecturas simuladas y no usa cámara. Estos flujos no se conectan al backend ni a un servicio de autenticación.
+El lector ofrece lecturas simuladas. El historial y la lista del profesor de la demo aislada usan sus propios datos de ejemplo en memoria.
 
-La asistencia registrada en la web del alumno se guarda en el navegador y no aparece en la lista del profesor de Electron. La lista del escritorio mantiene sus datos simulados por separado.
-
-### Desarrollo aislado de la web
+## Desarrollo aislado de la web
 
 El comando `pnpm run atempo` sirve la web automáticamente en el puerto 5191. Usa este arranque aislado solo para depurar la web sin Electron o para exponer Vite en la red local:
 
@@ -447,7 +452,7 @@ docker compose run --rm ui pnpm test
 docker compose up api-router
 ```
 
-El servicio queda en <http://localhost:3000>. `GET /health` debe devolver `{ "status": "ok" }`. Compose arranca también `api-sqlite` y activa `API_MOCK=true` para servir los ocho endpoints del contrato API v1 que usa Hoy. El curso y los alumnos son de ejemplo. Las sesiones y sus asistencias persisten en SQLite. La documentación interactiva está en <http://localhost:3000/docs>. El servicio `api-router` del proyecto `atempo` monta `./api-router` y `./sdk`, usa `file:../sdk` y recibe `API_POSTGRESQL_URL`, `API_SQLITE_URL`, `GROQ_API_KEY` y `GROQ_MODEL`; el `.env` de la raíz no queda disponible dentro del servicio. `GROQ_API_KEY` es la clave de Groq que usa `POST /trends` para detectar tendencias de asistencia; sin ella el endpoint responde 502 `AI_UNAVAILABLE`. `GROQ_MODEL` es opcional: vacío, el router usa el modelo por defecto de `api-router/src/config/groq.config.ts`. Los nombres están en `api-router/.env.example`, sin valores; la clave solo vive en el servidor. Para pararlo, `Ctrl+C` o `docker compose stop api-router`.
+El servicio queda en <http://localhost:3000>. `GET /health` debe devolver `{ "status": "ok" }`. Compose arranca también `api-sqlite` y activa `API_MOCK=true` para servir los ocho endpoints del contrato API v1 que usa Hoy, `POST /check-ins` y el historial autenticado `GET /students/me/attendances`. El curso y los alumnos son de ejemplo. Las sesiones y sus asistencias persisten en SQLite. La documentación interactiva está en <http://localhost:3000/docs>. El servicio `api-router` del proyecto `atempo` monta `./api-router` y `./sdk`, usa `file:../sdk` y recibe `API_POSTGRESQL_URL`, `API_SQLITE_URL`, `GROQ_API_KEY` y `GROQ_MODEL`; el `.env` de la raíz no queda disponible dentro del servicio. `GROQ_API_KEY` es la clave de Groq que usa `POST /trends` para detectar tendencias de asistencia; sin ella el endpoint responde 502 `AI_UNAVAILABLE`. `GROQ_MODEL` es opcional: vacío, el router usa el modelo por defecto de `api-router/src/config/groq.config.ts`. Los nombres están en `api-router/.env.example`, sin valores; la clave solo vive en el servidor. Para pararlo, `Ctrl+C` o `docker compose stop api-router`.
 
 Las comprobaciones se lanzan en Docker:
 

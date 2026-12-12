@@ -376,6 +376,70 @@ describe('Web authentication cookies (e2e)', () => {
     })
   })
 
+  it('GET /auth/me leaves the registered cookie intact until the organization assigns a web profile', async () => {
+    const email = 'pendiente@escuela.test'
+    const accessToken = createAccessToken(
+      tokenClaims('auth0|pending-admin', email),
+    )
+    mockJwks()
+    fetchMock
+      .mockResolvedValueOnce(auth0Response({ _id: 'pending-admin' }))
+      .mockResolvedValueOnce(
+        auth0Response({
+          access_token: accessToken,
+          refresh_token: 'pending-admin-refresh-token',
+          expires_in: 300,
+        }),
+      )
+
+    const agent = request.agent(app.getHttpServer())
+    await agent
+      .post('/auth/register')
+      .set('Origin', 'http://localhost:5191')
+      .send({ email, password: 'test-password' })
+      .expect(201)
+    const pending = await agent
+      .get('/auth/me')
+      .expect(401)
+      .expect(({ body }) => expect(body.code).toBe('WEB_PROFILE_UNAVAILABLE'))
+    expect(pending.headers['set-cookie']).toBeUndefined()
+    expect(pending.body).not.toHaveProperty('profile')
+
+    await agent
+      .get('/auth/me')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .expect(200)
+      .expect({ email, person: null })
+    await request(app.getHttpServer())
+      .get('/auth/me')
+      .set('Cookie', 'atempo_access=invalid-token')
+      .expect(401)
+      .expect(({ body }) =>
+        expect(body.code).not.toBe('WEB_PROFILE_UNAVAILABLE'),
+      )
+
+    await agent
+      .post('/organizations')
+      .set('Origin', 'http://localhost:5191')
+      .send({
+        name: 'Escuela Nueva',
+        tax_id: 'B12345678',
+        first_name: 'Nora',
+        last_name: 'Vidal',
+        identification_document: 'B12345678',
+        email,
+      })
+      .expect(201)
+    await agent
+      .get('/auth/me')
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body.email).toBe(email)
+        expect(body.profile).toBe('admin')
+        expect(body.person.roles).toEqual(['organization_admin'])
+      })
+  })
+
   it('GET /auth/me rejects a missing or unknown access cookie', async () => {
     await request(app.getHttpServer()).get('/auth/me').expect(401)
 

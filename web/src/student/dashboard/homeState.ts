@@ -18,13 +18,21 @@ export type HomeState =
 // Antes del final, un aviso de ausencia gana a la hora.
 export function homeStateFor(
   now: Date,
-  history: ClassEntry[],
-  notices: StudentNotice[]
+  history: (ClassEntry & { sessionId: string })[],
+  notices: StudentNotice[],
+  confirmedArrival: string | null,
+  confirmedSessionId: string | null
 ): HomeState {
   if (!todayClass.weekdays.includes(now.getDay())) return { kind: 'no-class' }
 
   const today = dateKey(now)
-  const entry = history.find((item) => item.date === today)
+  if (confirmedArrival !== null) return { kind: 'registered', arrival: confirmedArrival }
+  const entry = history.find(
+    (item) =>
+      item.date === today &&
+      item.arrival !== null &&
+      (confirmedSessionId === null || item.sessionId === confirmedSessionId)
+  )
   if (entry?.arrival) return { kind: 'registered', arrival: entry.arrival }
 
   if (secondsUntil(now, todayClass.end) <= 0) return { kind: 'class-over' }

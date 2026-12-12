@@ -121,7 +121,12 @@ const enrolled = ids.map((_, index) => ({
   name: `Alumno ${index + 1}`
 }))
 
-export const classes = ids.map((date) => ({ date, arrival: '08:58', status: 'presente' as const }))
+export const classes = ids.map((date) => ({
+  sessionId: `session-${date}`,
+  date,
+  arrival: '08:58',
+  status: 'presente' as const
+}))
 
 const notices = ids.map((date) => ({
   email: 'ada.lopez@clase.test',

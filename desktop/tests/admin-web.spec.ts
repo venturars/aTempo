@@ -251,11 +251,13 @@ test('deep links require admin login and reject another teacher course/session i
   await expect(page.getByLabel('Correo', { exact: true })).toBeVisible()
   await expect(page.getByRole('table')).toHaveCount(0)
   await logInAdmin(page)
+  await expect(page.getByRole('navigation', { name: 'Administración', exact: true })).toBeVisible()
   for (const [path, heading] of protectedRoutes) {
     await page.goto(path)
     await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible()
   }
   await page.getByRole('button', { name: 'Cerrar sesión', exact: true }).click()
+  await expect(adminEntry(page)).toBeVisible()
   await page.goto('/admin/my-classes/course-design')
   await expect(page.getByLabel('Correo', { exact: true })).toBeVisible()
   await expect(page.getByRole('table')).toHaveCount(0)
@@ -1113,6 +1115,71 @@ test.describe('organization sign-up', () => {
     await expect(page.getByRole('navigation', { name: 'Administración', exact: true })).toHaveCount(
       0
     )
+  })
+
+  test('another tab cannot interrupt sign-up while the duplicate tax ID is corrected', async ({
+    context,
+    page
+  }) => {
+    let provisionalRefreshes = 0
+    const duplicateShown = Promise.withResolvers<void>()
+    const hasAccessCookie = /(?:^|;\s*)atempo_access=test-access(?:;|$)/
+    await context.route(/\/api\/auth\/me$/, async (route) => {
+      if (signedUp === null) return route.fallback()
+      const cookie = (await route.request().headerValue('cookie')) ?? ''
+      if (!hasAccessCookie.test(cookie)) return route.fulfill({ status: 401, json: {} })
+      if (api.sessionPerson(signedUp) !== null) return route.fallback()
+      return route.fulfill({ status: 401, json: { code: 'WEB_PROFILE_UNAVAILABLE' } })
+    })
+    await context.route(/\/api\/auth\/refresh$/, async (route) => {
+      if (signedUp === null || api.sessionPerson(signedUp) !== null) return route.fallback()
+      const cookie = (await route.request().headerValue('cookie')) ?? ''
+      if (!hasAccessCookie.test(cookie)) return route.fallback()
+      provisionalRefreshes++
+      await duplicateShown.promise
+      return route.fulfill({
+        status: 401,
+        json: {},
+        headers: { 'set-cookie': 'atempo_access=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax' }
+      })
+    })
+    await context.route(/\/api\/organizations$/, async (route) => {
+      const cookie = (await route.request().headerValue('cookie')) ?? ''
+      if (!hasAccessCookie.test(cookie)) return route.fulfill({ status: 401, json: {} })
+      return route.fallback()
+    })
+
+    const anotherTab = await context.newPage()
+    try {
+      await anotherTab.goto('/admin')
+      await expect(adminEntry(anotherTab)).toBeVisible()
+      await openSignUp(page)
+      await fillSignUp(page, { document: 'B87654321' })
+      await submit(page)
+      await expect(page.getByText('Ya hay una cuenta con este documento.')).toBeVisible()
+      duplicateShown.resolve()
+
+      const provisionalIdentity = anotherTab.waitForResponse(
+        (response) => response.url().endsWith('/api/auth/me') && response.status() === 401
+      )
+      await anotherTab.bringToFront()
+      await anotherTab.evaluate(() => window.dispatchEvent(new Event('focus')))
+      expect((await (await provisionalIdentity).json()).code).toBe('WEB_PROFILE_UNAVAILABLE')
+      await expect(anotherTab.getByRole('navigation', { name: 'Administración' })).toHaveCount(0)
+      await expect(adminEntry(anotherTab)).toBeVisible()
+
+      await documentField(page).fill('B12345678')
+      await submit(page)
+      for (const tab of [page, anotherTab]) {
+        await expect(tab.getByRole('navigation', { name: 'Administración' })).toBeVisible()
+        await expect(tab.getByText('Escuela Nueva', { exact: true })).toBeVisible()
+      }
+      expect(registrations).toEqual(['nora@escuela.example'])
+      expect(provisionalRefreshes).toBe(0)
+    } finally {
+      duplicateShown.resolve()
+      await anotherTab.close()
+    }
   })
 
   test('if saving the organization fails, the retry does not register the email again', async ({
