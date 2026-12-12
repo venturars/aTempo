@@ -57,9 +57,34 @@ class SqliteTests(unittest.TestCase):
             check()
         self.assertEqual(caught.exception.id, "sqlite.SQLITE_DATABASE_URL.missing_env")
 
-    def test_pings_with_select_1(self) -> None:
+    def test_check_accepts_an_in_memory_database(self) -> None:
         open_memory_db()
         self.assertEqual(check(), {"ok": True})
+
+    def test_check_preserves_existing_tables_and_rows(self) -> None:
+        temporary_directory = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary_directory.cleanup)
+        path = Path(temporary_directory.name) / "health.sqlite"
+        writable_url = f"sqlite:///{path}"
+        read_only_url = f"sqlite:///{path.as_uri()}?mode=ro&uri=true"
+        os.environ["SQLITE_DATABASE_URL"] = writable_url
+        reset_pool()
+        query("CREATE TABLE health_probe (value INTEGER)")
+        query("INSERT INTO health_probe VALUES (42)")
+
+        for url in (writable_url, read_only_url):
+            with self.subTest(url=url):
+                os.environ["SQLITE_DATABASE_URL"] = url
+                reset_pool()
+
+                self.assertEqual(check(), {"ok": True})
+                tables = query(
+                    "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name"
+                )
+                self.assertEqual(tables.rows, [{"name": "health_probe"}])
+                self.assertEqual(
+                    query("SELECT value FROM health_probe").rows, [{"value": 42}]
+                )
 
     def test_unmapped_sqlite_error_is_persistence_error(self) -> None:
         open_memory_db()
