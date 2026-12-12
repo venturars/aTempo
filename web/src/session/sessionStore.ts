@@ -130,14 +130,18 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 
 type SessionVerification = 'current' | 'changed' | 'error' | 'stale'
 type SessionReadOptions = { checkIn?: boolean; refresh?: boolean }
-let pendingVerification: {
+type SessionVerificationRequest = {
   sessionVersion: number
-  request: AbortController
+  controller: AbortController
+  historyOnly: boolean
+}
+let pendingVerification: {
+  request: SessionVerificationRequest
   result: Promise<SessionVerification>
 } | null = null
 
 function resetAccountState(): void {
-  pendingVerification?.request.abort()
+  pendingVerification?.request.controller.abort()
   pendingVerification = null
   useAdminStore.getState().clear()
 }
@@ -181,21 +185,25 @@ function setRequiredWebSessionVerification(verification: RequiredVerification): 
   }))
 }
 
-export function rehydrateWebSession(
-  options: SessionReadOptions = {}
-): Promise<SessionVerification> {
+export function rehydrateWebSession({
+  historyOnly = false,
+  ...options
+}: SessionReadOptions & { historyOnly?: boolean } = {}): Promise<SessionVerification> {
   const { sessionVersion, isLoggingOut, requiredVerification, checkInUnavailable } =
     useSessionStore.getState()
   if (isLoggingOut) return Promise.resolve('stale')
-  if (pendingVerification?.sessionVersion === sessionVersion) return pendingVerification.result
+  if (pendingVerification?.request.sessionVersion === sessionVersion) {
+    if (!historyOnly) pendingVerification.request.historyOnly = false
+    return pendingVerification.result
+  }
   if (requiredVerification?.failed) {
     useSessionStore.setState({ requiredVerification: { ...requiredVerification, failed: false } })
   }
   if (checkInUnavailable) useSessionStore.setState({ isReady: false, checkInUnavailable: false })
 
-  const request = new AbortController()
-  const result = verifyWebSession(sessionVersion, request.signal, options)
-  pendingVerification = { sessionVersion, request, result }
+  const request = { sessionVersion, controller: new AbortController(), historyOnly }
+  const result = verifyWebSession(request, options)
+  pendingVerification = { request, result }
   void result.then(() => {
     if (pendingVerification?.result === result) pendingVerification = null
   })
@@ -203,10 +211,11 @@ export function rehydrateWebSession(
 }
 
 async function verifyWebSession(
-  sessionVersion: number,
-  signal: AbortSignal,
+  request: SessionVerificationRequest,
   { checkIn = false, refresh = true }: SessionReadOptions
 ): Promise<SessionVerification> {
+  const { sessionVersion, controller } = request
+  const { signal } = controller
   try {
     const session = await readWebSession({ signal, refresh, checkIn })
     const state = useSessionStore.getState()
@@ -242,7 +251,7 @@ async function verifyWebSession(
       })
     } else if (checkIn) {
       useSessionStore.setState({ isReady: true, checkInUnavailable: true })
-    } else if (error instanceof SessionCoordinationError || !state.needsVerification) {
+    } else if (error instanceof SessionCoordinationError || !request.historyOnly) {
       setRequiredWebSessionVerification({ reason: 'restored', failed: true })
     } else {
       useSessionStore.setState({ isReady: true })
