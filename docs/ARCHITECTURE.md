@@ -46,7 +46,7 @@ flowchart LR
   rustfsDataAccess --> rustfs
 ```
 
-Las flechas discontinuas son flujos previstos. Los frontends usarán una SDK frontend distinta para llamar al router público; no consumirán directamente la SDK de dominio ni las APIs de persistencia.
+Las flechas discontinuas son flujos previstos: los justificantes irán del frontend a `api-rustfs`. Para lo demás, los frontends usarán una SDK frontend distinta que llama al router público; no consumirán directamente la SDK de dominio, `api-postgresql` ni `api-sqlite`.
 
 ## api-router
 
