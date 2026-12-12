@@ -1,6 +1,8 @@
 import { expect, test, type BrowserContext, type Page, type Route } from '@playwright/test'
+import { storageKeys } from '../../web/src/storageKeys'
 import { codeForPeriod } from '../../web/src/student/classCode'
 import type { StudentAttendance } from '../../web/src/student/history/studentAttendancesApi'
+import { exampleStudent } from '../../web/src/student/studentExample'
 import { FakeAdminServer, routeAdminApi } from './adminApiFake'
 import { mockStudentAttendances } from './studentHistoryTestData'
 
@@ -86,7 +88,10 @@ async function signIn(page: Page, email: string): Promise<void> {
 }
 
 // POST /check-ins del router: cada prueba dice qué responde. Guarda los códigos que recibe.
-type CheckInAnswer = { status: number; json: unknown; savedAttendance?: StudentAttendance }
+type CheckInAnswer = ({ json: unknown } | { body: string }) & {
+  status: number
+  savedAttendance?: StudentAttendance
+}
 
 async function mockCheckIns(
   context: BrowserContext,
@@ -103,7 +108,10 @@ async function mockCheckIns(
     saved[0] = savedAttendance
     await route.fulfill({
       ...response,
-      headers: { 'X-Atempo-CheckIn-Session': encodeURIComponent(savedAttendance.sessionId) }
+      headers: {
+        'X-Atempo-CheckIn-Session': encodeURIComponent(savedAttendance.sessionId),
+        'X-Atempo-CheckIn-Date': savedAttendance.date
+      }
     })
   })
   return received
@@ -224,6 +232,14 @@ test('keeps a pending class QR check-in through Ada login', async ({ page }) => 
 test.describe('class QR check-in through the router', () => {
   const scannedAt = new Date('2026-11-25T09:04:00+01:00')
   const qr = '/student/check-in?code=ATEMPO-CLASE-1109-123456'
+  const savedAccounts = JSON.stringify([exampleStudent])
+
+  async function seedCheckInHistory(page: Page): Promise<void> {
+    await page.evaluate(({ key, accounts }) => localStorage.setItem(key, accounts), {
+      key: storageKeys.accounts,
+      accounts: savedAccounts
+    })
+  }
 
   test.beforeEach(async ({ page }) => {
     await page.clock.install({ time: scannedAt })
@@ -248,6 +264,134 @@ test.describe('class QR check-in through the router', () => {
       page.getByText('Ya estás dentro desde las 08:04. Disfruta la clase.')
     ).toBeVisible()
   })
+
+  const arrival = { status: 'present', checkedInAt: scannedAt.toISOString() }
+  const invalidAnswers: [string, CheckInAnswer][] = [
+    ['malformed JSON', { status: 200, body: '{' }],
+    ['an array', { status: 200, json: [] }],
+    ['a missing arrival time', { status: 200, json: { status: 'present' } }],
+    ['a missing status', { status: 201, json: { checkedInAt: arrival.checkedInAt } }],
+    ['an unknown status', { status: 200, json: { ...arrival, status: 'unknown' } }],
+    ['a pending mark', { status: 200, json: { status: 'pending', checkedInAt: null } }],
+    ['an absence with a time', { status: 200, json: { ...arrival, status: 'absent' } }],
+    ['a new mark without a time', { status: 201, json: { ...arrival, checkedInAt: null } }],
+    ['an invalid date', { status: 201, json: { ...arrival, checkedInAt: '2026-02-30T08:00:00Z' } }],
+    ['an invalid revision time', { status: 200, json: { ...arrival, updatedAt: 'yesterday' } }],
+    ['an unsupported success status', { status: 202, json: arrival }]
+  ]
+
+  for (const [description, answer] of invalidAnswers) {
+    test(`rejects ${description} and preserves the saved history`, async ({ page }) => {
+      await seedCheckInHistory(page)
+      await mockCheckIns(page.context(), () => answer)
+      await page.goto(qr)
+
+      await expect(page.getByRole('heading', { name: /no se ha podido registrar/i })).toBeVisible()
+      expect(await page.evaluate((key) => localStorage.getItem(key), storageKeys.accounts)).toBe(
+        savedAccounts
+      )
+    })
+  }
+
+  for (const status of ['present', 'late', 'absent']) {
+    test(`preserves the history for a prior ${status} mark without a time`, async ({ page }) => {
+      await seedCheckInHistory(page)
+      await mockCheckIns(page.context(), () => ({
+        status: 200,
+        json: { status, checkedInAt: null }
+      }))
+      await page.goto(qr)
+
+      await expect(page.getByRole('heading', { name: /ya ha pasado lista/i })).toBeVisible()
+      expect(await page.evaluate((key) => localStorage.getItem(key), storageKeys.accounts)).toBe(
+        savedAccounts
+      )
+    })
+  }
+
+  test('shows a timed prior mark with its server status and a null revision in history', async ({
+    page
+  }) => {
+    const savedAttendance: StudentAttendance = {
+      sessionId: 'session-late',
+      date: '2026-11-25',
+      checkedInAt: '2026-11-25T09:04:00+01:00',
+      status: 'late'
+    }
+    await mockCheckIns(page.context(), () => ({
+      status: 200,
+      json: {
+        status: savedAttendance.status,
+        checkedInAt: savedAttendance.checkedInAt,
+        updatedAt: null
+      },
+      savedAttendance
+    }))
+    await page.goto(qr)
+
+    await expect(page).toHaveURL(/\/student\/dashboard/)
+    await expect(page.getByText(/ya estás dentro desde las 09:04/i)).toBeVisible()
+    await page.getByRole('link', { name: 'Resumen', exact: true }).click()
+    const row = page.getByRole('row').filter({ hasText: '09:04' })
+    await expect(row.getByRole('cell', { name: 'Tarde' })).toBeVisible()
+  })
+
+  test('accepts a space-separated check-in timestamp and shows the latest server mark in history', async ({
+    page
+  }) => {
+    await seedCheckInHistory(page)
+    const arrival: StudentAttendance = {
+      sessionId: 'session-corrected',
+      date: '2026-11-25',
+      status: 'late',
+      checkedInAt: '2026-11-24 23:42:00-08:00'
+    }
+    const persisted = [arrival]
+    await mockCheckIns(page.context(), () => ({
+      status: 200,
+      json: {
+        status: arrival.status,
+        checkedInAt: arrival.checkedInAt,
+        updatedAt: '2026-11-25T08:02:00.001Z'
+      }
+    }))
+    await mockStudentAttendances(page.context(), persisted)
+
+    await page.goto('/student/scan?escribir=true')
+    await page.getByLabel('Código de la clase', { exact: true }).fill('123456')
+    await page.getByRole('button', { name: 'Registrar', exact: true }).click()
+    await expect(page.getByText(/ya estás dentro desde las 23:42/i)).toBeVisible()
+    await page.getByRole('link', { name: 'Cerrar', exact: true }).click()
+    await page.getByRole('link', { name: 'Resumen', exact: true }).click()
+    const previousMark = page.getByRole('row').filter({ hasText: '23:42' })
+    await expect(previousMark.getByRole('cell', { name: 'Tarde' })).toBeVisible()
+
+    persisted[0] = { ...arrival, status: 'present', checkedInAt: '2026-11-25T07:39:00Z' }
+    await page.reload()
+    await expect(previousMark).toHaveCount(0)
+    const correctedMark = page.getByRole('row').filter({ hasText: '07:39' })
+    await expect(correctedMark.getByRole('cell', { name: 'Presente' })).toBeVisible()
+    expect(await page.evaluate((key) => localStorage.getItem(key), storageKeys.accounts)).toBe(
+      savedAccounts
+    )
+  })
+
+  for (const [description, body] of [
+    ['empty', ''],
+    ['malformed', '{']
+  ]) {
+    test(`retries the QR after signing in again for a 401 with ${description} content`, async ({
+      page
+    }) => {
+      const answers = [{ status: 401, body }, checkInRecord('present', scannedAt)]
+      const received = await mockCheckIns(page.context(), () => answers.shift()!)
+      await page.goto(qr)
+      await expect(page.getByText(/entra para registrar tu asistencia/i)).toBeVisible()
+      await signIn(page, exampleStudent.email)
+      await expect(page).toHaveURL(/\/student\/registered/)
+      expect(received).toEqual(['123456', '123456'])
+    })
+  }
 
   for (const [code, status, heading] of [
     ['CHECK_IN_CODE_EXPIRED', 400, 'Este QR ya no vale'],

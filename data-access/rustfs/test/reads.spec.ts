@@ -1,7 +1,10 @@
+import { Readable } from 'node:stream'
 import {
   GetObjectCommand,
   HeadBucketCommand,
   HeadObjectCommand,
+  NotFound,
+  S3Client,
 } from '@aws-sdk/client-s3'
 import {
   assertJustification,
@@ -24,20 +27,32 @@ afterEach(() => {
   resetDriver()
 })
 
+function s3Error(status: number, name?: string): Error {
+  const error = new Error()
+  if (name) error.name = name
+  return Object.assign(error, { $metadata: { httpStatusCode: status } })
+}
+
+async function expectPersistenceCause(result: Promise<unknown>, cause: Error) {
+  const error = await result.catch((caught: unknown) => caught)
+  expect(error).toBeInstanceOf(PersistenceError)
+  expect((error as Error).cause).toBe(cause)
+}
+
 describe('retrieveJustification', () => {
   it('lanza ValidationError si el UUID es inválido y no envía comandos S3', async () => {
     const calls = mockSend()
 
-    await expect(retrieveJustification({ id: 'no-es-uuid' })).rejects.toBeInstanceOf(
-      ValidationError,
-    )
+    await expect(
+      retrieveJustification({ id: 'no-es-uuid' }),
+    ).rejects.toBeInstanceOf(ValidationError)
     expect(calls).toEqual([])
   })
 
   it('devuelve { justification: null } si la clave no existe', async () => {
     const calls = mockSend(async (command) => {
       if (command instanceof GetObjectCommand) {
-        throw missingKeyError()
+        throw missingObjectError()
       }
       throw new Error(`comando inesperado ${command.constructor.name}`)
     })
@@ -88,23 +103,40 @@ describe('retrieveJustification', () => {
     expect(() => assertJustification(justification!)).not.toThrow()
   })
 
-  it('devuelve { justification: null } ante un 404 sin nombre en GetObject', async () => {
-    // Un GET lleva cuerpo: si faltara el bucket, S3 diría NoSuchBucket.
-    mockSend(async () => {
-      throw Object.assign(new Error('Not Found'), {
-        $metadata: { httpStatusCode: 404 },
+  it.each([
+    ['404 sin nombre de S3', s3Error(404)],
+    // El SDK deserializa así un 404 HTTP sin cuerpo, también en GetObject.
+    [
+      '404 sin cuerpo',
+      new NotFound({ $metadata: { httpStatusCode: 404 }, message: '' }),
+    ],
+    [
+      '404 con otro código',
+      Object.assign(s3Error(404, 'NotFound'), { Code: 'NoSuchVersion' }),
+    ],
+    ['fallo de conexión', new Error('ECONNREFUSED')],
+    ['fallo del servicio', s3Error(503, 'ServiceUnavailable')],
+    ['503 con nombre de clave ausente', s3Error(503, 'NoSuchKey')],
+    ['bucket ausente', missingBucketError()],
+  ] as const)(
+    'conserva la causa de GetObject ante %s',
+    async (_label, cause) => {
+      const calls = mockSend(async () => {
+        throw cause
       })
-    })
+      await expectPersistenceCause(
+        retrieveJustification({ id: DOCUMENT_ID }),
+        cause,
+      )
+      expect(calls).toHaveLength(1)
+      expect(calls[0]).toBeInstanceOf(GetObjectCommand)
+    },
+  )
 
-    await expect(retrieveJustification({ id: DOCUMENT_ID })).resolves.toEqual({
-      justification: null,
-    })
-  })
-
-  it('devuelve { justification: null } si S3 responde NoSuchKey', async () => {
+  it('reconoce la clave ausente por el código NoSuchKey', async () => {
     mockSend(async (command) => {
       if (command instanceof GetObjectCommand) {
-        throw missingObjectError()
+        throw Object.assign(s3Error(404), { Code: 'NoSuchKey' })
       }
       throw new Error(`comando inesperado ${command.constructor.name}`)
     })
@@ -113,69 +145,127 @@ describe('retrieveJustification', () => {
       justification: null,
     })
   })
-
-  it('lanza PersistenceError si S3 falla con un error que no es clave ausente', async () => {
-    mockSend(async () => {
-      throw new Error('ECONNREFUSED')
-    })
-
-    await expect(retrieveJustification({ id: DOCUMENT_ID })).rejects.toBeInstanceOf(
-      PersistenceError,
-    )
-  })
-
-  it('lanza PersistenceError si el bucket no existe', async () => {
-    mockSend(async () => {
-      throw missingBucketError()
-    })
-
-    await expect(retrieveJustification({ id: DOCUMENT_ID })).rejects.toBeInstanceOf(
-      PersistenceError,
-    )
-  })
 })
 
 describe('checkDocumentIdTaken', () => {
-  it('devuelve { taken: false } si HeadBucket da 403 por credenciales que solo ven objetos', async () => {
-    mockSend(async (command) => {
-      if (command instanceof HeadObjectCommand) {
-        throw missingKeyError()
+  async function checkWithHeadResponses(
+    objectHeaders: Record<string, string>,
+    bucketStatus = 200,
+  ) {
+    const client = new S3Client({
+      region: 'us-east-1',
+      endpoint: 'http://rustfs.test',
+      forcePathStyle: true,
+      credentials: { accessKeyId: 'test', secretAccessKey: 'test' },
+      requestHandler: {
+        handle: async (request: { path: string }) => {
+          const isObject = request.path === `/justifications/${DOCUMENT_ID}`
+          return {
+            response: {
+              statusCode: isObject ? 404 : bucketStatus,
+              headers: isObject ? objectHeaders : {},
+              body: Readable.from([]),
+            },
+          }
+        },
+      },
+    })
+    const failures: unknown[] = []
+    const calls = mockSend(async (command) => {
+      try {
+        if (command instanceof HeadObjectCommand)
+          return await client.send(command)
+        if (command instanceof HeadBucketCommand)
+          return await client.send(command)
+        throw new Error(`comando inesperado ${command.constructor.name}`)
+      } catch (error) {
+        failures.push(error)
+        throw error
       }
-      throw Object.assign(new Error('AccessDenied'), {
-        name: 'AccessDenied',
-        $metadata: { httpStatusCode: 403 },
+    })
+    try {
+      const result = await checkDocumentIdTaken({ id: DOCUMENT_ID }).catch(
+        (error: unknown) => error,
+      )
+      return { result, calls, failures }
+    } finally {
+      client.destroy()
+    }
+  }
+
+  it.each<[string, Record<string, string>]>([
+    ['sin cabeceras', {}],
+    ['con identificador genérico', { 'x-amzn-requestid': 'intermediario' }],
+    ['con identificador S3 en blanco', { 'x-amz-request-id': ' ' }],
+    [
+      'de otro bucket',
+      { 'x-amz-request-id': 'rustfs', 'x-amz-error-code': 'NoSuchBucket' },
+    ],
+    [
+      'de otra versión',
+      { 'x-amz-request-id': 'rustfs', 'x-amz-error-code': 'NoSuchVersion' },
+    ],
+  ])(
+    'conserva el 404 %s de HeadObject sin consultar el bucket',
+    async (_label, headers) => {
+      const { result, calls, failures } = await checkWithHeadResponses(headers)
+      expect(calls).toHaveLength(1)
+      expect(calls[0]).toBeInstanceOf(HeadObjectCommand)
+      expect(failures[0]).toBeInstanceOf(NotFound)
+      expect(failures[0]).toMatchObject({ $metadata: { httpStatusCode: 404 } })
+      expect(failures[0]).not.toHaveProperty('Code')
+      expect(result).toBeInstanceOf(PersistenceError)
+      expect((result as Error).cause).toBe(failures[0])
+    },
+  )
+
+  it.each([200, 403])(
+    'devuelve { taken: false } tras un 404 de RustFS y un %i de HeadBucket',
+    async (bucketStatus) => {
+      const { result, calls } = await checkWithHeadResponses(
+        { 'x-amz-request-id': 'rustfs' },
+        bucketStatus,
+      )
+      expect(result).toEqual({ taken: false })
+      expect(calls).toHaveLength(2)
+      expect(calls[0]).toBeInstanceOf(HeadObjectCommand)
+      expect(calls[1]).toBeInstanceOf(HeadBucketCommand)
+    },
+  )
+
+  it('conserva el segundo 404 cuando RustFS no encuentra el bucket', async () => {
+    const { result, calls, failures } = await checkWithHeadResponses(
+      { 'x-amz-request-id': 'rustfs' },
+      404,
+    )
+    expect(calls).toHaveLength(2)
+    expect(calls[0]).toBeInstanceOf(HeadObjectCommand)
+    expect(calls[1]).toBeInstanceOf(HeadBucketCommand)
+    expect(failures).toHaveLength(2)
+    expect(result).toBeInstanceOf(PersistenceError)
+    expect(result).toMatchObject({ id: 'rustfs.bucket.missing_bucket' })
+    expect((result as Error).cause).toBe(failures[1])
+  })
+
+  it.each([
+    ['404 sin nombre de S3', s3Error(404)],
+    ['bucket ausente', missingBucketError()],
+    ['acceso denegado', s3Error(403, 'AccessDenied')],
+    ['fallo de conexión', new Error('ECONNREFUSED')],
+  ] as const)(
+    'conserva la causa de HeadObject ante %s sin consultar el bucket',
+    async (_label, cause) => {
+      const calls = mockSend(async () => {
+        throw cause
       })
-    })
-
-    await expect(checkDocumentIdTaken({ id: DOCUMENT_ID })).resolves.toEqual({
-      taken: false,
-    })
-  })
-
-  it('lanza PersistenceError si HeadObject responde NoSuchBucket, sin enviar HeadBucket', async () => {
-    const calls = mockSend(async () => {
-      throw missingBucketError()
-    })
-
-    await expect(
-      checkDocumentIdTaken({ id: DOCUMENT_ID }),
-    ).rejects.toBeInstanceOf(PersistenceError)
-    expect(
-      calls.filter((command) => command instanceof HeadBucketCommand),
-    ).toEqual([])
-  })
-
-  it('lanza PersistenceError ante un 404 sin nombre de S3', async () => {
-    mockSend(async () => {
-      throw Object.assign(new Error('Not Found'), {
-        $metadata: { httpStatusCode: 404 },
-      })
-    })
-
-    await expect(
-      checkDocumentIdTaken({ id: DOCUMENT_ID }),
-    ).rejects.toBeInstanceOf(PersistenceError)
-  })
+      await expectPersistenceCause(
+        checkDocumentIdTaken({ id: DOCUMENT_ID }),
+        cause,
+      )
+      expect(calls).toHaveLength(1)
+      expect(calls[0]).toBeInstanceOf(HeadObjectCommand)
+    },
+  )
 
   it('lanza ValidationError si el UUID es inválido y no envía comandos S3', async () => {
     const calls = mockSend()
@@ -234,24 +324,23 @@ describe('checkDocumentIdTaken', () => {
     })
   })
 
-  it('lanza PersistenceError si S3 falla con un error que no es clave ausente', async () => {
-    mockSend(async () => {
-      throw new Error('ECONNREFUSED')
-    })
-
-    await expect(
-      checkDocumentIdTaken({ id: DOCUMENT_ID }),
-    ).rejects.toBeInstanceOf(PersistenceError)
-  })
-
-  it('lanza PersistenceError si el bucket no existe', async () => {
-    // Forma real del SDK: HeadObject y HeadBucket dan 404 NotFound.
-    mockSend(async () => {
-      throw missingKeyError()
-    })
-
-    await expect(
-      checkDocumentIdTaken({ id: DOCUMENT_ID }),
-    ).rejects.toBeInstanceOf(PersistenceError)
-  })
+  it.each([
+    ['fallo de conexión', new Error('ECONNRESET')],
+    ['fallo del servicio', s3Error(503, 'ServiceUnavailable')],
+    ['bucket ausente', s3Error(404, 'NotFound')],
+  ] as const)(
+    'conserva la causa de HeadBucket ante %s',
+    async (_label, cause) => {
+      const calls = mockSend(async (command) => {
+        if (command instanceof HeadObjectCommand) throw missingKeyError()
+        throw cause
+      })
+      await expectPersistenceCause(
+        checkDocumentIdTaken({ id: DOCUMENT_ID }),
+        cause,
+      )
+      expect(calls).toHaveLength(2)
+      expect(calls[1]).toBeInstanceOf(HeadBucketCommand)
+    },
+  )
 })

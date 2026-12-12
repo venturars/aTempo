@@ -1,6 +1,6 @@
 import { webSessionRevision } from '../../auth/webSession'
 import { invalidateWebSession, useSessionStore } from '../../session/sessionStore'
-import { clockTime, isAttendanceTimestamp } from '../attendanceStatus'
+import { clockTime } from '../attendanceStatus'
 import { readClassCode } from '../classCode'
 import { useStudentAttendancesStore } from '../history/studentAttendancesStore'
 import { todayClass } from '../studentExample'
@@ -53,6 +53,40 @@ function readAttendanceSessionDate(response: Response): string | null {
   return date !== null && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null
 }
 
+function isJsonObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+const checkInTimestamp =
+  /^(\d{4}-\d{2}-(\d{2}))T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/i
+
+function readCheckInTime(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const timestamp = value.replace(' ', 'T')
+  const match = checkInTimestamp.exec(timestamp)
+  if (match === null) return null
+  // Date normaliza fechas como el 30 de febrero. Comprueba el día antes de aplicar el desfase.
+  const [, calendarDate, day] = match
+  if (new Date(calendarDate).getUTCDate() !== Number(day)) return null
+  return Number.isNaN(Date.parse(timestamp)) ? null : value
+}
+
+type CheckInConfirmation = { checkedInAt: string } | 'already-marked' | 'unavailable'
+
+function readCheckInConfirmation(
+  httpStatus: 200 | 201,
+  body: Record<string, unknown>
+): CheckInConfirmation {
+  const { status } = body
+  if (status !== 'present' && status !== 'late' && status !== 'absent') return 'unavailable'
+  if (body.updatedAt != null && readCheckInTime(body.updatedAt) === null) return 'unavailable'
+
+  if (body.checkedInAt === null) return httpStatus === 200 ? 'already-marked' : 'unavailable'
+  const checkedInAt = readCheckInTime(body.checkedInAt)
+  if (checkedInAt === null || status === 'absent') return 'unavailable'
+  return { checkedInAt }
+}
+
 // POST /check-ins (contrato v1): el servidor comprueba el código, la sesión abierta y la
 // matrícula, y decide si es presente o tarde. La cookie de la sesión web identifica al alumno.
 async function sendCheckIn(
@@ -61,7 +95,7 @@ async function sendCheckIn(
 ): Promise<
   | {
       created: boolean
-      checkedInAt: unknown
+      confirmation: CheckInConfirmation
       sessionId: string | null
       sessionDate: string | null
     }
@@ -83,21 +117,19 @@ async function sendCheckIn(
     return 'unavailable'
   }
   if (response.status === 401) return 'signed-out'
-  const body = (await response.json().catch(() => null)) as {
-    code?: unknown
-    checkedInAt?: unknown
-  } | null
+  const json: unknown = await response.json().catch(() => null)
+  const body = isJsonObject(json) ? json : {}
   if (response.status === 200 || response.status === 201) {
     return {
       created: response.status === 201,
-      checkedInAt: body?.checkedInAt,
+      confirmation: readCheckInConfirmation(response.status, body),
       sessionId: readAttendanceSessionId(response),
       sessionDate: readAttendanceSessionDate(response)
     }
   }
-  if (response.status === 409 && body?.code === 'WEB_SESSION_CHANGED') return 'session-changed'
-  if (response.status === 404 && body?.code === 'STUDENT_NOT_ENROLLED') return 'not-enrolled'
-  if (response.status === 400 && body?.code === 'CHECK_IN_CODE_EXPIRED') return 'expired'
+  if (response.status === 409 && body.code === 'WEB_SESSION_CHANGED') return 'session-changed'
+  if (response.status === 404 && body.code === 'STUDENT_NOT_ENROLLED') return 'not-enrolled'
+  if (response.status === 400 && body.code === 'CHECK_IN_CODE_EXPIRED') return 'expired'
   if (response.status === 400) return 'wrong-class'
   return 'unavailable'
 }
@@ -129,22 +161,18 @@ export async function checkInWithCode(
     return { discarded: true }
   }
 
-  const checkedInAt = isAttendanceTimestamp(sent.checkedInAt) ? sent.checkedInAt : null
-  const receipt =
-    checkedInAt === null
-      ? null
-      : {
-          classId: todayClass.id,
-          sessionId: sent.sessionId,
-          date: sent.sessionDate ?? checkedInAt.slice(0, 10),
-          arrival: clockTime(checkedInAt)
-        }
-  useStudentAttendancesStore.getState().refreshAfterCheckIn(isCurrentAttempt() ? receipt : null)
-  if (receipt === null) {
-    return {
-      problem: !sent.created && sent.checkedInAt === null ? 'already-marked' : 'unavailable'
-    }
+  if (typeof sent.confirmation === 'string') {
+    useStudentAttendancesStore.getState().refreshAfterCheckIn(null)
+    return { problem: sent.confirmation }
   }
+  const { checkedInAt } = sent.confirmation
+  const receipt = {
+    classId: todayClass.id,
+    sessionId: sent.sessionId,
+    date: sent.sessionDate ?? checkedInAt.slice(0, 10),
+    arrival: clockTime(checkedInAt)
+  }
+  useStudentAttendancesStore.getState().refreshAfterCheckIn(isCurrentAttempt() ? receipt : null)
   const { arrival } = receipt
   if (sent.created) return { result: { registered: true, sessionId: sent.sessionId } }
   return {
