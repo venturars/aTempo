@@ -1,48 +1,146 @@
 # desktop
 
-App de escritorio del profesor, con Electron, React y TypeScript. Las cuentas de ejemplo, la invitación y el QR se prueban como explica el [README raíz](../README.md).
+App de escritorio del profesor y del alumno, con Electron, React y TypeScript. Es un prototipo: las demos usan datos en memoria. La pantalla de arranque es el login y cada pantalla tiene su dirección en el hash, por ejemplo `#/student/dashboard` para el dashboard del alumno.
+
+El arranque habitual de web y Electron es `pnpm run atempo` desde la raíz, como explica el [arranque rápido](../README.md#arranque-rápido-con-auth0). Las recetas de esta página arrancan solo Electron para depurar y probar escenarios; no sustituyen a la aplicación completa.
+
+## Arrancar
+
+La forma recomendada de abrir la ventana de Electron es en tu ordenador, con Node 24 y pnpm 10.33.0. Si te falta esa versión de pnpm, instálala con `npm install --global pnpm@10.33.0`. Las dependencias que instalas aquí son aparte de las de Docker.
+
+Desde la raíz de la copia que vas a revisar:
+
+```sh
+cd desktop
+node --version
+pnpm --version
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+Comprueba que las versiones muestran `v24.x` y `10.33.0`.
+
+### Cuentas de ejemplo
+
+Desde un arranque nuevo, usa el formulario **Entrar** con una de estas cuentas públicas de ejemplo:
+
+| Perfil | Correo | Contraseña | Destino |
+| --- | --- | --- | --- |
+| Profesor | `profesor@atempo.test` | `Profesor123!` | Hoy, en el panel del profesor |
+| Alumno | `ada.lopez@clase.test` | `clase-2026` | Dashboard de Ada López |
+| Administración | `admin@atempo.test` | `admin-demo` | La misma administración que la web: Personas, Cursos y Mis clases |
+
+El correo admite mayúsculas y espacios laterales; la contraseña debe coincidir exactamente. Una contraseña incorrecta o un correo desconocido muestran un error y conservan el login.
+
+Las cuentas, las invitaciones activadas, la sesión, la asistencia y los cambios de ejemplo viven en memoria del renderer. Recargarlo o reiniciar completamente la aplicación vacía la sesión y restablece los datos de ejemplo. Para empezar desde cero, sal con **Cmd+Q** en macOS (cerrar solo la ventana no termina el proceso), detén `pnpm dev` con **Ctrl+C** y vuelve a ejecutarlo desde `desktop/`.
+
+### Escenarios de la API simulada
+
+La pestaña Hoy usa un cliente de la API con datos simulados. Para depurar otro escenario con Electron aislado, arranca desde la raíz con `pnpm run demo:desktop -- --api-fixture=<nombre>`: `empty` (sin clases hoy), `denied` (sin acceso), `unauthenticated` (sesión caducada: vuelve al login), `network` (las escrituras no llegan), `timeout` (las escrituras no responden en 10 segundos), `server-error` (las escrituras responden 500), `conflict` (la clase se abrió desde otro sitio), `expired-code` (el primer código del QR llega caducado) o `code-unavailable` (las dos primeras peticiones del código fallan).
+
+### Hoy contra `api-router`
+
+Para que la pestaña Hoy hable HTTP con `api-router`, arráncalo desde la raíz con `pnpm run atempo --router-only` y abre la app desde `desktop/`:
+
+```sh
+ATEMPO_API_ROUTER_URL=http://localhost:3000 pnpm exec electron-vite dev -- --api-transport=http
+```
+
+El proceso principal añade el token de acceso del login a las peticiones. Si falta, el router responde `401` y la pestaña vuelve al login. `api-sqlite` guarda las sesiones, los fichajes y los datos de la última corrección de cada registro entre reinicios del router. «Simular llegada» y «Volver a abrir» son controles del modo demo y quedan desactivados con HTTP. El ejemplo usa macOS/Linux; en PowerShell, asigna la variable con `$env:` antes de ejecutar `pnpm`.
 
 ## Login con Auth0
 
 Con `ATEMPO_API_ROUTER_URL=http://localhost:3000` en el entorno del proceso Electron, el login y el registro llaman al router mediante el proceso principal de Electron. El Access Token y el Refresh Token se cifran con `safeStorage` y solo permanecen en memoria del proceso principal hasta salir o cerrar la aplicación. El renderer no recibe los tokens. Para otros hosts, la URL del router debe usar HTTPS; HTTP solo se admite en loopback para desarrollo. En Linux se rechaza el backend `basic_text` de `safeStorage`. Si la variable no está configurada, el login y el registro mantienen las cuentas de ejemplo para la demo y Playwright.
 
-El proceso principal envía `Authorization: Bearer <accessToken>` a `GET /auth/me`; un `401` intenta `POST /auth/refresh` y reintenta `/auth/me` una vez. «Cerrar sesión» llama a `POST /auth/logout`, limpia los tokens y vuelve al login. Las cuentas de prueba con los correos `profesor@atempo.test` y `ada.lopez@clase.test` abren sus paneles de demo. Sus contraseñas reales se configuran en Auth0 y no se guardan en el repositorio. El panel web usará cookies en una fase posterior.
+El proceso principal envía `Authorization: Bearer <accessToken>` a `GET /auth/me`; un `401` intenta `POST /auth/refresh` y reintenta `/auth/me` una vez. «Cerrar sesión» llama a `POST /auth/logout`, limpia los tokens y vuelve al login. Las cuentas de prueba con los correos `profesor@atempo.test` y `ada.lopez@clase.test` abren sus paneles de demo. Sus contraseñas reales se configuran en Auth0 y no se guardan en el repositorio. La [web](../web/README.md), en cambio, guarda los tokens en cookies `HttpOnly`.
 
-## Arrancar
+## Probar la invitación de profesor
 
-Con Node 24 y pnpm 10.33.0:
+Con las dependencias de `desktop/` instaladas, detén el arranque normal y abre la demo con este comando desde `desktop/`:
 
-```bash
-$ pnpm install --frozen-lockfile
-$ pnpm dev
-$ pnpm dev -- --invitation=731905
+```sh
+pnpm dev -- --invitation=731905
 ```
 
-El último comando simula el enlace de invitación de Lucía.
+1. En **Hola, Lucía**, escribe una contraseña de al menos 8 caracteres y pulsa **Entrar**. Se activa `lucia.martin@atempo.test` y se abre **Hoy**.
+2. Pulsa tu nombre al pie de la barra lateral y selecciona **Cerrar sesión**. Vuelve a entrar con el correo de Lucía y la contraseña que elegiste.
+3. Si vuelves a abrir la misma invitación durante ese arranque, aparece el login con un aviso de que la cuenta ya está activada.
+
+El comando simula el enlace de invitación. El envío de correo y la apertura de Electron desde un enlace real están pendientes. Usa `--invitation=264018` para probar a Bruno Sanz como alumno o `--invitation=000000` para ver el aviso de enlace no válido.
+
+## Cambiar la contraseña del profesor
+
+1. En el panel de profesor, pulsa tu nombre y elige **Cambiar contraseña**.
+2. Escribe la contraseña actual y una nueva de al menos 8 caracteres. Repite la nueva y pulsa **Guardar contraseña**.
+3. Usa **Cerrar sesión** para comprobar que la contraseña anterior se rechaza y que la nueva abre el panel.
+
+Las invitaciones activadas y los cambios de contraseña duran hasta que recargas el renderer o reinicias Electron.
+
+## Probar el QR, el historial y las correcciones
+
+1. Arranca `pnpm run atempo` desde la raíz. Como profesor en Electron, entra en **Hoy** y pulsa **Abrir lista**. El QR y el código de seis cifras cambian cada 30 segundos.
+2. En la web del alumno, inicia sesión con Auth0 como Ada López (`ada.lopez@clase.test`). Abre el enlace del QR o escribe el código en **Registrar asistencia**. Comprueba en **Hoy** que la llegada de Ada aparece en unos segundos.
+3. Abre **Resumen** en la web y compara la fecha, la hora y el estado con la marca de **Hoy**. Puedes abrir el resumen en otro navegador con la misma cuenta. En Electron integrado, inicia sesión como Ada y abre **Resumen de asistencia**. Ambos historiales muestran la hora guardada, también si un espacio separa la fecha de la hora. Si quieres ver el panel del profesor y el historial de Electron en la misma ventana, alterna las cuentas. **Registrar asistencia** en Electron lleva a las instrucciones y al enlace para abrir el portal web.
+4. Como profesor, cambia el estado o la hora con la lista abierta o cerrada. Puedes añadir un motivo y consultar la corrección al pasar el ratón por el estado. Comprueba la marca corregida al volver a abrir **Resumen** en la web o **Resumen de asistencia** en Electron. Si el historial de Electron ya está abierto, se actualiza al recuperar el foco de la ventana.
+
+Cómo responde la web ante un fallo o un cambio de sesión está en [Registrar la asistencia](../web/README.md#registrar-la-asistencia) y [Probar el historial y las rutas del alumno](../web/README.md#probar-el-historial-y-las-rutas-del-alumno).
+
+### Probar el QR desde un móvil en la misma wifi
+
+El QR abre el sitio del alumno, que el arranque integrado sirve en <http://localhost:5191>. Desde un móvil, usa la IP del ordenador en la wifi. El origen configurado debe coincidir con la dirección que abre el móvil. Los ejemplos usan macOS/Linux; en PowerShell, asigna las variables con `$env:` antes de ejecutar `pnpm`.
+
+1. Configura `ATEMPO_WEB_ORIGIN=http://<ip-del-ordenador>:5191` en el `.env` de la raíz y arranca el router desde la raíz con `pnpm run atempo --router-only`.
+2. En otra terminal, desde la raíz, ejecuta `pnpm --dir web dev --host 0.0.0.0` para que el móvil alcance Vite.
+3. Desde `desktop/`, arranca Electron con el transporte HTTP y el sitio del alumno en esa dirección:
+
+   ```sh
+   VITE_STUDENT_SITE_URL="http://<ip-del-ordenador>:5191" ATEMPO_API_ROUTER_URL=http://localhost:3000 pnpm exec electron-vite dev -- --api-transport=http
+   ```
+
+### Probar el lector simulado de Electron
+
+En la demo aislada, inicia sesión con la cuenta local de Ada. Pulsa **Registrar asistencia**, **Escanear** y **Llegar a las 08:58**. Debe aparecer el estado **Presente** con la hora **08:58**. Pulsa **Volver** y **Resumen de asistencia** para comprobar la nueva entrada en el historial de ejemplo.
+
+El lector ofrece lecturas simuladas. El historial y la lista del profesor de la demo aislada usan sus propios datos de ejemplo en memoria.
+
+## Comprobaciones
+
+Desde la raíz, en Docker, con las versiones del equipo:
+
+```sh
+docker compose run --rm desktop pnpm typecheck
+docker compose run --rm desktop pnpm lint
+```
+
+`pnpm typecheck` comprueba los tipos. La [CI de una pull request](../docs/CONTRIBUTING.md#qué-comprueba-la-ci) ejecuta además los tests de administración.
 
 ### Visual test
 
-Builds the app and runs Playwright serially through `tests/helpers/electron.ts`. The hidden Electron harness requires macOS and loads the real built main, preload and renderer. The checks and the screenshots are documented in [docs/STYLE.md](../docs/STYLE.md).
+`pnpm run test:visual` construye la app de escritorio y la web y ejecuta las pruebas de Playwright, de una en una, con Electron oculto en macOS. Se lanza en tu ordenador, no en Docker, con las dependencias de `desktop/`, `web/` y `docs/storybook/` instaladas en él.
 
-Before running the suite, build the app, run the source/build preflight and check the harness with its smoke test:
+Las pruebas Electron usan `tests/helpers/electron.ts` para ejecutar el main, preload y renderer construidos con las ventanas nativas ocultas. El arnés funciona en macOS y aborta en otras plataformas. Instala guardas antes de cargar el main, comprueba visibilidad y foco nativos y vigila el PID en primer plano desde antes del arranque hasta el cierre. El arranque normal con `pnpm dev` no cambia.
 
-```bash
-$ pnpm exec electron-vite build
-$ node tests/helpers/hidden-preflight.cjs
-$ pnpm exec playwright test tests/hidden-electron.spec.ts --workers=1
+Antes de las suites, es obligatorio construir sin abrir la app, pasar la comprobación de la fuente y el build y pasar el smoke oculto, sin reintentos. Desde `desktop/`:
+
+```sh
+pnpm exec electron-vite build
+node tests/helpers/hidden-preflight.cjs
+pnpm exec playwright test tests/hidden-electron.spec.ts --workers=1 --retries=0 --timeout=30000 --global-timeout=45000
 ```
 
-The smoke checks DOM input, hash navigation and a nonempty screenshot while the native window stays hidden and unfocused. Guards are installed before the built main loads; a separate watchdog observes the foreground application from before launch through cleanup. If the preflight, observer or smoke fails, stop before running the suite.
+El smoke comprueba la entrada en el DOM, la navegación por hash y una captura no vacía mientras la ventana sigue oculta y sin foco. El helper comprueba la fuente y el build antes de lanzar Electron. Si falla una guarda, la observación de macOS o el smoke, el arnés aborta y cierra sus procesos; las suites quedan bloqueadas. No hay alternativa con ventanas visibles.
 
-Each launch prints `Hidden Electron evidence: <directory>`. That temporary directory contains `native.jsonl`, `foreground.jsonl` and `lifecycle.jsonl` for the window, foreground and process cleanup audit. The smoke screenshot is saved in its Playwright test output directory.
+Cada arranque imprime `Hidden Electron evidence: <directorio>`. Ese directorio temporal `atempo-hidden-*` guarda `native.jsonl`, `foreground.jsonl` y `lifecycle.jsonl` para auditar la ventana, el primer plano y el cierre de los procesos. La captura del smoke queda en la carpeta de salida de su test.
 
-After the smoke passes:
+Tras pasar el smoke, construye Storybook desde `docs/storybook/` con `pnpm build-storybook` y ejecuta las suites desde `desktop/`:
 
-```bash
-$ pnpm run test:visual
+```sh
+pnpm run test:visual --workers=1 --retries=0 --global-timeout=300000 --update-snapshots=none
 ```
 
-### Build
+La suite del sistema visual sirve `docs/storybook/storybook-static` en `http://127.0.0.1:6006` y lo cierra al terminar, aunque falle. El puerto 6006 tiene que estar libre: si tienes Storybook en Docker, páralo antes con `docker compose stop storybook`.
+
+## Build
 
 ```bash
 # For windows
@@ -54,3 +152,23 @@ $ pnpm run build:mac
 # For Linux
 $ pnpm run build:linux
 ```
+
+## Ventana de Electron desde Docker (experimental)
+
+`desktop-gui` construye la app dentro de Docker y abre su ventana en tu pantalla, a través del servidor X11 de tu ordenador. Es más lenta que `pnpm dev` en el ordenador: no usa la GPU y no recarga al editar. Solo está probada en macOS.
+
+En macOS, una sola vez:
+
+1. Instala XQuartz: `brew install --cask xquartz`, desde una terminal donde puedas escribir tu contraseña.
+2. Abre XQuartz. En Ajustes → Seguridad, activa «Permitir conexiones de clientes de red». Cierra XQuartz y ábrelo otra vez.
+
+Cada vez que abras XQuartz, deja entrar a Docker y arranca la app desde la raíz:
+
+```sh
+/opt/X11/bin/xhost +localhost
+docker compose up desktop-gui
+```
+
+Para pararla, `Ctrl+C`. Al terminar, `/opt/X11/bin/xhost -localhost` vuelve a cerrar la pantalla.
+
+En Linux o Windows con WSL2, cambia la pantalla con `ATEMPO_DISPLAY`. Por ejemplo, `ATEMPO_DISPLAY=:0 docker compose up desktop-gui`, además de montar el socket de X11 de tu sistema. Está sin probar.

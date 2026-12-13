@@ -32,13 +32,24 @@ El servicio monta `data-access/sqlite/` y `errors/python/` como editables. Ejecu
 
 ## Arranque y configuración
 
-Desde `api-sqlite/`, con el entorno virtual activado, define `SQLITE_DATABASE_URL` para ambos comandos. El inicializador requiere una base en disco para compartirla con Flask. Para un fichero local puedes usar `sqlite:///./api-sqlite.sqlite`. En macOS/Linux usa `export SQLITE_DATABASE_URL=sqlite:///./api-sqlite.sqlite` y en PowerShell usa `$env:SQLITE_DATABASE_URL = "sqlite:///./api-sqlite.sqlite"`. Compose ya define su propia URL.
+El servidor local escucha en `127.0.0.1:3002`. Configura `PORT` para cambiar el puerto. `SQLITE_DATABASE_URL` es obligatoria y no tiene valor por defecto: `data-access/sqlite` la lee al abrir la conexión para el health o las rutas de sesiones. Si falta, la API responde `503`. Para arrancar en local, activa el entorno y defínela antes, desde `api-sqlite/`; esa base es independiente de la de Electron. Compose ya la define.
 
-```sh
+Antes de arrancar, el inicializador crea las tablas operativas que falten. Requiere una base en disco para compartirla con Flask. Arranca el servidor solo si la inicialización termina correctamente.
+
+Windows PowerShell:
+
+```powershell
+$env:SQLITE_DATABASE_URL = "sqlite:///./api-sqlite.sqlite"
 python -m data_access_sqlite.sqlite.bootstrap ../sqlite/schema.sql
+if ($LASTEXITCODE -eq 0) { python -m api_sqlite }
 ```
 
-Si la inicialización termina correctamente, arranca con `python -m api_sqlite`. El servidor local escucha en `127.0.0.1:3002`. Configura `PORT` para cambiar el puerto.
+macOS/Linux:
+
+```sh
+export SQLITE_DATABASE_URL=sqlite:///./api-sqlite.sqlite
+python -m data_access_sqlite.sqlite.bootstrap ../sqlite/schema.sql && python -m api_sqlite
+```
 
 Para habilitar la API operativa, define `ATEMPO_SQLITE_SERVICE_TOKEN` en el entorno que inicia Flask o Compose. La credencial se configura por despliegue y carece de valor predeterminado. Para probar en local, usa una credencial y datos de prueba.
 
