@@ -63,6 +63,11 @@ from data_access_sqlite.session.retrieve_session_by_id import (
     RetrieveSessionByIdOutput,
     retrieve_session_by_id,
 )
+from data_access_sqlite.session.retrieve_session_with_attendances import (
+    RetrieveSessionWithAttendancesInput,
+    RetrieveSessionWithAttendancesOutput,
+    retrieve_session_with_attendances,
+)
 from data_access_sqlite.session.update_session import (
     UpdateSessionInput,
     UpdateSessionOutput,
@@ -96,6 +101,8 @@ __all__ = [
     "ErrorId",
     "RetrieveSessionByIdInput",
     "RetrieveSessionByIdOutput",
+    "RetrieveSessionWithAttendancesInput",
+    "RetrieveSessionWithAttendancesOutput",
     "RetrieveAllAttendancesBySessionInput",
     "RetrieveAllAttendancesBySessionOutput",
     "RetrieveAllAttendancesOutput",
@@ -124,6 +131,7 @@ __all__ = [
     "add_session",
     "remove_session",
     "retrieve_session_by_id",
+    "retrieve_session_with_attendances",
     "retrieve_all_attendances",
     "retrieve_all_attendances_by_session",
     "retrieve_all_sessions",

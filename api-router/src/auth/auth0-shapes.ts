@@ -6,6 +6,7 @@ export type JwtHeader = { alg: 'RS256'; kid: string }
 export type JwtPayload = {
   aud: string | string[]
   email: string
+  email_verified?: unknown
   exp: number
   iss: string
   nbf?: number

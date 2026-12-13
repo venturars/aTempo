@@ -1,56 +1,23 @@
-import { generateKeyPairSync, sign } from 'node:crypto'
 import { INestApplication } from '@nestjs/common'
 import { Test, TestingModule } from '@nestjs/testing'
 import { ok, type Sdk } from 'atempo-sdk'
 import request from 'supertest'
 import { App } from 'supertest/types'
 import { AppModule } from '../src/app.module'
+import { IdentityProvider } from '../src/auth/identity-provider'
 import { configureApp } from '../src/configure-app'
 import { ATEMPO_SDK } from '../src/shared/atempo-sdk.token'
+import {
+  auth0AccessToken,
+  auth0Config,
+  auth0JwksResponse,
+  auth0JwksUrl,
+  withInvalidSignature,
+} from './support/auth0-token'
 
-const auth0Config = {
-  AUTH0_DOMAIN: 'tenant.example.test',
-  AUTH0_CLIENT_ID: 'test-client-id',
-  AUTH0_CLIENT_SECRET: 'test-client-secret',
-  AUTH0_AUDIENCE: 'https://api.example.test',
-}
-
-const { privateKey, publicKey } = generateKeyPairSync('rsa', {
-  modulusLength: 2048,
-})
-
-// La misma pareja de claves publicada con el identificador que pida cada test.
-function signingKey(kid: string) {
-  return {
-    ...publicKey.export({ format: 'jwk' }),
-    kid,
-    use: 'sig',
-    alg: 'RS256',
-  }
-}
-
-function encode(value: unknown): string {
-  return Buffer.from(JSON.stringify(value)).toString('base64url')
-}
-
-function bearerToken(kid: string): string {
-  const signedContent = `${encode({ alg: 'RS256', kid })}.${encode({
-    iss: `https://${auth0Config.AUTH0_DOMAIN}/`,
-    aud: auth0Config.AUTH0_AUDIENCE,
-    sub: 'auth0|person',
-    email: 'profesor@atempo.test',
-    exp: Math.floor(Date.now() / 1000) + 3600,
-  })}`
-  const signature = sign('RSA-SHA256', Buffer.from(signedContent), privateKey)
-  return `Bearer ${signedContent}.${signature.toString('base64url')}`
-}
-
-function jwksResponse(...kids: string[]): Response {
-  return new Response(JSON.stringify({ keys: kids.map(signingKey) }), {
-    status: 200,
-    headers: { 'content-type': 'application/json' },
-  })
-}
+const subject = 'auth0|Person'
+const canonicalEmail = 'profesor@atempo.test'
+const identityClaims = { sub: subject, email: '  Profesor@aTempo.test  ' }
 
 describe('Auth0 identity provider (e2e)', () => {
   let app: INestApplication<App>
@@ -74,7 +41,7 @@ describe('Auth0 identity provider (e2e)', () => {
     await app.init()
     afterAuth = jest
       .spyOn(app.get<Sdk>(ATEMPO_SDK), 'afterAuth')
-      .mockResolvedValue(ok({ email: 'profesor@atempo.test', person: null }))
+      .mockResolvedValue(ok({ email: canonicalEmail, person: null }))
   })
 
   afterEach(async () => {
@@ -89,52 +56,111 @@ describe('Auth0 identity provider (e2e)', () => {
   function getMe(kid: string) {
     return request(app.getHttpServer())
       .get('/auth/me')
-      .set('Authorization', bearerToken(kid))
+      .set('Authorization', `Bearer ${auth0AccessToken(kid, identityClaims)}`)
   }
 
   function fetchedUrls(): string[] {
     return fetchMock.mock.calls.map(([input]) => String(input))
   }
 
-  const jwksUrl = 'https://tenant.example.test/.well-known/jwks.json'
+  it('reports a signed verified email with its normalized address', async () => {
+    fetchMock.mockResolvedValueOnce(auth0JwksResponse('first-key'))
+    const token = auth0AccessToken('first-key', {
+      ...identityClaims,
+      email_verified: true,
+    })
+
+    await expect(
+      app.get(IdentityProvider).verifyAccessToken(token),
+    ).resolves.toEqual({
+      email: canonicalEmail,
+      emailVerified: true,
+    })
+  })
+
+  it.each([
+    ['absent', undefined],
+    ['false', false],
+    ['a string', 'true'],
+  ])(
+    'reports an unverified email when email_verified is %s',
+    async (_label, emailVerified) => {
+      fetchMock.mockResolvedValueOnce(auth0JwksResponse('first-key'))
+      const token = auth0AccessToken('first-key', {
+        ...identityClaims,
+        email_verified: emailVerified,
+      })
+
+      await expect(
+        app.get(IdentityProvider).verifyAccessToken(token),
+      ).resolves.toEqual({
+        email: canonicalEmail,
+        emailVerified: false,
+      })
+    },
+  )
+
+  it('keeps GET /auth/me available to an identity with an unverified email', async () => {
+    fetchMock.mockResolvedValueOnce(auth0JwksResponse('first-key'))
+
+    await getMe('first-key').expect(200, {
+      email: canonicalEmail,
+      person: null,
+    })
+    expect(afterAuth).toHaveBeenCalledWith({ email: canonicalEmail })
+  })
+
+  it('rejects a token with a boolean verification claim and an invalid signature', async () => {
+    fetchMock.mockResolvedValueOnce(auth0JwksResponse('first-key'))
+    const token = auth0AccessToken('first-key', {
+      ...identityClaims,
+      email_verified: true,
+    })
+
+    await request(app.getHttpServer())
+      .get('/auth/me')
+      .set('Authorization', `Bearer ${withInvalidSignature(token)}`)
+      .expect(401, { code: 'INVALID_TOKEN' })
+    expect(afterAuth).not.toHaveBeenCalled()
+  })
 
   it('reuses the signing keys for a second GET /auth/me', async () => {
-    fetchMock.mockImplementation(async () => jwksResponse('first-key'))
+    fetchMock.mockImplementation(async () => auth0JwksResponse('first-key'))
 
     await getMe('first-key').expect(200)
     await getMe('first-key').expect(200)
 
-    expect(fetchedUrls()).toEqual([jwksUrl])
+    expect(fetchedUrls()).toEqual([auth0JwksUrl])
   })
 
   it('fetches the JWKS again after the signing keys are 5 minutes old', async () => {
     const firstFetchTime = Date.now()
     const clock = jest.spyOn(Date, 'now').mockReturnValue(firstFetchTime)
-    fetchMock.mockImplementation(async () => jwksResponse('first-key'))
+    fetchMock.mockImplementation(async () => auth0JwksResponse('first-key'))
     await getMe('first-key').expect(200)
 
     clock.mockReturnValue(firstFetchTime + 5 * 60_000 - 1)
     await getMe('first-key').expect(200)
-    expect(fetchedUrls()).toEqual([jwksUrl])
+    expect(fetchedUrls()).toEqual([auth0JwksUrl])
 
     clock.mockReturnValue(firstFetchTime + 5 * 60_000)
     await getMe('first-key').expect(200)
-    expect(fetchedUrls()).toEqual([jwksUrl, jwksUrl])
+    expect(fetchedUrls()).toEqual([auth0JwksUrl, auth0JwksUrl])
   })
 
   it('fetches the JWKS again once for an unknown kid', async () => {
     fetchMock
-      .mockResolvedValueOnce(jwksResponse('first-key'))
-      .mockResolvedValueOnce(jwksResponse('first-key', 'new-key'))
+      .mockResolvedValueOnce(auth0JwksResponse('first-key'))
+      .mockResolvedValueOnce(auth0JwksResponse('first-key', 'new-key'))
 
     await getMe('first-key').expect(200)
     await getMe('new-key').expect(200)
 
-    expect(fetchedUrls()).toEqual([jwksUrl, jwksUrl])
+    expect(fetchedUrls()).toEqual([auth0JwksUrl, auth0JwksUrl])
   })
 
   it('rejects a token whose kid is still unknown after the second fetch', async () => {
-    fetchMock.mockImplementation(async () => jwksResponse('first-key'))
+    fetchMock.mockImplementation(async () => auth0JwksResponse('first-key'))
     await getMe('first-key').expect(200)
     afterAuth.mockClear()
 
@@ -142,7 +168,7 @@ describe('Auth0 identity provider (e2e)', () => {
       .expect(401)
       .expect(({ body }) => expect(body.code).toBe('INVALID_TOKEN'))
 
-    expect(fetchedUrls()).toEqual([jwksUrl, jwksUrl])
+    expect(fetchedUrls()).toEqual([auth0JwksUrl, auth0JwksUrl])
     expect(afterAuth).not.toHaveBeenCalled()
   })
 

@@ -12,6 +12,8 @@ Las funciones públicas reciben y devuelven un objeto (RORO). Las queries viven 
 
 Las funciones reciben un dict y devuelven modelos dentro del objeto RORO: `add_session({"session": {...}})["session"].status`. Para JSON, `model_dump(mode="json")`. Los envoltorios (`AddSessionInput`, `AddSessionOutput`…) son `TypedDict`.
 
+`retrieve_session_with_attendances({"id": …})` está en la raíz pública del paquete. Lee la sesión y sus fichajes en una misma transacción diferida y devuelve `{"session": None, "attendances": []}` cuando falta la sesión.
+
 ## Sesiones del panel
 
 `data_access_sqlite.teacher_sessions` expone `find_teacher_session`, `find_first_open_teacher_session`, `list_teacher_session_attendances` y `save_teacher_session`. Usa el mismo pool y crea la tabla `teacher_sessions` al primer acceso. Cada fila guarda la revisión y los datos de una sesión del contrato HTTP, incluidos la apertura y los registros de asistencia. La escritura comprueba la revisión en una sola transacción. Las tablas `session` y `attendance` de `sqlite/schema.sql` siguen describiendo el modelo operativo.
@@ -31,7 +33,7 @@ uv run python -m unittest discover -s tests -v
 
 `uv sync --locked` crea `.venv`, instala las versiones de `uv.lock` e instala `atempo-errors` como editable desde `../../errors/python` (`[tool.uv.sources]` en `pyproject.toml`): un cambio en `errors/python/` se ve sin reinstalar. Los mismos comandos sirven en Windows PowerShell y en macOS/Linux.
 
-Las pruebas operativas y la de coexistencia con las sesiones del panel usan SQLite en memoria y cargan `sqlite/schema.sql`. Las pruebas de persistencia del panel en `api-sqlite/tests/test_teacher_sessions.py` usan un fichero temporal. PostgreSQL no tiene que estar en marcha. `query()` abre un `BEGIN` diferido; `with_transaction` usa `BEGIN IMMEDIATE` para las escrituras que comprueban y luego insertan. `find_session_exists` y `find_attendance_available` reciben esa `tx`. Una `query()` o un `with_transaction` que se llaman dentro de `with_transaction` usan la conexión de esa transacción en lugar de abrir otra. Una URL en memoria (`sqlite://`, `sqlite+pysqlite://`, `sqlite:///:memory:` o una URI con `mode=memory`) da una sola base compartida por todos los hilos, que la usan de uno en uno; es para pruebas. `update_session` y `update_attendance` hacen un UPDATE: si la fila no existe, devuelven `None`. Si al objeto de entrada le falta su clave (`{"session": …}`), el caso de uso lanza `ValidationError`.
+Las pruebas del modelo cargan `sqlite/schema.sql` en memoria. `test_operational_schema.py` usa bases en disco para comprobar la inicialización repetida, la coexistencia con las sesiones y los recibos del panel y la lectura compuesta con un escritor concurrente. PostgreSQL no tiene que estar en marcha. `query()` abre un `BEGIN` diferido; `with_transaction` usa `BEGIN IMMEDIATE` para las escrituras que comprueban y luego insertan. `find_session_exists` y `find_attendance_available` reciben esa `tx`. Una `query()` o un `with_transaction` que se llaman dentro de `with_transaction` usan la conexión de esa transacción en lugar de abrir otra. Una URL en memoria (`sqlite://`, `sqlite+pysqlite://`, `sqlite:///:memory:` o una URI con `mode=memory`) da una sola base compartida por todos los hilos, que la usan de uno en uno; es para pruebas. `update_session` y `update_attendance` hacen un UPDATE: si la fila no existe, devuelven `None`. Si al objeto de entrada le falta su clave (`{"session": …}`), el caso de uso lanza `ValidationError`.
 
 `remove_session` borra primero las asistencias de la sesión y después la propia sesión en una sola transacción. En las conexiones con claves foráneas activadas, como las que abre el paquete, la clave foránea de `attendance.session_id` impide borrar directamente la fila de `session` mientras haya asistencias vinculadas a ella.
 
@@ -47,4 +49,10 @@ Una `SQLITE_DATABASE_URL` que no se puede leer o que no es de SQLite produce un 
 
 La conexión usa `SQLITE_DATABASE_URL`. `check()` lee el catálogo principal de SQLite y devuelve `{ "ok": True }` si la lectura tiene éxito, también cuando el catálogo está vacío. La comprobación conserva las tablas y filas existentes.
 
-`sqlite/schema.sql` crea las tablas operativas `session` y `attendance`. El paquete crea la tabla del panel `teacher_sessions` al acceder a ella.
+Para preparar la base de Flask en local, activa su entorno virtual y configura `SQLITE_DATABASE_URL` para usar la misma base en disco que Flask. Ejecuta desde `api-sqlite/`.
+
+```sh
+python -m data_access_sqlite.sqlite.bootstrap ../sqlite/schema.sql
+```
+
+El comando aplica `sqlite/schema.sql` en una transacción de escritura y verifica la creación de `session` y `attendance`. Conserva las tablas y filas existentes, incluidas las del panel. Si falla al aplicar el esquema, revierte la transacción y termina con un código distinto de cero. Compose ejecuta este paso con `api-sqlite-init`.
