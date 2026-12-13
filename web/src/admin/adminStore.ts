@@ -202,6 +202,23 @@ export function courseTeacherIds(course: Pick<Course, 'teacherId' | 'teacherIds'
   return course.teacherIds ?? [course.teacherId]
 }
 
+// Por cada id manda la caché si la persona cambió durante la lectura (alta, edición o borrado).
+function mergeReadPeople(known: Person[], cached: Person[], read: Person[]): Person[] {
+  const knownById = new Map(known.map((person) => [person.id, person]))
+  const cachedById = new Map(cached.map((person) => [person.id, person]))
+  const readIds = new Set(read.map((person) => person.id))
+  const changedInCache = (id: string): boolean => knownById.get(id) !== cachedById.get(id)
+  const fromRead = read.flatMap((person) => {
+    if (!changedInCache(person.id)) return [person]
+    const cachedPerson = cachedById.get(person.id)
+    return cachedPerson ? [cachedPerson] : []
+  })
+  const addedToCache = cached.filter(
+    (person) => !readIds.has(person.id) && changedInCache(person.id)
+  )
+  return [...fromRead, ...addedToCache]
+}
+
 export function courseTeachers(course: Course, people: Person[]): Person[] {
   return courseTeacherIds(course).flatMap((id) =>
     people.filter((person) => person.id === id && person.organizationId === course.organizationId)
@@ -652,17 +669,6 @@ export const useAdminStore = create<AdminStore>((set, get) => {
     )
   }
 
-  async function confirmPlanning<T, R>(
-    request: () => Promise<ApiResult<T>>,
-    apply: (confirmed: T) => R
-  ): Promise<MutationResult<R>> {
-    const started = generation
-    const confirmed = await request()
-    if (started !== generation) return closedResult
-    if (!confirmed.ok) return failed(confirmed)
-    return { ok: true, value: apply(confirmed.value) }
-  }
-
   function replacePerson(person: Person): void {
     set({ people: get().people.map((entry) => (entry.id === person.id ? person : entry)) })
   }
@@ -743,6 +749,52 @@ export const useAdminStore = create<AdminStore>((set, get) => {
       return { ok: true, value: null }
     }
     return { ok: false, error: 'errors.connection' }
+  }
+
+  // Las personas se releen con el curso: la edición rechaza los ids que la caché no conoce.
+  async function refreshAfterCourseConflict(
+    planning: AdminPlanningApi,
+    course: Course,
+    started: number
+  ): Promise<MutationFailure> {
+    const conflict = { ok: false, error: 'errors.courseVersionConflict' } as const
+    const { id, organizationId } = course
+    const knownPeople = get().people
+    const [latest, people] = await Promise.all([
+      planning.getCourse(organizationId, id),
+      api.listPeople(organizationId)
+    ])
+    if (started !== generation) return closedResult
+    if (!latest.ok && (latest.unauthenticated || latest.status === 403)) return failed(latest)
+    if (!people.ok && (people.unauthenticated || people.status === 403)) return failed(people)
+    if (!latest.ok && latest.status === 404) {
+      removeCourse(course)
+      return { ok: false, error: 'errors.courseMissing' }
+    }
+    if (!latest.ok || !people.ok) return conflict
+    set({ people: mergeReadPeople(knownPeople, get().people, people.value.map(toPerson)) })
+    if (
+      latest.value.id === id &&
+      latest.value.organization_id === organizationId &&
+      hasCourse(organizationId, id)
+    ) {
+      saveCourse(toCourse(latest.value))
+    }
+    return conflict
+  }
+
+  async function refreshAfterSessionConflict(
+    planning: AdminPlanningApi,
+    course: Course,
+    conflict: MutationFailure,
+    started: number
+  ): Promise<MutationFailure> {
+    // Un lote pendiente tiene que contrastar su respuesta con el calendario.
+    advanceSessionRevision(course.id)
+    const listed = await reconcileCourseSessions(planning, course, started)
+    const accessChanged = started !== generation
+    if (!listed.ok && (accessChanged || !hasCourse(course.organizationId, course.id))) return listed
+    return conflict
   }
 
   async function createPlanningSession(
@@ -1193,7 +1245,9 @@ export const useAdminStore = create<AdminStore>((set, get) => {
         }
         if (started !== generation) return closedResult
         if (!confirmed.ok) {
-          if (confirmed.status === 409) return { ok: false, error: 'errors.courseVersionConflict' }
+          if (confirmed.status === 409) {
+            return refreshAfterCourseConflict(planning, existing, started)
+          }
           return failed(confirmed)
         }
         const saved = toCourse(confirmed.value)
@@ -1354,14 +1408,23 @@ export const useAdminStore = create<AdminStore>((set, get) => {
         return saveSession(saved)
       }
       if (planning) {
-        return confirmPlanning(
-          () =>
-            planning.patchSession(existing.organizationId, existing.courseId, id, {
-              ...toApiSessionFields(result.value),
-              version: input.version
-            }),
-          (saved) => applyEdit(toSession(saved))
+        const course = state.courses.find(
+          (entry) =>
+            entry.id === existing.courseId && entry.organizationId === existing.organizationId
         )
+        if (!course) return { ok: false, error: 'errors.courseMissing' }
+        const started = generation
+        const confirmed = await planning.patchSession(
+          existing.organizationId,
+          existing.courseId,
+          id,
+          { ...toApiSessionFields(result.value), version: input.version }
+        )
+        if (started !== generation) return closedResult
+        if (confirmed.ok) return { ok: true, value: applyEdit(toSession(confirmed.value)) }
+        const failure = failed(confirmed)
+        if (confirmed.status !== 409) return failure
+        return refreshAfterSessionConflict(planning, course, failure, started)
       }
       const session = applyEdit({ ...existing, ...result.value, version: existing.version + 1 })
       return { ok: true, value: session }

@@ -66,9 +66,13 @@ Cada vez que vuelves a entrar en Administración, la app comprueba la identidad,
 
 Si se confirma la pérdida del rol, también en la primera apertura de Administración, la cuenta con perfil docente vuelve a Hoy sin acceso a Administración y la cuenta exclusivamente administrativa vuelve al login. Si la sesión caduca mientras estás en Hoy, la app borra la sesión y el directorio cargado y vuelve al login.
 
+Cuando termina la sesión, desde cualquier pantalla («Cerrar sesión», caducidad o pérdida de permiso que la cierra), la app descarta los datos cargados de Hoy. El siguiente login, de la misma u otra cuenta docente, los vuelve a leer de la API.
+
 ### Cursos y sesiones
 
 Un curso admite varios docentes y Mis clases incluye los cursos en los que la persona es docente principal o adicional. Al editar, el formulario envía la versión leída y los campos modificados. Si se pierde la respuesta de una baja, al reintentar se consulta el estado en la API. Una ausencia confirmada retira el curso y sus sesiones, o solo la sesión si esa era la baja. Si la API confirma que el registro existe, se conserva y se puede volver a solicitar la baja.
+
+Si otra persona cambió el curso o la sesión que estás editando, al guardar aparece un conflicto y el formulario conserva lo escrito. La app vuelve a leer el curso y las personas de la organización, o las sesiones del curso. Cierra el formulario con **Cancelar** y ábrelo de nuevo para ver la versión vigente. Si la lectura falla por un error temporal, se conservan los datos anteriores y el siguiente guardado vuelve a leer.
 
 Si se pierde la respuesta al programar una sesión única, envía otra vez los mismos datos. Si la sesión ya estaba guardada, la app la recupera sin duplicarla. Un envío con otros datos que choca con ese horario da conflicto. La app recuerda los envíos sin confirmar solo en memoria: se olvidan al cerrar la sesión, perder el acceso o recargar.
 

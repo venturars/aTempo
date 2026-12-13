@@ -12,6 +12,7 @@ import { useAdminStore } from '@web/admin/adminStore'
 import { routeTree } from './routeTree.gen'
 import { useText } from './lang/useText'
 import { startAuthenticatedSession } from './login/authenticatedSession'
+import { usePanelStore } from './panel/panelStore'
 import { dashboardPathForProfile, useSessionStore } from './session/sessionStore'
 import { applySavedTheme } from './theme'
 
@@ -29,6 +30,10 @@ declare module '@tanstack/react-router' {
 const ownLogout = ['/teacher/panel', '/student/dashboard']
 
 useSessionStore.subscribe((session, previous) => {
+  // Cualquier cambio de sesión descarta Hoy, también desde Administración.
+  if (session.sessionVersion !== previous.sessionVersion) {
+    usePanelStore.getState().resetToday()
+  }
   if (
     previous.canOpenAdministration &&
     (!session.canOpenAdministration || session.sessionVersion !== previous.sessionVersion)

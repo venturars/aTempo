@@ -797,7 +797,7 @@ test('a stale course form sends its opening version and keeps the unsaved change
   const student = second.getByRole('checkbox', { name: 'Ana López', exact: true })
   await student.uncheck()
   await second.getByRole('button', { name: 'Guardar cambios', exact: true }).click()
-  await expect(second.getByRole('alert')).toContainText(/recarga.*versión actual/i)
+  await expect(second.getByRole('alert')).toContainText(/cierra el formulario.*versión actual/i)
   await expect(student).not.toBeChecked()
   await expect(second.getByLabel('Nombre del curso', { exact: true })).toHaveValue('AI Engineering')
   expect(
@@ -1436,7 +1436,7 @@ test('a stale scheduled session sends its original version and keeps the unsaved
   const response = await conflicted
   expect(response.status()).toBe(409)
   expect(await response.json()).toMatchObject({ code: 'SCHEDULED_SESSION_VERSION_CONFLICT' })
-  await expect(second.getByRole('alert')).toContainText(/recarga.*versión actual/i)
+  await expect(second.getByRole('alert')).toContainText(/cierra el formulario.*versión actual/i)
   await expect(start).toHaveValue('10:30')
   await expect(second.getByLabel('Aula', { exact: true })).toHaveValue('Aula 1')
   expect(
