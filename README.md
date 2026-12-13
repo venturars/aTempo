@@ -82,7 +82,7 @@ Después de `docker compose run --rm setup`, las cuatro APIs arrancan juntas des
 docker compose up api-router api-postgresql api-sqlite api-rustfs
 ```
 
-Compose inicia PostgreSQL, RustFS y `create-bucket` como dependencias. `docker compose up` sin nombres de servicio también arranca `rustfs` y `create-bucket`. Con Compose directamente, el router necesita además `ATEMPO_ADMIN_STATE_TOKEN` en el `.env`, como explica [api-router](api-router/README.md#docker-compose).
+Compose inicia PostgreSQL, RustFS, `create-bucket` y `api-sqlite-init` como dependencias. `docker compose up` sin nombres de servicio también arranca `rustfs` y `create-bucket`. Con Compose directamente, el router necesita además `ATEMPO_ADMIN_STATE_TOKEN` en el `.env`, como explica [api-router](api-router/README.md#docker-compose).
 
 Drizzle Studio, SQLite operativo y blockend van en los perfiles `db`, `sqlite` y `blockend`. `postgres`, `rustfs` y `create-bucket` no tienen perfil, porque las APIs dependen de ellos. Compose no es obligatorio para los almacenes: cada README explica también cómo arrancarlos en el ordenador.
 
@@ -121,7 +121,7 @@ Las recetas de prueba, las comprobaciones y las [pruebas visuales](desktop/READM
 | [sdk/](sdk/README.md) | Paquete `atempo-sdk` con las reglas de administración, sesión y asistencia. |
 | [api-router/](api-router/README.md) | API REST con NestJS entre los frontends y `atempo-sdk`. |
 | [api-postgresql/](api-postgresql/README.md) | API REST con NestJS entre la SDK y PostgreSQL. |
-| [api-sqlite/](api-sqlite/README.md) | Servicio Flask entre la SDK y SQLite. |
+| [api-sqlite/](api-sqlite/README.md) | Servicio Flask entre la SDK y SQLite, con una [API operativa interna](api-sqlite/README.md#api-operativa). |
 | [api-rustfs/](api-rustfs/README.md) | API REST con Express entre la SDK y RustFS. |
 
 ### Acceso a datos y errores
