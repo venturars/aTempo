@@ -311,8 +311,8 @@ services:
       RUSTFS_CONSOLE_ENABLE: "true"
       RUSTFS_OBS_LOGGER_LEVEL: error
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
     volumes:
       - rustfs-data:/data
     healthcheck:
@@ -333,9 +333,11 @@ services:
       create-bucket:
         condition: service_completed_successfully
     ports:
-      - "3003:3003"
+      - "127.0.0.1:3003:3003"
     environment:
+      HOST: "0.0.0.0"
       PORT: "3003"
+      ATEMPO_RUSTFS_SERVICE_TOKEN: ${ATEMPO_RUSTFS_SERVICE_TOKEN:-}
       RUSTFS_ENDPOINT: rustfs
       RUSTFS_PORT: "9000"
       RUSTFS_USE_SSL: "false"

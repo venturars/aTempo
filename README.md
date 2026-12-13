@@ -122,7 +122,7 @@ Las recetas de prueba, las comprobaciones y las [pruebas visuales](desktop/READM
 | [api-router/](api-router/README.md) | API REST con NestJS entre los frontends y `atempo-sdk`. |
 | [api-postgresql/](api-postgresql/README.md) | API REST con NestJS entre la SDK y PostgreSQL. |
 | [api-sqlite/](api-sqlite/README.md) | Servicio Flask entre la SDK y SQLite, con una [API operativa interna](api-sqlite/README.md#api-operativa). |
-| [api-rustfs/](api-rustfs/README.md) | API REST con Express entre la SDK y RustFS. |
+| [api-rustfs/](api-rustfs/README.md) | API REST interna con Express para subir y descargar justificantes. |
 
 ### Acceso a datos y errores
 

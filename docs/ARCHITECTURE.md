@@ -12,11 +12,11 @@ El router traduce HTTP y delega las reglas de negocio en la [SDK de dominio](#sd
 | Próxima clase del alumno | Electron → `api-router` → SDK → `api-postgresql` → `data-access/postgres` | PostgreSQL |
 | Sesiones del panel, fichaje e historial del alumno | Electron o web → `api-router` → SDK → [`api-sqlite`](#api-sqlite) → [`data-access/sqlite`](#data-accesssqlite) | SQLite del servicio |
 | API operativa de sesiones y fichajes | servidor autorizado → `api-sqlite` → `data-access/sqlite` | SQLite del servicio |
-| Justificantes, previsto | frontend → [`api-rustfs`](#api-rustfs) → [`data-access/rustfs`](#data-accessrustfs) | RustFS |
+| Justificantes, previsto | servidor autorizado → [`api-rustfs`](#api-rustfs) → [`data-access/rustfs`](#data-accessrustfs) | RustFS |
 | [Identidad](#identidad) | frontend → `api-router` | Auth0 |
 | [Tendencias de asistencia](#tendencias-de-asistencia) | Electron → `api-router` → SDK | Groq |
 
-Compose publica `api-router` en el puerto **3000**, `api-postgresql` en el **3001**, `api-sqlite` en **127.0.0.1:3002** y `api-rustfs` en el **3003**. Cada API sirve su documentación OpenAPI y Swagger UI en **`/docs`**.
+Compose publica las APIs solo en `127.0.0.1`: `api-router` en el puerto **3000**, `api-postgresql` en el **3001**, `api-sqlite` en el **3002** y `api-rustfs` en el **3003**. Cada API sirve su documentación OpenAPI y Swagger UI en **`/docs`**.
 
 ```mermaid
 flowchart LR
@@ -30,6 +30,7 @@ flowchart LR
   sqliteApi[api_sqlite_Flask]
   sqliteDataAccess[data_access_sqlite]
   serviceSqlite[(SQLite_del_servicio)]
+  authorizedServer[Servidor autorizado]
   objectApi[api_rustfs_Express]
   rustfsDataAccess[data_access_rustfs]
   rustfs[(RustFS)]
@@ -42,13 +43,12 @@ flowchart LR
   sqliteDataAccess --> serviceSqlite
   apiPg --> postgresDataAccess
   postgresDataAccess --> postgres
-  electron -.->|justificantes| objectApi
-  web -.->|justificantes| objectApi
+  authorizedServer -.->|justificantes con Bearer| objectApi
   objectApi --> rustfsDataAccess
   rustfsDataAccess --> rustfs
 ```
 
-Las flechas discontinuas son flujos previstos: los justificantes irán del frontend a `api-rustfs`. Para lo demás, los frontends usarán una SDK frontend distinta que llama al router público; no consumirán directamente la SDK de dominio, `api-postgresql` ni `api-sqlite`.
+Las flechas discontinuas son flujos previstos. La integración de los justificantes con el flujo de avisos queda pendiente. Los frontends usarán una SDK frontend distinta que llama al router público. La SDK de dominio, `api-postgresql` y `api-sqlite` quedan detrás del router.
 
 ## api-router
 
@@ -141,15 +141,15 @@ Las pruebas usan SQLite en memoria para el modelo operativo y en disco para la i
 
 ## api-rustfs
 
-Carpeta: `api-rustfs/`. Servicio Express y TypeScript. El flujo de producto es Frontend → `api-rustfs` → `data-access/rustfs` → RustFS; la SDK de dominio aún no lo usa para objetos.
+Carpeta: `api-rustfs/`. Servicio Express y TypeScript. Usa `data-access/rustfs` para acceder a RustFS. Todavía ningún servidor del proyecto llama a sus rutas de justificantes. El que se integre tendrá que autenticar a la persona, validar su acceso al aviso asociado y autorizar la acción para la ficha vinculada al UUID.
 
-Hoy solo expone `GET /health`, que llama a `check()` de `data-access/rustfs`: responde 200 `{"status":"ok"}` si RustFS y el bucket responden, y 503 `{"status":"error"}` si `check()` falla. `create-app.ts` es el único fichero que importa el paquete; el router recibe la comprobación como parámetro. OpenAPI está en `/docs-json`.
+`api-rustfs` comprueba el Bearer de servicio en `PUT /justifications/{document_id}` y `GET /justifications/{document_id}` antes de leer el cuerpo o consultar el almacén. Compose pasa `ATEMPO_RUSTFS_SERVICE_TOKEN` solo a `api-rustfs`. La credencial no tiene valor predeterminado: si falta o queda vacía, esas rutas responden 503. `create-app.ts` es el único fichero que importa `data-access/rustfs` e inyecta la comprobación de salud y las operaciones de escritura y lectura. `GET /health` llama a `check()` y responde 200 `{"status":"ok"}` si RustFS y el bucket responden, o 503 `{"status":"error"}` si falla. OpenAPI está en `/docs-json`. [Contrato HTTP y configuración](../api-rustfs/README.md).
 
-Compose conecta el servicio a `rustfs:9000` y lo arranca después de que `create-bucket` cree el bucket `justifications`. `create-bucket` no tiene perfil, así que `docker compose up` sin nombres de servicio también arranca `rustfs` y `create-bucket`. RustFS publica el puerto S3 `9000` y la consola `9001` en el ordenador, y el volumen `rustfs-data` conserva los objetos.
+Compose conecta el servicio a `rustfs:9000` y lo arranca después de que `create-bucket` cree el bucket `justifications`. `create-bucket` no tiene perfil, así que `docker compose up` sin nombres de servicio también arranca `rustfs` y `create-bucket`. RustFS publica el puerto S3 `9000` y la consola `9001` solo en `127.0.0.1`. El volumen `rustfs-data` conserva los objetos.
 
 ## data-access/rustfs
 
-Carpeta: `data-access/rustfs/`. Nombre npm: `@atempo/data-access-rustfs`. Paquete librería TypeScript que guarda y lee justificantes en RustFS con `@aws-sdk/client-s3` 3.943.0; el paquete npm `minio` no entra. `api-rustfs` lo importa para su health.
+Carpeta: `data-access/rustfs/`. Nombre npm: `@atempo/data-access-rustfs`. Paquete librería TypeScript que guarda y lee justificantes en RustFS con `@aws-sdk/client-s3` 3.943.0; el paquete npm `minio` no entra. `api-rustfs` lo usa para el diagnóstico y las operaciones de objetos.
 
 Su API pública es `check()`, `submitJustification`, `retrieveJustification` y `checkDocumentIdTaken`. La conexión, la escritura sin sobrescritura y las pruebas están en su [README](../data-access/rustfs/README.md).
 
@@ -423,11 +423,11 @@ La SDK decide el [perfil web](#sdk-de-dominio) y normaliza el correo; el router 
 
 | Rol | Ruta o glob | Notas |
 | --- | --- | --- |
-| Presentación | `api-sqlite/api_sqlite/{health,teacher_sessions,operational_sessions}.py`, `api-rustfs/src/health/` | Flask valida las peticiones y usa las interfaces públicas del paquete de datos (R-PRE-04). El health de RustFS recibe un `StorageCheck` |
+| Presentación | `api-sqlite/api_sqlite/{health,teacher_sessions,operational_sessions}.py`, `api-rustfs/src/{health,justifications,openapi}/` | Flask valida las peticiones y usa las interfaces públicas del paquete de datos (R-PRE-04). Express recibe los puertos `StorageCheck` y `JustificationStorage`, valida el Bearer de servicio y traduce las respuestas HTTP |
 | Infraestructura | `data-access/sqlite/`, `data-access/rustfs/` | Los paquetes abren SQLite y RustFS, respectivamente |
 | Shared | `api-rustfs/src/shared/` | Descripción de un fallo para el log |
-| Raíz de composición | `api-sqlite/api_sqlite/{app,__main__}.py`, `api-rustfs/src/{main,create-app}.ts` | Flask registra los blueprints de health, de sesiones del panel y de la API operativa. En RustFS, `create-app.ts` importa el paquete de datos e inyecta la comprobación en el router |
-| Pruebas | `api-sqlite/tests/`, `api-rustfs/test/` | Health y persistencia de sesiones del panel y de la API operativa en SQLite. En `api-sqlite`, también la estructura del paquete (`test_structure.py`). En `api-rustfs`, también `describeFailure` y que no vuelva un cliente S3 propio |
+| Raíz de composición | `api-sqlite/api_sqlite/{app,__main__}.py`, `api-rustfs/src/{main,create-app}.ts` | Flask registra los blueprints de health, de sesiones del panel y de la API operativa. En RustFS, `main.ts` lee la credencial y `create-app.ts` importa el paquete de datos e inyecta el diagnóstico, la escritura y la lectura |
+| Pruebas | `api-sqlite/tests/`, `api-rustfs/test/` | Health y persistencia de sesiones del panel y de la API operativa en SQLite. En `api-sqlite`, también la estructura del paquete (`test_structure.py`). En `api-rustfs`, health, justificantes por HTTP, OpenAPI, `describeFailure` y la frontera con el cliente S3 |
 
 ### Escritorio y web
 
@@ -458,7 +458,7 @@ La sección «aTempo de escritorio» fija proceso principal (`desktop/src/main/`
   - `sdk` sesión y asistencia: completa. Abrir y cerrar la sesión, el código del QR, la llegada y la corrección son funciones puras de `sdk/src/domain/` (`class-session.ts`, `check-in-code.ts`, `arrival.ts`, `attendance-correction.ts` y `attendance-record.ts`). La aplicación las llama con el estado que lee de `TeacherSessionRepository`. El adaptador HTTP persiste el resultado mediante `api-sqlite`.
   - `api-router`: ligera en negocio. Traduce HTTP y llama a la SDK. `src/mock-api/` sirve el contrato del panel con el curso y los alumnos de ejemplo y delega en la SDK tanto las reglas como el acceso al estado.
   - `api-postgresql`: ligera. Persistencia de filas; las reglas de negocio quedan en la SDK.
-  - `api-sqlite` y `api-rustfs`: ligera. Flask sirve el health, la persistencia del panel y la API operativa. Express sirve el health de RustFS.
+  - `api-sqlite` y `api-rustfs`: ligera. Flask sirve el health, la persistencia del panel y la API operativa. Express sirve el health y el contrato interno de objetos.
   - `desktop` y `web`: la guía de cuatro capas no se aplica encima del mapa que este documento ya tiene.
 - Organización: en `sdk`, por capa. En los Nest, por módulo de carpeta y, dentro, controller, service y dto.
 - Nombres de archivo: los que ya usa cada paquete (`create-course.ts`, `organization-courses.controller.ts`, `course.service.ts`).
@@ -505,14 +505,15 @@ Verbos del negocio con los que se nombran casos de uso, métodos, rutas y client
 - En el router, `api-router/src/contract/map-app-error.ts` traduce `VALIDATION` a 400, `FORBIDDEN` a 403, `CONFLICT` a 409, `NOT_FOUND` a 404, `AI_UNAVAILABLE` a 502 y `CONFIGURATION` o `PERSISTENCE` a 503 `POSTGRES_API_UNAVAILABLE`.
 - En las rutas del panel, `api-router/src/mock-api/map-attendance-error.ts` usa el `reason` como código del contrato y devuelve `ABSENT_WITH_CHECK_IN_TIME` como `VALIDATION_FAILED` del campo `checkedInAt`. Los fallos de configuración o persistencia de SQLite devuelven 503 `SERVICE_UNAVAILABLE`. Los demás errores sin `reason` pasan a `mapAppError`.
 - `api-postgresql/src/domain-error.filter.ts` traduce los errores de `data-access/postgres` a 400, 404, 409 o 503. Los blueprints de `api-sqlite` traducen `ConfigurationError` y `PersistenceError` de `data-access/sqlite` a 503. La API operativa traduce los errores de validación, recurso ausente y conflicto a 400, 404 y 409 con el código del paquete.
+- El router de justificantes de `api-rustfs` traduce `ValidationError` a 400, `ConflictError` de escritura a 409 y `ConfigurationError` o `PersistenceError` a 503. Una lectura sin objeto devuelve 404. Un fallo inesperado devuelve 500. Los errores de objetos llevan un código público fijo.
 
 ## Registro de fallos
 
-`data-access/postgres`, `api-postgresql`, `api-router` y `api-rustfs` registran la causa de un fallo con datos fijos: nunca el objeto del error, su mensaje libre ni datos de conexión (usuario, contraseña, servidor, base, cadena de conexión, endpoint o credenciales de RustFS). En el paquete y en `api-postgresql` el fallo es de la base; en `api-router`, un 503 `POSTGRES_API_UNAVAILABLE` o un 500 `INTERNAL_ERROR`; en `api-rustfs`, un 503 del health.
+`data-access/postgres`, `api-postgresql`, `api-router` y `api-rustfs` registran la causa de un fallo con datos fijos: nunca el objeto del error, su mensaje libre ni datos de conexión (usuario, contraseña, servidor, base, cadena de conexión, endpoint o credenciales de RustFS). En el paquete y en `api-postgresql` el fallo es de la base; en `api-router`, un 503 `POSTGRES_API_UNAVAILABLE` o un 500 `INTERNAL_ERROR`. `api-rustfs` registra los fallos de health y los fallos internos de las rutas de objetos.
 
 Se aplica la primera fila que encaja. Una celda con «—» indica que esa columna no distingue el caso: cae en la fila de abajo que le corresponda.
 
-| Caso | `data-access/postgres`, al romperse una conexión | `api-postgresql`, como causa de un fallo | `api-router`, como causa de un 503 o de un 500 | `api-rustfs`, como causa de un 503 del health |
+| Caso | `data-access/postgres`, al romperse una conexión | `api-postgresql`, como causa de un fallo | `api-router`, como causa de un 503 o de un 500 | `api-rustfs`, como causa de un fallo registrado |
 | --- | --- | --- | --- | --- |
 | La causa es un número: el estado HTTP que guarda la SDK cuando `/health` no responde ok | — | — | `código 503` | — |
 | La causa es un error con nombre `TimeoutError` (el tiempo agotado de `AbortSignal.timeout`) | — | — | `tiempo agotado` | — |
@@ -528,7 +529,7 @@ El paquete escribe con `console.error` la línea `postgres: se ha roto una conex
 
 `api-router` escribe con el `Logger` de NestJS, y la función que describe la causa está en `api-router/src/contract/describe-failure.ts`.
 
-`api-rustfs` escribe con `console.error` la línea `health: RustFS no responde (…)`, con el `id` del error y la causa, sin la traza. Si el fallo no es un `AtempoError`, escribe solo la causa. Cuando la causa es un `Error`, conserva su nombre si lo reconoce y usa `Error` para los demás nombres. La función que la describe es `describeFailure`, en `api-rustfs/src/shared/describe-error.ts`.
+`api-rustfs` escribe con `console.error` la línea `health: RustFS no responde (…)` para el health. En las rutas de objetos usa `submitJustification` o `retrieveJustification` como prefijo. Registra el `id` del error y la causa, sin la traza. Si el fallo no es un `AtempoError`, escribe solo la causa. Cuando la causa es un `Error`, conserva su nombre si lo reconoce y usa `Error` para los demás nombres. La función que la describe es `describeFailure`, en `api-rustfs/src/shared/describe-error.ts`.
 
 En cada 503 `POSTGRES_API_UNAVAILABLE`, `api-router` escribe el código del `AppError` (`CONFIGURATION` o `PERSISTENCE`), el servicio `api-postgresql` y la causa. En administración lo escribe `mapAppError` (`src/contract/map-app-error.ts`). `AuthService` usa su `Logger` al traducir los fallos de sesión y fichaje en `src/auth/after-auth-result.ts`. En las rutas del panel, un 503 `SERVICE_UNAVAILABLE` lo escribe `mapAttendanceError` con el código del `AppError`, `api-sqlite` y su `reason` o `sin código`.
 
@@ -583,7 +584,7 @@ En el cierre de sesión de escritorio, cada diagnóstico pasa a `console.error` 
 
 - **Herramienta** dependency-cruiser `18.7.2`.
 - **Comando** `docker compose run --rm --no-deps api-rustfs pnpm exec depcruise --config .dependency-cruiser.cjs src`
-- **Contrato** `src/create-app.ts` es el único módulo que puede importar `@atempo/data-access-rustfs`. `src/health/` recibe `StorageCheck` y tiene prohibido importar la raíz de composición. `src/` tiene prohibido importar `@aws-sdk/client-s3` y `minio`. Dentro de `src/`, `shared/` solo depende de sus propios módulos. El control incluye ciclos e imports de tipos.
+- **Contrato** `src/create-app.ts` es el único módulo que puede importar `@atempo/data-access-rustfs`. `src/health/` recibe `StorageCheck` y `src/justifications/` recibe `JustificationStorage`. `src/health/`, `src/justifications/` y `src/openapi/` tienen prohibido importar `src/create-app.ts` y `src/main.ts`. `src/` tiene prohibido importar `@aws-sdk/client-s3` y `minio`. Dentro de `src/`, `shared/` solo depende de sus propios módulos. El control incluye ciclos e imports de tipos.
 
 ### `api-sqlite/`
 

@@ -23,15 +23,19 @@ Necesitas Docker Desktop en marcha, como en [Instalación](../README.md#instalac
 
    `create-bucket` espera a que RustFS esté sano, crea el bucket si no existe y sale. `docker compose up api-rustfs` también lo lanza antes de arrancar la API. Para ver su resultado: `docker compose logs create-bucket`.
 
-2. Comprueba que la API responde:
+2. Comprueba que responde el servicio S3 de RustFS:
 
    ```sh
-   curl http://localhost:9000/health
+   curl http://127.0.0.1:9000/health
    ```
 
-3. Abre la consola en <http://localhost:9001/rustfs/console/> con las [credenciales](#credenciales).
+3. Abre la consola en <http://127.0.0.1:9001/rustfs/console/> con las [credenciales](#credenciales).
+
+Compose publica S3 y la consola solo en `127.0.0.1`. El bucket `justifications` es privado y guarda bytes y MIME bajo una clave UUID en minúsculas. La escritura condicional conserva el primer archivo para cada UUID. [Modelo del almacén](../docs/RUSTFS.md).
 
 Para parar, `docker compose stop rustfs` conserva los datos. Con `down` se quitan los contenedores, y los objetos siguen en el volumen `rustfs-data`. Para borrarlos, tras `down`, lanza `docker volume rm atempo_rustfs-data`.
+
+La [prueba HTTP con un archivo sintético](../api-rustfs/README.md#probar-la-persistencia-con-un-archivo-sintético) reutiliza el volumen de la instancia de pruebas al recrear los servicios.
 
 ## Qué camino elegir
 
