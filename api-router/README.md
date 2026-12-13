@@ -113,6 +113,8 @@ Desde la raíz, `pnpm run atempo --router-only` prepara la SDK y arranca el rout
 
 Para arrancar con Compose directamente, configura `ATEMPO_ADMIN_STATE_TOKEN` en el `.env` local. El router y `api-postgresql` reciben la misma credencial de servicio. Compose monta `./api-router` y `./sdk` en el contenedor del router, donde se instala la SDK mediante `file:../sdk`. Pasa `API_POSTGRESQL_URL=http://api-postgresql:3001` y `API_SQLITE_URL=http://api-sqlite:3002`. Compose inicia `api-sqlite` como dependencia del router. También pasa `GROQ_API_KEY` y `GROQ_MODEL` sin montar el `.env` de la raíz.
 
+En el Compose de producción (`docker-compose.production.yml`) el router fija `ATEMPO_PERSISTENCE=production`. Con esa variable, el arranque falla si falta `API_POSTGRESQL_URL`, `ATEMPO_ADMIN_STATE_TOKEN` o `API_SQLITE_URL`, y nombra la clave que falta sin mostrar su valor. Tampoco se monta el mock del panel, aunque `API_MOCK` esté activo. `ATEMPO_WEB_ORIGIN` debe ser el origen HTTPS de la web en el Worker: CORS con credenciales y el origen de las cookies dependen de él. Las claves de producción están en [la raíz](../README.md#despliegue-de-producción).
+
 Desde la raíz, instala y arranca el router con la API PostgreSQL. `setup` compila la SDK y prepara el entorno virtual de `api-sqlite`. La instalación con `--force` actualiza la copia de la SDK que usa el router si su volumen ya existía.
 
 ```sh

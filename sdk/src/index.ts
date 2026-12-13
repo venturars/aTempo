@@ -87,6 +87,8 @@ export type {
   PatchPersonInput,
 } from './application/patch-person'
 export { createSdk } from './composition/create-sdk'
+export { readPersistenceMode } from './composition/persistence-mode'
+export type { PersistenceMode } from './composition/persistence-mode'
 export type { CreateSdkInput, Sdk } from './composition/create-sdk'
 export {
   createEnrollmentAssignedCourseCount,

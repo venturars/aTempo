@@ -1,0 +1,10 @@
+# Termina TLS de la API pública y reenvía a api-router. Caddy pide el certificado solo para ATEMPO_PUBLIC_HOST,
+# un nombre sin dominio de pago (por ejemplo, la IP de la VM con un servicio de nombres DNS gratuito).
+# El certificado lo emite Let's Encrypt: hacen falta los puertos 80 y 443 abiertos en la VM.
+{$ATEMPO_PUBLIC_HOST} {
+	encode zstd gzip
+	# La web llega por HTTPS: las cookies Secure dependen de este encabezado (RNF-01).
+	reverse_proxy api-router:3000 {
+		header_up X-Forwarded-Proto https
+	}
+}

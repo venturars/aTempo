@@ -1,4 +1,5 @@
 import { readWebSession } from '../auth/webSession'
+import { apiUrl } from '../shared/apiUrl'
 import type { ApiPerson, ApiRole } from '../shared/apiPerson'
 import type { AdminError } from './adminText'
 
@@ -106,7 +107,7 @@ async function request<T>(
   if (body !== undefined) headers.set('Content-Type', 'application/json')
   let response: Response
   try {
-    response = await fetch(`/api${path}`, {
+    response = await fetch(apiUrl(path), {
       method,
       credentials: 'include',
       cache: 'no-store',

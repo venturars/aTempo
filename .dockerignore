@@ -1,6 +1,23 @@
-# La imagen no copia el repositorio: el proyecto llega montado.
+# La imagen de desarrollo no copia el repositorio: el proyecto llega montado.
 # Solo entra el entrypoint, que tiene que vivir dentro de la imagen.
+# Las imágenes de producción copian las carpetas de sus APIs y librerías; sus dependencias y compilados se hacen dentro.
 *
 !docker/
 docker/*
 !docker/entrypoint.sh
+!sdk/
+!api-router/
+!api-postgresql/
+!api-rustfs/
+!api-sqlite/
+!data-access/
+!errors/
+**/node_modules
+**/.venv
+**/__pycache__
+**/*.egg-info
+**/build
+**/*.tsbuildinfo
+**/dist
+**/.env
+**/.env.*

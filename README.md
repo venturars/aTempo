@@ -94,6 +94,47 @@ Drizzle Studio, SQLite operativo y blockend van en los perfiles `db`, `sqlite` y
 
 RustFS con Docker está en [rustfs](rustfs/README.md#con-docker).
 
+## Despliegue de producción
+
+La web y las APIs se despliegan por separado:
+
+- La web es un Worker de Cloudflare bajo `*.workers.dev`. Su código está en `web/deploy/`: sirve el estático de `web/dist` y reenvía `/api` al router. Así la web y la API comparten sitio y las cookies llegan en todas las peticiones.
+- Las APIs (`api-router`, `api-postgresql`, `api-sqlite` y `api-rustfs`) corren en una VM ARM64 de Oracle Always Free con `docker-compose.production.yml`. Caddy (`Caddyfile`) termina HTTPS en los puertos 80 y 443 y reenvía a `api-router`. Las demás APIs quedan en la red interna de Compose y no publican puerto.
+- PostgreSQL está en Neon. Las sesiones y las asistencias están en Turso: `api-sqlite` habla con Turso por HTTP. Los justificantes están en R2, con las variables `RUSTFS_*`. La identidad la da Auth0 en su plan Free.
+
+`pnpm run atempo` es el arranque local con Docker y Vite, no el despliegue de producción. Producción se lanza solo con el Compose de producción.
+
+### Claves de entorno
+
+Copia `.env.production.example` a `.env.production` en la VM. Ese fichero está ignorado por Git y se rellena allí, nunca en el repositorio. Las claves que importan al despliegue son:
+
+- `ATEMPO_PUBLIC_HOST`: nombre público de la VM para el certificado de Caddy.
+- `ATEMPO_WEB_ORIGIN`: origen HTTPS de la web en el Worker. El router lo usa en CORS con credenciales y en el origen de las cookies.
+- `ATEMPO_PERSISTENCE=production`: sin el mock del panel y con los almacenes reales. El router no arranca si falta alguna de sus claves obligatorias.
+- `ATEMPO_ADMIN_STATE_TOKEN`: el token que el router exige en producción para el estado de administración.
+- `AUTH0_DOMAIN`, `AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET` y `AUTH0_AUDIENCE`: la configuración de Auth0.
+- `DATABASE_URL`: la cadena de conexión a Neon para `api-postgresql`.
+- `SQLITE_DATABASE_URL` y `TURSO_AUTH_TOKEN`: la URL de Turso en el esquema `libsql://` y su token. La URL de Turso va en `SQLITE_DATABASE_URL`; no existe una clave `TURSO_DATABASE_URL`.
+- `RUSTFS_ENDPOINT`, `RUSTFS_PORT`, `RUSTFS_USE_SSL`, `RUSTFS_ACCESS_KEY` y `RUSTFS_SECRET_KEY`: el endpoint de R2 y sus credenciales.
+
+### Primer despliegue en la VM
+
+1. Aplica el esquema en Neon con `DATABASE_URL` en el entorno: `scripts/apply-neon-schema.sh`.
+2. Aplica el esquema en Turso con `SQLITE_DATABASE_URL` y `TURSO_AUTH_TOKEN` en el entorno: `scripts/apply-turso-schema.sh`.
+
+Los dos scripts son idempotentes. Leen las variables del entorno y no imprimen sus valores.
+
+3. Levanta las APIs: `docker compose -f docker-compose.production.yml up -d --build`.
+4. Comprueba el `/health` de las cuatro APIs con `scripts/smoke-deploy.sh`. Sale con 0 solo si las cuatro responden 200. Con `SMOKE_PUBLIC_URL` también sondea la URL pública por HTTPS.
+5. Despliega la web: desde `web/`, `pnpm build` y después `pnpm exec wrangler deploy --config deploy/wrangler.toml`. El origen de la VM (`API_ORIGIN`) se fija en el panel de Cloudflare o en el entorno de wrangler, no en el repositorio.
+
+Las plantillas de DNS, TLS y la aplicación de Auth0 están en `deploy/templates/`: `dns-tls.example.txt` y `auth0-application.example.json`. Son ejemplos con valores neutros; los valores reales se ponen al configurar las cuentas.
+
+- DNS: un registro A de `ATEMPO_PUBLIC_HOST` a la IP pública de la VM, en un servicio de nombres gratuito. Caddy pide el certificado de Let's Encrypt para ese nombre, así que los puertos 80 y 443 tienen que estar abiertos en la VM.
+- Auth0: la aplicación usa los grants `password` y `refresh_token`. Sus URLs de callback, de cierre de sesión y de origen web son el origen HTTPS del Worker, el mismo que `ATEMPO_WEB_ORIGIN`.
+
+Las comprobaciones que no necesitan VM ni cuentas están en `tests/deployment/`, con `node --test tests/deployment/`. Cubren la imagen, el Compose, el origen de la web, la ausencia de estado en memoria y que no haya secretos en el repositorio.
+
 ## Proyectos
 
 Cada proyecto tiene sus dependencias y no hay workspace en la raíz. Los paquetes JavaScript usan pnpm 10.33.0 y versiones fijas. `api-sqlite/`, `data-access/sqlite/` y `errors/python/` usan Python y fijan sus dependencias en su `pyproject.toml`; `data-access/sqlite/` y `errors/python/` se instalan con uv 0.12.15 y su `uv.lock`.

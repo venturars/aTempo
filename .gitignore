@@ -37,6 +37,7 @@ debug-storybook.log
 .env
 .env.*
 !.env.example
+!.env.production.example
 *.pem
 *.p12
 

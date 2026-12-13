@@ -1,11 +1,16 @@
 # Árbol de `web/`
 
+Este documento no es exhaustivo hoy. Los ficheros de la raíz del repositorio para el despliegue (`Caddyfile`, `docker-compose.production.yml`, `deploy/`, `scripts/apply-*.sh`, `scripts/smoke-deploy.sh` y `tests/deployment/`) no tienen bloque propio aquí.
+
 ```text
 web/
   package.json           # Vite, React y TanStack Router; pnpm 10.33.0
   pnpm-lock.yaml
   eslint.config.mjs      # las mismas reglas que ui/
   README.md              # inicio de sesión Auth0, admin y portal del alumno
+  deploy/
+    worker.ts            # Worker: sirve el estático y reenvía /api al router
+    wrangler.toml        # configuración del Worker, sin el origen de la VM
   src/
     admin/
       adminStore.ts      # estado del panel, carga y mutaciones confirmadas
@@ -26,6 +31,7 @@ web/
         es.json          # textos originales y reserva
         en.json
     shared/
+      apiUrl.ts          # base de la API: VITE_API_BASE_URL, por defecto /api
       ThemeToggle.tsx    # control existente compartido con StudentLayout
       PagedListFooter.tsx # rango y páginas de una lista, con los textos traducidos
       pageSize.ts        # 10 elementos por página
@@ -241,7 +247,8 @@ data-access/
           attendance.py     # assert_checked_in_at_in_session: fichaje dentro de la sesión
       sqlite/
         columns.py
-        pool.py             # SQLITE_DATABASE_URL, BEGIN y BEGIN IMMEDIATE
+        pool.py             # SQLITE_DATABASE_URL, BEGIN y BEGIN IMMEDIATE; con libsql:// o https:// abre la ruta Turso
+        turso.py            # conexión a Turso por HTTP con TURSO_AUTH_TOKEN
         check.py            # check(): lee el catálogo principal de SQLite
         map_error.py        # UNIQUE/FK a errores de aTempo
         queries/            # SQL por entidad
@@ -426,6 +433,7 @@ sdk/
     composition/
       create-directory.ts
       create-sdk.ts
+      persistence-mode.ts  # lee ATEMPO_PERSISTENCE: development o production
 ```
 
 # Árbol de `ui/`
@@ -703,6 +711,7 @@ api-router/
       planning.service.ts
     config/
       groq.config.ts         # única lectura de GROQ_API_KEY y GROQ_MODEL
+      persistence.config.ts  # claves obligatorias en producción; ATEMPO_PERSISTENCE
     trends/
       trends.module.ts
       trends.controller.ts   # POST /trends

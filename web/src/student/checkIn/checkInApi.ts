@@ -1,4 +1,5 @@
 import { webSessionRevision } from '../../auth/webSession'
+import { apiUrl } from '../../shared/apiUrl'
 import { invalidateWebSession, useSessionStore } from '../../session/sessionStore'
 import { clockTime } from '../attendanceStatus'
 import { readClassCode } from '../classCode'
@@ -76,12 +77,12 @@ function readCheckInConfirmation(
 }
 
 async function requestCheckIn(
-  path: '/api/check-ins' | '/api/check-ins/receipt',
+  path: '/check-ins' | '/check-ins/receipt',
   body: { expected_email: string; attempt_id: string; code?: string }
 ): Promise<{ status: number; answer: CheckInAnswer }> {
   let response: Response
   try {
-    response = await fetch(path, {
+    response = await fetch(apiUrl(path), {
       method: 'POST',
       credentials: 'include',
       headers: {
@@ -95,7 +96,7 @@ async function requestCheckIn(
   }
   return {
     status: response.status,
-    answer: await readCheckInAnswer(response, path === '/api/check-ins/receipt')
+    answer: await readCheckInAnswer(response, path === '/check-ins/receipt')
   }
 }
 
@@ -157,11 +158,11 @@ async function submitCheckIn(
   }
   const canRetry = (): boolean =>
     matchesSession() && !useSessionStore.getState().isLoggingOut && isActiveCheckIn(attempt)
-  const lookup = () => requestCheckIn('/api/check-ins/receipt', identity)
+  const lookup = () => requestCheckIn('/check-ins/receipt', identity)
   let reply: { status: number; answer: CheckInAnswer } = { status: 0, answer: 'no-receipt' }
   if (resuming) reply = await lookup()
   if (reply.answer === 'no-receipt' && canRetry()) {
-    reply = await requestCheckIn('/api/check-ins', { ...identity, code })
+    reply = await requestCheckIn('/check-ins', { ...identity, code })
     // El primer envío puede haberse confirmado entre la consulta y este reintento.
     if (
       resuming &&
