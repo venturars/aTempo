@@ -83,6 +83,10 @@ ERROR_REASONS: dict[str, ErrorReason] = {
         "kind": "PERSISTENCE",
         "message": lambda label: f"{label} no se ha creado",
     },
+    "unreadable_row": {
+        "kind": "PERSISTENCE",
+        "message": lambda label: f"No se puede leer una fila de {label}",
+    },
     "unmapped": {
         "kind": "PERSISTENCE",
         "message": lambda _label: "error de SQLite",
@@ -124,6 +128,7 @@ ErrorReasonName = Literal[
     "has_children",
     "missing",
     "not_created",
+    "unreadable_row",
     "unmapped",
     "missing_env",
     "invalid_url",

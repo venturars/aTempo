@@ -1,6 +1,6 @@
 # api-sqlite
 
-Servicio Flask que valida las peticiones de persistencia de la SDK. Delega el health y las operaciones de sesión del panel en `data-access/sqlite/`. Su base de datos es independiente de `desktop/atempo.sqlite` y del fichero operativo de `sqlite/`.
+Servicio Flask que valida las peticiones de persistencia de la SDK y de los consumidores de la API operativa. Delega el health, las sesiones del panel y las operaciones sobre sesiones y fichajes en `data-access/sqlite/`. Su base es independiente de `desktop/atempo.sqlite` y de `sqlite/data/operational.sqlite`.
 
 ## Requisitos e instalación
 
@@ -26,25 +26,32 @@ Las dependencias de Flask, Flasgger y Pydantic están fijadas en `pyproject.toml
 
 ## Docker Compose
 
-Desde la raíz, ejecuta `docker compose run --rm setup` para instalar `errors/python`, `data-access/sqlite` y este paquete en un entorno virtual Linux y luego `docker compose up api-sqlite`. Compose arranca el servicio también como dependencia de `api-router`. Publica el puerto en <http://127.0.0.1:3002>. La SDK lo alcanza por la red de Compose en `http://api-sqlite:3002`. El entorno virtual persiste en `api-sqlite-venv` y la base en `api-sqlite-data`. El servicio monta `data-access/sqlite/` y `errors/python/`, instalados como editables: un cambio en su código no pide volver a lanzar `setup`. Esta base es independiente de la SQLite de Electron. Para ejecutar las pruebas dentro del contenedor: `docker compose run --rm api-sqlite /work/api-sqlite/.venv/bin/python -m unittest discover -s tests -v`.
+Desde la raíz, ejecuta `docker compose run --rm setup` para instalar `errors/python`, `data-access/sqlite` y este paquete en un entorno virtual Linux y luego `docker compose up api-sqlite`. Compose arranca el servicio también como dependencia de `api-router`. Publica el puerto en <http://127.0.0.1:3002>. La SDK lo alcanza por la red de Compose en `http://api-sqlite:3002`. Compose espera a que `api-sqlite-init` termine correctamente antes de iniciar Flask. Ambos comparten `SQLITE_DATABASE_URL`, el volumen `api-sqlite-data` y el entorno virtual Linux de `api-sqlite-venv`. El inicializador lee `sqlite/schema.sql` desde un montaje de solo lectura y crea las tablas operativas que falten. Las tablas y filas que ya existen, incluidas las sesiones y los recibos del panel, se conservan al repetir la inicialización.
+
+El servicio monta `data-access/sqlite/` y `errors/python/` como editables. Ejecuta las pruebas desde la raíz con `docker compose run --rm api-sqlite /work/api-sqlite/.venv/bin/python -m unittest discover -s tests -v`.
 
 ## Arranque y configuración
 
-El servidor local escucha en `127.0.0.1:3002`. Configura `PORT` para cambiar el puerto. `SQLITE_DATABASE_URL` es obligatoria y no tiene valor por defecto: `data-access/sqlite` la lee al abrir la conexión para el health o las rutas de sesiones. Si falta, la API responde `503`. Para arrancar en local, activa el entorno y defínela antes; esa base es independiente de la de Electron. Compose ya la define.
+El servidor local escucha en `127.0.0.1:3002`. Configura `PORT` para cambiar el puerto. `SQLITE_DATABASE_URL` es obligatoria y no tiene valor por defecto: `data-access/sqlite` la lee al abrir la conexión para el health o las rutas de sesiones. Si falta, la API responde `503`. Para arrancar en local, activa el entorno y defínela antes, desde `api-sqlite/`; esa base es independiente de la de Electron. Compose ya la define.
+
+Antes de arrancar, el inicializador crea las tablas operativas que falten. Requiere una base en disco para compartirla con Flask. Arranca el servidor solo si la inicialización termina correctamente.
 
 Windows PowerShell:
 
 ```powershell
 $env:SQLITE_DATABASE_URL = "sqlite:///./api-sqlite.sqlite"
-python -m api_sqlite
+python -m data_access_sqlite.sqlite.bootstrap ../sqlite/schema.sql
+if ($LASTEXITCODE -eq 0) { python -m api_sqlite }
 ```
 
 macOS/Linux:
 
 ```sh
 export SQLITE_DATABASE_URL=sqlite:///./api-sqlite.sqlite
-python -m api_sqlite
+python -m data_access_sqlite.sqlite.bootstrap ../sqlite/schema.sql && python -m api_sqlite
 ```
+
+Para habilitar la API operativa, define `ATEMPO_SQLITE_SERVICE_TOKEN` en el entorno que inicia Flask o Compose. La credencial se configura por despliegue y carece de valor predeterminado. Para probar en local, usa una credencial y datos de prueba.
 
 ## Pruebas
 
@@ -56,7 +63,7 @@ python -m unittest discover -s tests -v
 
 Las pruebas de `GET /health` comprueban el `200` con bases nuevas y bases existentes con o sin tablas. Comprueban el `503` y su línea de log cuando falta `SQLITE_DATABASE_URL`, SQLite no puede abrir el fichero, el fichero contiene texto plano, la URL apunta a otro motor o la URL de SQLite indica un driver desconocido. Las pruebas del fichero de texto y del driver desconocido también comprueban el cuerpo `{"error": "database unavailable"}` y una sola línea `ERROR` con los códigos `sqlite.unmapped` y `sqlite.SQLITE_DATABASE_URL.invalid_url`, respectivamente.
 
-La suite también cubre la validación Pydantic antes del acceso a la base, Swagger/OpenAPI, la persistencia de sesiones en disco, las escrituras concurrentes y la estructura del paquete (sin `database.py` ni SQLAlchemy). Cada test aísla su base con `SQLITE_DATABASE_URL` apuntando a un fichero en un directorio temporal propio y llama a `reset_pool()` de `data_access_sqlite` al empezar y al terminar.
+La suite también cubre la validación Pydantic antes del acceso a la base, Swagger/OpenAPI, la persistencia de sesiones en disco, las escrituras concurrentes y la estructura del paquete (sin `database.py` ni SQLAlchemy). Las pruebas usan ficheros temporales. El flujo HTTP operativo verifica la credencial y comprueba la persistencia iniciando dos procesos Flask sucesivos sobre el mismo fichero.
 
 ## Fronteras entre capas
 
@@ -66,7 +73,7 @@ La suite también cubre la validación Pydantic antes del acceso a la base, Swag
 docker compose run --rm --no-deps api-sqlite .venv/bin/lint-imports --no-cache
 ```
 
-Para ejecutarlo con un entorno virtual local, instala `'.[dev]'` en lugar de `.` en la orden de instalación. Import Linter detecta ciclos entre módulos hermanos de `api_sqlite` y prohíbe los imports de `sqlite3`, `sqlalchemy` y del paquete de datos. Las excepciones permiten que `api_sqlite.health` y `api_sqlite.teacher_sessions` importen las funciones y errores públicos de `data_access_sqlite`. Las operaciones de sesiones salen del módulo público `data_access_sqlite.teacher_sessions`. `Code: check` ejecuta los mismos contratos para los cambios en `api-sqlite/`. [Mapa de capas y reglas](../docs/ARCHITECTURE.md#verificación-de-fronteras).
+Para ejecutarlo con un entorno virtual local, instala `'.[dev]'` en lugar de `.` en la orden de instalación. Import Linter detecta ciclos entre módulos hermanos de `api_sqlite` y prohíbe los imports de `sqlite3`, `sqlalchemy` y del paquete de datos. Las excepciones permiten que `api_sqlite.health`, `api_sqlite.teacher_sessions` y `api_sqlite.operational_sessions` importen la raíz pública `data_access_sqlite`. El blueprint del panel también importa `data_access_sqlite.teacher_sessions` para sus operaciones. `Code: check` ejecuta los mismos contratos para los cambios en `api-sqlite/`. [Mapa de capas y reglas](../docs/ARCHITECTURE.md#verificación-de-fronteras).
 
 ## Sesiones del panel
 
@@ -81,6 +88,34 @@ La SDK llama a estas rutas internas. Las lecturas de sesión devuelven `{ revisi
 
 Un fallo de configuración o de acceso a SQLite devuelve `503`. El log conserva el identificador del error. Los datos de sesión y asistencia quedan en la base.
 
+## API operativa
+
+Las ocho operaciones de alta, consulta y sustitución requieren el encabezado `Authorization: Bearer <token>`. La aplicación que llama conserva la credencial en su servidor y autoriza a cada usuario para el recurso y la operación solicitados, incluido el acceso a los listados generales. Mantén Flask en la red interna. Compose publica el puerto de desarrollo en loopback. Usa TLS cuando las peticiones con datos reales salgan del host.
+
+| Método y ruta | Respuesta de éxito |
+| --- | --- |
+| `POST /sessions` | `201` con `{session}`, UUID generado y `Location` de la sesión |
+| `GET /sessions` | `200` con `{sessions}`. Admite un único filtro opcional, `course_id` o `professor_id` |
+| `GET /sessions/{session_id}` | `200` con `{session, attendances}` de una misma lectura |
+| `PUT /sessions/{session_id}` | `200` con `{session}` y los campos editables sustituidos |
+| `GET /sessions/{session_id}/attendances` | `200` con `{attendances}`. Una sesión existente puede tener una lista vacía |
+| `POST /sessions/{session_id}/attendances` | `201` con `{attendance}`. El cuerpo incluye `student_id` |
+| `PUT /sessions/{session_id}/attendances/{student_id}` | `200` con `{attendance}` y el estado, el método y el instante sustituidos |
+| `GET /attendances` | `200` con `{attendances}` de todas las sesiones |
+
+Los cuerpos de escritura son objetos JSON con campos del modelo operativo en `snake_case`. Las rutas de modificación toman sus identificadores de la URL. Cada marca se identifica por `(session_id, student_id)`. El paquete `data-access/sqlite` normaliza los UUID de entrada a minúsculas al validar altas, cambios y consultas. Al validar escrituras normaliza los instantes a UTC con milisegundos. Las lecturas serializan los valores guardados. Los esquemas de respuesta de Swagger también admiten identificadores históricos, fechas históricas legibles y enteros con signo. Las respuestas de estas operaciones llevan `Cache-Control: no-store`.
+
+| Estado | Significado |
+| --- | --- |
+| `400` | Petición inválida (`invalid_request`) o regla del modelo incumplida (código del paquete de datos) |
+| `401` | Credencial ausente o inválida (`unauthorized`) |
+| `404` | Recurso ausente (`session.missing` o `attendance.missing`) |
+| `409` | Conflicto, por ejemplo una marca duplicada (`attendance.taken`) |
+| `500` | Fallo inesperado (`internal_error`) |
+| `503` | Credencial de servicio sin configuración válida (`service_unavailable`), base inaccesible o fila operativa ilegible (`database unavailable`) |
+
+Los errores devuelven un objeto JSON con una clave `error`. Flask valida la credencial antes de abrir SQLite. El `401` lleva `WWW-Authenticate: Bearer`. Para fallos de SQLite, el diagnóstico usa un texto fijo y el código del paquete. El registro de acceso de Werkzeug conserva la colección, el estado y el tamaño de respuesta y omite identificadores y parámetros de las rutas operativas.
+
 ## Health y Swagger
 
 `GET /health` llama a `check()` de `data-access/sqlite` y devuelve `200` con `{ "status": "ok" }` si SQLite puede leer el catálogo principal de la base. La comprobación funciona con una base nueva o sin tablas y conserva las tablas y filas existentes.
@@ -90,3 +125,10 @@ Si el paquete lanza `ConfigurationError` o `PersistenceError`, devuelve `503` co
 La petición habitual va sin cuerpo. Si se envía un objeto JSON, Pydantic solo permite `{}`. Cualquier campo extra devuelve `400` antes de acceder a SQLite. OpenAPI no declara un request body para este GET.
 
 Con el servidor activo, abre <http://localhost:3002/docs> y ejecuta **health → GET /health → Try it out → Execute**. El esquema OpenAPI JSON está en <http://localhost:3002/docs-json>.
+
+Para probar el flujo operativo en Swagger, pulsa **Authorize** e introduce `Bearer <token>` en **ServiceBearer**. En cada operación, pulsa **Try it out**, usa el cuerpo de ejemplo cuando corresponda y pulsa **Execute**.
+
+1. Ejecuta `POST /sessions` y copia el `session.id` del `201`.
+2. Ejecuta `POST /sessions/{session_id}/attendances` con ese identificador. Copia el `attendance.student_id` del `201`.
+3. Ejecuta `PUT /sessions/{session_id}/attendances/{student_id}` con ambos identificadores. El `200` devuelve el fichaje corregido.
+4. Ejecuta `GET /sessions/{session_id}` para comprobar que la marca figura como `present_late`.
