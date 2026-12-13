@@ -126,7 +126,7 @@ Los dos scripts son idempotentes. Leen las variables del entorno y no imprimen s
 
 3. Levanta las APIs: `docker compose -f docker-compose.production.yml up -d --build`.
 4. Comprueba el `/health` de las cuatro APIs con `scripts/smoke-deploy.sh`. Sale con 0 solo si las cuatro responden 200. Con `SMOKE_PUBLIC_URL` también sondea la URL pública por HTTPS.
-5. Despliega la web: desde `web/`, `pnpm build` y después `pnpm exec wrangler deploy --config deploy/wrangler.toml`. El origen de la VM (`API_ORIGIN`) se fija en el panel de Cloudflare o en el entorno de wrangler, no en el repositorio.
+5. Despliega la web: desde `web/`, `pnpm install` y `pnpm build`, y después `pnpm exec wrangler deploy --config deploy/wrangler.toml --var API_ORIGIN:https://<host-de-la-vm>`. El origen HTTPS de la VM se pasa en esa orden y no se guarda en el repositorio; sin él, el Worker responde `502 API_PROXY_UNAVAILABLE`.
 
 Las plantillas de DNS, TLS y la aplicación de Auth0 están en `deploy/templates/`: `dns-tls.example.txt` y `auth0-application.example.json`. Son ejemplos con valores neutros; los valores reales se ponen al configurar las cuentas.
 

@@ -40,7 +40,11 @@ def ok_close():
 
 
 class FakeTurso:
-    """Guarda cada petición y responde según la primera palabra del SQL."""
+    """Guarda cada petición y responde según la primera palabra del SQL.
+
+    Una petición de la pipeline responde en orden: execute con su resultado y close
+    con su cierre. El flujo se cierra solo si la pipeline trae un close.
+    """
 
     def __init__(self, answers=None, fail_sql=None):
         self.bodies = []
@@ -49,27 +53,36 @@ class FakeTurso:
 
     def __call__(self, body):
         self.bodies.append(body)
-        sent = body["requests"][0].get("stmt", {}).get("sql", "")
-        if self.fail_sql and sent.startswith(self.fail_sql[0]):
-            return {
-                "baton": None,
-                "results": [
-                    {
-                        "type": "error",
-                        "error": {
-                            "message": self.fail_sql[1],
-                            "code": self.fail_sql[2],
-                        },
-                    }
-                ],
-            }
-        result = self.answers.get(sent.split()[0], ok_result())
-        closes = len(body["requests"]) > 1
+        results = []
+        for request in body["requests"]:
+            if request["type"] == "close":
+                results.append(ok_close())
+                continue
+            sent = request["stmt"]["sql"]
+            if self.fail_sql and sent.startswith(self.fail_sql[0]):
+                return {
+                    "baton": None,
+                    "results": [
+                        {
+                            "type": "error",
+                            "error": {
+                                "message": self.fail_sql[1],
+                                "code": self.fail_sql[2],
+                            },
+                        }
+                    ],
+                }
+            results.append(self.answers.get(sent.split()[0], ok_result()))
+        closes = any(request["type"] == "close" for request in body["requests"])
         return {
             # Con close el servidor cierra el flujo y no devuelve baton.
             "baton": None if closes else (body.get("baton") or "baton-1"),
-            "results": [result] + ([ok_close()] if closes else []),
+            "results": results,
         }
+
+
+def statements_of(body):
+    return [request["stmt"]["sql"] for request in body["requests"] if request["type"] == "execute"]
 
 
 class TursoClientTests(unittest.TestCase):
@@ -110,6 +123,41 @@ class TursoClientTests(unittest.TestCase):
         self.assertTrue(is_turso_url(TURSO_URL))
         self.assertTrue(is_turso_url("https://example.invalid"))
         self.assertFalse(is_turso_url("sqlite:////var/lib/atempo/api.sqlite"))
+
+    def test_plain_http_is_not_recognised_as_turso(self) -> None:
+        # Con http:// el token iría sin cifrar: la URL no se trata como Turso.
+        self.assertFalse(is_turso_url("http://atempo-db.example.invalid"))
+        self.assertFalse(is_turso_url("http://atempo-db.example.invalid/v2/pipeline"))
+
+    def test_new_stream_enables_foreign_keys_first(self) -> None:
+        fake = FakeTurso(answers={"SELECT": ok_result(cols=["n"], rows=[[{"type": "integer", "value": "1"}]])})
+        client = TursoClient(TURSO_URL, "token", send=fake)
+
+        rows, _, _ = client.execute("SELECT 1 AS n")
+
+        self.assertEqual(rows, [{"n": 1}])
+        self.assertEqual(statements_of(fake.bodies[0])[0], "PRAGMA foreign_keys=ON")
+        self.assertEqual(statements_of(fake.bodies[0])[1], "SELECT 1 AS n")
+
+    def test_stream_opened_by_begin_enables_foreign_keys_before_begin(self) -> None:
+        fake = FakeTurso()
+        client = TursoClient(TURSO_URL, "token", send=fake)
+
+        _, _, baton = client.execute("BEGIN IMMEDIATE", None, None, keep_open=True)
+
+        self.assertEqual(baton, "baton-1")
+        self.assertEqual(
+            statements_of(fake.bodies[0]),
+            ["PRAGMA foreign_keys=ON", "BEGIN IMMEDIATE"],
+        )
+
+    def test_statements_on_an_open_stream_do_not_repeat_the_pragma(self) -> None:
+        fake = FakeTurso()
+        client = TursoClient(TURSO_URL, "token", send=fake)
+
+        client.execute("UPDATE t SET a = 1", None, "baton-1", keep_open=True)
+
+        self.assertEqual(statements_of(fake.bodies[0]), ["UPDATE t SET a = 1"])
         self.assertEqual(
             pipeline_url("libsql://db.example.invalid/"),
             "https://db.example.invalid/v2/pipeline",
@@ -131,7 +179,7 @@ class TursoClientTests(unittest.TestCase):
         self.assertEqual(rows, [{"id": "a", "n": 1}])
         self.assertEqual(rowcount, 1)
         self.assertIsNone(baton)
-        sent = fake.bodies[0]["requests"][0]["stmt"]
+        sent = fake.bodies[0]["requests"][1]["stmt"]
         self.assertEqual(sent["sql"], "SELECT id, n FROM t WHERE id = ?")
         self.assertEqual(sent["args"], [{"type": "text", "value": "a"}])
 
@@ -165,7 +213,8 @@ class TursoPoolTests(unittest.TestCase):
         self.use_fake(fake)
 
         self.assertEqual(check(), {"ok": True})
-        self.assertTrue(fake.bodies[0]["requests"][0]["stmt"]["sql"].startswith("SELECT name"))
+        self.assertEqual(statements_of(fake.bodies[0])[0], "PRAGMA foreign_keys=ON")
+        self.assertTrue(statements_of(fake.bodies[0])[1].startswith("SELECT name"))
 
     def test_transaction_keeps_the_baton_and_commits(self) -> None:
         fake = FakeTurso()
@@ -173,10 +222,12 @@ class TursoPoolTests(unittest.TestCase):
 
         with_transaction(lambda run: run("UPDATE t SET a = :a", {"a": 1}))
 
-        sqls = [body["requests"][0]["stmt"]["sql"] for body in fake.bodies]
-        self.assertEqual(sqls[0], "BEGIN IMMEDIATE")
-        self.assertEqual(sqls[1], "UPDATE t SET a = ?")
-        self.assertEqual(sqls[2], "COMMIT")
+        # El primer flujo activa las claves foráneas antes del BEGIN IMMEDIATE.
+        self.assertEqual(
+            statements_of(fake.bodies[0]), ["PRAGMA foreign_keys=ON", "BEGIN IMMEDIATE"]
+        )
+        self.assertEqual(statements_of(fake.bodies[1]), ["UPDATE t SET a = ?"])
+        self.assertEqual(statements_of(fake.bodies[2]), ["COMMIT"])
         self.assertEqual(fake.bodies[1]["baton"], "baton-1")
         self.assertEqual(fake.bodies[2]["baton"], "baton-1")
 
@@ -191,7 +242,7 @@ class TursoPoolTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             with_transaction(fail)
 
-        self.assertEqual(fake.bodies[-1]["requests"][0]["stmt"]["sql"], "ROLLBACK")
+        self.assertEqual(statements_of(fake.bodies[-1]), ["ROLLBACK"])
 
     def test_integrity_errors_become_aTempo_errors(self) -> None:
         fake = FakeTurso(fail_sql=("INSERT", "UNIQUE constraint failed: session.id", "SQLITE_CONSTRAINT_UNIQUE"))

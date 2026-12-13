@@ -185,6 +185,7 @@ def _remote_transaction(client: TursoClient, fn: Callable[[SqliteQuery], T]) -> 
 
 
 def _begin_remote(client: TursoClient) -> tuple[list[SqliteRow], str]:
+    # Sin baton, execute abre el flujo con PRAGMA foreign_keys=ON antes del BEGIN IMMEDIATE.
     rows, _, baton = client.execute("BEGIN IMMEDIATE", None, None, keep_open=True)
     if baton is None:
         raise TursoError("Turso no devolvió el flujo de la transacción")

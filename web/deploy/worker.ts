@@ -3,8 +3,8 @@
 
 interface WorkerEnvironment {
   ASSETS: Fetcher
-  // Origen HTTPS del api-router en la VM. El valor real no va en el repositorio: se define en el entorno del Worker.
-  API_ORIGIN: string
+  // Origen HTTPS del api-router en la VM. El valor real no va en el repositorio: se fija al desplegar.
+  API_ORIGIN?: string
 }
 
 const apiPrefix = '/api'
@@ -12,9 +12,18 @@ const apiPrefix = '/api'
 export default {
   async fetch(request: Request, environment: WorkerEnvironment): Promise<Response> {
     const url = new URL(request.url)
-    if (isApiPath(url.pathname)) return forwardToApi(request, url, environment.API_ORIGIN)
+    if (isApiPath(url.pathname)) {
+      const apiOrigin = environment.API_ORIGIN?.trim()
+      // Sin origen no hay a dónde reenviar: se responde el mismo error que una API caída.
+      if (!apiOrigin) return apiUnavailable()
+      return forwardToApi(request, url, apiOrigin)
+    }
     return environment.ASSETS.fetch(request)
   }
+}
+
+function apiUnavailable(): Response {
+  return Response.json({ code: 'API_PROXY_UNAVAILABLE' }, { status: 502 })
 }
 
 function isApiPath(pathname: string): boolean {
@@ -42,6 +51,6 @@ async function forwardToApi(request: Request, url: URL, apiOrigin: string): Prom
     )
   } catch {
     // No se devuelve el destino ni el error interno: solo que la API no responde.
-    return Response.json({ code: 'API_PROXY_UNAVAILABLE' }, { status: 502 })
+    return apiUnavailable()
   }
 }

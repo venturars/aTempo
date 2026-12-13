@@ -16,6 +16,9 @@ from typing import Any
 
 PIPELINE_PATH = "/v2/pipeline"
 DEFAULT_TIMEOUT_SECONDS = 10.0
+# libSQL no activa las claves foráneas por defecto y el pragma vale por conexión: cada flujo
+# nuevo lo envía como primera sentencia, igual que la conexión local de pool.py.
+FOREIGN_KEYS_PRAGMA = "PRAGMA foreign_keys=ON"
 
 # :nombre fuera de otra palabra. Un «08:00» no cuenta: el nombre empieza por letra.
 _NAMED_PARAMETER = re.compile(r"(?<![:\w]):([A-Za-z_][A-Za-z0-9_]*)")
@@ -41,8 +44,11 @@ class TursoError(Exception):
 
 
 def is_turso_url(url: str) -> bool:
-    """Una URL libsql:// o https:// apunta a Turso; el resto es SQLite local."""
-    return url.startswith(("libsql://", "https://", "http://"))
+    """Una URL libsql:// o https:// apunta a Turso; el resto es SQLite local.
+
+    http:// no cuenta: enviaría el token de Turso sin cifrar.
+    """
+    return url.startswith(("libsql://", "https://"))
 
 
 def pipeline_url(base_url: str) -> str:
@@ -151,11 +157,17 @@ class TursoClient:
         """
         text, arguments = bind_named(sql, params or {})
         statement = {"sql": text, "args": arguments, "want_rows": True}
-        requests: list[dict[str, Any]] = [{"type": "execute", "stmt": statement}]
+        requests: list[dict[str, Any]] = []
+        # Un flujo nuevo activa las claves foráneas antes que la sentencia; dentro de una
+        # transacción el baton ya lleva el pragma y no hace falta repetirlo.
+        opens_stream = baton is None
+        if opens_stream:
+            requests.append(_pragma_request())
+        requests.append({"type": "execute", "stmt": statement})
         if not keep_open:
             requests.append({"type": "close"})
-        response, new_baton = self._pipeline(requests, baton, sql)
-        result = _execute_result(response, sql)
+        results, new_baton = self._pipeline(requests, baton, sql)
+        result = _execute_result(results[1 if opens_stream else 0], sql)
         rows = [_row_to_dict(result, cells) for cells in result.get("rows", [])]
         cols = result.get("cols", [])
         affected = int(result.get("affected_row_count") or 0)
@@ -174,7 +186,7 @@ class TursoClient:
         requests: list[dict[str, Any]],
         baton: str | None,
         sql: str,
-    ) -> tuple[dict[str, Any], str | None]:
+    ) -> tuple[list[dict[str, Any]], str | None]:
         body = self._send({"baton": baton, "requests": requests})
         results = body.get("results")
         if not isinstance(results, list) or not results:
@@ -188,7 +200,11 @@ class TursoClient:
                     statement=sql,
                 )
         new_baton = body.get("baton")
-        return results[0], new_baton if isinstance(new_baton, str) else None
+        return results, new_baton if isinstance(new_baton, str) else None
+
+
+def _pragma_request() -> dict[str, Any]:
+    return {"type": "execute", "stmt": {"sql": FOREIGN_KEYS_PRAGMA}}
 
 
 def _execute_result(result: Any, sql: str) -> dict[str, Any]:

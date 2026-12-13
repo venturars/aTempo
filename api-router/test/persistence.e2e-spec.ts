@@ -10,6 +10,7 @@ const productionEnvironment = {
   API_POSTGRESQL_URL: 'http://api-postgresql:3001',
   ATEMPO_ADMIN_STATE_TOKEN: 'valor-de-prueba',
   API_SQLITE_URL: 'http://api-sqlite:3002',
+  ATEMPO_WEB_ORIGIN: 'https://atempo-web.example.test',
 }
 
 function withEnvironment(values: Record<string, string | undefined>) {
@@ -45,6 +46,25 @@ describe('Persistencia de producción (e2e)', () => {
     }
   })
 
+  it('exige ATEMPO_WEB_ORIGIN en HTTPS y no muestra su valor', () => {
+    const env = { ...productionEnvironment, ATEMPO_WEB_ORIGIN: undefined }
+    expect(() => requireProductionEnvironment(env)).toThrow(
+      'Falta configuración obligatoria en producción: ATEMPO_WEB_ORIGIN.',
+    )
+    expect(() =>
+      requireProductionEnvironment({
+        ...productionEnvironment,
+        ATEMPO_WEB_ORIGIN: 'http://atempo-web.example.test',
+      }),
+    ).toThrow('ATEMPO_WEB_ORIGIN debe empezar por https:// en producción.')
+    expect(() =>
+      requireProductionEnvironment({
+        ...productionEnvironment,
+        ATEMPO_WEB_ORIGIN: 'https://atempo-web.example.test',
+      }),
+    ).not.toThrow()
+  })
+
   it('no arranca el módulo de la aplicación sin la configuración de producción', async () => {
     const restore = withEnvironment({
       ...productionEnvironment,
@@ -72,6 +92,23 @@ describe('Persistencia de producción (e2e)', () => {
         await import('../src/mock-api/mock-api.module')
       const imports: unknown[] = Reflect.getMetadata('imports', Isolated)
       expect(imports).not.toContain(Mock)
+    } finally {
+      restore()
+    }
+  })
+
+  it('monta las rutas de asistencia en producción aunque el mock esté apagado', async () => {
+    const restore = withEnvironment({
+      ...productionEnvironment,
+      API_MOCK: undefined,
+    })
+    try {
+      jest.resetModules()
+      const { AppModule: Isolated } = await import('../src/app.module')
+      const { AttendanceModule } =
+        await import('../src/attendance/attendance.module')
+      const imports: unknown[] = Reflect.getMetadata('imports', Isolated)
+      expect(imports).toContain(AttendanceModule)
     } finally {
       restore()
     }

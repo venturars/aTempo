@@ -30,16 +30,16 @@ import {
   CheckInReceiptRequestDto,
   CheckInRequestDto,
 } from './dto'
-import { MockApiService } from './mock-api.service'
+import { AttendanceService } from './attendance.service'
 
-// A diferencia del resto del mock, aquí hace falta saber quién es el alumno: el token se valida
+// A diferencia del resto de las rutas de asistencia, aquí hace falta saber quién es el alumno: el token se valida
 // con Auth0 y su correo identifica al alumno. Vale el Bearer de Electron o la cookie de la web.
-@ApiTags('check-ins (mock)')
+@ApiTags('check-ins')
 @ApiBearerAuth()
 @Controller('check-ins')
 export class CheckInsController {
   constructor(
-    private readonly mockApi: MockApiService,
+    private readonly attendance: AttendanceService,
     private readonly authService: AuthService,
   ) {}
 
@@ -85,7 +85,11 @@ export class CheckInsController {
     if (expectedEmail !== undefined) {
       this.assertExpectedEmail(expectedEmail, email)
     }
-    const result = await this.mockApi.checkIn(email, body.code, body.attempt_id)
+    const result = await this.attendance.checkIn(
+      email,
+      body.code,
+      body.attempt_id,
+    )
     if (hasHeaderPrecondition || expectedEmail !== undefined) {
       this.setCheckInSessionHeaders(response, result)
     }
@@ -122,7 +126,7 @@ export class CheckInsController {
       this.cookieBearer(cookieHeader, origin),
     )
     this.assertExpectedEmail(body.expected_email, email)
-    const result = await this.mockApi.getCheckInReceipt(
+    const result = await this.attendance.getCheckInReceipt(
       email,
       body.attempt_id,
       body.session_id,

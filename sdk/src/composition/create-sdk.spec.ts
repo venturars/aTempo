@@ -1,3 +1,8 @@
+import { InMemoryPersonRepository } from '../infrastructure/in-memory-person-repository'
+import { asEmail } from '../domain/email'
+import { asIdentificationDocument } from '../domain/identifier'
+import { asUuid } from '../domain/scalars'
+import { asNonEmptyText } from '../domain/text'
 import { ok } from '../shared/result'
 import type { AdminDirectoryStore } from '../domain/admin-directory-state'
 import type { TeacherSessionRepository } from '../domain/teacher-session-repository'
@@ -83,5 +88,45 @@ describe('createSdk en producción', () => {
     })
 
     expect(requested).toEqual(['http://api-sqlite:3002/teacher-sessions/open'])
+  })
+})
+
+describe('listRosterStudents', () => {
+  it('devuelve solo las personas con rol de alumno del directorio', async () => {
+    const persons = new InMemoryPersonRepository()
+    const organizationId = asUuid('22222222-2222-2222-2222-222222222222')
+    const base = {
+      organizationId,
+      identificationDocument: asIdentificationDocument('12345678A'),
+      birthDate: null,
+      phone: null,
+      invitationStatus: 'active' as const,
+    }
+    await persons.save({
+      ...base,
+      id: asUuid('33333333-3333-3333-3333-333333333333'),
+      email: asEmail('ada.lopez@clase.test'),
+      firstName: asNonEmptyText('Ada'),
+      lastName: asNonEmptyText('López'),
+      roles: ['student'],
+    })
+    await persons.save({
+      ...base,
+      id: asUuid('11111111-1111-1111-1111-111111111111'),
+      email: asEmail('profesor@atempo.test'),
+      firstName: asNonEmptyText('Ventura'),
+      lastName: asNonEmptyText('Rodríguez'),
+      identificationDocument: asIdentificationDocument('87654321B'),
+      roles: ['teacher'],
+    })
+    const sdk = createSdk({ persistence: 'development', persons })
+
+    const result = await sdk.listRosterStudents(undefined)
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.value.map((student) => student.email)).toEqual([
+      'ada.lopez@clase.test',
+    ])
   })
 })

@@ -52,7 +52,7 @@ Las flechas discontinuas son flujos previstos: los justificantes irán del front
 
 Carpeta: `api-router/`. Servicio NestJS que comparten Electron y la web. Las rutas, los cuerpos y los códigos de respuesta están en su [README](../api-router/README.md).
 
-`organization/`, `person/`, `course/`, `trends/` y `mock-api/` traducen las solicitudes HTTP y llaman a casos de uso de la SDK. En la [administración HTTP](../api-router/README.md#administración-http), el router verifica la identidad de Auth0 y la pertenencia administrativa al resolver el acceso. El alta inicial acepta la identidad autenticada para el mismo correo.
+`organization/`, `person/`, `course/`, `trends/` y `attendance/` traducen las solicitudes HTTP y llaman a casos de uso de la SDK. En la [administración HTTP](../api-router/README.md#administración-http), el router verifica la identidad de Auth0 y la pertenencia administrativa al resolver el acceso. El alta inicial acepta la identidad autenticada para el mismo correo.
 
 `AtempoSdkModule` crea la SDK con el adaptador HTTP del directorio (`API_POSTGRESQL_URL` y `ATEMPO_ADMIN_STATE_TOKEN`) y la configuración de Groq. La SDK localiza `api-sqlite` con `API_SQLITE_URL`. En Compose, `api-router` depende de `api-sqlite` y recibe esas variables.
 
@@ -62,14 +62,19 @@ En `api-router/src/auth/`, `AuthService` orquesta los casos de uso de Auth0 a tr
 
 - El login y el alta intercambian credenciales con Auth0 mediante Resource Owner Password Grant (`offline_access`). El secreto de cliente solo vive en el router.
 - `GET /auth/me` valida el Bearer mediante JWKS, emisor, audiencia y caducidad, o la cookie de acceso de la web. Las claves del JWKS se guardan 5 minutos, y un `kid` desconocido provoca una sola petición más.
-- En la web, con origen `ATEMPO_WEB_ORIGIN`, los tokens van en cookies HttpOnly y el JSON no los devuelve. Las funciones de cookie viven en `api-router/src/shared/`.
+- En la web, con origen `ATEMPO_WEB_ORIGIN` (obligatorio; en producción debe ser `https://`), los tokens van en cookies HttpOnly y el JSON no los devuelve. Las funciones de cookie viven en `api-router/src/shared/`.
 - Tras un login, registro o consulta `me` correctos, el router llama a [`afterAuth`](#sdk-de-dominio). Al renovar la sesión web, lo llama con cuentas fuera de la demo para saber su perfil.
 
 El contrato de cada ruta `/auth`, las cookies y las respuestas de error están en [Sesión y autenticación](../api-router/README.md#sesión-y-autenticación) y [Auth0](../api-router/README.md#auth0).
 
 ### Mock del panel y fichaje
 
-Con `API_MOCK=true`, que es como lo arranca Compose, el router sirve además los ocho endpoints del contrato API v1 que usa la pestaña Hoy, `POST /check-ins`, `POST /check-ins/receipt` y `GET /students/me/attendances`. `MockApiService` delega en la SDK, inyectada con `ATEMPO_SDK`, que aplica las reglas al estado recuperado de SQLite. El router traduce los errores con `mapAttendanceError`.
+Las rutas de asistencia del panel y del alumno, que usa la pestaña Hoy (los ocho endpoints del contrato API v1, `POST /check-ins`, `POST /check-ins/receipt` y `GET /students/me/attendances`), viven en `api-router/src/attendance/` y se montan siempre. `AttendanceService` delega en la SDK, inyectada con `ATEMPO_SDK`, que aplica las reglas al estado recuperado de SQLite. El roster de los alumnos sale del directorio persistente con `sdk.listRosterStudents`. Con `API_MOCK=true` fuera de producción, `MockApiModule` aporta solo el roster de ejemplo. El router traduce los errores con `mapAttendanceError`. Hasta que se programe la clase desde el directorio, la sesión de hoy sale de la plantilla `class-template.ts` (curso, horario, aula y profesor fijados).
+
+Decisiones pendientes para el despliegue real:
+
+- El alumno de demo (`ada.lopez@clase.test`) debe existir en el directorio de Neon con rol de alumno; sin él, el fichaje no funciona en producción, porque el roster sale solo del directorio.
+- `class-template.ts` fija curso, horario, aula y profesor hasta que la clase se programe desde el directorio. Hasta entonces, la plantilla es provisional.
 
 Los ocho endpoints del panel (`sessions.controller.ts` y `courses.controller.ts`) pasan por `BearerGuard`, que comprueba que llegue la credencial sin validar el token. Las otras tres rutas verifican el token de Auth0 y la SDK identifica al alumno por el correo verificado. El contrato está en [Mock del contrato API v1](../api-router/README.md#mock-del-contrato-api-v1).
 
@@ -394,7 +399,7 @@ El relato de arriba fija el flujo y las rutas. Estas tablas solo nombran el rol 
 | Configuración | `api-router/src/config/groq.config.ts` | Lee `GROQ_API_KEY` y `GROQ_MODEL` |
 | Pruebas | `api-router/test/*.e2e-spec.ts` | Jest y supertest |
 
-Los services Nest de `organization/`, `person/`, `course/` y `mock-api/` adaptan las peticiones a operaciones de la SDK. Los services de `auth/` son de aplicación: orquestan Auth0 y `afterAuth`. `auth.service.ts` y `web-session.service.ts` importan DTOs de presentación; la excepción está anotada en «Excepciones y decisiones».
+Los services Nest de `organization/`, `person/`, `course/` y `attendance/` adaptan las peticiones a operaciones de la SDK. Los services de `auth/` son de aplicación: orquestan Auth0 y `afterAuth`. `auth.service.ts` y `web-session.service.ts` importan DTOs de presentación; la excepción está anotada en «Excepciones y decisiones».
 
 La SDK decide el [perfil web](#sdk-de-dominio) y normaliza el correo; el router recibe la SDK inyectada (`ATEMPO_SDK`) y traduce el resultado a HTTP. Auth0, la verificación del JWT, las cookies, el origen web y la sesión web se quedan en el router.
 
@@ -428,7 +433,7 @@ La sección «aTempo de escritorio» fija proceso principal (`desktop/src/main/`
 ## Módulos
 
 - `sdk/`: un directorio (organización, persona, curso, matrícula, sesión y asistencia) repartido por capas, no por `modules/<nombre>`. La API pública es `sdk/src/index.ts`.
-- `api-router/`: un módulo Nest por carpeta (`auth`, `organization`, `person`, `course`, `trends`, `health`, `mock-api`). Cada controller es la API HTTP de ese módulo.
+- `api-router/`: un módulo Nest por carpeta (`auth`, `organization`, `person`, `course`, `trends`, `health`, `attendance`, `mock-api`). Cada controller es la API HTTP de ese módulo.
 - `api-postgresql/`: un módulo Nest por recurso del core (`person`, `course`, `organization`, `person-role`, `person-course`) más `admin-directory`, `health` y `postgres`; `shared/` guarda lo que usan varias capas.
 - Cómo se reconoce un módulo: la carpeta de primer nivel dentro de `src/` (o `api_sqlite/` en Flask).
 
@@ -448,7 +453,7 @@ La sección «aTempo de escritorio» fija proceso principal (`desktop/src/main/`
 - Intensidad:
   - `sdk` curso, persona y organización: completa. Ya hay reglas: texto no vacío, `end_at > start_at`, unicidad y formato de `contract_address` en curso; roles y unicidad en persona y organización.
   - `sdk` sesión y asistencia: completa. Abrir y cerrar la sesión, el código del QR, la llegada y la corrección son funciones puras de `sdk/src/domain/` (`class-session.ts`, `check-in-code.ts`, `arrival.ts`, `attendance-correction.ts` y `attendance-record.ts`). La aplicación las llama con el estado que lee de `TeacherSessionRepository`. El adaptador HTTP persiste el resultado mediante `api-sqlite`.
-  - `api-router`: ligera en negocio. Traduce HTTP y llama a la SDK. `src/mock-api/` sirve el contrato del panel con el curso y los alumnos de ejemplo y delega en la SDK tanto las reglas como el acceso al estado.
+  - `api-router`: ligera en negocio. Traduce HTTP y llama a la SDK. `src/attendance/` sirve el contrato del panel y del alumno y delega en la SDK tanto las reglas como el acceso al estado; el roster sale del directorio con `sdk.listRosterStudents`. `src/mock-api/` solo aporta el roster de ejemplo con `API_MOCK=true` fuera de producción.
   - `api-postgresql`: ligera. Persistencia de filas; las reglas de negocio quedan en la SDK.
   - `api-sqlite` y `api-rustfs`: ligera. Flask sirve el health y las operaciones de persistencia del panel. Express sirve el health de RustFS.
   - `desktop` y `web`: la guía de cuatro capas no se aplica encima del mapa que este documento ya tiene.
@@ -494,7 +499,7 @@ Verbos del negocio con los que se nombran casos de uso, métodos, rutas y client
 - `kind` además de `VALIDATION`, `NOT_FOUND` y `CONFLICT`: `CONFIGURATION`, `PERSISTENCE`, `FORBIDDEN` y `AI_UNAVAILABLE`.
 - `AppError` lleva un cuarto campo opcional, `reason`: el código estable de la regla que falla. Lo traen los errores de sesión y asistencia y el conflicto de versión de una sesión programada.
 - En el router, `api-router/src/contract/map-app-error.ts` traduce `VALIDATION` a 400, `FORBIDDEN` a 403, `CONFLICT` a 409, `NOT_FOUND` a 404, `AI_UNAVAILABLE` a 502 y `CONFIGURATION` o `PERSISTENCE` a 503 `POSTGRES_API_UNAVAILABLE`.
-- En las rutas del panel, `api-router/src/mock-api/map-attendance-error.ts` usa el `reason` como código del contrato y devuelve `ABSENT_WITH_CHECK_IN_TIME` como `VALIDATION_FAILED` del campo `checkedInAt`. Los fallos de configuración o persistencia de SQLite devuelven 503 `SERVICE_UNAVAILABLE`. Los demás errores sin `reason` pasan a `mapAppError`.
+- En las rutas del panel, `api-router/src/attendance/map-attendance-error.ts` usa el `reason` como código del contrato y devuelve `ABSENT_WITH_CHECK_IN_TIME` como `VALIDATION_FAILED` del campo `checkedInAt`. Los fallos de configuración o persistencia de SQLite devuelven 503 `SERVICE_UNAVAILABLE`. Los demás errores sin `reason` pasan a `mapAppError`.
 - `api-postgresql/src/domain-error.filter.ts` traduce los errores de `data-access/postgres` a 400, 404, 409 o 503. Los blueprints de health y sesiones de `api-sqlite` traducen `ConfigurationError` y `PersistenceError` de `data-access/sqlite` a 503.
 
 ## Registro de fallos
@@ -562,7 +567,7 @@ En el cierre de sesión de escritorio, cada diagnóstico pasa a `console.error` 
 - Herramienta: dependency-cruiser
 - Comando: `docker compose run --rm api-router pnpm exec depcruise --config .dependency-cruiser.cjs src`
 - Contrato: no hay ciclos; `src/` no importa `api-postgresql`, `api-sqlite`, `api-rustfs`, `data-access` ni `pg`; fuera de `src/shared/atempo-sdk.module.ts`, `src/contract/map-app-error.ts` y `src/mock-api/sample-data.ts`, que reexporta `codeForPeriod` y `codePeriodOf` para la prueba e2e del mock, `atempo-sdk` solo se importa como tipo; los services no importan controllers ni filtros; `contract/` y `shared/` no importan controllers ni services; solo `src/app.module.ts` importa `src/mock-api/`; fuera de `src/auth/auth.module.ts` y de las propias piezas `src/auth/auth0-*`, nada importa `src/auth/auth0-*`; y esas piezas no importan controllers, services ni DTOs. La configuración cuenta los imports de tipos, usa `tsconfig.json` y no sigue `node_modules`.
-- `src/mock-api/` implementa los ocho endpoints del contrato v1 que usa Hoy y las dos rutas de asistencia del alumno. La regla del mock permite únicamente el import desde `src/app.module.ts`.
+- `src/attendance/` implementa los ocho endpoints del contrato v1 que usa Hoy y las dos rutas de asistencia del alumno, y se monta siempre. `src/mock-api/` solo aporta el roster de ejemplo. La regla del mock permite únicamente el import desde `src/app.module.ts`.
 
 ### `api-postgresql/`
 

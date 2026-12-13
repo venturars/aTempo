@@ -4,13 +4,14 @@ Este documento no es exhaustivo hoy. Los ficheros de la raíz del repositorio pa
 
 ```text
 web/
-  package.json           # Vite, React y TanStack Router; pnpm 10.33.0
+  package.json           # Vite, React y TanStack Router; wrangler y @cloudflare/workers-types para el Worker; pnpm 10.33.0
   pnpm-lock.yaml
   eslint.config.mjs      # las mismas reglas que ui/
   README.md              # inicio de sesión Auth0, admin y portal del alumno
   deploy/
     worker.ts            # Worker: sirve el estático y reenvía /api al router
-    wrangler.toml        # configuración del Worker, sin el origen de la VM
+    wrangler.toml        # configuración del Worker; sin API_ORIGIN (keep_vars), el valor real se fija al desplegar
+    tsconfig.json        # comprueba worker.ts con los tipos de Workers
   src/
     admin/
       adminStore.ts      # estado del panel, carga y mutaciones confirmadas
@@ -648,7 +649,7 @@ api-router/
   src/
     main.ts
     configure-app.ts   # CORS, ValidationPipe, filtro de errores del contrato, Swagger /docs
-    app.module.ts      # carga mock-api/ con API_MOCK=true; AuthService llama afterAuth
+    app.module.ts      # monta attendance/ siempre y mock-api/ solo con API_MOCK=true fuera de producción; AuthService llama afterAuth
     contract/
       contract-exception.ts        # errores con el formato del contrato
       contract-exception.filter.ts # responde con ese formato
@@ -663,7 +664,7 @@ api-router/
       cookies.ts             # lectura, atributos y borrado de cookies Auth0
       atempo-sdk.token.ts
       atempo-sdk.module.ts   # conecta el SDK global y el adaptador del directorio
-      bearer.guard.ts        # Bearer no vacío o cookie atempo_access del origen web (admin y mock-api)
+      bearer.guard.ts        # Bearer no vacío o cookie atempo_access del origen web (admin y attendance)
     auth/
       auth.module.ts               # conecta IdentityProvider con Auth0IdentityProvider
       admin-directory.guard.ts     # identidad y alcance para el directorio persistente
@@ -718,16 +719,20 @@ api-router/
       trends.service.ts
       trend-request.dto.ts
       trend-response.dto.ts
-    mock-api/
-      mock-api.module.ts
+    attendance/            # rutas de asistencia; se monta siempre
+      attendance.module.ts
+      attendance.service.ts  # adaptador de las operaciones del panel y del alumno a la SDK; roster con sdk.listRosterStudents
       sessions.controller.ts # /sessions del contrato API v1
       courses.controller.ts  # /courses/:courseId/students
       check-ins.controller.ts # POST /check-ins, valida el token contra Auth0
       student-attendances.controller.ts # GET /students/me/attendances, verifica la identidad del alumno
-      mock-api.service.ts    # adaptador de las operaciones del panel a la SDK
       map-attendance-error.ts # errores de sesión y asistencia de la SDK a la respuesta del contrato
+      class-template.ts      # plantilla de la clase de hoy (curso, horario, aula, profesor); sin roster
+      mock-roster.token.ts   # token MOCK_ROSTER para el roster de ejemplo
       dto.ts
-      sample-data.ts         # clase y alumnos de ejemplo; reexporta el código del QR de la SDK
+    mock-api/              # solo con API_MOCK=true fuera de producción
+      mock-api.module.ts     # aporta el roster de ejemplo con MOCK_ROSTER
+      sample-data.ts         # alumnos de ejemplo, códigos del QR y reexport de la plantilla para e2e
   test/
     health.e2e-spec.ts
     admin-planning.e2e-spec.ts

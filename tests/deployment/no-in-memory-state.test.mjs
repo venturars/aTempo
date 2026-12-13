@@ -14,13 +14,56 @@ const persistenceMode = await import(
   new URL('../../sdk/src/composition/persistence-mode.ts', import.meta.url).href
 );
 
-test('AppModule no incluye MockApiModule cuando la persistencia es de producción', () => {
+test('AppModule monta las rutas de asistencia siempre y el mock solo fuera de producción', () => {
   const source = readFileSync(APP_MODULE_PATH, 'utf8');
+  assert.match(
+    source,
+    /^\s*AttendanceModule,$/m,
+    'AttendanceModule no se monta sin condición.',
+  );
   assert.match(
     source,
     /\.\.\.\(process\.env\.API_MOCK === 'true' && !isProductionPersistence\(\)\s*\?\s*\[MockApiModule\]\s*:\s*\[\]\)/,
     'El mock no se excluye en producción.',
   );
+});
+
+test('las rutas de asistencia no dependen de los datos de ejemplo', () => {
+  for (const file of [
+    'attendance/attendance.module.ts',
+    'attendance/attendance.service.ts',
+    'attendance/sessions.controller.ts',
+    'attendance/check-ins.controller.ts',
+    'attendance/student-attendances.controller.ts',
+    'attendance/courses.controller.ts',
+  ]) {
+    const source = readFileSync(new URL(`../../api-router/src/${file}`, import.meta.url), 'utf8');
+    assert.doesNotMatch(source, /sample-data|sampleStudents|mock-api/, `${file} importa el mock.`);
+  }
+});
+
+test('las rutas de asistencia siguen declaradas con sus caminos del contrato', () => {
+  const read = (file) => readFileSync(new URL(`../../api-router/src/attendance/${file}`, import.meta.url), 'utf8');
+  const sessions = read('sessions.controller.ts');
+  for (const path of [
+    "@Controller('sessions')",
+    "@Get(':sessionId/attendances')",
+    "@Post(':sessionId/open')",
+    "@Post(':sessionId/close')",
+    "@Get(':sessionId/check-in-code')",
+    "@Put(':sessionId/attendances/:studentId')",
+  ]) {
+    assert.ok(sessions.includes(path), `Falta ${path}.`);
+  }
+  assert.ok(read('check-ins.controller.ts').includes("@Controller('check-ins')"));
+  assert.ok(read('student-attendances.controller.ts').includes("@Controller('students/me/attendances')"));
+  assert.ok(read('courses.controller.ts').includes(":courseId/students"));
+});
+
+test('el roster de la asistencia sale del directorio y el de ejemplo solo con el mock', () => {
+  const service = readFileSync(new URL('../../api-router/src/attendance/attendance.service.ts', import.meta.url), 'utf8');
+  assert.match(service, /listRosterStudents\(undefined\)/, 'El roster no sale del directorio persistente.');
+  assert.match(service, /@Optional\(\)\s*\n\s*@Inject\(MOCK_ROSTER\)/, 'El roster de ejemplo no es opcional.');
 });
 
 test('isProductionPersistence solo es verdadero con ATEMPO_PERSISTENCE=production', () => {
@@ -38,6 +81,7 @@ test('la configuración de producción exige los almacenes reales al arrancar', 
       API_POSTGRESQL_URL: 'http://api-postgresql:3001',
       ATEMPO_ADMIN_STATE_TOKEN: 'token-de-prueba',
       API_SQLITE_URL: 'http://api-sqlite:3002',
+      ATEMPO_WEB_ORIGIN: 'https://atempo-web.example.workers.dev',
     }),
   );
 });

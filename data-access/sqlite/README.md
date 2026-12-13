@@ -45,6 +45,6 @@ Una `SQLITE_DATABASE_URL` que no se puede leer o que no es de SQLite produce un 
 
 ## Conexión
 
-La conexión usa `SQLITE_DATABASE_URL`. Si la URL empieza por `libsql://` o `https://`, el paquete habla con Turso por HTTP y necesita `TURSO_AUTH_TOKEN` en el entorno; sin ese token lanza un `ConfigurationError` con el código `sqlite.TURSO_AUTH_TOKEN.missing_env`. El token no entra en la URL ni en los mensajes de error. `check()` lee el catálogo principal de SQLite y devuelve `{ "ok": True }` si la lectura tiene éxito, también cuando el catálogo está vacío. La comprobación conserva las tablas y filas existentes.
+La conexión usa `SQLITE_DATABASE_URL`. Si la URL empieza por `libsql://` o `https://`, el paquete habla con Turso por HTTP y necesita `TURSO_AUTH_TOKEN` en el entorno; `http://` no se reconoce como Turso. Al abrir un flujo nuevo, el paquete envía `PRAGMA foreign_keys=ON` antes de la primera sentencia, de modo que las claves externas se aplican en cada conexión remota; sin ese token lanza un `ConfigurationError` con el código `sqlite.TURSO_AUTH_TOKEN.missing_env`. El token no entra en la URL ni en los mensajes de error. `check()` lee el catálogo principal de SQLite y devuelve `{ "ok": True }` si la lectura tiene éxito, también cuando el catálogo está vacío. La comprobación conserva las tablas y filas existentes.
 
 `sqlite/schema.sql` crea las tablas operativas `session` y `attendance`. El paquete crea la tabla del panel `teacher_sessions` al acceder a ella.

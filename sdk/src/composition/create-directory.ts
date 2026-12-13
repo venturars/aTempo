@@ -27,6 +27,9 @@ import type { EnrollmentRepository } from '../domain/enrollment-repository'
 import type { OrganizationRepository } from '../domain/organization-repository'
 import type { InMemoryPersonRepository } from '../infrastructure/in-memory-person-repository'
 import type { InMemoryPlanningRepository } from '../infrastructure/in-memory-planning-repository'
+import type { Person } from '../domain/person'
+import { isStudent } from '../domain/roles'
+import { ok, type Result } from '../shared/result'
 import {
   createPostgresHealthClient,
   type FetchLike,
@@ -112,5 +115,8 @@ export function createDirectory(input: DirectoryInput) {
     }),
     ...createPlanningCourses({ persons, planning }),
     ...createScheduledSessions({ persons, planning }),
+    // Alumnado del directorio: el roster de la pestaña Hoy y del historial sale de aquí.
+    listRosterStudents: async (): Promise<Result<Person[]>> =>
+      ok(persons.snapshot().people.filter((person) => isStudent(person.roles))),
   }
 }
