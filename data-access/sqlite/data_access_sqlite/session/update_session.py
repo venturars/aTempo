@@ -3,7 +3,7 @@ from typing import TypedDict
 from data_access_sqlite.shared.types.session import Session, SessionUpdate
 from data_access_sqlite.shared.validation.assert_values import read_input_field
 from data_access_sqlite.shared.validation.attendance import (
-    assert_checked_in_at_in_session,
+    assert_stored_check_in_in_session,
 )
 from data_access_sqlite.shared.validation.model import validate_model
 from data_access_sqlite.sqlite.executors.attendance import (
@@ -30,7 +30,7 @@ def update_session(input: UpdateSessionInput) -> UpdateSessionOutput:
 
     def run(tx: SqliteQuery) -> Session | None:
         for attendance in retrieve_all_attendances_by_session_id(session.id, tx):
-            assert_checked_in_at_in_session(
+            assert_stored_check_in_in_session(
                 attendance["checked_in_at"],
                 session.start_at,
                 session.end_at,

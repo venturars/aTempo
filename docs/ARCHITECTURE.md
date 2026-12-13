@@ -10,6 +10,7 @@ El router traduce HTTP y delega las reglas de negocio en la [SDK de dominio](#sd
 | --- | --- | --- |
 | Directorio de administración | web → [`api-router`](#api-router) → [SDK](#sdk-de-dominio) → [`api-postgresql`](#api-postgresql) → [`data-access/postgres`](#data-accesspostgres) | PostgreSQL |
 | Sesiones del panel, fichaje e historial del alumno | Electron o web → `api-router` → SDK → [`api-sqlite`](#api-sqlite) → [`data-access/sqlite`](#data-accesssqlite) | SQLite del servicio |
+| API operativa de sesiones y fichajes | servidor autorizado → `api-sqlite` → `data-access/sqlite` | SQLite del servicio |
 | Justificantes, previsto | servidor autorizado → [`api-rustfs`](#api-rustfs) → [`data-access/rustfs`](#data-accessrustfs) | RustFS |
 | [Identidad](#identidad) | frontend → `api-router` | Auth0 |
 | [Tendencias de asistencia](#tendencias-de-asistencia) | Electron → `api-router` → SDK | Groq |
@@ -125,13 +126,15 @@ Carpeta: `api-sqlite/`. Servicio Flask que usa modelos Pydantic para validar el 
 
 `GET /health` llama a `check()` de `data-access/sqlite`. Las rutas internas de `teacher_sessions.py` llaman al módulo público `data_access_sqlite.teacher_sessions` para leer y guardar el estado del panel. La lectura interna `GET /teacher-sessions/attendances/by-student` proyecta la marca del identificador resuelto por la SDK sobre esas mismas sesiones. Un fallo de configuración o de acceso a la base devuelve `503`. Las rutas internas están en [Sesiones del panel](../api-sqlite/README.md#sesiones-del-panel).
 
-Swagger UI está en `/docs` y OpenAPI en `/docs-json`. La SDK alcanza el servicio por la red interna. `SQLITE_DATABASE_URL` apunta en Compose a `sqlite:////var/lib/atempo/api-sqlite.sqlite`; el archivo persiste en el volumen `api-sqlite-data` y el entorno virtual Linux está en `api-sqlite-venv`, independiente de `.venv`.
+El blueprint `operational_sessions.py` expone las rutas internas de `/sessions` y `/attendances`. Valida el Bearer de servicio configurado en `ATEMPO_SQLITE_SERVICE_TOKEN` y delega en la raíz pública `data_access_sqlite`. El servidor llamante conserva la credencial y autoriza a cada usuario para el recurso y la operación. La consulta de una sesión y sus fichajes usa una sola transacción de lectura. [API operativa](../api-sqlite/README.md#api-operativa).
+
+Swagger UI está en `/docs` y OpenAPI en `/docs-json`. La SDK alcanza el servicio por la red interna. `SQLITE_DATABASE_URL` apunta en Compose a `sqlite:////var/lib/atempo/api-sqlite.sqlite`; el archivo persiste en el volumen `api-sqlite-data` y el entorno virtual Linux está en `api-sqlite-venv`, independiente de `.venv`. Antes de arrancar Flask, `api-sqlite-init` aplica `sqlite/schema.sql` con los mismos volúmenes y URL. La inicialización conserva las tablas y filas del panel.
 
 ## data-access/sqlite
 
 Carpeta: `data-access/sqlite/`. Paquete Python que abre la base de `SQLITE_DATABASE_URL`. Cubre `session` y `attendance` (instantes en ISO UTC, UUID en minúsculas, fichaje coherente con el estado) y guarda las sesiones del panel en la tabla `teacher_sessions` y los recibos de fichaje en `check_in_receipts`.
 
-Las pruebas usan SQLite en memoria para el modelo operativo y en disco para la persistencia del panel. El detalle está en su [README](../data-access/sqlite/README.md).
+Las pruebas usan SQLite en memoria para el modelo operativo y en disco para la inicialización, la lectura compuesta y la persistencia del panel. El detalle está en su [README](../data-access/sqlite/README.md).
 
 ## api-rustfs
 
@@ -415,11 +418,11 @@ La SDK decide el [perfil web](#sdk-de-dominio) y normaliza el correo; el router 
 
 | Rol | Ruta o glob | Notas |
 | --- | --- | --- |
-| Presentación | `api-sqlite/api_sqlite/{health,teacher_sessions}.py`, `api-rustfs/src/{health,justifications,openapi}/` | Flask valida las peticiones y usa las interfaces públicas del paquete de datos (R-PRE-04). Express recibe los puertos `StorageCheck` y `JustificationStorage`, valida el Bearer de servicio y traduce las respuestas HTTP |
+| Presentación | `api-sqlite/api_sqlite/{health,teacher_sessions,operational_sessions}.py`, `api-rustfs/src/{health,justifications,openapi}/` | Flask valida las peticiones y usa las interfaces públicas del paquete de datos (R-PRE-04). Express recibe los puertos `StorageCheck` y `JustificationStorage`, valida el Bearer de servicio y traduce las respuestas HTTP |
 | Infraestructura | `data-access/sqlite/`, `data-access/rustfs/` | Los paquetes abren SQLite y RustFS, respectivamente |
 | Shared | `api-rustfs/src/shared/` | Descripción de un fallo para el log |
-| Raíz de composición | `api-sqlite/api_sqlite/{app,__main__}.py`, `api-rustfs/src/{main,create-app}.ts` | Flask registra los blueprints de health y de sesiones del panel. En RustFS, `main.ts` lee la credencial y `create-app.ts` importa el paquete de datos e inyecta el diagnóstico, la escritura y la lectura |
-| Pruebas | `api-sqlite/tests/`, `api-rustfs/test/` | Health y persistencia de sesiones del panel en SQLite. En `api-sqlite`, también la estructura del paquete (`test_structure.py`). En `api-rustfs`, health, justificantes por HTTP, OpenAPI, `describeFailure` y la frontera con el cliente S3 |
+| Raíz de composición | `api-sqlite/api_sqlite/{app,__main__}.py`, `api-rustfs/src/{main,create-app}.ts` | Flask registra los blueprints de health, de sesiones del panel y de la API operativa. En RustFS, `main.ts` lee la credencial y `create-app.ts` importa el paquete de datos e inyecta el diagnóstico, la escritura y la lectura |
+| Pruebas | `api-sqlite/tests/`, `api-rustfs/test/` | Health y persistencia de sesiones del panel y de la API operativa en SQLite. En `api-sqlite`, también la estructura del paquete (`test_structure.py`). En `api-rustfs`, health, justificantes por HTTP, OpenAPI, `describeFailure` y la frontera con el cliente S3 |
 
 ### Escritorio y web
 
@@ -450,7 +453,7 @@ La sección «aTempo de escritorio» fija proceso principal (`desktop/src/main/`
   - `sdk` sesión y asistencia: completa. Abrir y cerrar la sesión, el código del QR, la llegada y la corrección son funciones puras de `sdk/src/domain/` (`class-session.ts`, `check-in-code.ts`, `arrival.ts`, `attendance-correction.ts` y `attendance-record.ts`). La aplicación las llama con el estado que lee de `TeacherSessionRepository`. El adaptador HTTP persiste el resultado mediante `api-sqlite`.
   - `api-router`: ligera en negocio. Traduce HTTP y llama a la SDK. `src/mock-api/` sirve el contrato del panel con el curso y los alumnos de ejemplo y delega en la SDK tanto las reglas como el acceso al estado.
   - `api-postgresql`: ligera. Persistencia de filas; las reglas de negocio quedan en la SDK.
-  - `api-sqlite` y `api-rustfs`: ligera. Flask sirve el health y las operaciones de persistencia del panel. Express sirve el health y el contrato interno de objetos.
+  - `api-sqlite` y `api-rustfs`: ligera. Flask sirve el health, la persistencia del panel y la API operativa. Express sirve el health y el contrato interno de objetos.
   - `desktop` y `web`: la guía de cuatro capas no se aplica encima del mapa que este documento ya tiene.
 - Organización: en `sdk`, por capa. En los Nest, por módulo de carpeta y, dentro, controller, service y dto.
 - Nombres de archivo: los que ya usa cada paquete (`create-course.ts`, `organization-courses.controller.ts`, `course.service.ts`).
@@ -495,7 +498,7 @@ Verbos del negocio con los que se nombran casos de uso, métodos, rutas y client
 - `AppError` lleva un cuarto campo opcional, `reason`: el código estable de la regla que falla. Lo traen los errores de sesión y asistencia y el conflicto de versión de una sesión programada.
 - En el router, `api-router/src/contract/map-app-error.ts` traduce `VALIDATION` a 400, `FORBIDDEN` a 403, `CONFLICT` a 409, `NOT_FOUND` a 404, `AI_UNAVAILABLE` a 502 y `CONFIGURATION` o `PERSISTENCE` a 503 `POSTGRES_API_UNAVAILABLE`.
 - En las rutas del panel, `api-router/src/mock-api/map-attendance-error.ts` usa el `reason` como código del contrato y devuelve `ABSENT_WITH_CHECK_IN_TIME` como `VALIDATION_FAILED` del campo `checkedInAt`. Los fallos de configuración o persistencia de SQLite devuelven 503 `SERVICE_UNAVAILABLE`. Los demás errores sin `reason` pasan a `mapAppError`.
-- `api-postgresql/src/domain-error.filter.ts` traduce los errores de `data-access/postgres` a 400, 404, 409 o 503. Los blueprints de health y sesiones de `api-sqlite` traducen `ConfigurationError` y `PersistenceError` de `data-access/sqlite` a 503.
+- `api-postgresql/src/domain-error.filter.ts` traduce los errores de `data-access/postgres` a 400, 404, 409 o 503. Los blueprints de `api-sqlite` traducen `ConfigurationError` y `PersistenceError` de `data-access/sqlite` a 503. La API operativa traduce los errores de validación, recurso ausente y conflicto a 400, 404 y 409 con el código del paquete.
 - El router de justificantes de `api-rustfs` traduce `ValidationError` a 400, `ConflictError` de escritura a 409 y `ConfigurationError` o `PersistenceError` a 503. Una lectura sin objeto devuelve 404. Un fallo inesperado devuelve 500. Los errores de objetos llevan un código público fijo.
 
 ## Registro de fallos
@@ -537,7 +540,7 @@ En un 500 `INTERNAL_ERROR`, `ContractExceptionFilter` escribe el tipo de la exce
 
 Los 400, 404 y 409 que vienen de la SDK no dejan línea.
 
-`api-sqlite` escribe en cada 503 del health y de las rutas de sesiones del panel una línea `ERROR` con el logger de Flask: un texto fijo y `código <id>`, con el `id` del error de `data-access/sqlite` (por ejemplo `código sqlite.SQLITE_DATABASE_URL.missing_env`). No escribe el mensaje del error, su causa ni la URL de la base. La escriben `log_unavailable` en `api-sqlite/api_sqlite/health.py` y `database_unavailable` en `api-sqlite/api_sqlite/teacher_sessions.py`.
+`api-sqlite` escribe en cada 503 del health y de las rutas de sesiones del panel una línea `ERROR` con el logger de Flask: un texto fijo y `código <id>`, con el `id` del error de `data-access/sqlite` (por ejemplo `código sqlite.SQLITE_DATABASE_URL.missing_env`). No escribe el mensaje del error, su causa ni la URL de la base. La escriben `log_unavailable` en `api-sqlite/api_sqlite/health.py` y `database_unavailable` en `api-sqlite/api_sqlite/teacher_sessions.py`. En la API operativa, Flask registra el código estable del fallo y responde con un 503 genérico. El filtro de Werkzeug registra la colección y el estado de respuesta y omite identificadores y parámetros de la petición operativa.
 
 En el cierre de sesión de escritorio, cada diagnóstico pasa a `console.error` el código fijo de su caso como único argumento.
 
@@ -581,7 +584,7 @@ En el cierre de sesión de escritorio, cada diagnóstico pasa a `console.error` 
 
 - **Herramienta** Import Linter `2.17`, instalado con el extra `dev`.
 - **Comando** `docker compose run --rm --no-deps api-sqlite .venv/bin/lint-imports --no-cache`
-- **Contratos** Import Linter detecta ciclos entre módulos hermanos de `api_sqlite`. El contrato de imports prohíbe que la API importe `sqlite3`, `sqlalchemy` y `data_access_sqlite`. El grafo incluye `api_sqlite` y `data_access_sqlite` como raíces y distingue el módulo público de cada submódulo del paquete de datos. Los imports permitidos son de `api_sqlite.health` y `api_sqlite.teacher_sessions` al módulo público `data_access_sqlite`, y de `api_sqlite.teacher_sessions` a `data_access_sqlite.teacher_sessions` (R-PRE-04).
+- **Contratos** Import Linter detecta ciclos entre módulos hermanos de `api_sqlite`. El contrato de imports prohíbe que la API importe `sqlite3`, `sqlalchemy` y `data_access_sqlite`. El grafo incluye `api_sqlite` y `data_access_sqlite` como raíces y distingue el módulo público de cada submódulo del paquete de datos. Los imports permitidos son de `api_sqlite.health`, `api_sqlite.teacher_sessions` y `api_sqlite.operational_sessions` a la raíz pública `data_access_sqlite`, y de `api_sqlite.teacher_sessions` al módulo público `data_access_sqlite.teacher_sessions` (R-PRE-04).
 
 `Code: check` ejecuta los controles del SDK, RustFS y SQLite según los archivos que cambian en las pull requests a `staging` que están listas para revisión (R-EST-06). Los comandos locales de RustFS y SQLite se ejecutan sin iniciar sus almacenes.
 
@@ -594,4 +597,4 @@ En el cierre de sesión de escritorio, cada diagnóstico pasa a `console.error` 
 | 2026-12-04 | R-ERR-01, R-INF-03 | Las piezas `auth0-*`, `auth.service.ts`, `web-session.service.ts` y `after-auth-result.ts` de `api-router` lanzan excepciones de NestJS con los códigos del contrato (`AUTH_PROVIDER_UNAVAILABLE`, `INVALID_TOKEN`…), no errores del catálogo de dominio | Es la forma de entregar errores que el router declara en «Errores de dominio», y Auth0 no forma parte del dominio de la SDK |
 | 2026-12-04 | R-GEN-06 | `WebSessionService` llama a `AuthService`, dos unidades de la aplicación; en la infraestructura, `Auth0IdentityProvider` llama a `Auth0TokenVerifier` y este a `Auth0SigningKeys` | La sesión web se construye sobre los casos de uso de autenticación; la verificación del token y la caché de claves son piezas separadas del cliente de Auth0 para que cada fichero haga una cosa |
 | 2026-12-04 | R-FLU-02 | `auth.service.ts` devuelve los DTOs de respuesta de `/auth` y usa `toPersonJson` de `person/person-response.dto.ts`; `web-session.service.ts` devuelve `WebSessionDto`; `after-auth-result.ts` importa `describeUnavailable` de `contract/describe-failure.ts` para su línea de log | `AuthService` conserva sus métodos públicos y sus firmas, que devuelven esos DTOs |
-| 2026-12-11 | R-PRE-04 | Los blueprints de health y de sesiones de `api-sqlite` usan las interfaces públicas de `data-access/sqlite` | Import Linter admite esos imports para validar peticiones y traducir errores en la presentación, con el SQL y el driver en el paquete de datos |
+| 2026-12-11 | R-PRE-04 | Los blueprints de health, del panel y de la API operativa de `api-sqlite` usan las interfaces públicas de `data-access/sqlite` | Import Linter admite esos imports para validar peticiones y traducir errores en la presentación, con el SQL y el driver en el paquete de datos |

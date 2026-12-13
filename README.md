@@ -14,7 +14,7 @@ Necesitas Node 24, pnpm 10.33.0, Docker disponible y un `.env` local con la [con
 pnpm run atempo
 ```
 
-El comando instala las dependencias de `web/` y `desktop/` si faltan, compila la SDK y prepara los volúmenes Docker de las APIs. En el proyecto Compose `atempo` arranca el router, `api-postgresql`, `api-sqlite`, `api-rustfs` y Datasette con sus almacenes. `postgres-admin-migration` prepara el directorio de administración, `create-bucket` crea el bucket de justificantes e `init-db` prepara la base operativa que consulta Datasette.
+El comando instala las dependencias de `web/` y `desktop/` si faltan, compila la SDK y prepara los volúmenes Docker de las APIs. En el proyecto Compose `atempo` arranca el router, `api-postgresql`, `api-sqlite`, `api-rustfs` y Datasette con sus almacenes. `postgres-admin-migration` prepara el directorio de administración, `create-bucket` crea el bucket de justificantes e `init-db` prepara la base operativa que consulta Datasette. `api-sqlite-init` prepara las tablas operativas en la base de Flask.
 
 El router escucha en el puerto 3000, la web en <http://localhost:5191> y Electron usa ese mismo router. Con `pnpm run atempo --port 3005` la web y Electron pasan a usar el puerto 3005. En un worktree dentro de `.worktrees/`, el script usa el `.env` de la copia principal si el worktree carece de uno. Los servicios Docker quedan arrancados al cerrar Electron. Para arrancar solo el router y sus servicios de persistencia, usa `pnpm run atempo --router-only`. Ese modo arranca `api-postgresql` con su base y `api-sqlite`. Usa las cuentas y contraseñas configuradas en Auth0.
 
@@ -82,7 +82,7 @@ Después de `docker compose run --rm setup`, las cuatro APIs arrancan juntas des
 docker compose up api-router api-postgresql api-sqlite api-rustfs
 ```
 
-Compose inicia PostgreSQL, RustFS y `create-bucket` como dependencias. `docker compose up` sin nombres de servicio también arranca `rustfs` y `create-bucket`. Con Compose directamente, el router necesita además `ATEMPO_ADMIN_STATE_TOKEN` en el `.env`, como explica [api-router](api-router/README.md#docker-compose).
+Compose inicia PostgreSQL, RustFS, `create-bucket` y `api-sqlite-init` como dependencias. `docker compose up` sin nombres de servicio también arranca `rustfs` y `create-bucket`. Con Compose directamente, el router necesita además `ATEMPO_ADMIN_STATE_TOKEN` en el `.env`, como explica [api-router](api-router/README.md#docker-compose).
 
 Drizzle Studio, SQLite operativo y blockend van en los perfiles `db`, `sqlite` y `blockend`. `postgres`, `rustfs` y `create-bucket` no tienen perfil, porque las APIs dependen de ellos. Compose no es obligatorio para los almacenes: cada README explica también cómo arrancarlos en el ordenador.
 
@@ -121,7 +121,7 @@ Las recetas de prueba, las comprobaciones y las [pruebas visuales](desktop/READM
 | [sdk/](sdk/README.md) | Paquete `atempo-sdk` con las reglas de administración, sesión y asistencia. |
 | [api-router/](api-router/README.md) | API REST con NestJS entre los frontends y `atempo-sdk`. |
 | [api-postgresql/](api-postgresql/README.md) | API REST con NestJS entre la SDK y PostgreSQL. |
-| [api-sqlite/](api-sqlite/README.md) | Servicio Flask entre la SDK y SQLite. |
+| [api-sqlite/](api-sqlite/README.md) | Servicio Flask entre la SDK y SQLite, con una [API operativa interna](api-sqlite/README.md#api-operativa). |
 | [api-rustfs/](api-rustfs/README.md) | API REST interna con Express para subir y descargar justificantes. |
 
 ### Acceso a datos y errores
@@ -140,7 +140,7 @@ Las recetas de prueba, las comprobaciones y las [pruebas visuales](desktop/READM
 | Proyecto | Qué es |
 | --- | --- |
 | [postgres/](postgres/README.md) | Core PostgreSQL y Drizzle Studio para ver sus tablas. |
-| [sqlite/](sqlite/README.md) | SQLite operativo de fichaje y Datasette. Distinto del `atempo.sqlite` del escritorio. |
+| [sqlite/](sqlite/README.md) | Esquema operativo de fichaje y fichero de consulta de Datasette. Flask y el escritorio usan sus propios ficheros. |
 | [rustfs/](rustfs/README.md) | Bucket de justificantes y consola de RustFS. |
 | [blockend/](blockend/README.md) | Anvil, Hardhat, un contrato por curso y Otterscan. |
 

@@ -69,6 +69,14 @@ class HealthEndpointTests(unittest.TestCase):
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(response.get_json(), {"status": "ok"})
 
+    def test_health_accepts_an_in_memory_database(self) -> None:
+        self.use_database_url("sqlite:///:memory:")
+
+        response = self.client.get("/health")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json(), {"status": "ok"})
+
     def test_non_database_file_returns_service_unavailable_and_logs_code(self) -> None:
         self.database_path.write_text("This file is plain text.", encoding="utf-8")
 
