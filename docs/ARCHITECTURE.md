@@ -346,6 +346,8 @@ Docker instala lo que el proyecto necesita con versiones comunes para el equipo:
 - `setup` ejecuta `apm install`, instala con lockfiles los paquetes Node de `ui/`, escritorio, Storybook, `sdk/`, las APIs (con `api-postgresql/` también las de `data-access/postgres/` y `errors/node/`, y con `api-rustfs/` las de `data-access/rustfs/` y `errors/node/`), `blockend/` y `postgres/` (volumen `sdk-node-modules` para `sdk/` y `ui-node-modules` para `ui/`, que se instala antes que las apps), compila `sdk/` y prepara el venv de `api-sqlite/`, donde instala en una orden `errors/python/` y `data-access/sqlite/` como editables y `api-sqlite/`.
 - Las skills y agentes de delivery-workflow quedan en la carpeta del proyecto para OpenCode, Codex y Claude Code.
 - Los `node_modules` y el venv Python viven en volúmenes Docker separados por paquete; pnpm comparte su caché. Compose los crea vacíos y de root. `docker/entrypoint.sh` los deja del usuario `node` en cada arranque y el comando sigue con ese usuario. Las dependencias Linux no se mezclan con las del ordenador.
+- [docker/dependency-folders.txt](../docker/dependency-folders.txt) es la lista de esas carpetas y de la caché de pnpm. El `Dockerfile` las crea a partir de ella y la copia a la imagen; el entrypoint lee esa copia. La carpeta `/var/lib/atempo` guarda datos, no dependencias, y queda fuera de la lista: el `Dockerfile` y el entrypoint la nombran por separado.
+- El servicio `setup` y el Dev Container declaran un montaje por cada carpeta de la lista; los demás servicios de Compose montan las que usan. [Un test](../tests/docker-dependency-folders/dependency-folders.test.mjs) comprueba que `setup` y el Dev Container montan toda la lista y que ningún servicio monta dependencias fuera de ella. CI no lo ejecuta; se lanza en el ordenador desde la raíz, con Node y Docker Compose: `node --test tests/docker-dependency-folders/dependency-folders.test.mjs`.
 - Compose sirve Storybook en 6006 y [las APIs](#api-sdk-y-persistencia). Cada API monta su paquete y los que enlaza: `api-router`, `sdk/`; `api-postgresql`, `data-access/postgres/` y `errors/node/`; `api-rustfs`, `data-access/rustfs/` y `errors/node/`; `api-sqlite`, `data-access/sqlite/` y `errors/python/`.
 - Compose también ofrece perfiles para PostgreSQL operativo, SQLite operativo y blockend, documentados en el README. `desktop` ejecuta las comprobaciones de su paquete y `blockend` las de Hardhat.
 - El workflow `.github/workflows/workstation-test.yml` valida la instalación limpia y repetida, las APIs y sus datos persistentes en Ubuntu.
@@ -364,7 +366,7 @@ Se descartó trabajar dentro de un Dev Container:
 | Lo que necesita cada ordenador | Docker, git, `gh`, Node y bash                          | Docker y git                                           |
 | Windows                        | WSL o Git Bash para el flujo                            | Resuelto: el contenedor es Linux                       |
 
-`.devcontainer/devcontainer.json` usa la misma imagen para quien pueda abrir un Dev Container. Es opcional.
+`.devcontainer/devcontainer.json` usa la etapa `devcontainer` del `Dockerfile` para quien pueda abrir un Dev Container. Es opcional. La etapa añade a la imagen base `CMD ["sleep", "infinity"]`: el entrypoint necesita un comando y este deja el contenedor en marcha. Va aparte para que los servicios de Compose que usan `base` sigan sin comando propio.
 
 ## Mapa de capas
 

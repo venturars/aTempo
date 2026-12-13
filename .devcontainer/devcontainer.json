@@ -6,22 +6,27 @@
   "build": {
     "dockerfile": "../Dockerfile",
     "context": "..",
-    "target": "base"
+    "target": "devcontainer"
   },
   "workspaceMount": "source=${localWorkspaceFolder},target=/work,type=bind",
   "workspaceFolder": "/work",
   "remoteUser": "node",
   "overrideCommand": false,
-  // Los node_modules de Linux, en volúmenes propios de esta copia del repositorio.
+  // Las dependencias de Linux, en volúmenes propios de esta copia del repositorio.
+  // Un montaje por cada línea de docker/dependency-folders.txt.
   "mounts": [
     "source=${localWorkspaceFolderBasename}-devcontainer-desktop-node-modules,target=/work/desktop/node_modules,type=volume",
     "source=${localWorkspaceFolderBasename}-devcontainer-storybook-node-modules,target=/work/docs/storybook/node_modules,type=volume",
+    "source=${localWorkspaceFolderBasename}-devcontainer-sdk-node-modules,target=/work/sdk/node_modules,type=volume",
+    "source=${localWorkspaceFolderBasename}-devcontainer-ui-node-modules,target=/work/ui/node_modules,type=volume",
     "source=${localWorkspaceFolderBasename}-devcontainer-api-router-node-modules,target=/work/api-router/node_modules,type=volume",
     "source=${localWorkspaceFolderBasename}-devcontainer-api-postgresql-node-modules,target=/work/api-postgresql/node_modules,type=volume",
     "source=${localWorkspaceFolderBasename}-devcontainer-data-access-postgres-node-modules,target=/work/data-access/postgres/node_modules,type=volume",
     "source=${localWorkspaceFolderBasename}-devcontainer-errors-node-node-modules,target=/work/errors/node/node_modules,type=volume",
     "source=${localWorkspaceFolderBasename}-devcontainer-api-rustfs-node-modules,target=/work/api-rustfs/node_modules,type=volume",
     "source=${localWorkspaceFolderBasename}-devcontainer-data-access-rustfs-node-modules,target=/work/data-access/rustfs/node_modules,type=volume",
+    "source=${localWorkspaceFolderBasename}-devcontainer-blockend-node-modules,target=/work/blockend/node_modules,type=volume",
+    "source=${localWorkspaceFolderBasename}-devcontainer-postgres-node-modules,target=/work/postgres/node_modules,type=volume",
     "source=${localWorkspaceFolderBasename}-devcontainer-api-sqlite-venv,target=/work/api-sqlite/.venv,type=volume",
     "source=${localWorkspaceFolderBasename}-devcontainer-pnpm-store,target=/pnpm-store,type=volume"
   ],
