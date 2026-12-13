@@ -105,14 +105,16 @@ Desde la raíz, usa el mismo proyecto y volumen `rustfs-data` de tu instancia de
   printf 'Authorization: Bearer %s\n' "$ATEMPO_RUSTFS_SERVICE_TOKEN" > "$probe_dir/authorization"
   printf 'Justificante sintético\n' > "$probe_dir/original"
 
-  curl -fsS --retry 30 --retry-connrefused "$base_url/health"
+  curl -fsS --max-time 5 --retry 60 --retry-delay 2 \
+    --retry-all-errors --retry-max-time 120 "$base_url/health"
   status=$(curl -fsS --write-out '%{http_code}' --output /dev/null --request PUT \
     --header "@$probe_dir/authorization" --header "Content-Type: $mime" \
     --data-binary "@$probe_dir/original" "$document_url")
   test "$status" = 201
 
   docker compose up -d --force-recreate rustfs api-rustfs
-  curl -fsS --retry 30 --retry-connrefused "$base_url/health"
+  curl -fsS --max-time 5 --retry 60 --retry-delay 2 \
+    --retry-all-errors --retry-max-time 120 "$base_url/health"
   curl -fsS --dump-header "$probe_dir/headers" --output "$probe_dir/download" \
     --header "@$probe_dir/authorization" "$document_url"
   cmp "$probe_dir/original" "$probe_dir/download"

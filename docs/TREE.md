@@ -299,6 +299,7 @@ data-access/
       helpers.ts
       check.spec.ts
       client.spec.ts
+      deadlines.spec.ts
       errors.spec.ts
       types.spec.ts
       writes.spec.ts
@@ -599,7 +600,7 @@ api-postgresql/
 
 # Árbol de `api-rustfs/`
 
-`src/justifications/` agrupa el router de objetos, el puerto de almacenamiento inyectado y la comprobación de la credencial Bearer. `test/justifications.e2e-spec.ts` cubre el contrato HTTP.
+`src/justifications/` agrupa el router de objetos, el puerto de almacenamiento inyectado y la comprobación de la credencial Bearer. `test/justifications.e2e-spec.ts` cubre el contrato HTTP y `test/justifications-deadline.e2e-spec.ts`, el plazo de almacenamiento.
 
 ```text
 api-rustfs/
@@ -630,6 +631,7 @@ api-rustfs/
     describe-error.e2e-spec.ts
     health.e2e-spec.ts
     justifications.e2e-spec.ts
+    justifications-deadline.e2e-spec.ts
     structure.e2e-spec.ts
     swagger.e2e-spec.ts
     jest-e2e.json
