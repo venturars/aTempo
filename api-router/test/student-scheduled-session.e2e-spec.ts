@@ -340,32 +340,6 @@ describe('Next scheduled student session (HTTP)', () => {
   )
 
   it.each([
-    ['subject', { subject: secondStudent.subject, email: firstStudent.email }],
-    ['email', { subject: firstStudent.subject, email: secondStudent.email }],
-  ])(
-    'forbids proof for another %s before reading the directory',
-    async (_label, emailOwnership) => {
-      verifyAccessToken.mockResolvedValueOnce({
-        subject: firstStudent.subject,
-        email: firstStudent.email,
-        emailOwnership,
-      })
-
-      await getNext().expect(403, { code: 'FORBIDDEN' })
-      expect(fetchDirectory).not.toHaveBeenCalled()
-
-      await getNext().expect(200, {
-        session: {
-          date: civilDate,
-          starts_at: '00:20',
-          course_name: 'Álgebra',
-        },
-      })
-      expect(fetchDirectory).toHaveBeenCalledTimes(1)
-    },
-  )
-
-  it.each([
     ['missing', ''],
     ['invalid', '?time_zone=Europe%2FUnknown'],
     ['repeated', `${madridQuery}&time_zone=UTC`],

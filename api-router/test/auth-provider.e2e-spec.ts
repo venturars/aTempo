@@ -63,7 +63,7 @@ describe('Auth0 identity provider (e2e)', () => {
     return fetchMock.mock.calls.map(([input]) => String(input))
   }
 
-  it('binds a signed verified email to the exact subject and normalized email', async () => {
+  it('reports a signed verified email with its normalized address', async () => {
     fetchMock.mockResolvedValueOnce(auth0JwksResponse('first-key'))
     const token = auth0AccessToken('first-key', {
       ...identityClaims,
@@ -73,9 +73,8 @@ describe('Auth0 identity provider (e2e)', () => {
     await expect(
       app.get(IdentityProvider).verifyAccessToken(token),
     ).resolves.toEqual({
-      subject,
       email: canonicalEmail,
-      emailOwnership: { subject, email: canonicalEmail },
+      emailVerified: true,
     })
   })
 
@@ -84,7 +83,7 @@ describe('Auth0 identity provider (e2e)', () => {
     ['false', false],
     ['a string', 'true'],
   ])(
-    'returns an identity without proof when email_verified is %s',
+    'reports an unverified email when email_verified is %s',
     async (_label, emailVerified) => {
       fetchMock.mockResolvedValueOnce(auth0JwksResponse('first-key'))
       const token = auth0AccessToken('first-key', {
@@ -95,13 +94,13 @@ describe('Auth0 identity provider (e2e)', () => {
       await expect(
         app.get(IdentityProvider).verifyAccessToken(token),
       ).resolves.toEqual({
-        subject,
         email: canonicalEmail,
+        emailVerified: false,
       })
     },
   )
 
-  it('keeps GET /auth/me available to an identity without proof', async () => {
+  it('keeps GET /auth/me available to an identity with an unverified email', async () => {
     fetchMock.mockResolvedValueOnce(auth0JwksResponse('first-key'))
 
     await getMe('first-key').expect(200, {

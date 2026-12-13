@@ -75,13 +75,8 @@ export class AuthService {
   }
 
   async requireEmailOwnership(authorization?: string): Promise<string> {
-    const { email, subject, emailOwnership } =
-      await this.verifyAccessToken(authorization)
-    if (
-      !subject ||
-      emailOwnership?.subject !== subject ||
-      emailOwnership.email !== email
-    ) {
+    const { email, emailVerified } = await this.verifyAccessToken(authorization)
+    if (!emailVerified) {
       throw new ForbiddenException({ code: 'FORBIDDEN' })
     }
     return email

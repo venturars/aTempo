@@ -44,12 +44,9 @@ export class Auth0TokenVerifier {
       throw this.invalidToken()
     }
 
-    const subject = token.payload.sub
     const email = this.sdk.normalizeEmail(token.payload.email)
-    if (token.payload.email_verified === true) {
-      return { subject, email, emailOwnership: { subject, email } }
-    }
-    return { subject, email }
+    const emailVerified = token.payload.email_verified === true
+    return { email, emailVerified }
   }
 
   private decode(accessToken: string): DecodedToken {

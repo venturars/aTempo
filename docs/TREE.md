@@ -673,7 +673,7 @@ api-router/
       identity-provider.ts         # puerto IdentityProvider
       auth0-identity-provider.ts   # alta, tokens, renovación y revocación en Auth0
       auth0-config.ts              # variables AUTH0_* y tiempo máximo de 10 s
-      auth0-token-verifier.ts      # firma, emisor, audiencia, exp, nbf y correo del access token
+      auth0-token-verifier.ts      # firma, emisor, audiencia, exp, nbf, correo y email_verified del access token
       auth0-signing-keys.ts        # claves del JWKS, guardadas 5 minutos
       auth0-shapes.ts              # comprobación de la forma de JWT y JWKS
       web-session.dto.ts           # perfil web público
@@ -734,6 +734,7 @@ api-router/
     mock-api-errors.e2e-spec.ts # errores del mock y límites de la llegada y la corrección
     teacher-session-persistence.e2e-spec.ts # reinicio, revisiones y fallos de SQLite
     support/
+      auth0-token.ts                # tokens RS256 y JWKS de prueba de Auth0
       teacher-session-repository.ts # doble de persistencia del panel
     trends.e2e-spec.ts
     swagger.e2e-spec.ts

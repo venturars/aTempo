@@ -13,8 +13,7 @@ export type RenewedTokens = { accessToken: string; refreshToken: string }
 
 export type VerifiedIdentity = {
   email: string
-  subject?: string
-  emailOwnership?: { subject: string; email: string }
+  emailVerified: boolean
 }
 
 export abstract class IdentityProvider {

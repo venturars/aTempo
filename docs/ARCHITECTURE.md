@@ -55,7 +55,7 @@ Carpeta: `api-router/`. Servicio NestJS que comparten Electron y la web. Las rut
 
 `organization/`, `person/`, `course/`, `trends/` y `mock-api/` traducen las solicitudes HTTP y llaman a casos de uso de la SDK. En la [administración HTTP](../api-router/README.md#administración-http), el router verifica la identidad de Auth0 y la pertenencia administrativa al resolver el acceso. El alta inicial acepta la identidad autenticada para el mismo correo.
 
-`course/` sirve `GET /students/me/next-scheduled-session` para Electron también con `API_MOCK=false`. Antes de pasar el correo a la SDK, el router exige que el JWT firmado de Auth0 acredite su titularidad con `email_verified: true` para el mismo `sub` y correo normalizado de la identidad verificada. La SDK comprueba el rol de alumno, filtra los cursos de su organización por matrícula y lee su planificación en la misma revisión del directorio. [Consulta de próxima clase](../api-router/README.md#próxima-clase-del-alumno).
+`course/` sirve `GET /students/me/next-scheduled-session` para Electron también con `API_MOCK=false`. Antes de pasar el correo a la SDK, el router exige que el JWT firmado de Auth0 acredite su titularidad con `email_verified: true`. La SDK comprueba el rol de alumno, filtra los cursos de su organización por matrícula y lee su planificación en la misma revisión del directorio. [Consulta de próxima clase](../api-router/README.md#próxima-clase-del-alumno).
 
 `AtempoSdkModule` crea la SDK con el adaptador HTTP del directorio (`API_POSTGRESQL_URL` y `ATEMPO_ADMIN_STATE_TOKEN`) y la configuración de Groq. La SDK localiza `api-sqlite` con `API_SQLITE_URL`. En Compose, `api-router` depende de `api-sqlite` y recibe esas variables.
 
@@ -479,7 +479,7 @@ Verbos del negocio con los que se nombran casos de uso, métodos, rutas y client
 | Autenticación | `exchangeCredentials` | Cambiar correo y contraseña por tokens en el proveedor de identidad | `IdentityProvider.exchangeCredentials` |
 | Autenticación | `refresh` | Renovar el access token con el refresh token | `AuthService.refreshToken`, `POST /auth/refresh`; en el proveedor, `IdentityProvider.renewTokens` |
 | Autenticación | `logout` | Cerrar la sesión revocando el refresh token | `AuthService.logout`, `POST /auth/logout`; en el proveedor, `IdentityProvider.revokeRefreshToken` |
-| Autenticación | `verifyAccessToken` | Comprobar que el access token es de Auth0 y sigue vigente, y sacar su correo | `AuthService.verifyAccessToken`, `IdentityProvider.verifyAccessToken` |
+| Autenticación | `verifyAccessToken` | Comprobar que el access token es de Auth0 y sigue vigente, y sacar su correo y si Auth0 lo ha verificado | `AuthService.verifyAccessToken`, `IdentityProvider.verifyAccessToken` |
 | Autenticación | `findSigningKey` | Buscar la clave pública con la que Auth0 firmó un token | `Auth0SigningKeys.findSigningKey` |
 | Autenticación | `me` | Decir quién es la cuenta del token y qué persona le corresponde | `AuthService.getAuthenticatedUser`, `GET /auth/me` |
 | Autenticación | `afterAuth` | Buscar la persona de un correo autenticado | `afterAuth` de `atempo-sdk` |
@@ -491,6 +491,7 @@ Verbos del negocio con los que se nombran casos de uso, métodos, rutas y client
 | Persona | `invite`, `get`, `list`, `patch`, `delete` | Invitar, leer, listar, cambiar y borrar personas | `invitePerson`, `getPerson`, `listPeople`, `patchPerson`, `deletePerson`; `/organizations/:organizationId/people` y `/people/:personId` |
 | Curso | `create`, `get`, `list`, `modify`, `remove` | Crear, leer, listar, cambiar y borrar cursos | `createCourse`, `getCourse`, `listCourses`, `modifyCourse`, `removeCourse`; `/organizations/:organizationId/courses` |
 | Matrícula | `enroll`, `unenroll`, `list` | Apuntar y quitar a una persona de un curso, y listar las personas o el alumnado de un curso | `enrollPersonInCourse`, `unenrollPersonFromCourse`, `listCoursePeople`, `listCourseStudents`; `…/courses/:courseId/people` y `…/courses/:courseId/students` |
+| Sesión programada | `getNextScheduledSession` | Dar la próxima clase de los cursos en los que está matriculado un alumno | `getNextScheduledSession` de `atempo-sdk`, `GET /students/me/next-scheduled-session` |
 
 ## Errores de dominio
 
