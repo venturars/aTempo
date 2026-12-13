@@ -10,11 +10,11 @@ El router traduce HTTP y delega las reglas de negocio en la [SDK de dominio](#sd
 | --- | --- | --- |
 | Directorio de administración | web → [`api-router`](#api-router) → [SDK](#sdk-de-dominio) → [`api-postgresql`](#api-postgresql) → [`data-access/postgres`](#data-accesspostgres) | PostgreSQL |
 | Sesiones del panel, fichaje e historial del alumno | Electron o web → `api-router` → SDK → [`api-sqlite`](#api-sqlite) → [`data-access/sqlite`](#data-accesssqlite) | SQLite del servicio |
-| Justificantes | servidor autorizado → [`api-rustfs`](#api-rustfs) → [`data-access/rustfs`](#data-accessrustfs) | RustFS |
+| Justificantes, previsto | servidor autorizado → [`api-rustfs`](#api-rustfs) → [`data-access/rustfs`](#data-accessrustfs) | RustFS |
 | [Identidad](#identidad) | frontend → `api-router` | Auth0 |
 | [Tendencias de asistencia](#tendencias-de-asistencia) | Electron → `api-router` → SDK | Groq |
 
-Compose publica `api-router` en el puerto **3000**, `api-postgresql` en el **3001**, `api-sqlite` en el **3002** y `api-rustfs` en **127.0.0.1:3003**. Cada API sirve su documentación OpenAPI y Swagger UI en **`/docs`**.
+Compose publica las APIs solo en `127.0.0.1`: `api-router` en el puerto **3000**, `api-postgresql` en el **3001**, `api-sqlite` en el **3002** y `api-rustfs` en el **3003**. Cada API sirve su documentación OpenAPI y Swagger UI en **`/docs`**.
 
 ```mermaid
 flowchart LR
@@ -41,12 +41,12 @@ flowchart LR
   sqliteDataAccess --> serviceSqlite
   apiPg --> postgresDataAccess
   postgresDataAccess --> postgres
-  authorizedServer -->|justificantes con Bearer| objectApi
+  authorizedServer -.->|justificantes con Bearer| objectApi
   objectApi --> rustfsDataAccess
   rustfsDataAccess --> rustfs
 ```
 
-La integración de los justificantes con el flujo de avisos queda pendiente. Los frontends usarán una SDK frontend distinta que llama al router público. La SDK de dominio, `api-postgresql` y `api-sqlite` quedan detrás del router.
+Las flechas discontinuas son flujos previstos. La integración de los justificantes con el flujo de avisos queda pendiente. Los frontends usarán una SDK frontend distinta que llama al router público. La SDK de dominio, `api-postgresql` y `api-sqlite` quedan detrás del router.
 
 ## api-router
 
@@ -135,9 +135,9 @@ Las pruebas usan SQLite en memoria para el modelo operativo y en disco para la p
 
 ## api-rustfs
 
-Carpeta: `api-rustfs/`. Servicio Express y TypeScript. El flujo de objetos va del servidor autorizado a `api-rustfs`, que usa `data-access/rustfs` para acceder a RustFS. El servidor autentica a la persona, valida su acceso al aviso asociado y autoriza la acción para la ficha vinculada al UUID.
+Carpeta: `api-rustfs/`. Servicio Express y TypeScript. Usa `data-access/rustfs` para acceder a RustFS. Todavía ningún servidor del proyecto llama a sus rutas de justificantes. El que se integre tendrá que autenticar a la persona, validar su acceso al aviso asociado y autorizar la acción para la ficha vinculada al UUID.
 
-`api-rustfs` comprueba el Bearer de servicio en `PUT /justifications/{document_id}` y `GET /justifications/{document_id}` antes de leer el cuerpo o consultar el almacén. Compose pasa `ATEMPO_RUSTFS_SERVICE_TOKEN` solo a `api-rustfs`. `create-app.ts` es el único fichero que importa `data-access/rustfs` e inyecta la comprobación de salud y las operaciones de escritura y lectura. `GET /health` llama a `check()` y responde 200 `{"status":"ok"}` si RustFS y el bucket responden, o 503 `{"status":"error"}` si falla. OpenAPI está en `/docs-json`. [Contrato HTTP y configuración](../api-rustfs/README.md).
+`api-rustfs` comprueba el Bearer de servicio en `PUT /justifications/{document_id}` y `GET /justifications/{document_id}` antes de leer el cuerpo o consultar el almacén. Compose pasa `ATEMPO_RUSTFS_SERVICE_TOKEN` solo a `api-rustfs`. La credencial no tiene valor predeterminado: si falta o queda vacía, esas rutas responden 503. `create-app.ts` es el único fichero que importa `data-access/rustfs` e inyecta la comprobación de salud y las operaciones de escritura y lectura. `GET /health` llama a `check()` y responde 200 `{"status":"ok"}` si RustFS y el bucket responden, o 503 `{"status":"error"}` si falla. OpenAPI está en `/docs-json`. [Contrato HTTP y configuración](../api-rustfs/README.md).
 
 Compose conecta el servicio a `rustfs:9000` y lo arranca después de que `create-bucket` cree el bucket `justifications`. `create-bucket` no tiene perfil, así que `docker compose up` sin nombres de servicio también arranca `rustfs` y `create-bucket`. RustFS publica el puerto S3 `9000` y la consola `9001` solo en `127.0.0.1`. El volumen `rustfs-data` conserva los objetos.
 
