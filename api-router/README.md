@@ -82,6 +82,10 @@ Por defecto escucha en el puerto `3000`. Puedes usar la variable `PORT`. Si acti
 
 Para repetir la prueba de reinicio con SQLite en disco, arranca una instancia desechable de `api-sqlite` y pasa su URL al proceso de Jest en `ATEMPO_TEST_SQLITE_URL`. Ejecuta `pnpm test --runInBand teacher-session-persistence`.
 
+## Tendencias con Groq
+
+`POST /trends` usa `GROQ_API_KEY` para detectar tendencias de asistencia y responde `502 AI_UNAVAILABLE` si falta la clave. Cuando `GROQ_MODEL` está vacío, el router usa el modelo de `src/config/groq.config.ts`. Las variables de Groq figuran en [`.env.example`](.env.example). La clave solo vive en el servidor.
+
 ## Auth0
 
 Configura `AUTH0_DOMAIN`, `AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET` y `AUTH0_AUDIENCE` en el `.env` local de la raíz antes de iniciar Compose. `AUTH0_DOMAIN` es el dominio HTTPS del tenant y `AUTH0_AUDIENCE` es el API Identifier configurado en Auth0. Compose solo pasa estas variables al servicio `api-router`; el secreto no entra en los frontends ni se versiona. La aplicación Auth0 debe tener Password Grant y acceso a la conexión de usuarios. En la web, las cuentas de la demo `profesor@atempo.test` y `ada.lopez@clase.test` entran con el perfil de demo; fuera de la demo, el login web admite el perfil `admin` de quien es `organization_admin`. Esas reglas y la lista de correos de la demo viven en la SDK (`sdk/src/domain/web-profile.ts`).
@@ -107,11 +111,31 @@ curl -X POST http://localhost:3000/organizations \
 
 Desde la raíz, `pnpm run atempo --router-only` prepara la SDK y arranca el router, `api-postgresql` con su base y `api-sqlite` en el proyecto Compose `atempo`. El router usa la configuración de Auth0 del `.env` local y escucha en <http://localhost:3000>. Usa `--port` para cambiar el puerto.
 
-Para arrancar con Compose directamente, configura `ATEMPO_ADMIN_STATE_TOKEN` en el `.env` local. El router y `api-postgresql` reciben la misma credencial de servicio. Compose monta `./api-router` y `./sdk` en el contenedor del router, donde se instala la SDK mediante `file:../sdk`. Pasa `API_POSTGRESQL_URL=http://api-postgresql:3001` y `API_SQLITE_URL=http://api-sqlite:3002`. Compose inicia `api-sqlite` como dependencia del router. Consulta los comandos de instalación y arranque en el [README de la raíz](../README.md#api-router).
+Para arrancar con Compose directamente, configura `ATEMPO_ADMIN_STATE_TOKEN` en el `.env` local. El router y `api-postgresql` reciben la misma credencial de servicio. Compose monta `./api-router` y `./sdk` en el contenedor del router, donde se instala la SDK mediante `file:../sdk`. Pasa `API_POSTGRESQL_URL=http://api-postgresql:3001` y `API_SQLITE_URL=http://api-sqlite:3002`. Compose inicia `api-sqlite` como dependencia del router. También pasa `GROQ_API_KEY` y `GROQ_MODEL` sin montar el `.env` de la raíz.
+
+Desde la raíz, instala y arranca el router con la API PostgreSQL. `setup` compila la SDK y prepara el entorno virtual de `api-sqlite`. La instalación con `--force` actualiza la copia de la SDK que usa el router si su volumen ya existía.
+
+```sh
+docker compose run --rm setup
+docker compose run --rm --no-deps api-router pnpm install --frozen-lockfile --force
+docker compose up api-router api-postgresql
+```
+
+El router queda en <http://localhost:3000>. `GET /health` debe devolver `{ "status": "ok" }` y la documentación interactiva está en <http://localhost:3000/docs>. Para pararlo, `Ctrl+C` o `docker compose stop api-router`.
 
 Si ejecutas el router fuera de Compose, configura `API_POSTGRESQL_URL` con la dirección de la API PostgreSQL y usa el mismo token en ambos servicios. Si activas `API_MOCK=true`, configura también `API_SQLITE_URL`. Después de la instalación, `docker compose up api-router api-postgresql api-sqlite api-rustfs` arranca las cuatro APIs. Los almacenes PostgreSQL y RustFS arrancan como dependencias de sus servicios. Los datos de cada almacén persisten en su propio volumen.
 
-Las pruebas y comprobaciones se ejecutan con el volumen Linux del paquete: `docker compose run --rm api-router pnpm test` (sustituye `test` por `typecheck`, `lint`, `test:ci` o `build`). El router usa la copia de la SDK instalada en su volumen. Si la SDK ha cambiado, reconstrúyela antes de comprobar el router:
+Las pruebas y comprobaciones se ejecutan con el volumen Linux del paquete:
+
+```sh
+docker compose run --rm api-router pnpm typecheck
+docker compose run --rm api-router pnpm lint
+docker compose run --rm api-router pnpm test
+docker compose run --rm api-router pnpm test:ci
+docker compose run --rm api-router pnpm build
+```
+
+El router usa la copia de la SDK instalada en su volumen. Si la SDK ha cambiado, reconstrúyela antes de comprobar el router:
 
 ```sh
 docker compose run --rm sdk pnpm build

@@ -10,9 +10,27 @@ Con Node 24 y pnpm 10.33.0, desde la raíz:
 pnpm run atempo
 ```
 
-El comando instala las dependencias de `web/` y `desktop/` si faltan, arranca en el proyecto Compose `atempo` el router, las tres APIs de persistencia, PostgreSQL, RustFS y Datasette, sirve Vite en `http://localhost:5191` y abre Electron. Vite reenvía `/api/*` al mismo router quitando el prefijo `/api`. Los servicios Docker siguen activos al cerrar Electron. Para usar otro puerto de router, `pnpm run atempo --port 3005`. Para depurar solo la web, `pnpm run atempo --router-only` y en otra terminal `pnpm --dir web dev`.
+El comando instala las dependencias de `web/` y `desktop/` si faltan, arranca en el proyecto Compose `atempo` el router, las tres APIs de persistencia, PostgreSQL, RustFS y Datasette, sirve Vite en `http://localhost:5191` y abre Electron. Vite reenvía `/api/*` al mismo router quitando el prefijo `/api`. Los servicios Docker siguen activos al cerrar Electron. Para usar otro puerto de router, `pnpm run atempo --port 3005`.
 
-Auth0 debe estar configurado y disponible para entrar en la web. `profesor@atempo.test` entra en la administración; `ada.lopez@clase.test` corresponde a Ada, alumna. Las contraseñas se gestionan en Auth0 y no se guardan en el navegador.
+Auth0 debe estar configurado y disponible para entrar en la web. `profesor@atempo.test` entra en la administración de la demo como Ventura Rodríguez; `ada.lopez@clase.test` corresponde a Ada López, alumna. Las contraseñas se gestionan en Auth0 y no se guardan en el navegador.
+
+### Solo la web
+
+El comando `pnpm run atempo` ya sirve la web. Usa este arranque aislado solo para depurar la web sin Electron o para exponer Vite en la red local. Requiere el `.env` de Auth0 en la raíz, Docker y Node 24 con pnpm 10.33.0. Desde la raíz, arranca el router sin abrir Electron:
+
+```sh
+pnpm run atempo --router-only
+```
+
+En otra terminal:
+
+```sh
+cd web
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+Abre <http://localhost:5191/> para el alumno o <http://localhost:5191/admin> para administración.
 
 Si arrancas el router aislado con `pnpm run atempo --router-only --port 3005`, pasa el mismo puerto a la web: `$env:ATEMPO_API_ROUTER_PORT='3005'; pnpm --dir web dev` en PowerShell, o `ATEMPO_API_ROUTER_PORT=3005 pnpm --dir web dev` en macOS/Linux.
 
@@ -65,7 +83,7 @@ Los avisos de la cuenta de ejemplo se guardan en el navegador. `/?reiniciar` lim
 
 ### Registrar la asistencia
 
-Con `pnpm run atempo`, abre **Hoy → Abrir lista** en Electron. Como alumna, escanea el QR o escribe las seis cifras en **Registrar asistencia** en la web. El QR y el código cambian cada 30 segundos. [Probar el QR desde un móvil](../README.md#probar-el-qr-desde-un-móvil-en-la-misma-wifi)
+Con `pnpm run atempo`, abre **Hoy → Abrir lista** en Electron. Como alumna, escanea el QR o escribe las seis cifras en **Registrar asistencia** en la web. El QR y el código cambian cada 30 segundos. [Probar el QR desde un móvil](../desktop/README.md#probar-el-qr-desde-un-móvil-en-la-misma-wifi)
 
 La web manda el código al router (`POST /check-ins`), que verifica la sesión, comprueba el código y la matrícula y registra la llegada con la lista abierta. La marca aparece en **Hoy** en unos segundos. Cuando el intento activo registra una llegada (`201`), la web la confirma en cuanto responde el POST. Si la marca ya existía (`200`), el intento activo muestra el aviso. La web vuelve a consultar el historial en ambos casos mientras la sesión siga vigente, incluso si saliste de la pantalla de registro. La confirmación visible actualiza su hora cuando el historial devuelve la marca de la sesión de clase identificada por el POST. Solo el intento vigente puede mostrar la confirmación o el aviso y cambiar de pantalla.
 
