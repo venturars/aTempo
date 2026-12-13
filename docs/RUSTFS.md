@@ -1,6 +1,6 @@
 # RustFS
 
-RustFS conserva los justificantes en un bucket privado. Consulta las guías de [instalación local](../rustfs/README.md) y [arranque con Compose](../README.md#justificantes-con-rustfs).
+RustFS conserva los justificantes en un bucket privado. Consulta las guías de [instalación local](../rustfs/README.md) y [arranque con Compose](../rustfs/README.md#con-docker).
 
 El servidor que comprueba el acceso al aviso y a la ficha sube y lee archivos mediante la API interna con Bearer. `api-rustfs` delega en `data-access/rustfs`. La consola de RustFS sirve para diagnóstico local. [Contrato HTTP interno](../api-rustfs/README.md#contrato-http-interno).
 

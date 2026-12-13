@@ -8,10 +8,11 @@ Las funciones públicas reciben y devuelven un objeto (RORO). El cliente S3, los
 
 ## Instalar y probar
 
-Desde `data-access/rustfs/`:
+Desde la raíz del repositorio, en tu ordenador:
 
 ```sh
-pnpm install
+cd data-access/rustfs
+pnpm install --frozen-lockfile
 pnpm typecheck
 pnpm lint
 pnpm test

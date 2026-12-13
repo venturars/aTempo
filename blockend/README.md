@@ -14,7 +14,29 @@ Tres piezas:
 
 `pnpm exec hardhat node` no sustituye a Anvil: no implementa `ots`, y Otterscan no funciona contra él.
 
-Compose orquesta Anvil y Otterscan. Pasos: [Blockend con Docker](../README.md#blockend-con-docker) en la raíz.
+Compose orquesta Anvil y Otterscan. Pasos: [Con Docker](#con-docker).
+
+## Con Docker
+
+Necesitas Docker Desktop en marcha, como en [Instalación](../README.md#instalación). Desde la raíz del repositorio:
+
+1. Arranca Anvil y Otterscan:
+
+   ```sh
+   docker compose --profile blockend up -d anvil otterscan
+   ```
+
+2. Comprueba que Anvil responde. Devuelve `0x7a69`, que es el chain id 31337:
+
+   ```sh
+   curl -s -X POST -H "Content-Type: application/json" --data '{"jsonrpc":"2.0","method":"eth_chainId","params":[],"id":1}' http://localhost:8545
+   ```
+
+3. Abre Otterscan en <http://localhost:5100> para ver el log.
+
+Para desplegar el contrato de un curso, sigue [Contrato en local](#contrato-en-local). El deploy se lanza en tu ordenador con pnpm, contra Anvil.
+
+Para parar, `docker compose --profile blockend stop` o `down`. En los dos casos se pierde el libro: Anvil guarda los datos en memoria. Al volver a arrancar hay que desplegar otra vez el contrato. La dirección puede cambiar, así que actualiza `course.contract_address` en PostgreSQL.
 
 ## Pruebas
 
@@ -25,7 +47,13 @@ pnpm install
 pnpm test
 ```
 
-Compose: `docker compose run --rm blockend pnpm test`.
+Compose, desde la raíz:
+
+```sh
+docker compose run --rm blockend pnpm test
+```
+
+Usa la red interna de Hardhat, no Anvil. Tras cambiar el `Dockerfile`, `docker compose run --build --rm setup` instala también `blockend/`.
 
 ## Una vez: Foundry (Anvil)
 
