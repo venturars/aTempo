@@ -313,7 +313,14 @@ export class FakeAdminServer {
       return { status: 201, json: batch }
     }
     if (method === 'POST' && id === undefined) {
-      return { status: 201, json: this.createSession(courseId, body as ApiSessionFields) }
+      const fields = body as ApiSessionFields
+      // Como el servidor real: el mismo horario del curso ya ocupado es un conflicto, da igual el aula.
+      if (sessions.some((session) => sessionMatches(session, fields)))
+        return {
+          status: 409,
+          json: { statusCode: 409, message: 'El horario ya está ocupado en este curso.' }
+        }
+      return { status: 201, json: this.createSession(courseId, fields) }
     }
     const index = this.sessions.findIndex(
       (session) => session.id === id && session.course_id === courseId

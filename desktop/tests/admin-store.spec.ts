@@ -19,7 +19,8 @@ import {
   type AdminRequest,
   type AdminSessionPerson,
   type ApiCourse,
-  type ApiResult
+  type ApiResult,
+  type ApiSession
 } from '../../web/src/admin/adminApi'
 import { demoAdminApi } from '../src/renderer/src/admin/demoAdminApi'
 import { FakeAdminServer, fakeAdminApi, localSeed } from './adminApiFake'
@@ -1422,4 +1423,356 @@ test('366 candidates are accepted; 367 and huge year ranges reject before dedupl
     await expectRejectedWithoutWrite(() => useAdminStore.getState().createRecurringSessions(range))
     expect(performance.now() - start).toBeLessThan(1000)
   }
+})
+
+// setAdminApi limpia la caché, así que la identidad se cambia después de cargar con el adaptador.
+async function loadWithIdentity(
+  identity: () => Promise<ApiResult<AdminSessionPerson | null>>,
+  accessGrantedAtSignIn?: boolean
+): Promise<void> {
+  setAdminApi({ ...fakeAdminApi(api), accessGrantedAtSignIn, readSessionPerson: identity })
+  await useAdminStore.getState().load()
+}
+
+test('a reentry hides the cached directory until the same administrator is confirmed', async () => {
+  const activePerson = api.sessionPerson('profesor@atempo.test')!
+  let identity: () => Promise<ApiResult<AdminSessionPerson | null>> = async () => ({
+    ok: true,
+    value: activePerson
+  })
+  await loadWithIdentity(() => identity())
+  expect(useAdminStore.getState().loadState).toBe('ready')
+  const identityStarted = Promise.withResolvers<void>()
+  const confirmation = Promise.withResolvers<ApiResult<AdminSessionPerson | null>>()
+  identity = () => {
+    identityStarted.resolve()
+    return confirmation.promise
+  }
+  const reentry = useAdminStore.getState().recheckAccess()
+  await identityStarted.promise
+  expect(useAdminStore.getState().loadState).toBe('checking-access')
+  confirmation.resolve({ ok: true, value: activePerson })
+  await reentry
+  expect(useAdminStore.getState()).toMatchObject({
+    loadState: 'ready',
+    currentPersonId: 'person-admin'
+  })
+  expect(useAdminStore.getState().people.length).toBeGreaterThan(0)
+})
+
+for (const loss of ['role', 'organization', 'person'] as const) {
+  test(`a reentry after a change of ${loss} empties the directory with permission-lost`, async () => {
+    const activePerson = api.sessionPerson('profesor@atempo.test')!
+    const changed: AdminSessionPerson =
+      loss === 'role'
+        ? { ...activePerson, roles: ['teacher'] }
+        : loss === 'organization'
+          ? { ...activePerson, organization_id: 'org-other' }
+          : { ...activePerson, id: 'person-other-admin' }
+    let identity: () => Promise<ApiResult<AdminSessionPerson | null>> = async () => ({
+      ok: true,
+      value: activePerson
+    })
+    await loadWithIdentity(() => identity())
+    identity = async () => ({ ok: true, value: changed })
+    await useAdminStore.getState().recheckAccess()
+    expect(useAdminStore.getState()).toMatchObject({
+      loadState: 'permission-lost',
+      currentPersonId: null,
+      people: [],
+      courses: [],
+      sessions: []
+    })
+  })
+}
+
+test('a reentry with a temporary identity failure keeps the session and retries after recovery', async () => {
+  const activePerson = api.sessionPerson('profesor@atempo.test')!
+  let identity: () => Promise<ApiResult<AdminSessionPerson | null>> = async () => ({
+    ok: true,
+    value: activePerson
+  })
+  await loadWithIdentity(() => identity())
+  identity = async () => ({ ok: false, error: 'errors.connection', unauthenticated: false })
+  await useAdminStore.getState().recheckAccess()
+  expect(useAdminStore.getState().loadState).toBe('unavailable')
+  identity = async () => ({ ok: true, value: activePerson })
+  await useAdminStore.getState().recheckAccess()
+  expect(useAdminStore.getState()).toMatchObject({
+    loadState: 'ready',
+    currentPersonId: 'person-admin'
+  })
+  expect(useAdminStore.getState().people.length).toBeGreaterThan(0)
+})
+
+test('a reentry with a confirmed expired session empties the cached directory', async () => {
+  const activePerson = api.sessionPerson('profesor@atempo.test')!
+  let identity: () => Promise<ApiResult<AdminSessionPerson | null>> = async () => ({
+    ok: true,
+    value: activePerson
+  })
+  await loadWithIdentity(() => identity())
+  identity = async () => ({ ok: false, error: 'errors.session', unauthenticated: true })
+  await useAdminStore.getState().recheckAccess()
+  expect(useAdminStore.getState()).toMatchObject({
+    loadState: 'signed-out',
+    people: [],
+    courses: []
+  })
+})
+
+test('a first load after losing the role at sign-in reports permission-lost only for sign-in grants', async () => {
+  const teacher = api.sessionPerson('lucia@neoland.example')!
+  await loadWithIdentity(async () => ({ ok: true, value: teacher }), true)
+  expect(useAdminStore.getState()).toMatchObject({
+    loadState: 'permission-lost',
+    people: [],
+    courses: []
+  })
+
+  await loadWithIdentity(async () => ({ ok: true, value: teacher }))
+  expect(useAdminStore.getState().loadState).toBe('without-organization')
+})
+
+const sameSchedule = {
+  courseId: 'course-web',
+  date: '2026-11-20',
+  startsAt: '09:00',
+  endsAt: '11:00'
+}
+const mySession: CreateSessionInput = { ...sameSchedule, room: 'Aula 4' }
+
+function toClassSession(session: ApiSession): ClassSession {
+  return {
+    id: session.id,
+    organizationId: session.organization_id,
+    courseId: session.course_id,
+    date: session.date,
+    startsAt: session.starts_at,
+    endsAt: session.ends_at,
+    room: session.room,
+    version: session.version,
+    state: 'scheduled'
+  }
+}
+
+type PlanningFaults = {
+  // 'saved': el servidor guarda el siguiente alta única y la respuesta se pierde; 'unsaved': no la guarda.
+  loseNextSession: 'saved' | 'unsaved' | null
+  failNextListing: boolean
+}
+
+// Un solo API instalado por prueba: instalarlo otra vez vacía el store y los envíos pendientes.
+function installPlanningFaults(): PlanningFaults {
+  const faults: PlanningFaults = { loseNextSession: null, failNextListing: false }
+  installPlanningApi(async <T>(...args: Parameters<AdminRequest>) => {
+    const [path, method, body] = args
+    if (faults.failNextListing && method === 'GET' && path === planningSessions) {
+      faults.failNextListing = false
+      return adminResponse<T>(503, { statusCode: 503, message: 'Unavailable' })
+    }
+    if (faults.loseNextSession !== null && method === 'POST' && path === planningSessions) {
+      const saves = faults.loseNextSession === 'saved'
+      faults.loseNextSession = null
+      if (saves) api.handle(method, path, body)
+      return connectionFailure
+    }
+    const response = api.handle(method, path, body)
+    return adminResponse<T>(response.status, response.json ?? null)
+  })
+  return faults
+}
+
+function savedSessionsAt(schedule: typeof sameSchedule): ApiSession[] {
+  return api.sessions.filter(
+    (session) =>
+      session.course_id === schedule.courseId &&
+      session.date === schedule.date &&
+      session.starts_at === schedule.startsAt &&
+      session.ends_at === schedule.endsAt
+  )
+}
+
+test('a lost single-session response is recovered by resubmitting with the saved session and its ID', async () => {
+  installPlanningFaults().loseNextSession = 'saved'
+  const lost = await useAdminStore.getState().createSession(mySession)
+  expect(lost.ok).toBe(false)
+  const [saved] = savedSessionsAt(sameSchedule)
+  expect(saved.room).toBe('Aula 4')
+
+  const retry = await valueOf(useAdminStore.getState().createSession(mySession))
+  expect(retry).toEqual(toClassSession(saved))
+  expect(savedSessionsAt(sameSchedule)).toHaveLength(1)
+  expect(useAdminStore.getState().sessions.filter(({ id }) => id === saved.id)).toHaveLength(1)
+})
+
+test('a lost submission whose schedule now holds other data is a conflict and is not claimed as saved', async () => {
+  installPlanningFaults().loseNextSession = 'unsaved'
+  expect((await useAdminStore.getState().createSession(mySession)).ok).toBe(false)
+  expect(savedSessionsAt(sameSchedule)).toHaveLength(0)
+  // Otra persona ocupa el horario con otro aula: el reintento no puede tomarla como propia.
+  expect(
+    api.handle('POST', planningSessions, {
+      date: sameSchedule.date,
+      starts_at: sameSchedule.startsAt,
+      ends_at: sameSchedule.endsAt,
+      room: 'Aula 9'
+    }).status
+  ).toBe(201)
+
+  const retry = await useAdminStore.getState().createSession(mySession)
+  expect(retry).toEqual({
+    ok: false,
+    error: { server: 'El horario ya está ocupado en este curso.' }
+  })
+  const sessions = useAdminStore.getState().sessions
+  expect(sessions.some(({ room }) => room === 'Aula 4')).toBe(false)
+  expect(sessions.filter(({ room }) => room === 'Aula 9')).toHaveLength(1)
+})
+
+test('a competing submission with other data gets a conflict and the pending submission still recovers', async () => {
+  const faults = installPlanningFaults()
+  faults.loseNextSession = 'saved'
+  expect((await useAdminStore.getState().createSession(mySession)).ok).toBe(false)
+  const [saved] = savedSessionsAt(sameSchedule)
+
+  const competitor = await useAdminStore.getState().createSession({ ...mySession, room: 'Aula 5' })
+  expect(competitor.ok).toBe(false)
+  expect(useAdminStore.getState().sessions.some(({ room }) => room === 'Aula 5')).toBe(false)
+  expect(savedSessionsAt(sameSchedule)).toHaveLength(1)
+
+  const retry = await valueOf(useAdminStore.getState().createSession(mySession))
+  expect(retry.id).toBe(saved.id)
+  expect(savedSessionsAt(sameSchedule)).toHaveLength(1)
+})
+
+test('a failed listing keeps a lost submission pending and a later retry recovers it', async () => {
+  const faults = installPlanningFaults()
+  faults.loseNextSession = 'saved'
+  expect((await useAdminStore.getState().createSession(mySession)).ok).toBe(false)
+  const [saved] = savedSessionsAt(sameSchedule)
+
+  faults.failNextListing = true
+  expect((await useAdminStore.getState().createSession(mySession)).ok).toBe(false)
+  expect(useAdminStore.getState().sessions.some(({ id }) => id === saved.id)).toBe(false)
+
+  const retry = await valueOf(useAdminStore.getState().createSession(mySession))
+  expect(retry.id).toBe(saved.id)
+  expect(savedSessionsAt(sameSchedule)).toHaveLength(1)
+})
+
+test('a lost submission edited on the server before the retry is a new submission that conflicts', async () => {
+  installPlanningFaults().loseNextSession = 'saved'
+  expect((await useAdminStore.getState().createSession(mySession)).ok).toBe(false)
+  const [saved] = savedSessionsAt(sameSchedule)
+  expect(
+    api.handle('PATCH', `${planningSessions}/${saved.id}`, { version: 1, room: 'Aula 8' }).status
+  ).toBe(200)
+
+  expect(await useAdminStore.getState().createSession(mySession)).toEqual({
+    ok: false,
+    error: { server: 'El horario ya está ocupado en este curso.' }
+  })
+  // El listado del reintento muestra la sesión tal como quedó en el servidor, con su aula nueva.
+  expect(useAdminStore.getState().sessions.find(({ id }) => id === saved.id)?.room).toBe('Aula 8')
+  expect(savedSessionsAt(sameSchedule)).toHaveLength(1)
+})
+
+test('a lost submission deleted on the server before the retry is saved as a new session', async () => {
+  installPlanningFaults().loseNextSession = 'saved'
+  expect((await useAdminStore.getState().createSession(mySession)).ok).toBe(false)
+  const [saved] = savedSessionsAt(sameSchedule)
+  expect(api.handle('DELETE', `${planningSessions}/${saved.id}`).status).toBe(204)
+
+  const retry = await valueOf(useAdminStore.getState().createSession(mySession))
+  expect(retry.id).not.toBe(saved.id)
+  expect(savedSessionsAt(sameSchedule)).toEqual([expect.objectContaining({ id: retry.id })])
+})
+
+test('a late batch response cannot restore a session deleted after the server saved the batch', async () => {
+  const batchSaved = Promise.withResolvers<void>()
+  const releaseBatch = Promise.withResolvers<void>()
+  installPlanningApi(async <T>(...args: Parameters<AdminRequest>) => {
+    const [path, method, body] = args
+    const response = api.handle(method, path, body)
+    if (method === 'POST' && path === `${planningSessions}/batch`) {
+      batchSaved.resolve()
+      await releaseBatch.promise
+    }
+    return adminResponse<T>(response.status, response.json ?? null)
+  })
+  const batch = useAdminStore.getState().createRecurringSessions(weeklyInput)
+  await batchSaved.promise
+  // La vista ya conoce las sesiones del lote, como tras leer el curso con el servidor.
+  const created = api.sessions.filter(
+    (session) => session.course_id === 'course-web' && weeklyDates.includes(session.date)
+  )
+  expect(created).toHaveLength(weeklyDates.length)
+  useAdminStore.setState({
+    sessions: [...useAdminStore.getState().sessions, ...created.map(toClassSession)]
+  })
+  const deletedId = created[0].id
+  await valueOf(useAdminStore.getState().deleteSession(deletedId))
+
+  const observed: string[][] = []
+  const unsubscribe = useAdminStore.subscribe(({ sessions }) =>
+    observed.push(sessions.map(({ id }) => id))
+  )
+  try {
+    releaseBatch.resolve()
+    expect(await valueOf(batch)).toMatchObject({ candidateCount: 4, skippedCount: 0 })
+    const ids = useAdminStore.getState().sessions.map(({ id }) => id)
+    expect(ids).not.toContain(deletedId)
+    expect(ids).toEqual(expect.arrayContaining(created.slice(1).map(({ id }) => id)))
+    expect(observed.some((snapshot) => snapshot.includes(deletedId))).toBe(false)
+  } finally {
+    unsubscribe()
+    releaseBatch.resolve()
+  }
+})
+
+test('a late batch whose new listing fails leaves its sessions unapplied and a retry recovers them', async () => {
+  const batchSaved = Promise.withResolvers<void>()
+  const releaseBatch = Promise.withResolvers<void>()
+  let failListing = false
+  installPlanningApi(async <T>(...args: Parameters<AdminRequest>) => {
+    const [path, method, body] = args
+    if (failListing && method === 'GET' && path === planningSessions) {
+      failListing = false
+      return adminResponse<T>(503, { statusCode: 503, message: 'Unavailable' })
+    }
+    const response = api.handle(method, path, body)
+    if (method === 'POST' && path === `${planningSessions}/batch`) {
+      batchSaved.resolve()
+      await releaseBatch.promise
+    }
+    return adminResponse<T>(response.status, response.json ?? null)
+  })
+  const batch = useAdminStore.getState().createRecurringSessions(weeklyInput)
+  await batchSaved.promise
+  // Un alta posterior cambia el curso mientras el lote espera su respuesta.
+  await valueOf(useAdminStore.getState().createSession(mySession))
+  failListing = true
+  releaseBatch.resolve()
+
+  const late = await batch
+  expect(late.ok).toBe(false)
+  expect(useAdminStore.getState().sessions.some(({ date }) => weeklyDates.includes(date))).toBe(
+    false
+  )
+
+  const retry = await valueOf(useAdminStore.getState().createRecurringSessions(weeklyInput))
+  expect(retry).toMatchObject({ candidateCount: 4, skippedCount: 4 })
+  expect(
+    useAdminStore
+      .getState()
+      .sessions.filter(({ date }) => weeklyDates.includes(date))
+      .map(({ id }) => id)
+      .sort()
+  ).toEqual(
+    api.sessions
+      .filter((session) => weeklyDates.includes(session.date))
+      .map(({ id }) => id)
+      .sort()
+  )
 })

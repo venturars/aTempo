@@ -128,6 +128,7 @@ export type LoadState =
 export type AdminStore = AdminData & {
   loadState: LoadState
   load: () => Promise<void>
+  recheckAccess: () => Promise<void>
   clear: () => void
   invitePerson: (input: InvitePersonInput) => Promise<MutationResult<Person>>
   createCourse: (
@@ -502,6 +503,16 @@ function validateSession(
   }
 }
 
+function sessionSubmissionKey(organizationId: string, session: CreateSessionInput): string {
+  const { courseId, date, startsAt, endsAt, room } = session
+  return JSON.stringify([organizationId, courseId, date, startsAt, endsAt, cleanText(room)])
+}
+
+// Sin estado, 5xx, 408 o 429: la escritura puede haberse guardado aunque falte la confirmación.
+function isUncertainWrite({ status }: ApiFailure): boolean {
+  return status === undefined || status >= 500 || status === 408 || status === 429
+}
+
 // Pure preview: no state changes and no IDs reserved. The store calls it again on save.
 export function previewRecurringSessions(
   state: AdminData,
@@ -582,6 +593,7 @@ export const useAdminStore = create<AdminStore>((set, get) => {
   let generation = 0
   const sessionRevisions = new Map<string, number>()
   const pendingRemovals = new Set<string>()
+  const unconfirmedSessions = new Set<string>()
   let identityRequest: AbortController | undefined
   let suspendedAccess: { personId: string; organizationId: string; wasReady: boolean } | undefined
   const closedResult = {
@@ -593,12 +605,15 @@ export const useAdminStore = create<AdminStore>((set, get) => {
     generation += 1
     sessionRevisions.clear()
     pendingRemovals.clear()
+    unconfirmedSessions.clear()
     suspendedAccess = undefined
     set({ ...emptyData(), loadState: result.unauthenticated ? 'signed-out' : 'unavailable' })
   }
 
   function suspendAccess(personId: string, organizationId: string): void {
-    suspendedAccess = { personId, organizationId, wasReady: get().loadState === 'ready' }
+    // Un 403 durante otra comprobación no olvida que las fichas ya estaban cargadas.
+    const wasReady = get().loadState === 'ready' || suspendedAccess?.wasReady === true
+    suspendedAccess = { personId, organizationId, wasReady }
     generation += 1
     set({ currentPersonId: null, loadState: 'checking-access' })
     void verifyAccess()
@@ -623,8 +638,10 @@ export const useAdminStore = create<AdminStore>((set, get) => {
       session.value.organization_id !== access.organizationId ||
       session.value.id !== access.personId
     ) {
+      generation += 1
       sessionRevisions.clear()
       pendingRemovals.clear()
+      unconfirmedSessions.clear()
       set({ ...emptyData(), loadState: 'permission-lost' })
       return
     }
@@ -728,6 +745,44 @@ export const useAdminStore = create<AdminStore>((set, get) => {
     return { ok: false, error: 'errors.connection' }
   }
 
+  async function createPlanningSession(
+    planning: AdminPlanningApi,
+    organizationId: string,
+    input: CreateSessionInput
+  ): Promise<MutationResult<ClassSession>> {
+    const started = generation
+    const key = sessionSubmissionKey(organizationId, input)
+    const isRetry = unconfirmedSessions.has(key)
+    // Se anota antes de enviar: salir o perder el permiso lo descarta junto con la caché.
+    unconfirmedSessions.add(key)
+    const saved = await planning.createSession(
+      organizationId,
+      input.courseId,
+      toApiSessionFields(input)
+    )
+    const mayBeOwnSession = isRetry && !saved.ok && saved.status === 409
+    // Un 403 no dice si el envío anterior se guardó: sigue pendiente.
+    if (saved.ok || (!mayBeOwnSession && !isUncertainWrite(saved) && saved.status !== 403))
+      unconfirmedSessions.delete(key)
+    if (started !== generation) return closedResult
+    if (saved.ok) return { ok: true, value: saveSession(toSession(saved.value)) }
+    if (!mayBeOwnSession) return failed(saved)
+
+    const course = get().courses.find(
+      (entry) => entry.id === input.courseId && entry.organizationId === organizationId
+    )
+    if (!course) return { ok: false, error: 'errors.courseMissing' }
+    const listed = await reconcileCourseSessions(planning, course, started)
+    if (!listed.ok) return listed
+    unconfirmedSessions.delete(key)
+    const recovered = get().sessions.find(
+      (session) =>
+        session.organizationId === organizationId &&
+        sessionSubmissionKey(organizationId, session) === key
+    )
+    return recovered ? { ok: true, value: recovered } : { ok: false, error: saved.error }
+  }
+
   async function confirmRemoval<T>(
     key: string,
     remove: () => Promise<ApiResult<null>>,
@@ -789,7 +844,8 @@ export const useAdminStore = create<AdminStore>((set, get) => {
       if (!session.ok) return loadFailed(session)
       const person = session.value
       if (!isActiveAdministrator(person)) {
-        set({ ...emptyData(), loadState: 'without-organization' })
+        const loadState = api.accessGrantedAtSignIn ? 'permission-lost' : 'without-organization'
+        set({ ...emptyData(), loadState })
         return
       }
       const { id: personId, organization_id: organizationId } = person
@@ -857,10 +913,24 @@ export const useAdminStore = create<AdminStore>((set, get) => {
         loadState: 'ready'
       })
     },
+    // Oculta las fichas sin avanzar la generación: las escrituras pendientes todavía se aplican.
+    recheckAccess: async () => {
+      const { loadState, currentPersonId, organization } = get()
+      if (loadState === 'unavailable' && suspendedAccess?.wasReady) return get().load()
+      if (loadState !== 'ready' || currentPersonId === null) return
+      suspendedAccess = {
+        personId: currentPersonId,
+        organizationId: organization.id,
+        wasReady: true
+      }
+      set({ loadState: 'checking-access' })
+      return verifyAccess()
+    },
     clear: () => {
       generation += 1
       sessionRevisions.clear()
       pendingRemovals.clear()
+      unconfirmedSessions.clear()
       identityRequest?.abort()
       identityRequest = undefined
       suspendedAccess = undefined
@@ -1177,17 +1247,7 @@ export const useAdminStore = create<AdminStore>((set, get) => {
       if (!result.ok) return result
       const organizationId = state.organization.id
       const planning = api.planning
-      if (planning) {
-        return confirmPlanning(
-          () =>
-            planning.createSession(
-              organizationId,
-              result.value.courseId,
-              toApiSessionFields(result.value)
-            ),
-          (saved) => saveSession(toSession(saved))
-        )
-      }
+      if (planning) return createPlanningSession(planning, organizationId, result.value)
       const session = saveSession({
         id: nextId('session', state.sessions),
         organizationId,
@@ -1207,6 +1267,7 @@ export const useAdminStore = create<AdminStore>((set, get) => {
         const started = generation
         const organizationId = state.organization.id
         const courseId = input.courseId
+        const revision = sessionRevision(courseId)
         const saved = await planning.createSessionBatch(organizationId, courseId, {
           dates,
           starts_at: input.startsAt,
@@ -1222,8 +1283,10 @@ export const useAdminStore = create<AdminStore>((set, get) => {
         if (!sessionsMatchCourse(saved.value.sessions, course))
           return { ok: false, error: 'errors.connection' }
         const sessions = saved.value.sessions.map(toSession)
+        // Si el curso cambió mientras tanto, la respuesta puede traer sesiones ya borradas.
+        const isOutdated = revision !== sessionRevision(courseId)
         advanceSessionRevision(courseId)
-        if (sessions.length > 0) {
+        if (!isOutdated && sessions.length > 0) {
           const known = new Map(get().sessions.map((session) => [session.id, session]))
           for (const session of sessions) {
             const current = known.get(session.id)
@@ -1231,7 +1294,7 @@ export const useAdminStore = create<AdminStore>((set, get) => {
           }
           set({ sessions: [...known.values()] })
         }
-        if (saved.value.skipped_count > 0) {
+        if (isOutdated || saved.value.skipped_count > 0) {
           const reconciled = await reconcileCourseSessions(planning, course, started)
           if (!reconciled.ok) return reconciled
         }

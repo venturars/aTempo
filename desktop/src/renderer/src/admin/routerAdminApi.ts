@@ -24,6 +24,7 @@ const request: AdminRequest = async (path, method, body, idempotencyKey) => {
 export const routerAdminApi: AdminApi = {
   ...createDirectoryApi(request),
   planning: createPlanningApi(request),
+  accessGrantedAtSignIn: true,
   readSessionPerson: async (signal) => {
     const { email, sessionVersion } = useSessionStore.getState()
     try {

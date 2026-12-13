@@ -106,6 +106,8 @@ export type AdminPlanningApi = {
 }
 
 export type AdminApi = {
+  // La sesión ya tenía acceso de administración: si la identidad no lo confirma, lo ha perdido.
+  accessGrantedAtSignIn?: boolean
   readSessionPerson: (signal?: AbortSignal) => Promise<ApiResult<AdminSessionPerson | null>>
   getOrganization: (organizationId: string) => Promise<ApiResult<ApiOrganization>>
   listPeople: (organizationId: string) => Promise<ApiResult<ApiPerson[]>>

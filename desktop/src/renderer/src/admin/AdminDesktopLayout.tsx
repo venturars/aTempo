@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { Link, Navigate, Outlet, useNavigate } from '@tanstack/react-router'
 import { setAdminApi, useAdminStore } from '@web/admin/adminStore'
 import { adminText, AdminLocaleProvider, type AdminTextKey } from '@web/admin/adminText'
@@ -48,6 +48,11 @@ export function AdminDesktopLayout(): React.JSX.Element {
       void useAdminStore.getState().load()
     }
   }, [canOpenAdministration, loadState])
+
+  // Antes de pintar: al volver a entrar, las fichas guardadas no se ven sin comprobar el acceso.
+  useLayoutEffect(() => {
+    if (usesHttpTransport()) void useAdminStore.getState().recheckAccess()
+  }, [])
 
   if (!canOpenAdministration) {
     return <Navigate to={profile === 'teacher' ? '/teacher/panel' : '/'} replace />
