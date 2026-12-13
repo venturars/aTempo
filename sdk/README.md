@@ -47,13 +47,16 @@ pnpm build
 
 ## Docker Compose
 
-Desde la raíz del repositorio, tras `docker compose run --rm setup`:
+Desde la raíz del repositorio, tras `docker compose run --rm setup`, las comprobaciones van en el volumen Linux del paquete:
 
 ```sh
+docker compose run --rm sdk pnpm typecheck
+docker compose run --rm sdk pnpm lint
 docker compose run --rm sdk pnpm test
+docker compose run --rm sdk pnpm build
 ```
 
-Sustituye `test` por `typecheck`, `lint` o `build`. El servicio `sdk` monta el repositorio en `/work` y el volumen `sdk-node-modules` en `sdk/node_modules`. Si instalaste dependencias en el host, borra `sdk/node_modules/` local antes del primer `setup` en Docker para que el volumen no herede permisos de Windows.
+Si `setup` aún no ha instalado `sdk/`, basta con `docker compose run --rm sdk pnpm install --frozen-lockfile` (y `pnpm build` si hace falta). El servicio `sdk` monta el repositorio en `/work` y el volumen `sdk-node-modules` en `sdk/node_modules`. Si instalaste dependencias en el host, borra `sdk/node_modules/` local antes del primer `setup` en Docker para que el volumen no herede permisos de Windows.
 
 ### Fronteras entre capas
 

@@ -1,6 +1,6 @@
 # atempo-ui
 
-Componentes de interfaz y estilos compartidos de aTempo. Los usan `desktop/`, `web/` y Storybook.
+Componentes de interfaz y estilos compartidos de aTempo (tokens, temas, fuentes y reglas de los controles). Los usan `desktop/`, `web/` y Storybook. La fuente de verdad visual es Storybook, en [`docs/storybook/`](../docs/storybook/README.md).
 
 El paquete publica su código TypeScript (`src/index.ts`) sin compilar. `react` es `peerDependency`: la app pone su React y lo compila con su Vite y su `tsc`.
 
@@ -50,7 +50,7 @@ function SessionList({ sessions }: { sessions: Session[] }) {
 }
 ```
 
-pnpm copia el paquete al instalar: tras cambiar `ui/`, vuelve a ejecutar `pnpm install` en la app.
+pnpm copia el paquete al instalar: tras cambiar `ui/`, vuelve a instalar la app que lo usa (`pnpm install` en `desktop/` o en `web/`, o `docker compose run --rm storybook pnpm install`) para que vea el cambio.
 
 ## Componentes
 
@@ -63,6 +63,8 @@ Los componentes no traen textos: `labels` es obligatoria y la app pasa los suyos
 - `pageItems(page, pageCount, siblings)`: los botones de página, con `'gap'` en los huecos.
 
 ## Comprobaciones
+
+Desde la raíz, en el volumen Linux del paquete:
 
 ```sh
 docker compose run --rm ui pnpm typecheck

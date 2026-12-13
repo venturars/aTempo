@@ -1,6 +1,6 @@
 # RustFS
 
-Uso, configuración y modelo del almacén de justificantes. Instalación local y arranque: [rustfs/README.md](../rustfs/README.md). Compose orquesta el mismo RustFS: [raíz](../README.md#justificantes-con-rustfs).
+Uso, configuración y modelo del almacén de justificantes. Instalación local y arranque: [rustfs/README.md](../rustfs/README.md). Compose orquesta el mismo RustFS: [con Docker](../rustfs/README.md#con-docker).
 
 Esta base no se abre desde `desktop/` ni desde `api-router/`. La consola de RustFS consulta.
 
