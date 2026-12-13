@@ -386,6 +386,8 @@ sdk/
       admin-directory-state.ts   # estado versionado y puerto de persistencia
       planning.ts                # cursos y sesiones programadas
       planning-repository.ts
+      next-scheduled-session.ts  # elige el primer inicio futuro por fecha y minuto civiles
+      next-scheduled-session.spec.ts
       check-in-code.ts           # código del QR: periodos de 30 s y FNV-1a
       check-in-code.spec.ts
       arrival.ts                 # llegada de un alumno: presente o tarde
@@ -400,6 +402,8 @@ sdk/
       admin-directory-runner.ts  # carga del directorio y confirmación por revisión
       manage-planning-courses.ts
       manage-scheduled-sessions.ts
+      get-next-scheduled-session.ts # consulta la planificación según la matrícula del alumno
+      get-next-scheduled-session.spec.ts
       planning-access.ts
       create-organization.ts
       create-course.ts
@@ -429,6 +433,7 @@ sdk/
     composition/
       create-directory.ts
       create-sdk.ts
+      create-sdk.spec.ts
 ```
 
 # Árbol de `ui/`
@@ -673,7 +678,7 @@ api-router/
       identity-provider.ts         # puerto IdentityProvider
       auth0-identity-provider.ts   # alta, tokens, renovación y revocación en Auth0
       auth0-config.ts              # variables AUTH0_* y tiempo máximo de 10 s
-      auth0-token-verifier.ts      # firma, emisor, audiencia, exp, nbf y correo del access token
+      auth0-token-verifier.ts      # firma, emisor, audiencia, exp, nbf, correo y email_verified del access token
       auth0-signing-keys.ts        # claves del JWKS, guardadas 5 minutos
       auth0-shapes.ts              # comprobación de la forma de JWT y JWKS
       web-session.dto.ts           # perfil web público
@@ -702,6 +707,8 @@ api-router/
       organization-course-sessions.controller.ts
       organization-course-people.controller.ts
       organization-course-students.controller.ts
+      student-scheduled-session.controller.ts # GET /students/me/next-scheduled-session
+      student-scheduled-session.dto.ts
       course.service.ts
       patch-course.dto.ts
       planning.dto.ts
@@ -727,10 +734,12 @@ api-router/
   test/
     health.e2e-spec.ts
     admin-planning.e2e-spec.ts
+    student-scheduled-session.e2e-spec.ts
     mock-api.e2e-spec.ts
     mock-api-errors.e2e-spec.ts # errores del mock y límites de la llegada y la corrección
     teacher-session-persistence.e2e-spec.ts # reinicio, revisiones y fallos de SQLite
     support/
+      auth0-token.ts                # tokens RS256 y JWKS de prueba de Auth0
       teacher-session-repository.ts # doble de persistencia del panel
     trends.e2e-spec.ts
     swagger.e2e-spec.ts
@@ -777,6 +786,7 @@ desktop/
           index.tsx     # /, login Auth0 del alumno
           student/
             dashboard.tsx  # /student/dashboard
+            next-class.tsx # /student/next-class, próxima clase
             scan.tsx       # /student/scan, registrar asistencia
             history.tsx    # /student/history, historial
           organization/
@@ -866,6 +876,9 @@ desktop/
           studentExample.ts    # cuenta de ejemplo, clase de hoy y lecturas del QR
           dashboard/
             DashboardScreen.tsx
+          next-class/
+            NextClassScreen.tsx # detalle, vacío y reintento
+            studentScheduledSessionApi.ts # consulta la próxima clase autenticada por IPC
           scan/
             ScanScreen.tsx     # lector simulado en la demo y enlace al portal en modo integrado
           history/

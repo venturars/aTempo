@@ -17,6 +17,7 @@ import {
   IdentityProvider,
   IssuedTokens,
   RenewedTokens,
+  type VerifiedIdentity,
 } from './identity-provider'
 
 @Injectable()
@@ -126,7 +127,7 @@ export class Auth0IdentityProvider extends IdentityProvider {
     if (!response.ok) throw providerUnavailable()
   }
 
-  async verifyAccessToken(accessToken: string): Promise<{ email: string }> {
+  async verifyAccessToken(accessToken: string): Promise<VerifiedIdentity> {
     return this.tokenVerifier.verify(accessToken, readAuth0Config())
   }
 }

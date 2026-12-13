@@ -13,7 +13,7 @@ import {
   assertAfterAuthAvailable,
   readAfterAuthResult,
 } from './after-auth-result'
-import { IdentityProvider } from './identity-provider'
+import { IdentityProvider, type VerifiedIdentity } from './identity-provider'
 import { LoginResponseDto } from './login-response.dto'
 import { LogoutResponseDto } from './logout-response.dto'
 import { MeResponseDto } from './me-response.dto'
@@ -65,13 +65,21 @@ export class AuthService {
     return tokens
   }
 
-  // Valida el JWT sin llamar a afterAuth (refresh web y derivación de perfil).
-  async verifyAccessToken(authorization?: string): Promise<{ email: string }> {
+  // Valida el JWT sin consultar el directorio.
+  async verifyAccessToken(authorization?: string): Promise<VerifiedIdentity> {
     const token = authorization?.match(/^Bearer\s+([^\s]+)$/i)?.[1]
     if (token === undefined) {
       throw new UnauthorizedException({ code: 'INVALID_TOKEN' })
     }
     return this.identityProvider.verifyAccessToken(token)
+  }
+
+  async requireEmailOwnership(authorization?: string): Promise<string> {
+    const { email, emailVerified } = await this.verifyAccessToken(authorization)
+    if (!emailVerified) {
+      throw new ForbiddenException({ code: 'FORBIDDEN' })
+    }
+    return email
   }
 
   async getAuthenticatedUser(authorization?: string): Promise<MeResponseDto> {

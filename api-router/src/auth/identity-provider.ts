@@ -11,6 +11,11 @@ export type IssuedTokens = {
 
 export type RenewedTokens = { accessToken: string; refreshToken: string }
 
+export type VerifiedIdentity = {
+  email: string
+  emailVerified: boolean
+}
+
 export abstract class IdentityProvider {
   /** Crea la cuenta, sin abrir sesión. */
   abstract signUp(credentials: Credentials): Promise<{ userId: string }>
@@ -22,5 +27,5 @@ export abstract class IdentityProvider {
   abstract revokeRefreshToken(refreshToken: string): Promise<void>
 
   /** Recibe el access token sin el prefijo «Bearer». */
-  abstract verifyAccessToken(accessToken: string): Promise<{ email: string }>
+  abstract verifyAccessToken(accessToken: string): Promise<VerifiedIdentity>
 }

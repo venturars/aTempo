@@ -3,6 +3,8 @@ import { launchHiddenElectron } from './helpers/electron'
 import { statusForArrival } from '../src/renderer/src/student/attendanceStatus'
 import { normalizeEmail } from '../src/renderer/src/student/studentAccounts'
 import { exampleStudent } from '../src/renderer/src/student/studentExample'
+import { teacherDemoAccount } from '../src/renderer/src/login/teacherDemoAccount'
+import es from '../src/renderer/src/locales/es.json'
 
 async function withApp(flags: string[], run: (window: Page) => Promise<void>): Promise<void> {
   const app = await launchHiddenElectron(flags)
@@ -99,11 +101,26 @@ test('navigates from the dashboard to the scan and history screens', async () =>
   })
 })
 
-test('keeps the next class and notice actions without navigation', async () => {
+test('opens the empty next class screen in the standalone demo', async () => {
   await withApp(['--dashboard'], async (window) => {
-    await window.locator('#proxima-clase').click()
-    await window.locator('#avisar-retrasos-ausencias').click()
+    await window.getByRole('button', { name: es.student.dashboard.actions.nextClass }).click()
+    await expect(window).toHaveURL(/#\/student\/next-class$/)
+    await expect(window.getByText(es.student.nextClass.empty)).toBeVisible()
+    await window.getByRole('link', { name: es.common.back, exact: true }).click()
     await expectStudentDashboard(window)
+  })
+})
+
+test('requires a student session for a direct next class route', async () => {
+  await withApp([], async (window) => {
+    await logIn(window, teacherDemoAccount.email, teacherDemoAccount.password)
+    await expect(window).toHaveURL(/#\/teacher\/panel$/)
+    await window.evaluate(() => {
+      globalThis.location.hash = '#/student/next-class'
+    })
+    await expect(window.getByRole('heading', { name: es.student.noSession.title })).toBeVisible()
+    await window.getByRole('link', { name: es.student.noSession.goToLogin }).click()
+    await expect(window).toHaveURL(/#\/$/)
   })
 })
 

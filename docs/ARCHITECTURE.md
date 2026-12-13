@@ -9,6 +9,7 @@ El router traduce HTTP y delega las reglas de negocio en la [SDK de dominio](#sd
 | Recorrido | Camino | Almacén o servicio |
 | --- | --- | --- |
 | Directorio de administración | web → [`api-router`](#api-router) → [SDK](#sdk-de-dominio) → [`api-postgresql`](#api-postgresql) → [`data-access/postgres`](#data-accesspostgres) | PostgreSQL |
+| Próxima clase del alumno | Electron → `api-router` → SDK → `api-postgresql` → `data-access/postgres` | PostgreSQL |
 | Sesiones del panel, fichaje e historial del alumno | Electron o web → `api-router` → SDK → [`api-sqlite`](#api-sqlite) → [`data-access/sqlite`](#data-accesssqlite) | SQLite del servicio |
 | API operativa de sesiones y fichajes | servidor autorizado → `api-sqlite` → `data-access/sqlite` | SQLite del servicio |
 | Justificantes, previsto | frontend → [`api-rustfs`](#api-rustfs) → [`data-access/rustfs`](#data-accessrustfs) | RustFS |
@@ -35,7 +36,7 @@ flowchart LR
   electron -->|login y API| router
   web -->|login, administración y fichaje| router
   router --> sdk
-  sdk -->|directorio de administración| apiPg
+  sdk -->|directorio de administración y planificación| apiPg
   sdk -->|sesiones del panel y asistencias| sqliteApi
   sqliteApi --> sqliteDataAccess
   sqliteDataAccess --> serviceSqlite
@@ -54,6 +55,8 @@ Las flechas discontinuas son flujos previstos: los justificantes irán del front
 Carpeta: `api-router/`. Servicio NestJS que comparten Electron y la web. Las rutas, los cuerpos y los códigos de respuesta están en su [README](../api-router/README.md).
 
 `organization/`, `person/`, `course/`, `trends/` y `mock-api/` traducen las solicitudes HTTP y llaman a casos de uso de la SDK. En la [administración HTTP](../api-router/README.md#administración-http), el router verifica la identidad de Auth0 y la pertenencia administrativa al resolver el acceso. El alta inicial acepta la identidad autenticada para el mismo correo.
+
+`course/` sirve `GET /students/me/next-scheduled-session` para Electron también con `API_MOCK=false`. Antes de pasar el correo a la SDK, el router exige que el JWT firmado de Auth0 acredite su titularidad con `email_verified: true`. La SDK comprueba el rol de alumno, filtra los cursos de su organización por matrícula y lee su planificación en la misma revisión del directorio. [Consulta de próxima clase](../api-router/README.md#próxima-clase-del-alumno).
 
 `AtempoSdkModule` crea la SDK con el adaptador HTTP del directorio (`API_POSTGRESQL_URL` y `ATEMPO_ADMIN_STATE_TOKEN`) y la configuración de Groq. La SDK localiza `api-sqlite` con `API_SQLITE_URL`. En Compose, `api-router` depende de `api-sqlite` y recibe esas variables.
 
@@ -217,7 +220,7 @@ Sin ninguno de esos flags, carga el renderer sin hash y muestra el login. En des
 
 `--api-fixture=<nombre>` elige los datos del mock de la API y `--api-transport=http` cambia el mock por el transporte HTTP. main los pasa en la dirección como `?apiFixture=<nombre>` y `?apiTransport=http`: en desarrollo, detrás de `ELECTRON_RENDERER_URL`; en la app empaquetada, en la opción `query` de `loadFile`.
 
-El handler `api:request` hace las peticiones del cliente de la API al router de `ATEMPO_API_ROUTER_URL`, con las mismas reglas de URL que el login. `routerRequest.ts` admite las rutas del contrato que usa la pestaña Hoy, `POST /trends` y `GET /students/me/attendances` sin parámetros. Añade `Authorization: Bearer` con el Access Token guardado y responde en menos de 9,5 segundos, antes de que el renderer deje de esperar. Devuelve el estado y el cuerpo, o que no hubo respuesta. Ante un `401`, pide un token nuevo con el refresh token y repite la petición una vez. Si la renovación falla o el reintento devuelve `401`, borra la sesión. Comprueba la ruta tal como la normaliza `URL.parse`, la misma que usará `fetch`, y rechaza los segmentos que, decodificados, son `.` o `..` o llevan `/` o `\`. Si la URL falta o no es segura, responde como si no hubiera respuesta.
+El handler `api:request` hace las peticiones del cliente de la API al router de `ATEMPO_API_ROUTER_URL`, con las mismas reglas de URL que el login. `routerRequest.ts` admite las rutas del contrato que usa la pestaña Hoy, `POST /trends`, `GET /students/me/attendances` sin parámetros y `GET /students/me/next-scheduled-session` con un único `time_zone` codificado. Añade `Authorization: Bearer` con el Access Token guardado y responde en menos de 9,5 segundos, antes de que el renderer deje de esperar. Devuelve el estado y el cuerpo, o que no hubo respuesta. Ante un `401`, pide un token nuevo con el refresh token y repite la petición una vez. Si la renovación falla o el reintento devuelve `401`, borra la sesión. Comprueba la ruta tal como la normaliza `URL.parse`, la misma que usará `fetch`, y rechaza los segmentos que, decodificados, son `.` o `..` o llevan `/` o `\`. Si la URL falta o no es segura, responde como si no hubiera respuesta.
 
 Tras el arranque normal, el login valida la cuenta del profesor o del alumno y TanStack Router abre el dashboard de su perfil al pulsar «Entrar». `--organization-dashboard` abre el Resumen de la organización.
 
@@ -235,12 +238,13 @@ Es el puente entre el proceso principal y la pantalla.
 
 Carpeta: `desktop/src/renderer/`.
 
-Es React. Pinta las pantallas de la app (login y activación de invitaciones, dashboards, escaneo e historial del alumno, el panel del profesor y la administración) y guarda su estado en Zustand.
+Es React. Pinta las pantallas de la app (login y activación de invitaciones, dashboards, escaneo, historial y próxima clase del alumno, el panel del profesor y la administración) y guarda su estado en Zustand.
 
 El enrutado es TanStack Router con hash history. `main.tsx` crea el router con `createHashHistory` y `caseSensitive: true`, y pinta `RouterProvider`. Con `caseSensitive: true` las rutas distinguen mayúsculas: `#/Student/Dashboard` no es `/student/dashboard` y muestra el login. Cada pantalla tiene su archivo en `routes/`:
 
 - `routes/index.tsx` → `/`: el login.
 - `routes/student/dashboard.tsx` → `/student/dashboard`: el dashboard del alumno (`DashboardScreen`).
+- `routes/student/next-class.tsx` → `/student/next-class`: la próxima clase del alumno (`NextClassScreen`).
 - `routes/student/scan.tsx` → `/student/scan`: el registro de asistencia del alumno (`ScanScreen`).
 - `routes/student/history.tsx` → `/student/history`: el historial del alumno (`HistoryScreen`).
 - `routes/organization/dashboard.tsx` → `/organization/dashboard`: el Resumen de la organización (`OrganizationDashboardScreen`).
@@ -315,20 +319,21 @@ La única métrica global es el número de estudiantes distintos con al menos 3 
 
 Las cuentas de alumno de la demo aislada viven en `student/studentAccounts.ts`, en el store de Zustand `useStudentAccountsStore`. Al arrancar tiene la cuenta de ejemplo de `student/studentExample.ts`, Ada López, con su historial de clases. `findByEmail` y `recordEntry` comparan el correo sin espacios a los lados y sin distinguir mayúsculas (`normalizeEmail`). `addAccount` crea una cuenta sin clases. `recordEntry` pone una clase la primera del historial y no repite una clase que ya está. Nada de esto sale de la base.
 
-`useCurrentStudent()`, en `student/studentAccounts.ts`, busca en el store la cuenta asociada al correo de la sesión con `normalizeEmail`. En la demo aislada (`authConfigured === false`), `#/student/dashboard`, `#/student/scan` y `#/student/history` muestran la cuenta de ejemplo de Ada López si se abren sin sesión. Con Auth0 configurado, la restauración vuelve al login si falta una sesión. Si el perfil activo es de profesor o el correo carece de cuenta de alumno, el selector da `null` y esas pantallas muestran `NoStudentSession` («No hay una sesión de alumno»).
+`useCurrentStudent()`, en `student/studentAccounts.ts`, busca en el store la cuenta asociada al correo de la sesión con `normalizeEmail`. En la demo aislada (`authConfigured === false`), `#/student/dashboard`, `#/student/next-class`, `#/student/scan` y `#/student/history` permiten entrar con la cuenta de ejemplo de Ada López si se abren sin sesión. Con Auth0 configurado, la restauración vuelve al login si falta una sesión. Si el perfil activo es de profesor o el correo carece de cuenta de alumno, el selector da `null` y esas pantallas muestran `NoStudentSession` («No hay una sesión de alumno»).
 
 `student/studentExample.ts` también tiene la clase de hoy (Mié 11 nov, 09:00), el margen de tarde (`lateMinutes`, 10 minutos) y las lecturas de ejemplo del QR. `student/attendanceStatus.ts` define el tipo `AttendanceStatus` (`'presente'`, `'tarde'`, `'ausente'` o `'justificado'`), sus textos en `statusLabelKey` y `statusForArrival(arrival, start, lateMinutes)`, que da `'presente'` si la llegada es como mucho `start` más el margen y `'tarde'` si es después.
 
 Las pantallas del alumno viven en `student/` y usan `useCurrentStudent()`:
 
-- `student/dashboard/DashboardScreen.tsx` saluda con «Bienvenido» y el nombre de la cuenta. «Salir» cierra la sesión y vuelve al login. «Registrar asistencia» navega a `/student/scan` y «Resumen de asistencia» a `/student/history`, con `navigate()` de `useNavigate()`. «Próxima clase» y «Avisar de retrasos o ausencias» no hacen nada.
+- `student/dashboard/DashboardScreen.tsx` saluda con «Bienvenido» y el nombre de la cuenta. «Salir» cierra la sesión y vuelve al login. «Registrar asistencia» navega a `/student/scan`, «Resumen de asistencia» a `/student/history` y «Próxima clase» a `/student/next-class`, con `navigate()` de `useNavigate()`. «Avisar de retrasos o ausencias» es un botón provisional.
+- `student/next-class/NextClassScreen.tsx` consulta la planificación mediante `api:request` al abrirse y muestra el curso, el día y la hora de inicio. Anuncia la carga, ofrece un reintento si falla la lectura y descarta las respuestas pendientes al salir, cambiar de sesión o volver a consultar. En la demo aislada muestra el estado vacío.
 - `student/scan/ScanScreen.tsx` ofrece al alumno autenticado un enlace al portal web para registrar su asistencia. En la demo aislada muestra la clase de hoy y el botón «Escanear», que abre el lector en un `dialog` de daisyUI. El lector no usa la cámara: ofrece las lecturas de ejemplo y «Cerrar»; «Cerrar» o el fondo lo cierran sin cambiar nada. Al elegir una lectura se cierra el lector y la pantalla muestra el resultado en un `alert` con `role="status"`:
   - Código de otra clase: «Este código no es de esta clase.» El historial no cambia.
   - La clase de hoy ya está en el historial: «Ya registraste tu entrada a las HH:MM.», con la hora de la primera lectura.
   - Si no: calcula el estado con `statusForArrival`, guarda la clase con `recordEntry` y muestra el estado y la hora, por ejemplo «Presente · 08:58».
 - `student/history/HistoryScreen.tsx` consulta el historial autenticado a través de `api:request` al abrirse y al recuperar el foco. Descarta las respuestas de una sesión anterior y vuelve al login si el router termina con `401`. En la demo aislada toma las clases de ejemplo del store. La vista muestra una lista con la fecha de cada clase, la hora de entrada («—» cuando falta) y el estado con un indicador de color. Si la lista está vacía, muestra «Todavía no tienes clases.»
 
-Escaneo e historial tienen un enlace «Volver» a `/student/dashboard`.
+Próxima clase, escaneo e historial tienen un enlace «Volver» a `/student/dashboard`.
 
 ## Pruebas de escritorio
 
@@ -477,7 +482,7 @@ Verbos del negocio con los que se nombran casos de uso, métodos, rutas y client
 | Autenticación | `exchangeCredentials` | Cambiar correo y contraseña por tokens en el proveedor de identidad | `IdentityProvider.exchangeCredentials` |
 | Autenticación | `refresh` | Renovar el access token con el refresh token | `AuthService.refreshToken`, `POST /auth/refresh`; en el proveedor, `IdentityProvider.renewTokens` |
 | Autenticación | `logout` | Cerrar la sesión revocando el refresh token | `AuthService.logout`, `POST /auth/logout`; en el proveedor, `IdentityProvider.revokeRefreshToken` |
-| Autenticación | `verifyAccessToken` | Comprobar que el access token es de Auth0 y sigue vigente, y sacar su correo | `AuthService.verifyAccessToken`, `IdentityProvider.verifyAccessToken` |
+| Autenticación | `verifyAccessToken` | Comprobar que el access token es de Auth0 y sigue vigente, y sacar su correo y si Auth0 lo ha verificado | `AuthService.verifyAccessToken`, `IdentityProvider.verifyAccessToken` |
 | Autenticación | `findSigningKey` | Buscar la clave pública con la que Auth0 firmó un token | `Auth0SigningKeys.findSigningKey` |
 | Autenticación | `me` | Decir quién es la cuenta del token y qué persona le corresponde | `AuthService.getAuthenticatedUser`, `GET /auth/me` |
 | Autenticación | `afterAuth` | Buscar la persona de un correo autenticado | `afterAuth` de `atempo-sdk` |
@@ -489,6 +494,7 @@ Verbos del negocio con los que se nombran casos de uso, métodos, rutas y client
 | Persona | `invite`, `get`, `list`, `patch`, `delete` | Invitar, leer, listar, cambiar y borrar personas | `invitePerson`, `getPerson`, `listPeople`, `patchPerson`, `deletePerson`; `/organizations/:organizationId/people` y `/people/:personId` |
 | Curso | `create`, `get`, `list`, `modify`, `remove` | Crear, leer, listar, cambiar y borrar cursos | `createCourse`, `getCourse`, `listCourses`, `modifyCourse`, `removeCourse`; `/organizations/:organizationId/courses` |
 | Matrícula | `enroll`, `unenroll`, `list` | Apuntar y quitar a una persona de un curso, y listar las personas o el alumnado de un curso | `enrollPersonInCourse`, `unenrollPersonFromCourse`, `listCoursePeople`, `listCourseStudents`; `…/courses/:courseId/people` y `…/courses/:courseId/students` |
+| Sesión programada | `getNextScheduledSession` | Dar la próxima clase de los cursos en los que está matriculado un alumno | `getNextScheduledSession` de `atempo-sdk`, `GET /students/me/next-scheduled-session` |
 
 ## Errores de dominio
 
