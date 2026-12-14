@@ -74,7 +74,11 @@ jobs:
           docker compose run --rm storybook pnpm guide:check
 
       - name: Start APIs and backing services
-        run: docker compose up --detach api-router api-postgresql api-sqlite api-rustfs
+        run: |
+          docker compose up --detach --wait api-router api-postgresql api-sqlite api-rustfs || {
+            docker compose logs
+            exit 1
+          }
 
       - name: Check health and Swagger over HTTP
         run: |

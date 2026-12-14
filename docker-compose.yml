@@ -82,12 +82,15 @@ services:
       ATEMPO_ADMIN_STATE_TOKEN: ${ATEMPO_ADMIN_STATE_TOKEN:-}
       GROQ_API_KEY: ${GROQ_API_KEY:-}
       GROQ_MODEL: ${GROQ_MODEL:-}
+    # Las APIs se comprueban cada 5 s al arrancar y cada 30 s después.
+    # start_interval exige Docker Engine 25 o posterior.
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:3000/health >/dev/null"]
-      interval: 5s
+      interval: 30s
       timeout: 5s
-      retries: 12
+      retries: 3
       start_period: 60s
+      start_interval: 5s
     volumes:
       - ./api-router:/work/api-router
       - ./sdk:/work/sdk
@@ -188,10 +191,11 @@ services:
       ATEMPO_ADMIN_STATE_TOKEN: ${ATEMPO_ADMIN_STATE_TOKEN:-}
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:3001/health >/dev/null"]
-      interval: 5s
+      interval: 30s
       timeout: 5s
-      retries: 12
+      retries: 3
       start_period: 60s
+      start_interval: 5s
     volumes:
       - ./api-postgresql:/work/api-postgresql
       - api-postgresql-node-modules:/work/api-postgresql/node_modules
@@ -233,10 +237,11 @@ services:
       ATEMPO_SQLITE_SERVICE_TOKEN:
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:3002/health >/dev/null"]
-      interval: 5s
+      interval: 30s
       timeout: 5s
-      retries: 12
+      retries: 3
       start_period: 60s
+      start_interval: 5s
     volumes:
       - ./api-sqlite:/work/api-sqlite
       - api-sqlite-venv:/work/api-sqlite/.venv
@@ -364,10 +369,11 @@ services:
       CHOKIDAR_USEPOLLING: "true"
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:3003/health >/dev/null"]
-      interval: 5s
+      interval: 30s
       timeout: 5s
-      retries: 12
+      retries: 3
       start_period: 60s
+      start_interval: 5s
     volumes:
       - ./api-rustfs:/work/api-rustfs
       - api-rustfs-node-modules:/work/api-rustfs/node_modules
