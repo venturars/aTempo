@@ -20,6 +20,8 @@ El router escucha en el puerto 3000, la web en <http://localhost:5191> y Electro
 
 La administración de Electron y la web guardan la organización, las personas, los cursos, las asignaciones y las sesiones programadas en PostgreSQL. Hoy guarda las sesiones de asistencia, los fichajes y sus correcciones en SQLite. El lanzador usa `ATEMPO_ADMIN_STATE_TOKEN` del entorno o del `.env` para comunicar el router con `api-postgresql`. Si falta, genera una credencial local y la reutiliza desde `.env.admin-state`, junto al `.env` y fuera de Git.
 
+Los avisos de retraso y ausencia que envían los alumnos desde la [web](web/README.md#avisar-de-un-retraso-o-una-ausencia) o desde [Electron](desktop/README.md#probar-los-avisos) se guardan en la SQLite del servicio, y el profesor de la clase los consulta en **Hoy**. El router llega a las rutas de avisos de `api-sqlite` con la credencial de servicio `ATEMPO_SQLITE_SERVICE_TOKEN`. El lanzador la toma del entorno o del `.env`. Si falta, genera una local, la reutiliza desde `.env.sqlite-service`, junto al `.env` y fuera de Git, y la pasa a `api-router` y `api-sqlite`.
+
 Para arrancar Electron o la web por separado, mira [desktop/README.md](desktop/README.md#arrancar) y [web/README.md](web/README.md#solo-la-web).
 
 ## Instalación
@@ -82,7 +84,7 @@ Después de `docker compose run --rm setup`, las cuatro APIs arrancan juntas des
 docker compose up api-router api-postgresql api-sqlite api-rustfs
 ```
 
-Compose inicia PostgreSQL, RustFS, `create-bucket` y `api-sqlite-init` como dependencias. `docker compose up` sin nombres de servicio también arranca `rustfs` y `create-bucket`. Con Compose directamente, el router necesita además `ATEMPO_ADMIN_STATE_TOKEN` en el `.env`, como explica [api-router](api-router/README.md#docker-compose).
+Compose inicia PostgreSQL, RustFS, `create-bucket` y `api-sqlite-init` como dependencias. `docker compose up` sin nombres de servicio también arranca `rustfs` y `create-bucket`. Con Compose directamente, define además en el `.env` `ATEMPO_ADMIN_STATE_TOKEN` y, para los avisos, `ATEMPO_SQLITE_SERVICE_TOKEN`, como explica [api-router](api-router/README.md#docker-compose).
 
 Drizzle Studio, SQLite operativo y blockend van en los perfiles `db`, `sqlite` y `blockend`. `postgres`, `rustfs` y `create-bucket` no tienen perfil, porque las APIs dependen de ellos. Compose no es obligatorio para los almacenes: cada README explica también cómo arrancarlos en el ordenador.
 

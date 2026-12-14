@@ -46,6 +46,14 @@ web/
       history/
         studentAttendancesApi.ts   # consulta la asistencia del alumno autenticado
         studentAttendancesStore.ts # mantiene las marcas en memoria por sesión
+      notice/
+        NoticeScreen.tsx         # formulario de Avisar
+        DayField.tsx             # selector del día
+        TimeField.tsx            # selector de la hora
+        NoticesStatus.tsx        # carga o fallo de la lectura de avisos
+        studentNotices.ts        # tipos del aviso y borrado de los guardados en el navegador
+        studentNoticesApi.ts     # envía y consulta los avisos en el router
+        studentNoticesStore.ts   # avisos en memoria por sesión
     session/             # sesión recuperada del router y rutas protegidas
     styles/app.css       # importa las hojas de atempo-ui
     routeTree.gen.ts     # generado por Vite, no se edita a mano
@@ -228,6 +236,7 @@ data-access/
     data_access_sqlite/
       __init__.py           # API pública
       teacher_sessions.py   # estado del panel y escrituras condicionadas a la revisión
+      student_notices.py    # avisos de los alumnos
       shared/
         errors.py           # catálogo (reasons, labels, mensajes), build_error() y fail()
         types/              # contratos: modelos Pydantic estrictos e inmutables y alias Literal
@@ -247,6 +256,7 @@ data-access/
         map_error.py        # UNIQUE/FK a errores de aTempo
         queries/            # SQL por entidad
           teacher_sessions.py # tabla del contrato HTTP del panel
+          student_notices.py  # tabla de los avisos
         executors/          # Ejecutan las queries
         rows/               # session_from_row, attendance_from_row: forma de la fila leída
       session/
@@ -264,6 +274,7 @@ data-access/
       test_structure.py     # shared/types solo con modelos y alias; API pública
       test_operational_schema.py # inicialización y lectura compuesta en disco
       test_teacher_sessions.py
+      test_student_notices.py
   rustfs/                         # @atempo/data-access-rustfs; @aws-sdk/client-s3 3.943.0
     package.json
     pnpm-lock.yaml
@@ -380,7 +391,9 @@ sdk/
       person-fields.ts           # normalizePersonFields: campos de una persona
       roles.ts                   # combinaciones de roles válidas y comprobación de cada rol
       uniqueness.ts              # unicidad del TaxId de la organización y de las claves de la persona (correo y documento)
-      attendance-errors.ts       # códigos de sesión y asistencia y fábrica attendanceError
+      attendance-errors.ts       # códigos de sesión, asistencia y avisos y fábrica attendanceError
+      class-notice.ts            # aviso de retraso o ausencia y sus reglas
+      class-notice-repository.ts # puerto para guardar y leer avisos
       attendance-record.ts       # registro de asistencia y registro pendiente
       class-session.ts           # abrir y cerrar la sesión
       class-session.spec.ts
@@ -418,6 +431,10 @@ sdk/
       list-course-students.ts
       detect-attendance-trends.ts
       teacher-sessions.ts # operaciones del panel sobre el repositorio de sesiones
+      submit-notice.ts
+      list-course-notices.ts
+      list-student-notices.ts
+      notices.spec.ts
       invite-person.ts
       directory.spec.ts
       after-auth.spec.ts
@@ -427,6 +444,8 @@ sdk/
       postgres-health-client.ts
       postgres-admin-directory-store.ts
       sqlite-teacher-session-client.ts # acceso HTTP a api-sqlite
+      sqlite-notice-client.ts # acceso HTTP a las rutas de avisos de api-sqlite
+      sqlite-notice-client.spec.ts
       in-memory-planning-repository.ts
       in-memory-person-repository.ts
       in-memory-course-repository.ts
@@ -481,11 +500,14 @@ api-sqlite/
     health.py
     teacher_sessions.py   # rutas internas para la SDK
     operational_sessions.py # rutas operativas con Bearer
+    student_notices.py    # rutas internas de avisos, con Bearer
+    service_auth.py       # comprobación del Bearer de servicio
   tests/
     test_health.py
     test_operational_sessions.py # acceso, contrato HTTP y persistencia
     test_structure.py
     test_teacher_sessions.py
+    test_student_notices.py
 ```
 
 # Árbol de `api-postgresql/`
@@ -736,6 +758,8 @@ api-router/
       courses.controller.ts  # /courses/:courseId/students
       check-ins.controller.ts # POST /check-ins, valida el token contra Auth0
       student-attendances.controller.ts # GET /students/me/attendances, verifica la identidad del alumno
+      student-notices.controller.ts # POST y GET /students/me/notices
+      course-notices.controller.ts # GET /courses/:courseId/notices, para el profesor de la clase
       mock-api.service.ts    # adaptador de las operaciones del panel a la SDK
       map-attendance-error.ts # errores de sesión y asistencia de la SDK a la respuesta del contrato
       dto.ts
@@ -747,9 +771,11 @@ api-router/
     mock-api.e2e-spec.ts
     mock-api-errors.e2e-spec.ts # errores del mock y límites de la llegada y la corrección
     teacher-session-persistence.e2e-spec.ts # reinicio, revisiones y fallos de SQLite
+    student-notices.e2e-spec.ts # envío, consulta y acceso a los avisos
     support/
       auth0-token.ts                # tokens RS256 y JWKS de prueba de Auth0
       teacher-session-repository.ts # doble de persistencia del panel
+      class-notice-repository.ts    # doble de persistencia de los avisos
     trends.e2e-spec.ts
     swagger.e2e-spec.ts
     auth.e2e-spec.ts
@@ -798,6 +824,7 @@ desktop/
             next-class.tsx # /student/next-class, próxima clase
             scan.tsx       # /student/scan, registrar asistencia
             history.tsx    # /student/history, historial
+            notice.tsx     # /student/notice, avisar de un retraso o una ausencia
           organization/
             dashboard.tsx  # /organization/dashboard, Resumen de la organización
           teacher/
@@ -856,6 +883,8 @@ desktop/
           JustificationAccess.tsx
           MobileAttendance.tsx
           PanelScreen.tsx
+          CourseNotices.tsx  # avisos de la clase en Hoy
+          courseNoticesApi.ts # consulta los avisos de la clase por IPC
           RecognitionAward.tsx
           RecognitionIcon.tsx
           SettingsView.tsx
@@ -893,6 +922,9 @@ desktop/
           history/
             HistoryScreen.tsx  # clases de la cuenta con hora y estado
             studentAttendancesApi.ts # consulta el historial autenticado por IPC
+          notice/
+            NoticeScreen.tsx   # formulario de aviso de retraso o ausencia
+            studentNoticeApi.ts # envía el aviso por IPC
         session/
           sessionStore.ts  # perfil, correo y nombre en memoria, salir y ruta de su dashboard
         underConstruction/
@@ -914,6 +946,10 @@ desktop/
     organization-dashboard.spec.ts
     dashboard.spec.ts
     navigation.spec.ts  # rutas, flags de arranque y dashboard de cada perfil
+    student-notice.spec.ts # formulario de aviso del alumno
+    teacher-notices.spec.ts # avisos de la clase en Hoy
+    noticeRouterStub.ts   # router simulado de las pruebas Electron de avisos
+    studentNoticeTestData.ts # datos de aviso de las pruebas de la web
     student.spec.ts     # acceso del alumno con la cuenta de ejemplo o una invitación, escaneo, historial y estado de asistencia; escaneo e historial en ambos temas a 390/1280 px (fuentes, espaciado y desbordamiento)
     visual-system.spec.ts  # paridad de Storybook y escritorio, temas y rutas
     trends.spec.ts      # seudonimización, parseTrends (CB-05), datos suficientes, buildTrendInput, detectTrends y la sección Tendencias con Electron oculto

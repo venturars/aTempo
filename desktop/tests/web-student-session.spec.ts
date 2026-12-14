@@ -7,6 +7,7 @@ import {
   type Route
 } from '@playwright/test'
 import { studentHistoryHeaders } from './studentHistoryTestData'
+import { createNoticeServer, mockStudentNotices } from './studentNoticeTestData'
 
 const ada = { email: 'ada.lopez@clase.test', profile: 'student', person: null }
 const diego = { email: 'diego.molero@clase.test', profile: 'student', person: null }
@@ -37,6 +38,8 @@ type FixtureOptions = {
   onRefresh?: (route: Route) => Promise<void>
   onLogout?: () => void
   onHistory?: (route: Route, email: string) => Promise<void>
+  // Cuenta que ven los avisos. Por defecto, la de la sesión, como en el servidor.
+  onNoticesEmail?: () => string
 }
 
 type SessionState = { expired: boolean; logoutFails: boolean }
@@ -46,6 +49,10 @@ async function mockSession(
   options: FixtureOptions = {}
 ): Promise<SessionState> {
   const state = { expired: false, logoutFails: false }
+  await mockStudentNotices(context, createNoticeServer(), (route) => {
+    if (options.onNoticesEmail) return options.onNoticesEmail()
+    return readSession(route)?.email ?? ada.email
+  })
   function token(route: Route): string | undefined {
     const cookie = route.request().headers().cookie ?? ''
     return new RegExp(`(?:^|;\\s*)${accessCookie}=([^;]+)`).exec(cookie)?.[1]
@@ -343,7 +350,8 @@ test('hides the previous student when history identifies a different account and
       readsDuringMismatch += 1
       accountMismatchDetected = true
       return fulfillHistory(route, diego.email)
-    }
+    },
+    onNoticesEmail: () => (historyBelongsToDiego ? diego.email : ada.email)
   })
   await page.route(/\/api\/auth\/me$/, (route) => {
     if (!accountMismatchDetected) return route.fallback()

@@ -42,6 +42,22 @@ export type {
   DetectAttendanceTrendsDeps,
   DetectAttendanceTrendsInput,
 } from './application/detect-attendance-trends'
+export { createSubmitNotice } from './application/submit-notice'
+export type {
+  SubmitNoticeDeps,
+  SubmitNoticeInput,
+  SubmitNoticeValue,
+} from './application/submit-notice'
+export { createListCourseNotices } from './application/list-course-notices'
+export type {
+  ListCourseNoticesDeps,
+  ListCourseNoticesInput,
+} from './application/list-course-notices'
+export { createListStudentNotices } from './application/list-student-notices'
+export type {
+  ListStudentNoticesDeps,
+  ListStudentNoticesInput,
+} from './application/list-student-notices'
 export { createDeletePerson } from './application/delete-person'
 export { createEnrollPersonInCourse } from './application/enroll-person-in-course'
 export type {
@@ -211,3 +227,14 @@ export type { PlanningCourse, ScheduledSession } from './domain/planning'
 export type { NextScheduledSession } from './domain/next-scheduled-session'
 export type { SessionBatch } from './application/manage-scheduled-sessions'
 export { createPostgresAdminDirectoryStore } from './infrastructure/postgres-admin-directory-store'
+export type {
+  ClassNotice,
+  ClassNoticeKind,
+  ClassNoticeView,
+  NoticeClass,
+  NoticeSubmission,
+} from './domain/class-notice'
+export type {
+  AddedClassNotice,
+  ClassNoticeRepository,
+} from './domain/class-notice-repository'

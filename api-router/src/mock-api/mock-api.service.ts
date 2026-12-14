@@ -7,8 +7,10 @@ import type {
   AttendanceRecordDto,
   CheckInCodeDto,
   CourseStudentDto,
+  NoticeDto,
   SessionDto,
   StudentAttendanceDto,
+  SubmitNoticeRequestDto,
 } from './dto'
 import { mapAttendanceError } from './map-attendance-error'
 import {
@@ -16,6 +18,7 @@ import {
   sampleDay,
   sampleSession,
   sampleStudents,
+  sampleTeacherEmail,
   sampleTeacherId,
 } from './sample-data'
 
@@ -24,6 +27,14 @@ function unwrapAttendance<T>(result: Result<T>): T {
     return result.value
   }
   throw mapAttendanceError(result.error)
+}
+
+const sampleNoticeClass = {
+  id: sampleCourse.id,
+  courseName: sampleCourse.name,
+  startsAt: sampleCourse.startsAt,
+  endsAt: sampleCourse.endsAt,
+  teacherEmail: sampleTeacherEmail,
 }
 
 @Injectable()
@@ -172,9 +183,54 @@ export class MockApiService {
   }
 
   listCourseStudents(courseId: string): CourseStudentDto[] {
+    this.requireSampleCourse(courseId)
+    return this.students.map((student) => ({ ...student }))
+  }
+
+  async submitNotice(
+    email: string,
+    submission: SubmitNoticeRequestDto,
+  ): Promise<{ notice: NoticeDto; created: boolean }> {
+    const now = Date.now()
+    return unwrapAttendance(
+      await this.sdk.submitNotice({
+        email,
+        students: this.students,
+        course: sampleNoticeClass,
+        submission,
+        today: sampleDay(now),
+        createdAt: new Date(now).toISOString(),
+      }),
+    )
+  }
+
+  async listStudentNotices(email: string): Promise<NoticeDto[]> {
+    return unwrapAttendance(
+      await this.sdk.listStudentNotices({
+        email,
+        students: this.students,
+        course: sampleNoticeClass,
+      }),
+    )
+  }
+
+  async listCourseNotices(
+    email: string,
+    courseId: string,
+  ): Promise<NoticeDto[]> {
+    this.requireSampleCourse(courseId)
+    return unwrapAttendance(
+      await this.sdk.listCourseNotices({
+        email,
+        students: this.students,
+        course: sampleNoticeClass,
+      }),
+    )
+  }
+
+  private requireSampleCourse(courseId: string): void {
     if (courseId !== sampleCourse.id) {
       throw notFound('COURSE_NOT_FOUND', 'El curso no existe.')
     }
-    return this.students.map((student) => ({ ...student }))
   }
 }

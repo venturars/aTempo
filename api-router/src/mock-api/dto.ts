@@ -183,3 +183,76 @@ export class AttendanceCorrectionDto {
   @IsISO8601({}, { message: 'La hora de entrada tiene que ser ISO 8601.' })
   checkedInAt?: string | null
 }
+
+export const noticeKinds = ['late', 'absence']
+
+export type NoticeKind = 'late' | 'absence'
+
+// Las reglas del aviso (fecha, horario y longitud del motivo) las aplica la SDK: aquí solo la forma.
+export class SubmitNoticeRequestDto {
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID('4', { message: 'El identificador tiene que ser un UUID v4.' })
+  id!: string
+
+  @ApiProperty({ enum: noticeKinds })
+  @IsIn(noticeKinds, { message: 'El aviso tiene que ser late o absence.' })
+  kind!: NoticeKind
+
+  @ApiProperty({ format: 'date', example: '2026-11-23' })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: 'La fecha tiene que ser AAAA-MM-DD.',
+  })
+  date!: string
+
+  @ApiPropertyOptional({ type: String, nullable: true, example: '09:30' })
+  @IsOptional()
+  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, {
+    message: 'La hora tiene que ser HH:MM.',
+  })
+  arrivalTime?: string | null
+
+  @ApiPropertyOptional({ type: String, nullable: true, maxLength: 500 })
+  @IsOptional()
+  @IsString({ message: 'El motivo tiene que ser texto.' })
+  reason?: string | null
+
+  @ApiPropertyOptional({
+    description:
+      'Correo verificado de la sesión web. Obligatorio si la petición usa cookie',
+  })
+  @ValidateIf((_body, email: unknown) => email !== undefined)
+  @IsEmail()
+  expected_email?: string
+}
+
+export class NoticeDto {
+  @ApiProperty({ format: 'uuid' })
+  id!: string
+
+  @ApiProperty({ example: 'course-ai-engineering' })
+  courseId!: string
+
+  @ApiProperty({ example: 'AI Engineering' })
+  courseName!: string
+
+  @ApiProperty({ example: 'student-ada-lopez' })
+  studentId!: string
+
+  @ApiProperty({ example: 'Ada López' })
+  studentName!: string
+
+  @ApiProperty({ enum: noticeKinds })
+  kind!: NoticeKind
+
+  @ApiProperty({ format: 'date', example: '2026-11-23' })
+  date!: string
+
+  @ApiProperty({ type: String, nullable: true, example: '09:30' })
+  arrivalTime!: string | null
+
+  @ApiProperty({ type: String, nullable: true })
+  reason!: string | null
+
+  @ApiProperty({ example: '2026-11-23T07:45:00.000Z' })
+  createdAt!: string
+}

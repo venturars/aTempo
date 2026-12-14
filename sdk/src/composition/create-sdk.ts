@@ -1,7 +1,11 @@
 import { createCheckAuthenticatedEmail } from '../application/after-auth'
 import { createDetectAttendanceTrends } from '../application/detect-attendance-trends'
+import { createListCourseNotices } from '../application/list-course-notices'
+import { createListStudentNotices } from '../application/list-student-notices'
+import { createSubmitNotice } from '../application/submit-notice'
 import { createTeacherSessions } from '../application/teacher-sessions'
 import type { AssignedCourseCount } from '../domain/assigned-course-count'
+import type { ClassNoticeRepository } from '../domain/class-notice-repository'
 import type { CourseRepository } from '../domain/course-repository'
 import { normalizeEmail } from '../domain/email'
 import type { EnrollmentRepository } from '../domain/enrollment-repository'
@@ -30,6 +34,7 @@ import {
   createPostgresHealthClient,
   type FetchLike,
 } from '../infrastructure/postgres-health-client'
+import { createSqliteNoticeClient } from '../infrastructure/sqlite-notice-client'
 import {
   createSqliteTeacherSessionClient,
   type TeacherSessionFetch,
@@ -56,6 +61,8 @@ export type CreateSdkInput = {
   teacherSessionRepository?: TeacherSessionRepository
   sqliteFetch?: TeacherSessionFetch
   readSqliteApiUrl?: () => string | undefined
+  classNoticeRepository?: ClassNoticeRepository
+  readSqliteServiceToken?: () => string | undefined
 }
 
 export function createSdk(input: CreateSdkInput = {}) {
@@ -77,14 +84,25 @@ export function createSdk(input: CreateSdkInput = {}) {
       timeoutMs: input.groqTimeoutMs,
     }),
   })
+  const sqliteFetch = input.sqliteFetch ?? globalThis.fetch.bind(globalThis)
+  const readSqliteApiUrl =
+    input.readSqliteApiUrl ?? (() => process.env.API_SQLITE_URL)
   const teacherSessions = createTeacherSessions(
     input.teacherSessionRepository ??
       createSqliteTeacherSessionClient({
-        fetch: input.sqliteFetch ?? globalThis.fetch.bind(globalThis),
-        readApiUrl:
-          input.readSqliteApiUrl ?? (() => process.env.API_SQLITE_URL),
+        fetch: sqliteFetch,
+        readApiUrl: readSqliteApiUrl,
       }),
   )
+  const notices =
+    input.classNoticeRepository ??
+    createSqliteNoticeClient({
+      fetch: sqliteFetch,
+      readApiUrl: readSqliteApiUrl,
+      readServiceToken:
+        input.readSqliteServiceToken ??
+        (() => process.env.ATEMPO_SQLITE_SERVICE_TOKEN),
+    })
 
   return {
     ...directory,
@@ -99,6 +117,9 @@ export function createSdk(input: CreateSdkInput = {}) {
     usesPersistentDirectory: input.adminState !== undefined,
     detectAttendanceTrends,
     teacherSessions,
+    submitNotice: createSubmitNotice({ notices }),
+    listCourseNotices: createListCourseNotices({ notices }),
+    listStudentNotices: createListStudentNotices({ notices }),
     persons,
     normalizeEmail,
     findDemoWebProfile,

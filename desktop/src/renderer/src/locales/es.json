@@ -115,6 +115,31 @@
         "arriveAt": "Llegar a las {time}",
         "otherClass": "Código de otra clase"
       }
+    },
+    "notice": {
+      "title": "Avisa a tu profesor",
+      "kindGroup": "Tipo de aviso",
+      "kind": {
+        "late": "Llego tarde",
+        "absence": "No puedo ir"
+      },
+      "day": "¿Qué día?",
+      "chooseDay": "Elegir día",
+      "arrival": "¿A qué hora llegas?",
+      "reason": "¿Quieres contar por qué?",
+      "optional": "· opcional",
+      "send": "Enviar",
+      "sent": "Gracias por avisar. Tu profesor ya lo sabe.",
+      "backToDashboard": "Volver al dashboard",
+      "errors": {
+        "noClassThatDay": "Ese día no tienes clase.",
+        "arrivalMissing": "¿A qué hora llegarás?",
+        "beforeStart": "La clase empieza a las {time}. Avisa solo si llegas después.",
+        "afterEnd": "A esa hora la clase ya terminó. Si no vas a llegar, elige «No puedo ir».",
+        "datePast": "Ese día ya pasó. Elige hoy o un día posterior.",
+        "notEnrolled": "No estás matriculado en esta clase.",
+        "sendFailed": "No se pudo enviar el aviso. Puedes volver a intentarlo."
+      }
     }
   },
   "organization": {
@@ -334,6 +359,21 @@
       "validationFailed": "El cambio no es válido. Revisa la marca, la hora y el motivo.",
       "tooManyRequests": "Demasiados intentos. Espera un momento y vuelve a probar.",
       "generic": "No se ha podido completar. Inténtalo de nuevo."
+    },
+    "notices": {
+      "title": "Avisos de la clase",
+      "loading": "Cargando los avisos…",
+      "empty": "No hay avisos.",
+      "error": "No se pudieron cargar los avisos.",
+      "retry": "Reintentar",
+      "kind": {
+        "late": "Retraso",
+        "absence": "Ausencia"
+      },
+      "arrival": "Llega a las {time}",
+      "received": "Recibido: {date}",
+      "range": "{from}–{to} de {total} avisos",
+      "pages": "Páginas de avisos"
     }
   },
   "roster": {

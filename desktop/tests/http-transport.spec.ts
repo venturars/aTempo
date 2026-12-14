@@ -792,7 +792,7 @@ test('the compiled student renderer keeps the isolated reader and history', asyn
   await expect(page.locator('ul.list li').first()).toContainText(/11 nov.*08:58.*Presente/)
 })
 
-test('the compiled student renderer opens the standalone next class and keeps the notice action on the dashboard', async ({
+test('the compiled student renderer opens the standalone next class and the notice form without calling the router', async ({
   page
 }) => {
   let routerRequests = 0
@@ -818,7 +818,8 @@ test('the compiled student renderer opens the standalone next class and keeps th
   await page.getByRole('link', { name: es.common.back, exact: true }).click()
   await expect(page).toHaveURL(/#\/student\/dashboard$/)
   await page.getByRole('button', { name: /Avisar de retrasos/ }).click()
-  await expect(page).toHaveURL(/#\/student\/dashboard$/)
+  await expect(page).toHaveURL(/#\/student\/notice$/)
+  await expect(page.getByRole('heading', { level: 1, name: es.student.notice.title })).toBeVisible()
   expect(routerRequests).toBe(0)
 })
 
@@ -919,6 +920,7 @@ test('runs the Today tab through main with --api-transport=http', async () => {
     if (path === `/sessions/${session.id}`) return { status: 200, body: session }
     if (path === `/sessions/${session.id}/attendances`) return { status: 200, body: pending }
     if (path === `/courses/${session.courseId}/students`) return { status: 200, body: students }
+    if (path === '/courses/course-ai-engineering/notices') return { status: 200, body: [] }
     return {
       status: 503,
       body: {
@@ -987,6 +989,7 @@ test('the open list shows a student arrival registered on the router without rel
       }
     }
     if (path === `/courses/${session.courseId}/students`) return { status: 200, body: students }
+    if (path === '/courses/course-ai-engineering/notices') return { status: 200, body: [] }
     return { status: 404, body: { statusCode: 404, code: 'NOT_FOUND', message: path } }
   })
   const originalUrl = process.env.ATEMPO_API_ROUTER_URL

@@ -27,7 +27,7 @@ function isStudentAttendance(value: unknown): value is StudentAttendance {
   )
 }
 
-function identifiesAnotherStudent(encodedEmail: string | null, email: string): boolean {
+export function identifiesAnotherStudent(encodedEmail: string | null, email: string): boolean {
   if (encodedEmail === null) return false
   try {
     const receivedEmail = decodeURIComponent(encodedEmail)
