@@ -3,6 +3,7 @@ import {
   type ExecutionContext,
   Inject,
   Injectable,
+  ServiceUnavailableException,
 } from '@nestjs/common'
 import type { Request } from 'express'
 import type { Sdk } from 'atempo-sdk'
@@ -11,6 +12,7 @@ import { unwrapSdk } from '../contract/map-app-error'
 import { ATEMPO_SDK } from '../shared/atempo-sdk.token'
 import { BearerGuard } from '../shared/bearer.guard'
 import { AuthService } from './auth.service'
+import type { MeResponseDto } from './me-response.dto'
 import { directoryAuthorization } from './directory-authorization'
 
 @Injectable()
@@ -48,8 +50,12 @@ export class AdminDirectoryGuard implements CanActivate {
       return true
     }
 
-    const { person } = await this.auth.getAuthenticatedUser(authorization)
-    if (!person || !person.roles.includes('organization_admin'))
+    const { person } = await this.getAuthenticatedUser(authorization)
+    if (
+      !person ||
+      person.invitation_status !== 'active' ||
+      !person.roles.includes('organization_admin')
+    )
       throw forbiddenDirectoryAccess()
     if (organizationId !== undefined) {
       if (organizationId !== person.organization_id)
@@ -63,11 +69,37 @@ export class AdminDirectoryGuard implements CanActivate {
     if (
       target.id === person.id &&
       submittedEmail !== undefined &&
-      this.sdk.normalizeEmail(submittedEmail) !== person.email
+      this.sdk.normalizeEmail(submittedEmail) !==
+        this.sdk.normalizeEmail(person.email)
     ) {
       throw forbiddenDirectoryAccess()
     }
     return true
+  }
+
+  private async getAuthenticatedUser(
+    authorization: string | undefined,
+  ): Promise<MeResponseDto> {
+    try {
+      return await this.auth.getAuthenticatedUser(authorization)
+    } catch (error) {
+      if (error instanceof ServiceUnavailableException) {
+        const response = error.getResponse()
+        if (
+          typeof response === 'object' &&
+          'code' in response &&
+          response.code === 'POSTGRES_API_UNAVAILABLE'
+        ) {
+          throw new ContractException(
+            503,
+            'Service Unavailable',
+            response.code,
+            'El directorio no está disponible en este momento.',
+          )
+        }
+      }
+      throw error
+    }
   }
 }
 

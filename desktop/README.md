@@ -1,6 +1,6 @@
 # desktop
 
-App de escritorio del profesor y del alumno, con Electron, React y TypeScript. Es un prototipo: las demos usan datos en memoria. La pantalla de arranque es el login y cada pantalla tiene su dirección en el hash, por ejemplo `#/student/dashboard` para el dashboard del alumno.
+App de escritorio para profesor, alumno y administración, con Electron, React y TypeScript. Es un prototipo: las demos usan datos en memoria. La pantalla de arranque es el login y cada pantalla tiene su dirección en el hash, por ejemplo `#/student/dashboard` para el dashboard del alumno.
 
 El arranque habitual de web y Electron es `pnpm run atempo` desde la raíz, como explica el [arranque rápido](../README.md#arranque-rápido-con-auth0). Las recetas de esta página arrancan solo Electron para depurar y probar escenarios; no sustituyen a la aplicación completa.
 
@@ -38,21 +38,45 @@ Las cuentas, las invitaciones activadas, la sesión, la asistencia y los cambios
 
 La pestaña Hoy usa un cliente de la API con datos simulados. Para depurar otro escenario con Electron aislado, arranca desde la raíz con `pnpm run demo:desktop -- --api-fixture=<nombre>`: `empty` (sin clases hoy), `denied` (sin acceso), `unauthenticated` (sesión caducada: vuelve al login), `network` (las escrituras no llegan), `timeout` (las escrituras no responden en 10 segundos), `server-error` (las escrituras responden 500), `conflict` (la clase se abrió desde otro sitio), `expired-code` (el primer código del QR llega caducado) o `code-unavailable` (las dos primeras peticiones del código fallan).
 
-### Hoy contra `api-router`
+### Hoy y Administración contra `api-router`
 
-Para que la pestaña Hoy hable HTTP con `api-router`, arráncalo desde la raíz con `pnpm run atempo --router-only` y abre la app desde `desktop/`:
+Para conectar Hoy y Administración con `api-router`, arráncalo desde la raíz con `pnpm run atempo --router-only` y abre la app desde `desktop/`:
 
 ```sh
 ATEMPO_API_ROUTER_URL=http://localhost:3000 pnpm exec electron-vite dev -- --api-transport=http
 ```
 
-El proceso principal añade el token de acceso del login a las peticiones. Si falta, el router responde `401` y la pestaña vuelve al login. `api-sqlite` guarda las sesiones, los fichajes y los datos de la última corrección de cada registro entre reinicios del router. «Simular llegada» y «Volver a abrir» son controles del modo demo y quedan desactivados con HTTP. El ejemplo usa macOS/Linux; en PowerShell, asigna la variable con `$env:` antes de ejecutar `pnpm`.
+Usa una cuenta de Auth0 con un perfil admitido en el [login](#login-con-auth0). El proceso principal añade el token de acceso del login a las peticiones. Si falta, el router responde `401` y la app vuelve al login. Las personas administradoras activas pueden abrir su directorio y planificación en [Administración HTTP](#administración-http). `api-sqlite` guarda las sesiones, los fichajes y los datos de la última corrección de cada registro entre reinicios del router. «Simular llegada» y «Volver a abrir» son controles del modo demo y quedan desactivados con HTTP. El ejemplo usa macOS/Linux; en PowerShell, asigna la variable con `$env:` antes de ejecutar `pnpm`.
 
 ## Login con Auth0
 
 Con `ATEMPO_API_ROUTER_URL=http://localhost:3000` en el entorno del proceso Electron, el login y el registro llaman al router mediante el proceso principal de Electron. El Access Token y el Refresh Token se cifran con `safeStorage` y solo permanecen en memoria del proceso principal hasta salir o cerrar la aplicación. El renderer no recibe los tokens. Para otros hosts, la URL del router debe usar HTTPS; HTTP solo se admite en loopback para desarrollo. En Linux se rechaza el backend `basic_text` de `safeStorage`. Si la variable no está configurada, el login y el registro mantienen las cuentas de ejemplo para la demo y Playwright.
 
-El proceso principal envía `Authorization: Bearer <accessToken>` a `GET /auth/me`; un `401` intenta `POST /auth/refresh` y reintenta `/auth/me` una vez. «Cerrar sesión» llama a `POST /auth/logout`, limpia los tokens y vuelve al login. Las cuentas de prueba con los correos `profesor@atempo.test` y `ada.lopez@clase.test` abren sus paneles de demo. Sus contraseñas reales se configuran en Auth0 y no se guardan en el repositorio. La [web](../web/README.md), en cambio, guarda los tokens en cookies `HttpOnly`.
+Tras el login, el proceso principal verifica con `GET /auth/me` que el correo autenticado coincide con el correo normalizado del formulario. En modo HTTP, Administración requiere una persona activa con el rol `organization_admin`. Las cuentas Auth0 de ejemplo de profesor y alumno también abren sus paneles. Si la identidad carece de un perfil admitido, Electron cierra la sesión recién abierta y vuelve al login.
+
+Ante `401`, el proceso principal comparte la renovación en curso (`POST /auth/refresh`) y repite cada petición una vez con el nuevo token. Si el servicio de renovación falla temporalmente, se conservan la sesión y el formulario de administración para reintentar. Si la renovación se rechaza o el nuevo token vuelve a recibir `401`, se cierra esa sesión. «Cerrar sesión» limpia los tokens locales y vuelve al login aunque falle la revocación en el servidor. Si puede leer el refresh token guardado, el proceso principal solicita su revocación con `POST /auth/logout`. Las contraseñas de las cuentas de Auth0 no se guardan en el repositorio. La [web](../web/README.md), en cambio, guarda los tokens en cookies `HttpOnly`.
+
+## Administración HTTP
+
+Con `--api-transport=http`, Personas, Cursos y Mis clases usan el mismo directorio y planificación en PostgreSQL que la web. Las sesiones de asistencia y los fichajes de Hoy usan SQLite.
+
+### Acceso y sesión
+
+Cada vez que vuelves a entrar en Administración, la app comprueba la identidad, el rol y la organización antes de mostrar las fichas que ya tenía cargadas. Ante `403`, oculta el directorio, descarta las respuestas anteriores y repite la comprobación. Si la comprobación falla temporalmente, el directorio sigue oculto y puedes reintentar.
+
+Si se confirma la pérdida del rol, también en la primera apertura de Administración, la cuenta con perfil docente vuelve a Hoy sin acceso a Administración y la cuenta exclusivamente administrativa vuelve al login. Si la sesión caduca mientras estás en Hoy, la app borra la sesión y el directorio cargado y vuelve al login.
+
+Cuando termina la sesión, desde cualquier pantalla («Cerrar sesión», caducidad o pérdida de permiso que la cierra), la app descarta los datos cargados de Hoy. El siguiente login, de la misma u otra cuenta docente, los vuelve a leer de la API.
+
+### Cursos y sesiones
+
+Un curso admite varios docentes y Mis clases incluye los cursos en los que la persona es docente principal o adicional. Al editar, el formulario envía la versión leída y los campos modificados. Si se pierde la respuesta de una baja, al reintentar se consulta el estado en la API. Una ausencia confirmada retira el curso y sus sesiones, o solo la sesión si esa era la baja. Si la API confirma que el registro existe, se conserva y se puede volver a solicitar la baja.
+
+Si otra persona cambió el curso o la sesión que estás editando, al guardar aparece un conflicto y el formulario conserva lo escrito. La app vuelve a leer el curso y las personas de la organización, o las sesiones del curso. Cierra el formulario con **Cancelar** y ábrelo de nuevo para ver la versión vigente. Si la lectura falla por un error temporal, se conservan los datos anteriores y el siguiente guardado vuelve a leer.
+
+Si se pierde la respuesta al programar una sesión única, envía otra vez los mismos datos. Si la sesión ya estaba guardada, la app la recupera sin duplicarla. Un envío con otros datos que choca con ese horario da conflicto. La app recuerda los envíos sin confirmar solo en memoria: se olvidan al cerrar la sesión, perder el acceso o recargar.
+
+Si la respuesta de un lote semanal llega después de otro cambio confirmado en el mismo curso, la app vuelve a leer las sesiones del curso en lugar de aplicar las de la respuesta. Así, una sesión borrada mientras tanto no reaparece. El aviso de sesiones creadas cuenta las que creó el lote, incluida esa. Si la lectura falla, se muestra el error; al repetir el envío, las fechas ya guardadas se omiten y el calendario se vuelve a leer.
 
 ## Probar la invitación de profesor
 

@@ -1,7 +1,8 @@
 import { ElectronAPI } from '@electron-toolkit/preload'
+import type { AuthUser } from './auth'
 import type { RouterRequest, RouterResponse } from './router'
 
-export type AuthUser = { email: string }
+export type { AuthUser } from './auth'
 
 declare global {
   interface Window {

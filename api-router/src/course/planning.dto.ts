@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger'
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
 import {
   ArrayMaxSize,
   ArrayMinSize,
@@ -8,6 +8,7 @@ import {
   Max,
   Min,
   MinLength,
+  ValidateIf,
 } from 'class-validator'
 
 export class PlanningCourseDto {
@@ -16,9 +17,20 @@ export class PlanningCourseDto {
   @MinLength(1)
   name!: string
 
-  @ApiProperty({ format: 'uuid' })
+  @ApiPropertyOptional({ format: 'uuid' })
+  @ValidateIf(
+    (body: PlanningCourseDto) =>
+      body.teacher_id !== undefined || body.teacher_ids === undefined,
+  )
   @IsString()
-  teacher_id!: string
+  teacher_id?: string
+
+  @ApiPropertyOptional({ type: [String], format: 'uuid', minItems: 1 })
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsArray()
+  @ArrayMinSize(1)
+  @IsString({ each: true })
+  teacher_ids?: string[]
 
   @ApiProperty({ type: [String] })
   @IsArray()
@@ -26,7 +38,31 @@ export class PlanningCourseDto {
   student_ids!: string[]
 }
 
-export class PatchPlanningCourseDto extends PlanningCourseDto {
+export class PatchPlanningCourseDto {
+  @ApiPropertyOptional()
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsString()
+  @MinLength(1)
+  name?: string
+
+  @ApiPropertyOptional({ format: 'uuid' })
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsString()
+  teacher_id?: string
+
+  @ApiPropertyOptional({ type: [String], format: 'uuid', minItems: 1 })
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsArray()
+  @ArrayMinSize(1)
+  @IsString({ each: true })
+  teacher_ids?: string[]
+
+  @ApiPropertyOptional({ type: [String] })
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsArray()
+  @IsString({ each: true })
+  student_ids?: string[]
+
   @ApiProperty({
     type: 'integer',
     minimum: 1,
@@ -38,7 +74,13 @@ export class PatchPlanningCourseDto extends PlanningCourseDto {
   version!: number
 }
 
-export class PlanningCourseResponseDto extends PatchPlanningCourseDto {
+export class PlanningCourseResponseDto extends PlanningCourseDto {
+  @ApiProperty({ format: 'uuid' })
+  declare teacher_id: string
+
+  @ApiProperty({ type: 'integer', minimum: 1 })
+  version!: number
+
   @ApiProperty({ format: 'uuid' })
   id!: string
 

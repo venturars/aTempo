@@ -7,11 +7,13 @@ import { Avatar } from './avatar'
 export function AccountMenu({
   name,
   onOpenSettings,
+  onOpenAdministration,
   onChangePassword,
   onLogOut
 }: {
   name: string
   onOpenSettings: () => void
+  onOpenAdministration?: () => void
   onChangePassword?: () => void
   onLogOut: () => void
 }): React.JSX.Element {
@@ -48,6 +50,13 @@ export function AccountMenu({
             {t('panel.nav.settings')}
           </button>
         </li>
+        {onOpenAdministration ? (
+          <li>
+            <button type="button" onClick={() => select(onOpenAdministration)}>
+              {t('panel.account.administration')}
+            </button>
+          </li>
+        ) : null}
         {onChangePassword ? (
           <li>
             <button type="button" onClick={() => select(onChangePassword)}>

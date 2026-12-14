@@ -1,10 +1,10 @@
 # aTempo
 
-aTempo registra la asistencia de los alumnos de una clase. Este repositorio tiene la app de escritorio del profesor (`desktop/`), la web del alumno y la administración (`web/`) y la guía visual compartida.
+aTempo registra la asistencia de los alumnos de una clase. Este repositorio tiene la app de escritorio (`desktop/`), la web del alumno (`web/`), la administración disponible en ambos clientes y la guía visual compartida.
 
 La visión, los perfiles y las decisiones de producto están en [principles.md](principles.md).
 
-La demo local de Electron puede funcionar con datos de ejemplo sin Auth0. La web del alumno y la administración requieren Auth0 y `api-router`. Para arrancar web y Electron juntos, ejecuta `pnpm run atempo` desde la raíz.
+La demo local de Electron funciona con datos de ejemplo sin Auth0. La web del alumno y la administración HTTP requieren Auth0 y `api-router`. Para arrancar web y Electron juntos, ejecuta `pnpm run atempo` desde la raíz.
 
 ## Arranque rápido con Auth0
 
@@ -18,7 +18,7 @@ El comando instala las dependencias de `web/` y `desktop/` si faltan, compila la
 
 El router escucha en el puerto 3000, la web en <http://localhost:5191> y Electron usa ese mismo router. Con `pnpm run atempo --port 3005` la web y Electron pasan a usar el puerto 3005. En un worktree dentro de `.worktrees/`, el script usa el `.env` de la copia principal si el worktree carece de uno. Los servicios Docker quedan arrancados al cerrar Electron. Para arrancar solo el router y sus servicios de persistencia, usa `pnpm run atempo --router-only`. Ese modo arranca `api-postgresql` con su base y `api-sqlite`. Usa las cuentas y contraseñas configuradas en Auth0.
 
-La administración guarda la organización, las personas, los cursos, las asignaciones y las sesiones programadas en PostgreSQL. El lanzador usa `ATEMPO_ADMIN_STATE_TOKEN` del entorno o del `.env` para comunicar el router con `api-postgresql`. Si falta, genera una credencial local y la reutiliza desde `.env.admin-state`, junto al `.env` y fuera de Git.
+La administración de Electron y la web guardan la organización, las personas, los cursos, las asignaciones y las sesiones programadas en PostgreSQL. Hoy guarda las sesiones de asistencia, los fichajes y sus correcciones en SQLite. El lanzador usa `ATEMPO_ADMIN_STATE_TOKEN` del entorno o del `.env` para comunicar el router con `api-postgresql`. Si falta, genera una credencial local y la reutiliza desde `.env.admin-state`, junto al `.env` y fuera de Git.
 
 Para arrancar Electron o la web por separado, mira [desktop/README.md](desktop/README.md#arrancar) y [web/README.md](web/README.md#solo-la-web).
 
@@ -102,7 +102,7 @@ Cada proyecto tiene sus dependencias y no hay workspace en la raíz. Los paquete
 
 | Proyecto | Qué es |
 | --- | --- |
-| [desktop/](desktop/README.md) | App de escritorio para profesor y alumno, con Electron y React. |
+| [desktop/](desktop/README.md) | App de escritorio para profesor, alumno y administración, con Electron y React. |
 
 Las recetas de prueba, las comprobaciones y las [pruebas visuales](desktop/README.md#visual-test), con su smoke obligatorio, están en su README.
 

@@ -88,6 +88,9 @@ export function PanelScreen(): React.JSX.Element {
   const back = backLabel(tab, selected, studentName)
   const teacherName = useTeacherName()
   const signedIn = useSessionStore((state) => state.profile === 'teacher')
+  const canOpenAdministration = useSessionStore(
+    (state) => state.profile === 'teacher' && state.canOpenAdministration
+  )
   // Con Auth0 la contraseña vive en Auth0: la de la demo no sirve para entrar.
   const [authConfigured, setAuthConfigured] = useState(true)
   useEffect(() => {
@@ -103,6 +106,7 @@ export function PanelScreen(): React.JSX.Element {
     if (todayLoad === 'signedOut' && !leavingPanelRef.current) {
       leavingPanelRef.current = true
       usePanelStore.getState().resetToday()
+      useSessionStore.getState().clearSession()
       setTab(0)
       void navigate({ to: '/' })
     }
@@ -114,6 +118,11 @@ export function PanelScreen(): React.JSX.Element {
     useSessionStore.getState().endSession()
     setTab(0)
     void navigate({ to: '/', replace: true })
+  }
+
+  function openAdministration(): void {
+    setTab(0)
+    void navigate({ to: '/admin' })
   }
 
   return (
@@ -149,6 +158,7 @@ export function PanelScreen(): React.JSX.Element {
         <AccountMenu
           name={teacherName}
           onOpenSettings={() => setTab(3)}
+          onOpenAdministration={canOpenAdministration ? openAdministration : undefined}
           onChangePassword={
             signedIn && !authConfigured
               ? () => {
@@ -251,6 +261,7 @@ function TodayView({
 }): React.JSX.Element {
   const t = useText()
   const todayLoad = usePanelStore((state) => state.todayLoad)
+  const todayResets = usePanelStore((state) => state.todayResets)
   const todayError = usePanelStore((state) => state.todayError)
   const correctionOpen = usePanelStore((state) => state.pendingCorrection !== null)
   const loadToday = usePanelStore((state) => state.loadToday)
@@ -259,7 +270,7 @@ function TodayView({
     if (todayLoad === 'loading' && !leavingPanelRef.current) {
       void loadToday()
     }
-  }, [leavingPanelRef, todayLoad, loadToday])
+  }, [leavingPanelRef, todayLoad, todayResets, loadToday])
 
   const alert =
     todayError === null ? null : (

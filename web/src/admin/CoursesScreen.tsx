@@ -2,7 +2,13 @@ import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { usePagination } from 'atempo-ui'
 import { pageSize } from '../shared/pageSize'
-import { useAdminStore, type Course, type Person } from './adminStore'
+import {
+  courseTeacherIds,
+  courseTeachers,
+  useAdminStore,
+  type Course,
+  type Person
+} from './adminStore'
 import { useAdminText } from './adminText'
 import { AdminListPages, PageHeading } from './adminUi'
 import { CourseForm } from './CourseForm'
@@ -13,7 +19,8 @@ export function CoursesScreen({ mine = false }: { mine?: boolean }): React.JSX.E
   const t = useAdminText()
   const shown = courses.filter(
     (course) =>
-      course.organizationId === organization.id && (!mine || course.teacherId === currentPersonId)
+      course.organizationId === organization.id &&
+      (!mine || (currentPersonId !== null && courseTeacherIds(course).includes(currentPersonId)))
   )
 
   return (
@@ -64,7 +71,7 @@ export function CoursesTable({
           <thead>
             <tr>
               <th>{t('courses.course')}</th>
-              <th>{t('common.teacher')}</th>
+              <th>{t('common.teachers')}</th>
               <th>{t('common.students')}</th>
             </tr>
           </thead>
@@ -74,7 +81,11 @@ export function CoursesTable({
                 <td className="font-medium">
                   <CourseLink course={course} mine={mine} />
                 </td>
-                <td>{people.find((person) => person.id === course.teacherId)?.name}</td>
+                <td>
+                  {courseTeachers(course, people)
+                    .map((person) => person.name)
+                    .join(', ')}
+                </td>
                 <td>{course.studentIds.length}</td>
               </tr>
             ))}

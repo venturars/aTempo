@@ -392,6 +392,38 @@ const sessionReadFailures = {
     route.fulfill({ status: 200, contentType: 'application/json', body: 'unreadable' })
 }
 
+test('keeps the active administration form during a renewal outage on focus', async ({
+  baseURL,
+  context,
+  page
+}) => {
+  await page.goto('/admin')
+  await signIn(page, 'profesor@atempo.test')
+  await page.getByRole('link', { name: 'Cursos', exact: true }).click()
+  await page.getByRole('link', { name: 'AI Engineering', exact: true }).click()
+  await page.getByRole('button', { name: 'Editar curso', exact: true }).click()
+  const name = page.getByLabel('Nombre del curso', { exact: true })
+  await name.fill('Curso editado tras la renovación')
+
+  await context.clearCookies({ name: 'atempo_access' })
+  await context.addCookies([
+    { url: baseURL!, name: 'atempo_refresh', value: 'test-refresh', httpOnly: true }
+  ])
+  await page.route('**/api/auth/refresh', sessionReadFailures['HTTP 503'])
+  const unableToRenew = page.waitForResponse('**/api/auth/refresh')
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  expect((await unableToRenew).status()).toBe(503)
+
+  await context.addCookies([
+    { url: baseURL!, name: 'atempo_access', value: 'test-access', httpOnly: true }
+  ])
+  await expect(name).toHaveValue('Curso editado tras la renovación')
+  await page.getByRole('button', { name: 'Guardar cambios', exact: true }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+    'Curso editado tras la renovación'
+  )
+})
+
 for (const [failure, respond] of Object.entries(sessionReadFailures)) {
   test(`initial session verification retries after ${failure}`, async ({ page }) => {
     await page.goto('/')

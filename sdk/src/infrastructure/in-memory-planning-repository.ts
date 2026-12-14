@@ -1,9 +1,10 @@
-import type {
-  PlanningCourse,
-  PlanningCourseReceipt,
-  PlanningCourseReceiptScope,
-  ScheduledSession,
-  ScheduledSessionRecord,
+import {
+  planningTeacherIds,
+  type PlanningCourse,
+  type PlanningCourseReceipt,
+  type PlanningCourseReceiptScope,
+  type ScheduledSession,
+  type ScheduledSessionRecord,
 } from '../domain/planning'
 import type { PlanningRepository } from '../domain/planning-repository'
 import type { Uuid } from '../domain/scalars'
@@ -77,8 +78,8 @@ export class InMemoryPlanningRepository implements PlanningRepository {
   }
 
   countTeachingAssignments(personId: Uuid): number {
-    return [...this.courses.values()].filter(
-      (course) => course.teacherId === personId,
+    return [...this.courses.values()].filter((course) =>
+      planningTeacherIds(course).includes(personId),
     ).length
   }
 

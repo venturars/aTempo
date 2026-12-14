@@ -1,6 +1,30 @@
 import type { RouterRequest, RouterResponse } from '../preload/router'
 
 const segment = '[^/?#]+'
+const organization = `/organizations/${segment}`
+const courses = `${organization}/courses`
+const course = `${courses}/${segment}`
+const planningQuery = '\\?view=planning'
+const planningCourses = RegExp(`^${courses}${planningQuery}$`)
+const planningCourse = RegExp(`^${course}${planningQuery}$`)
+const sessions = `${course}/sessions`
+const person = `/people/${segment}`
+const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
+
+const adminRoutes: Record<RouterRequest['method'], RegExp[]> = {
+  GET: [
+    RegExp(`^${organization}$`),
+    RegExp(`^${organization}/people$`),
+    planningCourses,
+    planningCourse,
+    RegExp(`^${sessions}$`)
+  ],
+  POST: [RegExp(`^${organization}/people$`), planningCourses, RegExp(`^${sessions}(?:/batch)?$`)],
+  PATCH: [RegExp(`^${person}$`), planningCourse, RegExp(`^${sessions}/${segment}$`)],
+  DELETE: [RegExp(`^${person}$`), planningCourse, RegExp(`^${sessions}/${segment}$`)],
+  PUT: []
+}
+
 const contractRoutes: Record<RouterRequest['method'], RegExp[]> = {
   GET: [
     /^\/sessions\?date=\d{4}-\d{2}-\d{2}$/,
@@ -16,7 +40,9 @@ const contractRoutes: Record<RouterRequest['method'], RegExp[]> = {
     RegExp(`^/sessions/${segment}/close$`),
     /^\/trends$/
   ],
-  PUT: [RegExp(`^/sessions/${segment}/attendances/${segment}$`)]
+  PUT: [RegExp(`^/sessions/${segment}/attendances/${segment}$`)],
+  PATCH: [],
+  DELETE: []
 }
 
 function decodedSegment(segment: string): string | null {
@@ -38,10 +64,41 @@ function keepsItsPath(path: string): boolean {
 
 export function isContractRequest(request: unknown): request is RouterRequest {
   if (typeof request !== 'object' || request === null) return false
-  const { method, path } = request as Partial<RouterRequest>
-  if (method !== 'GET' && method !== 'POST' && method !== 'PUT') return false
+  const { method, path, idempotencyKey } = request as Partial<RouterRequest>
+  if (
+    method !== 'GET' &&
+    method !== 'POST' &&
+    method !== 'PUT' &&
+    method !== 'PATCH' &&
+    method !== 'DELETE'
+  )
+    return false
   if (typeof path !== 'string' || !keepsItsPath(path)) return false
-  return contractRoutes[method].some((route) => route.test(path))
+  if (
+    idempotencyKey !== undefined &&
+    (method !== 'POST' ||
+      !planningCourses.test(path) ||
+      typeof idempotencyKey !== 'string' ||
+      !uuid.test(idempotencyKey))
+  )
+    return false
+  return (
+    contractRoutes[method].some((route) => route.test(path)) || isAdminRequest({ method, path })
+  )
+}
+
+export function isAdminRequest(request: RouterRequest): boolean {
+  return adminRoutes[request.method].some((route) => route.test(request.path))
+}
+
+export function belongsToAdminOrganization(
+  request: RouterRequest,
+  organizationId: string
+): boolean {
+  const [, resource, id] = request.path.split('/')
+  return (
+    resource === 'people' || (resource === 'organizations' && decodedSegment(id) === organizationId)
+  )
 }
 
 export async function sendRouterRequest(
@@ -53,6 +110,7 @@ export async function sendRouterRequest(
   const headers: Record<string, string> = { Accept: 'application/json' }
   if (request.body !== undefined) headers['Content-Type'] = 'application/json'
   if (accessToken !== null) headers.Authorization = `Bearer ${accessToken}`
+  if (request.idempotencyKey !== undefined) headers['Idempotency-Key'] = request.idempotencyKey
 
   let response: Response
   try {
@@ -71,30 +129,39 @@ export async function sendRouterRequest(
   return { kind: 'response', status: response.status, statusText: response.statusText, body }
 }
 
+type NoResponse = Extract<RouterResponse, { kind: 'no-response' }>
+
+export type AccessTokenRenewal =
+  { kind: 'renewed'; token: string } | { kind: 'rejected' } | NoResponse
+
+const staleRequest: NoResponse = { kind: 'no-response', reason: 'network' }
+
 type RefreshOptions = {
   accessToken: string | null
   budget: number
-  // undefined means this request ran out of time while another is still refreshing.
-  refresh: (timeout: number) => Promise<string | null | undefined>
-  signOut: () => void
+  refresh: (timeout: number) => Promise<AccessTokenRenewal>
+  signOut: (rejectedToken: string | null) => boolean
+  isCurrent?: () => boolean
 }
 
 export async function sendWithRefresh(
   baseUrl: string,
   request: RouterRequest,
-  { accessToken, budget, refresh, signOut }: RefreshOptions
+  { accessToken, budget, refresh, signOut, isCurrent = () => true }: RefreshOptions
 ): Promise<RouterResponse> {
   const deadline = Date.now() + budget
   const remaining = (): number => Math.max(0, deadline - Date.now())
   const response = await sendRouterRequest(baseUrl, accessToken, request, remaining())
+  if (!isCurrent()) return staleRequest
   if (response.kind !== 'response' || response.status !== 401) return response
-  const nextAccessToken = accessToken === null ? null : await refresh(remaining())
-  if (nextAccessToken === undefined) return { kind: 'no-response', reason: 'timeout' }
-  if (nextAccessToken === null) {
-    signOut()
-    return response
+  const renewal = accessToken === null ? { kind: 'rejected' as const } : await refresh(remaining())
+  if (!isCurrent()) return staleRequest
+  if (renewal.kind === 'no-response') return renewal
+  if (renewal.kind === 'rejected') return signOut(accessToken) ? response : staleRequest
+  const retried = await sendRouterRequest(baseUrl, renewal.token, request, remaining())
+  if (!isCurrent()) return staleRequest
+  if (retried.kind === 'response' && retried.status === 401 && !signOut(renewal.token)) {
+    return staleRequest
   }
-  const retried = await sendRouterRequest(baseUrl, nextAccessToken, request, remaining())
-  if (retried.kind === 'response' && retried.status === 401) signOut()
   return retried
 }

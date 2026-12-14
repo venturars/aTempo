@@ -8,7 +8,12 @@ import {
   keepCheckInForLogin
 } from '../student/checkIn/pendingCheckIn'
 import { normalizeEmail } from '../student/studentExample'
-import { logoutWebSession, readWebSession, type WebProfile } from '../auth/webSession'
+import {
+  logoutWebSession,
+  readWebSession,
+  WebSessionRenewalError,
+  type WebProfile
+} from '../auth/webSession'
 
 const themeKey = storageKeys.theme
 const legacySessionKey = storageKeys.session
@@ -251,6 +256,8 @@ async function verifyWebSession(
       })
     } else if (checkIn) {
       useSessionStore.setState({ isReady: true, checkInUnavailable: true })
+    } else if (state.profile === 'admin' && error instanceof WebSessionRenewalError) {
+      return 'error'
     } else if (error instanceof SessionCoordinationError || !request.historyOnly) {
       setRequiredWebSessionVerification({ reason: 'restored', failed: true })
     } else {

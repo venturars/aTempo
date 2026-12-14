@@ -1,4 +1,5 @@
 import { AssignedCourseCount } from '../domain/assigned-course-count'
+import { normalizeEmail } from '../domain/email'
 import { Person } from '../domain/person'
 import { PersonRole } from '../domain/person-role'
 import { parseUuid } from '../domain/scalars'
@@ -49,6 +50,17 @@ export function createPatchPerson(deps: PatchPersonDeps) {
 
     const fields = nextFields(person, input)
     if (!fields.ok) return fields
+    if (
+      isOrganizationAdmin(person.roles) &&
+      fields.value.email !== normalizeEmail(person.email)
+    ) {
+      return err(
+        new AppError(
+          'VALIDATION',
+          'El administrador debe conservar su correo.',
+        ),
+      )
+    }
 
     const uniquePerson = await assertUniquePersonKeys(deps.persons, {
       ...fields.value,

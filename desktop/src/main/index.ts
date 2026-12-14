@@ -3,17 +3,26 @@ import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { closeDatabase, openDatabase } from './database'
-import { isContractRequest, sendWithRefresh } from './routerRequest'
-import type { AuthLogoutResult } from '../preload/auth'
+import {
+  belongsToAdminOrganization,
+  isAdminRequest,
+  isContractRequest,
+  sendWithRefresh,
+  type AccessTokenRenewal
+} from './routerRequest'
+import type { AuthLogoutResult, AuthPerson, AuthUser } from '../preload/auth'
 import type { RouterResponse } from '../preload/router'
 
 type LoginCredentials = { email: string; password: string }
-type AuthUser = { email: string }
 
 let encryptedAccessToken: Buffer | null = null
 let encryptedRefreshToken: Buffer | null = null
 let authSessionVersion = 0
-let pendingRefresh: Promise<string | null> | null = null
+let authenticatedEmail: string | null = null
+let adminPerson: AuthPerson | null = null
+let adminAccess = false
+let adminAccessVersion = 0
+let pendingRefresh: Promise<AccessTokenRenewal> | null = null
 
 const apiRouterUrl = process.env.ATEMPO_API_ROUTER_URL?.replace(/\/$/, '') ?? ''
 const requestTimeout = 10_000
@@ -21,6 +30,9 @@ const routerBudget = 9_500
 
 function clearAuthSession(): void {
   authSessionVersion += 1
+  authenticatedEmail = null
+  adminPerson = null
+  adminAccess = false
   encryptedAccessToken = null
   encryptedRefreshToken = null
   pendingRefresh = null
@@ -99,17 +111,27 @@ function refreshAccessToken(
   accessToken: string | null,
   sessionVersion: number,
   timeout = requestTimeout
-): Promise<string | null | undefined> {
-  if (sessionVersion !== authSessionVersion) return Promise.resolve(null)
+): Promise<AccessTokenRenewal> {
+  if (sessionVersion !== authSessionVersion) {
+    return Promise.resolve({ kind: 'no-response', reason: 'network' })
+  }
+  if (timeout === 0) return Promise.resolve({ kind: 'no-response', reason: 'timeout' })
   const currentAccessToken = readAccessToken()
-  if (currentAccessToken !== accessToken) return Promise.resolve(currentAccessToken)
+  if (currentAccessToken === null) return Promise.resolve({ kind: 'rejected' })
+  if (currentAccessToken !== accessToken) {
+    return Promise.resolve({ kind: 'renewed', token: currentAccessToken })
+  }
   if (pendingRefresh !== null) {
-    const { promise: waitForTimeout, resolve: resolveTimeout } = Promise.withResolvers<undefined>()
-    const timer = setTimeout(() => resolveTimeout(undefined), timeout)
+    const { promise: waitForTimeout, resolve: resolveTimeout } =
+      Promise.withResolvers<AccessTokenRenewal>()
+    const timer = setTimeout(
+      () => resolveTimeout({ kind: 'no-response', reason: 'timeout' }),
+      timeout
+    )
     return Promise.race([pendingRefresh, waitForTimeout]).finally(() => clearTimeout(timer))
   }
   const refreshToken = readRefreshToken()
-  if (refreshToken === null) return Promise.resolve(null)
+  if (refreshToken === null) return Promise.resolve({ kind: 'rejected' })
 
   // Las peticiones de una misma sesión comparten la renovación del token.
   pendingRefresh = requestRefreshedToken(refreshToken, sessionVersion, timeout).finally(() => {
@@ -122,7 +144,7 @@ async function requestRefreshedToken(
   refreshToken: string,
   sessionVersion: number,
   timeout: number
-): Promise<string | null> {
+): Promise<AccessTokenRenewal> {
   let response: Response
   try {
     response = await fetch(`${resolveApiRouterUrl()}/auth/refresh`, {
@@ -131,41 +153,76 @@ async function requestRefreshedToken(
       body: JSON.stringify({ refreshToken }),
       signal: AbortSignal.timeout(timeout)
     })
-  } catch {
-    return null
+  } catch (error) {
+    const timedOut = error instanceof Error && error.name === 'TimeoutError'
+    return { kind: 'no-response', reason: timedOut ? 'timeout' : 'network' }
   }
 
-  if (!response.ok) return null
+  if (response.status === 401) return { kind: 'rejected' }
+  if (!response.ok) return { kind: 'no-response', reason: 'network' }
   const body: unknown = await response.json().catch(() => null)
-  if (!isRecord(body) || typeof body.token !== 'string' || body.token === '') return null
-  if (sessionVersion !== authSessionVersion) return null
+  if (
+    !isRecord(body) ||
+    typeof body.token !== 'string' ||
+    body.token === '' ||
+    sessionVersion !== authSessionVersion
+  ) {
+    return { kind: 'no-response', reason: 'network' }
+  }
 
   const nextRefresh =
     typeof body.refreshToken === 'string' && body.refreshToken !== ''
       ? body.refreshToken
       : refreshToken
   storeTokens(body.token, nextRefresh)
-  return body.token
+  return { kind: 'renewed', token: body.token }
+}
+
+function readPerson(value: unknown): AuthPerson | undefined {
+  if (!isRecord(value)) return undefined
+  const { id, organization_id, roles, invitation_status } = value
+  if (
+    typeof id !== 'string' ||
+    !id ||
+    typeof organization_id !== 'string' ||
+    !organization_id ||
+    !Array.isArray(roles) ||
+    (invitation_status !== 'active' && invitation_status !== 'pending')
+  )
+    return undefined
+  return {
+    id,
+    organization_id,
+    roles: roles.filter(
+      (role) => role === 'organization_admin' || role === 'teacher' || role === 'student'
+    ),
+    invitation_status
+  }
 }
 
 async function requestCurrentUser(
   accessToken: string,
   allowRefresh = true
-): Promise<{ email: string } | null> {
+): Promise<AuthUser | null> {
   const sessionVersion = authSessionVersion
+  const accessVersion = adminAccessVersion
   const response = await fetch(`${resolveApiRouterUrl()}/auth/me`, {
     headers: { Authorization: `Bearer ${accessToken}` },
     signal: AbortSignal.timeout(requestTimeout)
   })
 
   if (sessionVersion !== authSessionVersion) return null
+  if (accessVersion !== adminAccessVersion) throw authError('AUTH_SERVICE_UNAVAILABLE')
   if (response.status === 401) {
     if (allowRefresh) {
-      const nextAccessToken = await refreshAccessToken(accessToken, sessionVersion)
+      const renewal = await refreshAccessToken(accessToken, sessionVersion)
       if (sessionVersion !== authSessionVersion) return null
-      if (nextAccessToken === undefined) throw authError('AUTH_SERVICE_UNAVAILABLE')
-      if (nextAccessToken !== null) return requestCurrentUser(nextAccessToken, false)
+      if (renewal.kind === 'no-response' || accessVersion !== adminAccessVersion) {
+        throw authError('AUTH_SERVICE_UNAVAILABLE')
+      }
+      if (renewal.kind === 'renewed') return requestCurrentUser(renewal.token, false)
     }
+    if (readAccessToken() !== accessToken) throw authError('AUTH_SERVICE_UNAVAILABLE')
     clearAuthSession()
     return null
   }
@@ -173,32 +230,55 @@ async function requestCurrentUser(
 
   const body: unknown = await response.json()
   if (sessionVersion !== authSessionVersion) return null
+  if (accessVersion !== adminAccessVersion) throw authError('AUTH_SERVICE_UNAVAILABLE')
   if (!isRecord(body) || typeof body.email !== 'string' || body.email === '') {
     throw authError('AUTH_RESPONSE_INVALID')
   }
 
-  return { email: normalizeAuthEmail(body.email) }
+  const email = normalizeAuthEmail(body.email)
+  if (email !== authenticatedEmail) {
+    clearAuthSession()
+    throw authError('AUTH_EMAIL_MISMATCH')
+  }
+  const person = readPerson(body.person)
+  const currentAdmin = activeAdministrator(person)
+  const stillHasAccess =
+    currentAdmin !== undefined &&
+    currentAdmin.id === adminPerson?.id &&
+    currentAdmin.organization_id === adminPerson.organization_id
+  if (adminAccess && !stillHasAccess) adminAccessVersion += 1
+  adminAccess = stillHasAccess
+  return person ? { email, person } : { email }
+}
+
+function activeAdministrator(person: AuthPerson | undefined): AuthPerson | undefined {
+  if (person?.invitation_status === 'active' && person.roles.includes('organization_admin')) {
+    return person
+  }
+  return undefined
 }
 
 async function completeAuthenticatedSession(
   accessToken: string,
   email: string,
+  sessionVersion: number,
   refreshToken?: string
 ): Promise<AuthUser> {
+  if (sessionVersion !== authSessionVersion) throw authError('INVALID_CREDENTIALS')
   storeTokens(accessToken, refreshToken)
+  authenticatedEmail = normalizeAuthEmail(email)
 
-  let user: { email: string } | null
+  let user: AuthUser | null
   try {
     user = await requestCurrentUser(accessToken)
-  } catch {
-    clearAuthSession()
+  } catch (error) {
+    if (sessionVersion === authSessionVersion) clearAuthSession()
+    if (error instanceof Error && error.message === 'AUTH_EMAIL_MISMATCH') throw error
     throw authError('AUTH_SERVICE_UNAVAILABLE')
   }
-  if (user === null) throw authError('INVALID_CREDENTIALS')
-  if (normalizeAuthEmail(email) !== user.email) {
-    clearAuthSession()
-    throw authError('AUTH_EMAIL_MISMATCH')
-  }
+  if (user === null || sessionVersion !== authSessionVersion) throw authError('INVALID_CREDENTIALS')
+  adminPerson = activeAdministrator(user.person) ?? null
+  adminAccess = adminPerson !== null
   return user
 }
 
@@ -217,6 +297,7 @@ function registerAuthHandlers(): void {
       throw authError('INVALID_CREDENTIALS')
     }
     clearAuthSession()
+    const sessionVersion = authSessionVersion
 
     let response: Response
     try {
@@ -245,6 +326,7 @@ function registerAuthHandlers(): void {
     return completeAuthenticatedSession(
       body.accessToken,
       credentials.email.trim().toLowerCase(),
+      sessionVersion,
       refreshToken
     )
   })
@@ -263,6 +345,7 @@ function registerAuthHandlers(): void {
         throw authError('INVALID_CREDENTIALS')
       }
       clearAuthSession()
+      const sessionVersion = authSessionVersion
 
       let response: Response
       try {
@@ -294,6 +377,7 @@ function registerAuthHandlers(): void {
       return completeAuthenticatedSession(
         body.token,
         credentials.email.trim().toLowerCase(),
+        sessionVersion,
         body.refreshToken
       )
     }
@@ -347,14 +431,43 @@ function registerRouterHandlers(): void {
     }
     const accessToken = readAccessToken()
     const sessionVersion = authSessionVersion
-    return sendWithRefresh(routerUrl, request, {
+    const accessVersion = adminAccessVersion
+    const adminRequest = isAdminRequest(request)
+    if (adminRequest && accessToken === null) {
+      return { kind: 'response', status: 401, statusText: 'Unauthorized', body: null }
+    }
+    if (
+      adminRequest &&
+      (!adminAccess ||
+        adminPerson === null ||
+        !belongsToAdminOrganization(request, adminPerson.organization_id))
+    ) {
+      return { kind: 'response', status: 403, statusText: 'Forbidden', body: null }
+    }
+    let signedOut = false
+    const isCurrent = (): boolean =>
+      sessionVersion === authSessionVersion &&
+      (!adminRequest || accessVersion === adminAccessVersion)
+    const result = await sendWithRefresh(routerUrl, request, {
       accessToken,
       budget: routerBudget,
       refresh: (timeout) => refreshAccessToken(accessToken, sessionVersion, timeout),
-      signOut: () => {
-        if (sessionVersion === authSessionVersion) clearAuthSession()
-      }
+      signOut: (rejectedToken) => {
+        if (sessionVersion !== authSessionVersion || readAccessToken() !== rejectedToken) {
+          return false
+        }
+        clearAuthSession()
+        signedOut = true
+        return true
+      },
+      isCurrent
     })
+    if (!signedOut && !isCurrent()) return { kind: 'no-response', reason: 'network' }
+    if (adminRequest && result.kind === 'response' && result.status === 403) {
+      adminAccess = false
+      adminAccessVersion += 1
+    }
+    return result
   })
 }
 
