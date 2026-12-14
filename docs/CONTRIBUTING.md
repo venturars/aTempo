@@ -120,7 +120,7 @@ Cada pull request a `staging` pasa por GitHub Actions. En draft, [code-check.yml
 
 Si una comprobación o esos tests fallan, «Code: check / ci» queda en rojo.
 
-El workflow [workstation-test.yml](../.github/workflows/workstation-test.yml) valida setup, pruebas, HTTP y persistencia en un runner Ubuntu al abrir o actualizar una pull request hacia `staging`, sin secretos y con permisos de solo lectura. También ejecuta el paso «Check blockend» (`docker compose run --rm blockend pnpm test`), entre «Check Node APIs» y «Check SQLite API». Esos tests usan la red interna de Hardhat, así que el workflow no arranca Anvil.
+El workflow [workstation-test.yml](../.github/workflows/workstation-test.yml) valida setup, pruebas, HTTP y persistencia en un runner Ubuntu al abrir o actualizar una pull request hacia `staging`, sin secretos y con permisos de solo lectura. También ejecuta el paso «Check blockend» (`docker compose run --rm blockend pnpm test`), entre «Check Node APIs» y «Check SQLite API». Esos tests usan la red interna de Hardhat, así que el workflow no arranca Anvil. Antes de instalar, el paso «Check the dependency folder list» ejecuta [el test de la lista de carpetas de dependencias](../tests/docker-dependency-folders/dependency-folders.test.mjs). Después, «Verify Linux dependencies stay in Docker volumes» recorre [esa lista](../docker/dependency-folders.txt) y falla si alguna de sus carpetas bajo `/work` tiene contenido en el checkout.
 
 ## Convenciones de commits
 

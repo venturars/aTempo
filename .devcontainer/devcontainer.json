@@ -12,6 +12,8 @@
   "workspaceFolder": "/work",
   "remoteUser": "node",
   "overrideCommand": false,
+  // Un init como proceso 1: atiende SIGTERM al parar y recoge los procesos huérfanos.
+  "init": true,
   // Las dependencias de Linux, en volúmenes propios de esta copia del repositorio.
   // Un montaje por cada línea de docker/dependency-folders.txt.
   "mounts": [

@@ -25,6 +25,9 @@ jobs:
       - name: Match container user to checkout ownership
         run: sudo chown -R 1000:1000 "$GITHUB_WORKSPACE"
 
+      - name: Check the dependency folder list
+        run: node --test tests/docker-dependency-folders/dependency-folders.test.mjs
+
       - name: Install from empty volumes
         run: |
           docker compose down --volumes --remove-orphans
@@ -36,14 +39,15 @@ jobs:
 
       - name: Verify Linux dependencies stay in Docker volumes
         run: |
-          for path in desktop/node_modules docs/storybook/node_modules sdk/node_modules ui/node_modules api-router/node_modules \
-            api-postgresql/node_modules api-rustfs/node_modules api-sqlite/.venv \
-            data-access/postgres/node_modules data-access/rustfs/node_modules errors/node/node_modules; do
+          while IFS= read -r folder; do
+            # El checkout está montado en /work: las rutas de fuera no dejan nada en él.
+            [[ "$folder" == /work/* ]] || continue
+            path="${folder#/work/}"
             if [[ -d "$path" ]]; then
               contents="$(find "$path" -mindepth 1 -print -quit)"
               [[ -z "$contents" ]] || { echo "Host dependency found under $path" >&2; exit 1; }
             fi
-          done
+          done < docker/dependency-folders.txt
 
       - name: Check Node APIs
         run: |
