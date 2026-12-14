@@ -6,6 +6,7 @@ import { createEnrollPersonInCourse } from '../application/enroll-person-in-cour
 import { createGetCourse } from '../application/get-course'
 import { createGetNextScheduledSession } from '../application/get-next-scheduled-session'
 import { createGetOrganization } from '../application/get-organization'
+import { createGetOrganizationDashboard } from '../application/get-organization-dashboard'
 import { createGetPerson } from '../application/get-person'
 import { createInvitePerson } from '../application/invite-person'
 import { createListCoursePeople } from '../application/list-course-people'
@@ -25,6 +26,7 @@ import {
 } from '../domain/assigned-course-count'
 import type { CourseRepository } from '../domain/course-repository'
 import type { EnrollmentRepository } from '../domain/enrollment-repository'
+import type { OperationalSessionRepository } from '../domain/operational-session-repository'
 import type { OrganizationRepository } from '../domain/organization-repository'
 import type { InMemoryPersonRepository } from '../infrastructure/in-memory-person-repository'
 import type { InMemoryPlanningRepository } from '../infrastructure/in-memory-planning-repository'
@@ -37,6 +39,7 @@ type DirectoryInput = {
   persons: InMemoryPersonRepository
   courses: CourseRepository & EnrollmentRepository
   planning: InMemoryPlanningRepository
+  operationalSessions: OperationalSessionRepository
   assignedCourseCount?: AssignedCourseCount
   fetch?: FetchLike
   healthTimeoutMs?: number
@@ -44,7 +47,7 @@ type DirectoryInput = {
 }
 
 export function createDirectory(input: DirectoryInput) {
-  const { persons, courses, planning } = input
+  const { persons, courses, planning, operationalSessions } = input
   const organizations: OrganizationRepository = {
     findById: (organizationId) => persons.findOrganizationById(organizationId),
     findByTaxId: (taxId) => persons.findByTaxId(taxId),
@@ -114,6 +117,12 @@ export function createDirectory(input: DirectoryInput) {
     getNextScheduledSession: createGetNextScheduledSession({
       persons,
       planning,
+    }),
+    getOrganizationDashboard: createGetOrganizationDashboard({
+      organizations,
+      persons,
+      planning,
+      operationalSessions,
     }),
     ...createPlanningCourses({ persons, planning }),
     ...createScheduledSessions({ persons, planning }),

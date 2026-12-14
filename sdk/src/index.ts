@@ -67,6 +67,11 @@ export type {
   GetOrganizationDeps,
   GetOrganizationInput,
 } from './application/get-organization'
+export { createGetOrganizationDashboard } from './application/get-organization-dashboard'
+export type {
+  GetOrganizationDashboardDeps,
+  GetOrganizationDashboardInput,
+} from './application/get-organization-dashboard'
 export { createGetPerson } from './application/get-person'
 export type { GetPersonDeps, GetPersonInput } from './application/get-person'
 export { createGetNextScheduledSession } from './application/get-next-scheduled-session'
@@ -211,3 +216,20 @@ export type { PlanningCourse, ScheduledSession } from './domain/planning'
 export type { NextScheduledSession } from './domain/next-scheduled-session'
 export type { SessionBatch } from './application/manage-scheduled-sessions'
 export { createPostgresAdminDirectoryStore } from './infrastructure/postgres-admin-directory-store'
+export type {
+  AttendancePattern,
+  CourseMetric,
+  OrganizationCourse,
+  OrganizationDashboard,
+  PendingKind,
+  QualityNote,
+  ReviewStudent,
+} from './domain/organization-dashboard'
+export type {
+  OperationalAttendance,
+  OperationalAttendanceStatus,
+  OperationalSession,
+  OperationalSessionRepository,
+  OperationalSessionStatus,
+  OperationalSessionWithAttendances,
+} from './domain/operational-session-repository'

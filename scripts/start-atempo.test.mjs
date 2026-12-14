@@ -291,6 +291,7 @@ test('prepara y arranca el router, PostgreSQL y SQLite con --router-only', async
   const originalArgs = process.argv
   const originalExists = fs.existsSync
   const originalToken = process.env.ATEMPO_ADMIN_STATE_TOKEN
+  const originalServiceToken = process.env.ATEMPO_SQLITE_SERVICE_TOKEN
   const docker = t.mock.method(childProcess, 'spawnSync', () => ({ status: 0 }))
   t.mock.method(fs, 'existsSync', (path) => path.endsWith('.env') || originalExists(path))
   const health = t.mock.method(globalThis, 'fetch', async () => ({
@@ -301,12 +302,15 @@ test('prepara y arranca el router, PostgreSQL y SQLite con --router-only', async
   syncBuiltinESMExports()
   process.argv = [...originalArgs.slice(0, 2), '--router-only', '--port', '3005']
   process.env.ATEMPO_ADMIN_STATE_TOKEN = 'token-de-prueba'
+  process.env.ATEMPO_SQLITE_SERVICE_TOKEN = 'token-de-servicio'
   try {
     await main()
   } finally {
     process.argv = originalArgs
     if (originalToken === undefined) delete process.env.ATEMPO_ADMIN_STATE_TOKEN
     else process.env.ATEMPO_ADMIN_STATE_TOKEN = originalToken
+    if (originalServiceToken === undefined) delete process.env.ATEMPO_SQLITE_SERVICE_TOKEN
+    else process.env.ATEMPO_SQLITE_SERVICE_TOKEN = originalServiceToken
     t.mock.restoreAll()
     syncBuiltinESMExports()
   }
@@ -320,6 +324,7 @@ test('prepara y arranca el router, PostgreSQL y SQLite con --router-only', async
     assert.deepEqual(args.slice(3, 5), ['-p', 'atempo'])
     assert.equal(options.env.ATEMPO_API_ROUTER_PORT, '3005')
     assert.equal(options.env.ATEMPO_ADMIN_STATE_TOKEN, 'token-de-prueba')
+    assert.equal(options.env.ATEMPO_SQLITE_SERVICE_TOKEN, 'token-de-servicio')
     return args.slice(5)
   })
   assert.deepEqual(info, ['info', '--format', '{{.ServerVersion}}'])
@@ -331,4 +336,67 @@ test('prepara y arranca el router, PostgreSQL y SQLite con --router-only', async
     ['up', '-d', '--wait', 'api-router', 'api-postgresql', 'api-sqlite']
   ])
   assert.equal(health.mock.calls[0].arguments[0], 'http://localhost:3005/health')
+})
+
+test('genera la credencial de SQLite una vez, la reutiliza y la entrega a Compose', async (t) => {
+  const originalArgs = process.argv
+  const originalExists = fs.existsSync
+  const originalRead = fs.readFileSync
+  const originalWrite = fs.writeFileSync
+  const originalToken = process.env.ATEMPO_ADMIN_STATE_TOKEN
+  const originalServiceToken = process.env.ATEMPO_SQLITE_SERVICE_TOKEN
+  // Sustituto en memoria del .env y del fichero de credencial: la prueba no toca el repositorio.
+  const files = new Map()
+  const writes = []
+  const docker = t.mock.method(childProcess, 'spawnSync', () => ({ status: 0 }))
+  t.mock.method(fs, 'existsSync', (path) => path.endsWith('.env') || originalExists(path))
+  t.mock.method(fs, 'readFileSync', (path, ...rest) => {
+    if (path.endsWith('.env')) return ''
+    if (path.endsWith('.env.sqlite-service')) {
+      if (!files.has(path)) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
+      return files.get(path)
+    }
+    return originalRead(path, ...rest)
+  })
+  t.mock.method(fs, 'writeFileSync', (path, data, options) => {
+    if (!path.endsWith('.env.sqlite-service')) return originalWrite(path, data, options)
+    if (files.has(path)) throw Object.assign(new Error('EEXIST'), { code: 'EEXIST' })
+    writes.push({ path, options })
+    files.set(path, data)
+  })
+  t.mock.method(globalThis, 'fetch', async () => ({
+    ok: true,
+    json: async () => ({ status: 'ok' })
+  }))
+  t.mock.method(console, 'log', () => {})
+  syncBuiltinESMExports()
+  process.argv = [...originalArgs.slice(0, 2), '--router-only', '--port', '3005']
+  process.env.ATEMPO_ADMIN_STATE_TOKEN = 'token-de-prueba'
+  delete process.env.ATEMPO_SQLITE_SERVICE_TOKEN
+  const tokensSentToCompose = []
+  try {
+    for (let run = 0; run < 2; run++) {
+      docker.mock.resetCalls()
+      await main()
+      const [{ arguments: [, , options] }] = docker.mock.calls.filter(
+        ({ arguments: [, args] }) => args[0] === 'compose'
+      )
+      tokensSentToCompose.push(options.env.ATEMPO_SQLITE_SERVICE_TOKEN)
+    }
+  } finally {
+    process.argv = originalArgs
+    if (originalToken === undefined) delete process.env.ATEMPO_ADMIN_STATE_TOKEN
+    else process.env.ATEMPO_ADMIN_STATE_TOKEN = originalToken
+    if (originalServiceToken === undefined) delete process.env.ATEMPO_SQLITE_SERVICE_TOKEN
+    else process.env.ATEMPO_SQLITE_SERVICE_TOKEN = originalServiceToken
+    t.mock.restoreAll()
+    syncBuiltinESMExports()
+  }
+
+  assert.equal(writes.length, 1)
+  assert.deepEqual(writes[0].options, { flag: 'wx', mode: 0o600 })
+  assert.match(writes[0].path, /\.env\.sqlite-service$/)
+  assert.match(tokensSentToCompose[0], /^[A-Za-z0-9_-]{43}$/)
+  assert.equal(tokensSentToCompose[1], tokensSentToCompose[0])
+  assert.equal(files.get(writes[0].path), tokensSentToCompose[0])
 })

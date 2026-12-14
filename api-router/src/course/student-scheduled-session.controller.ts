@@ -17,7 +17,7 @@ import {
 } from '@nestjs/swagger'
 import type { Sdk } from 'atempo-sdk'
 import { AuthService } from '../auth/auth.service'
-import { validationFailed } from '../contract/contract-exception'
+import { civilDateAndTime } from '../contract/civil-date-time'
 import { unwrapSdk } from '../contract/map-app-error'
 import { ATEMPO_SDK } from '../shared/atempo-sdk.token'
 import { StudentScheduledSessionResponseDto } from './student-scheduled-session.dto'
@@ -89,50 +89,4 @@ export class StudentScheduledSessionController {
       throw error
     }
   }
-}
-
-function civilDateAndTime(query: Record<string, unknown>, asOf: number) {
-  const { time_zone: timeZone } = query
-  if (
-    Object.keys(query).length !== 1 ||
-    typeof timeZone !== 'string' ||
-    !/^[A-Za-z]/.test(timeZone)
-  ) {
-    throw invalidTimeZone()
-  }
-
-  let formatter: Intl.DateTimeFormat
-  try {
-    formatter = new Intl.DateTimeFormat('en-US', {
-      timeZone,
-      calendar: 'iso8601',
-      numberingSystem: 'latn',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      hourCycle: 'h23',
-    })
-  } catch (error) {
-    if (error instanceof RangeError) throw invalidTimeZone()
-    throw error
-  }
-
-  const { year, month, day, hour, minute } = Object.fromEntries(
-    formatter.formatToParts(asOf).map(({ type, value }) => [type, value]),
-  )
-  return {
-    date: `${year.padStart(4, '0')}-${month}-${day}`,
-    time: `${hour}:${minute}`,
-  }
-}
-
-function invalidTimeZone() {
-  return validationFailed([
-    {
-      field: 'time_zone',
-      message: 'Envía solo el parámetro time_zone con una zona horaria IANA.',
-    },
-  ])
 }
