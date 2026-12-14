@@ -107,20 +107,24 @@ async function mockWebSession(context: BrowserContext): Promise<MockSessionState
 
 // El servidor de desarrollo sirve la aplicación módulo a módulo: si la red cambia durante la
 // carga, main.tsx no llega a ejecutarse. Cuando se ejecuta, pone data-theme en <html>.
-async function tryToOpenApp(page: Page, path: string): Promise<boolean> {
+async function tryToOpenApp(page: Page, path: string): Promise<Error | null> {
   try {
     await page.goto(path, { timeout: 8_000 })
     await expect(page.locator('html')).toHaveAttribute('data-theme', /.+/, { timeout: 2_000 })
-    return true
-  } catch {
-    return false
+    return null
+  } catch (error) {
+    return error as Error
   }
 }
 
 async function openAppRetryingOnce(page: Page, path: string): Promise<void> {
-  if (await tryToOpenApp(page, path)) return
-  const loaded = await tryToOpenApp(page, path)
-  expect(loaded, `La página ${path} no cargó tras dos intentos`).toBe(true)
+  const firstFailure = await tryToOpenApp(page, path)
+  if (firstFailure === null) return
+  console.warn(`Primer intento de carga de ${path} fallido: ${firstFailure.message}`)
+  const secondFailure = await tryToOpenApp(page, path)
+  if (secondFailure) {
+    throw new Error(`La página ${path} no cargó tras dos intentos: ${secondFailure.message}`)
+  }
 }
 
 async function withTimeLimit<Value>(wait: Promise<Value>, failure: string): Promise<Value> {
@@ -143,7 +147,7 @@ async function openSignInTab(context: BrowserContext): Promise<Page> {
   const access = (await context.cookies()).find(({ name }) => name === 'atempo_access')!
   const signInTab = await context.newPage()
   await context.clearCookies({ name: 'atempo_access' })
-  await signInTab.goto('/')
+  await openAppRetryingOnce(signInTab, '/')
   await expect(signInTab.getByLabel('Correo', { exact: true })).toBeVisible()
   await context.addCookies([access])
   return signInTab
@@ -564,7 +568,7 @@ test.describe('class QR check-in through the router', () => {
 
   test.beforeEach(async ({ page }) => {
     await page.clock.install({ time: scannedAt })
-    await page.goto('/')
+    await openAppRetryingOnce(page, '/')
     await signIn(page, 'ada.lopez@clase.test')
     await expect(page).toHaveURL(/\/student\/dashboard/)
   })
@@ -973,7 +977,12 @@ test.describe('class QR check-in through the router', () => {
         })
         try {
           await openAppRetryingOnce(page, `/student/check-in?code=ATEMPO-CLASE-1109-${code.code}`)
-          await withTimeLimit(firstHandled.promise, 'La página no envió el primer fichaje')
+          await withTimeLimit(
+            firstHandled.promise,
+            reachedRouter
+              ? 'El router no confirmó el primer fichaje'
+              : 'La página no envió el primer fichaje'
+          )
           const committed = await roster()
           if (reachedRouter) {
             expect(committed.filter((row: { status: string }) => row.status !== 'pending')).toEqual(
