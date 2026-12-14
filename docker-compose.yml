@@ -82,6 +82,12 @@ services:
       ATEMPO_ADMIN_STATE_TOKEN: ${ATEMPO_ADMIN_STATE_TOKEN:-}
       GROQ_API_KEY: ${GROQ_API_KEY:-}
       GROQ_MODEL: ${GROQ_MODEL:-}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:3000/health >/dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
     volumes:
       - ./api-router:/work/api-router
       - ./sdk:/work/sdk
@@ -180,6 +186,12 @@ services:
       DATABASE_URL: postgres://${POSTGRES_USER:-atempo}:${ATEMPO_POSTGRES_PASSWORD:-${POSTGRES_PASSWORD:?Define ATEMPO_POSTGRES_PASSWORD or POSTGRES_PASSWORD before starting Compose}}@postgres:5432/${POSTGRES_DB:-atempo}
       CHOKIDAR_USEPOLLING: "true"
       ATEMPO_ADMIN_STATE_TOKEN: ${ATEMPO_ADMIN_STATE_TOKEN:-}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:3001/health >/dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
     volumes:
       - ./api-postgresql:/work/api-postgresql
       - api-postgresql-node-modules:/work/api-postgresql/node_modules
@@ -219,6 +231,12 @@ services:
       PORT: "3002"
       SQLITE_DATABASE_URL: *api-sqlite-database-url
       ATEMPO_SQLITE_SERVICE_TOKEN:
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:3002/health >/dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
     volumes:
       - ./api-sqlite:/work/api-sqlite
       - api-sqlite-venv:/work/api-sqlite/.venv
@@ -344,6 +362,12 @@ services:
       RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:-atempo}
       RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:-atempoatempo}
       CHOKIDAR_USEPOLLING: "true"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:3003/health >/dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
     volumes:
       - ./api-rustfs:/work/api-rustfs
       - api-rustfs-node-modules:/work/api-rustfs/node_modules
