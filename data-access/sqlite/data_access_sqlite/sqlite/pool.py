@@ -70,7 +70,11 @@ def _on_begin(connection: object) -> None:
 
 
 def read_configured_sqlite_url() -> URL:
-    """Una URL que no se puede leer o que no es de SQLite es un fallo de config."""
+    """Lee la URL de SQLite de SQLITE_DATABASE_URL.
+
+    Es un fallo de config que falte, que no se pueda leer, que no sea de SQLite
+    o que su esquema tenga más de un separador «+».
+    """
     url = os.environ.get("SQLITE_DATABASE_URL")
     if not url:
         fail("sqlite.SQLITE_DATABASE_URL", "missing_env")
@@ -80,6 +84,10 @@ def read_configured_sqlite_url() -> URL:
         fail("sqlite.SQLITE_DATABASE_URL", "invalid_url", cause=error)
     if parsed.get_backend_name() != "sqlite":
         fail("sqlite.SQLITE_DATABASE_URL", "not_sqlite")
+    # El esquema es «backend» o «backend+driver»: con dos «+», create_engine
+    # lanza ValueError.
+    if parsed.drivername.count("+") > 1:
+        fail("sqlite.SQLITE_DATABASE_URL", "invalid_url")
     return parsed
 
 

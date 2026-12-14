@@ -171,6 +171,32 @@ class HealthEndpointTests(unittest.TestCase):
                     "SQLite health unavailable: código sqlite.SQLITE_DATABASE_URL.invalid_url",
                 )
 
+    def test_second_driver_separator_returns_service_unavailable_and_logs_code(
+        self,
+    ) -> None:
+        self.app.config["TESTING"] = False
+        url = "sqlite+pysqlite+typo:///:memory:"
+        self.use_database_url(url)
+
+        with self.assertLogs(self.app.logger, level="ERROR") as logs:
+            response = self.client.get("/health")
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.get_json(), {"error": "database unavailable"})
+        self.assertEqual(len(logs.records), 1)
+        line = logs.output[0]
+        self.assertIn("código sqlite.SQLITE_DATABASE_URL.invalid_url", line)
+        self.assertNotIn(url, line)
+        self.assertNotIn("pysqlite+typo", line)
+
+    def test_health_accepts_a_single_driver_separator(self) -> None:
+        self.use_database_url("sqlite+pysqlite:///:memory:")
+
+        response = self.client.get("/health")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json(), {"status": "ok"})
+
     def test_extra_json_field_is_rejected_before_database_access(self) -> None:
         with patch("api_sqlite.health.check") as database_check:
             response = self.client.get("/health", json={"unexpected": True})

@@ -140,6 +140,50 @@ class SqliteTests(unittest.TestCase):
                             self.assertEqual(cause.name, "dialect")
                             self.assertIs(cause.obj, dml)
 
+    def test_second_driver_separator_is_a_configuration_error_for_memory_and_file(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "typo.sqlite"
+            for url in (
+                "sqlite+pysqlite+typo:///:memory:",
+                f"sqlite+pysqlite+typo:///{path.as_posix()}",
+                "sqlite++pysqlite:///:memory:",
+                "sqlite+pysqlite+:///:memory:",
+            ):
+                with self.subTest(url=url):
+                    os.environ["SQLITE_DATABASE_URL"] = url
+                    reset_pool()
+                    with self.assertRaises(ConfigurationError) as caught:
+                        check()
+                    self.assertEqual(
+                        caught.exception.id, "sqlite.SQLITE_DATABASE_URL.invalid_url"
+                    )
+                    self.assertIsNone(caught.exception.__cause__)
+
+    def test_non_sqlite_url_with_two_separators_keeps_its_code(self) -> None:
+        for url in (
+            "mysql+pymysql+typo://user@host/db",
+            "postgresql+psycopg+typo://user@host/db",
+        ):
+            with self.subTest(url=url):
+                os.environ["SQLITE_DATABASE_URL"] = url
+                reset_pool()
+                with self.assertRaises(ConfigurationError) as caught:
+                    check()
+                self.assertEqual(
+                    caught.exception.id, "sqlite.SQLITE_DATABASE_URL.not_sqlite"
+                )
+
+    def test_plus_outside_the_scheme_is_accepted(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "a+b.sqlite"
+            os.environ["SQLITE_DATABASE_URL"] = (
+                f"sqlite+pysqlite:///{path.as_posix()}"
+            )
+            reset_pool()
+            self.assertEqual(check(), {"ok": True})
+
     def test_unopenable_database_is_a_persistence_error(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "missing" / "health.sqlite"

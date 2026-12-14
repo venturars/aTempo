@@ -61,7 +61,7 @@ Con el entorno virtual activado, ejecuta las pruebas estándar de Python desde `
 python -m unittest discover -s tests -v
 ```
 
-Las pruebas de `GET /health` comprueban el `200` con bases nuevas y bases existentes con o sin tablas. Comprueban el `503` y su línea de log cuando falta `SQLITE_DATABASE_URL`, SQLite no puede abrir el fichero, el fichero contiene texto plano, la URL apunta a otro motor o la URL de SQLite indica un driver desconocido. Las pruebas del fichero de texto y del driver desconocido también comprueban el cuerpo `{"error": "database unavailable"}` y una sola línea `ERROR` con los códigos `sqlite.unmapped` y `sqlite.SQLITE_DATABASE_URL.invalid_url`, respectivamente.
+Las pruebas de `GET /health` comprueban el `200` con bases nuevas y bases existentes con o sin tablas. Comprueban el `503` y su línea de log cuando falta `SQLITE_DATABASE_URL`, SQLite no puede abrir el fichero, el fichero contiene texto plano, la URL apunta a otro motor, la URL de SQLite indica un driver desconocido o su esquema tiene dos separadores `+`. Las pruebas del fichero de texto, del driver desconocido y de los dos separadores también comprueban el cuerpo `{"error": "database unavailable"}` y una sola línea `ERROR`: con el código `sqlite.unmapped` en la primera y `sqlite.SQLITE_DATABASE_URL.invalid_url` en las otras dos.
 
 La suite también cubre la validación Pydantic antes del acceso a la base, Swagger/OpenAPI, la persistencia de sesiones en disco, las escrituras concurrentes y la estructura del paquete (sin `database.py` ni SQLAlchemy). Las pruebas usan ficheros temporales. El flujo HTTP operativo verifica la credencial y comprueba la persistencia iniciando dos procesos Flask sucesivos sobre el mismo fichero.
 
