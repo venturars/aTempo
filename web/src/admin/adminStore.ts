@@ -1230,7 +1230,10 @@ export const useAdminStore = create<AdminStore>((set, get) => {
         if (!confirmed.ok && confirmed.status === 409 && renameOnly && openingName !== undefined) {
           const latest = await planning.getCourse(existing.organizationId, id)
           if (started !== generation) return closedResult
-          if (!latest.ok) return failed(latest)
+          if (!latest.ok) {
+            if (latest.unauthenticated || latest.status === 403) return failed(latest)
+            return refreshAfterCourseConflict(planning, existing, started)
+          }
           if (
             latest.value.id === id &&
             latest.value.organization_id === existing.organizationId &&

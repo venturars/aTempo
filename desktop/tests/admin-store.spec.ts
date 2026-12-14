@@ -1785,6 +1785,8 @@ type ServerFaults = {
   // Retiene la respuesta de la siguiente lectura de la ficha hasta que el test la libera.
   holdCourseRead: (() => Promise<void>) | null
   courseReadFailure: { status: number; message: string } | null
+  // Cada lectura de la ficha responde con este fallo hasta que el test lo quita.
+  courseReadsFailing: { status: number; message: string } | null
   failNextPeopleRead: boolean
   // Retiene la lectura de personas hasta que el test la libera.
   holdPeopleRead: (() => Promise<void>) | null
@@ -1798,6 +1800,7 @@ function installServerApi(): ServerFaults {
     beforeCourseRead: null,
     holdCourseRead: null,
     courseReadFailure: null,
+    courseReadsFailing: null,
     failNextPeopleRead: false,
     holdPeopleRead: null,
     identityReads: 0
@@ -1831,6 +1834,10 @@ function installServerApi(): ServerFaults {
       if (isCourseRead && faults.courseReadFailure) {
         const { status, message } = faults.courseReadFailure
         faults.courseReadFailure = null
+        return adminResponse<T>(status, { statusCode: status, message })
+      }
+      if (isCourseRead && faults.courseReadsFailing) {
+        const { status, message } = faults.courseReadsFailing
         return adminResponse<T>(status, { statusCode: status, message })
       }
       // La respuesta se toma del servidor antes de la espera: así llega con el estado de ese momento.
@@ -1972,6 +1979,37 @@ test('a course removed before its reread leaves the view with its sessions and i
   expect(useAdminStore.getState().sessions.some(({ courseId }) => courseId === 'course-web')).toBe(
     false
   )
+})
+
+// Solo el nombre: el curso abierto se llamaba «AI Engineering» y la API lo sigue llamando así.
+const renameOnlyCourseEdit = { name: 'Curso local', version: 1, openingName: 'AI Engineering' }
+
+test('a rename-only edit of a course removed before its reread is reported as missing', async () => {
+  const faults = installServerApi()
+  changeCourseElsewhere()
+  faults.beforeCourseRead = () => {
+    api.handle('DELETE', `${planningCourse}?view=planning`)
+  }
+  expect(await useAdminStore.getState().updateCourse('course-web', renameOnlyCourseEdit)).toEqual({
+    ok: false,
+    error: 'errors.courseMissing'
+  })
+  expect(useAdminStore.getState().courses.some(({ id }) => id === 'course-web')).toBe(false)
+  expect(useAdminStore.getState().sessions.some(({ courseId }) => courseId === 'course-web')).toBe(
+    false
+  )
+})
+
+test('a rename-only edit whose course reread fails temporarily keeps the cached course and reports the conflict', async () => {
+  const faults = installServerApi()
+  changeCourseElsewhere()
+  const before = useAdminStore.getState().courses.find(({ id }) => id === 'course-web')!
+  faults.courseReadsFailing = { status: 503, message: 'Unavailable' }
+  expect(await useAdminStore.getState().updateCourse('course-web', renameOnlyCourseEdit)).toEqual({
+    ok: false,
+    error: 'errors.courseVersionConflict'
+  })
+  expect(useAdminStore.getState().courses.find(({ id }) => id === 'course-web')).toEqual(before)
 })
 
 for (const failure of [

@@ -67,6 +67,8 @@ export type PendingCorrection = {
 type PanelState = {
   tab: PanelTab
   todayLoad: TodayLoad
+  // Cuenta los descartes de Hoy: cada uno pide una lectura nueva aunque todayLoad no cambie.
+  todayResets: number
   session: Session | null
   students: TodayStudent[]
   records: Record<string, AttendanceRecord>
@@ -431,6 +433,7 @@ export const usePanelStore = create<PanelState>((set, get) => {
   return {
     tab: 0,
     todayLoad: 'loading',
+    todayResets: 0,
     session: null,
     students: [],
     records: {},
@@ -475,6 +478,7 @@ export const usePanelStore = create<PanelState>((set, get) => {
       todayRequest = null
       set({
         todayLoad: 'loading',
+        todayResets: get().todayResets + 1,
         session: null,
         students: [],
         records: {},

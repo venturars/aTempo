@@ -261,6 +261,7 @@ function TodayView({
 }): React.JSX.Element {
   const t = useText()
   const todayLoad = usePanelStore((state) => state.todayLoad)
+  const todayResets = usePanelStore((state) => state.todayResets)
   const todayError = usePanelStore((state) => state.todayError)
   const correctionOpen = usePanelStore((state) => state.pendingCorrection !== null)
   const loadToday = usePanelStore((state) => state.loadToday)
@@ -269,7 +270,7 @@ function TodayView({
     if (todayLoad === 'loading' && !leavingPanelRef.current) {
       void loadToday()
     }
-  }, [leavingPanelRef, todayLoad, loadToday])
+  }, [leavingPanelRef, todayLoad, todayResets, loadToday])
 
   const alert =
     todayError === null ? null : (

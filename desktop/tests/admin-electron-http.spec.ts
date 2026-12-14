@@ -47,6 +47,8 @@ class AdminRouter {
   failIdentityRead = false
   // Con true, Hoy recibe una lista vacía; si no, la API no conoce esa ruta, como antes de estas pruebas.
   todayEmpty = false
+  // Retiene la respuesta de la siguiente lectura de Hoy hasta que el test la libera.
+  holdTodayRead?: () => Promise<void>
   beforeIdentityRead?: () => Promise<void>
 
   constructor(private readonly email = adminEmail) {
@@ -101,7 +103,16 @@ class AdminRouter {
     await page.exposeFunction('desktopLogout', () => {
       this.signedIn = false
     })
-    await page.exposeFunction('desktopRequest', (request: RouterRequest) => this.handle(request))
+    await page.exposeFunction('desktopRequest', async (request: RouterRequest) => {
+      // La respuesta se toma antes de la espera, como la de la API en el momento de contestar.
+      const result = this.handle(request)
+      const hold = this.holdTodayRead
+      if (hold && request.method === 'GET' && request.path.startsWith('/sessions?date=')) {
+        this.holdTodayRead = undefined
+        await hold()
+      }
+      return result
+    })
     await page.addInitScript((configured) => {
       const bridge = window as unknown as Record<string, unknown>
       bridge.api = {
@@ -663,4 +674,31 @@ test('a failed identity read on reentry shows no records, keeps the session, and
   await expect(page.getByText('Ana López', { exact: true })).toBeVisible()
   expect(router.signedIn).toBe(true)
   expect(router.loginCount).toBe(1)
+})
+
+test('a session restored while Today is still loading makes Today read again and show its content', async ({
+  page
+}) => {
+  const router = new AdminRouter(teacherDemoAccount.email)
+  router.todayEmpty = true
+  router.signedIn = true
+  const todayStarted = Promise.withResolvers<void>()
+  const releaseToday = Promise.withResolvers<void>()
+  router.holdTodayRead = async () => {
+    todayStarted.resolve()
+    await releaseToday.promise
+  }
+  // La sesión se restaura después de que Hoy pida su primera lectura.
+  router.beforeIdentityRead = () => todayStarted.promise
+  await router.install(page)
+  await page.goto(`${url}?apiTransport=http#/teacher/panel`)
+  await expect(page).toHaveURL(/\/teacher\/panel$/)
+
+  await page.locator('summary').filter({ hasText: teacherDemoAccount.name }).click()
+  await expect(page.getByRole('button', { name: 'Administración', exact: true })).toBeVisible()
+  releaseToday.resolve()
+
+  await expect(page.getByText(noClassesToday, { exact: true })).toBeVisible()
+  expect(router.todayReads).toBeGreaterThanOrEqual(2)
+  expect(router.loginCount).toBe(0)
 })
