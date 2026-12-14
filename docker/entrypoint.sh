@@ -5,29 +5,23 @@
 
 set -eu
 
+# La imagen lleva una copia de docker/dependency-folders.txt: una carpeta por línea.
+dependency_folders=/usr/local/share/atempo/dependency-folders.txt
+
+# Deja la carpeta del usuario node. Si no existe en este contenedor, no hace nada.
+give_folder_to_node() {
+  if [ -d "$1" ]; then
+    chown -R node:node "$1"
+    chmod 755 "$1"
+  fi
+}
+
 if [ "$(id -u)" -eq 0 ]; then
-  for dir in \
-    /work/desktop/node_modules \
-    /work/docs/storybook/node_modules \
-    /work/sdk/node_modules \
-    /work/ui/node_modules \
-    /work/api-router/node_modules \
-    /work/api-postgresql/node_modules \
-    /work/data-access/postgres/node_modules \
-    /work/errors/node/node_modules \
-    /work/api-rustfs/node_modules \
-    /work/data-access/rustfs/node_modules \
-    /work/api-sqlite/.venv \
-    /work/blockend/node_modules \
-    /work/postgres/node_modules \
-    /pnpm-store \
-    /var/lib/atempo
-  do
-    if [ -d "$dir" ]; then
-      chown -R node:node "$dir"
-      chmod 755 "$dir"
-    fi
-  done
+  while IFS= read -r folder; do
+    give_folder_to_node "$folder"
+  done < "$dependency_folders"
+  # Guarda datos, no dependencias: no está en la lista.
+  give_folder_to_node /var/lib/atempo
   # setpriv no cambia HOME: sin esto, APM usa /root y rechaza su lock.
   export HOME=/home/node
   export USER=node

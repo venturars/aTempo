@@ -1,6 +1,7 @@
 # Entorno de instalación de aTempo: Node, pnpm, git y APM con las mismas versiones para todo el equipo.
 # Lo usan docker-compose.yml y .devcontainer/devcontainer.json.
-# Dos etapas: base (instalar y comprobar) y desktop-gui (abrir Electron, opcional).
+# Tres etapas: base (instalar y comprobar), devcontainer (dejar en marcha el Dev Container, opcional)
+# y desktop-gui (abrir Electron, opcional).
 # Debian 13 (trixie): el binario de APM necesita glibc 2.38 o superior, y Debian 12 trae la 2.36.
 FROM node:24.22.3-trixie AS base
 
@@ -52,12 +53,12 @@ RUN case "$TARGETARCH" in \
 RUN git config --system --add safe.directory '*'
 
 # Los node_modules de Linux viven en volúmenes, nunca en la carpeta del proyecto.
+# docker/dependency-folders.txt es la lista de esas carpetas. Aquí se crean y el entrypoint la vuelve a leer.
 # Compose crea esos volúmenes vacíos y de root: el entrypoint los deja de node en cada arranque.
+# /var/lib/atempo guarda datos, no dependencias: por eso no está en la lista.
 COPY docker/entrypoint.sh /usr/local/bin/atempo-entrypoint
-RUN mkdir -p /work/desktop/node_modules /work/docs/storybook/node_modules /work/sdk/node_modules /work/ui/node_modules /work/api-router/node_modules /work/blockend/node_modules /work/postgres/node_modules \
-    /work/api-postgresql/node_modules /work/api-rustfs/node_modules /work/api-sqlite/.venv \
-    /work/data-access/postgres/node_modules /work/data-access/rustfs/node_modules /work/errors/node/node_modules \
-    /var/lib/atempo /pnpm-store \
+COPY docker/dependency-folders.txt /usr/local/share/atempo/dependency-folders.txt
+RUN xargs mkdir -p /var/lib/atempo < /usr/local/share/atempo/dependency-folders.txt \
   && chown -R node:node /work /var/lib/atempo /pnpm-store \
   && chmod 755 /usr/local/bin/atempo-entrypoint
 
@@ -67,6 +68,12 @@ USER root
 ENV CI=true \
   npm_config_store_dir=/pnpm-store
 WORKDIR /work
+
+# Opcional: la etapa del Dev Container. El entrypoint necesita un comando y este lo deja en marcha.
+# Va aparte para que los servicios de Compose sigan sin comando propio.
+FROM base AS devcontainer
+
+CMD ["sleep", "infinity"]
 
 # Opcional: las librerías de escritorio que Chromium necesita para abrir la ventana de Electron.
 # Solo las usa el servicio desktop-gui. Nombres de Debian 13: varias acaban en t64.
