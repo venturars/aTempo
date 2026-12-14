@@ -105,6 +105,38 @@ async function mockWebSession(context: BrowserContext): Promise<MockSessionState
   return state
 }
 
+// El servidor de desarrollo sirve la aplicación módulo a módulo: si la red cambia durante la
+// carga, main.tsx no llega a ejecutarse. Cuando se ejecuta, pone data-theme en <html>.
+async function tryToOpenApp(page: Page, path: string): Promise<Error | null> {
+  try {
+    await page.goto(path, { timeout: 8_000 })
+    await expect(page.locator('html')).toHaveAttribute('data-theme', /.+/, { timeout: 2_000 })
+    return null
+  } catch (error) {
+    return error as Error
+  }
+}
+
+async function openAppRetryingOnce(page: Page, path: string): Promise<void> {
+  const firstFailure = await tryToOpenApp(page, path)
+  if (firstFailure === null) return
+  console.warn(`Primer intento de carga de ${path} fallido: ${firstFailure.message}`)
+  const secondFailure = await tryToOpenApp(page, path)
+  if (secondFailure) {
+    throw new Error(`La página ${path} no cargó tras dos intentos: ${secondFailure.message}`)
+  }
+}
+
+async function withTimeLimit<Value>(wait: Promise<Value>, failure: string): Promise<Value> {
+  const limit = Promise.withResolvers<never>()
+  const timer = setTimeout(() => limit.reject(new Error(failure)), 15_000)
+  try {
+    return await Promise.race([wait, limit.promise])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 async function signIn(page: Page, email: string): Promise<void> {
   await page.getByLabel('Correo', { exact: true }).fill(email)
   await page.getByLabel('Contraseña', { exact: true }).fill('auth0-password')
@@ -115,7 +147,7 @@ async function openSignInTab(context: BrowserContext): Promise<Page> {
   const access = (await context.cookies()).find(({ name }) => name === 'atempo_access')!
   const signInTab = await context.newPage()
   await context.clearCookies({ name: 'atempo_access' })
-  await signInTab.goto('/')
+  await openAppRetryingOnce(signInTab, '/')
   await expect(signInTab.getByLabel('Correo', { exact: true })).toBeVisible()
   await context.addCookies([access])
   return signInTab
@@ -536,7 +568,7 @@ test.describe('class QR check-in through the router', () => {
 
   test.beforeEach(async ({ page }) => {
     await page.clock.install({ time: scannedAt })
-    await page.goto('/')
+    await openAppRetryingOnce(page, '/')
     await signIn(page, 'ada.lopez@clase.test')
     await expect(page).toHaveURL(/\/student\/dashboard/)
   })
@@ -944,8 +976,13 @@ test.describe('class QR check-in through the router', () => {
           await route.fulfill({ response })
         })
         try {
-          await page.goto(`/student/check-in?code=ATEMPO-CLASE-1109-${code.code}`)
-          await firstHandled.promise
+          await openAppRetryingOnce(page, `/student/check-in?code=ATEMPO-CLASE-1109-${code.code}`)
+          await withTimeLimit(
+            firstHandled.promise,
+            reachedRouter
+              ? 'El router no confirmó el primer fichaje'
+              : 'La página no envió el primer fichaje'
+          )
           const committed = await roster()
           if (reachedRouter) {
             expect(committed.filter((row: { status: string }) => row.status !== 'pending')).toEqual(
@@ -983,7 +1020,10 @@ test.describe('class QR check-in through the router', () => {
           const receipt = page.waitForResponse('**/api/check-ins/receipt')
           const expired = reachedRouter ? undefined : page.waitForResponse('**/api/check-ins')
           await signIn(signInTab, studentEmail)
-          const lookup = await receipt
+          const lookup = await withTimeLimit(
+            receipt,
+            'No llegó la respuesta de la consulta del recibo'
+          )
           expect(lookup.status()).toBe(reachedRouter ? 200 : 404)
           if (reachedRouter) {
             expect(await lookup.json()).toEqual({
@@ -993,7 +1033,11 @@ test.describe('class QR check-in through the router', () => {
             })
           }
           if (expired) {
-            expect(await (await expired).json()).toMatchObject({ code: 'CHECK_IN_CODE_EXPIRED' })
+            const retry = await withTimeLimit(
+              expired,
+              'No llegó la respuesta del reintento del fichaje'
+            )
+            expect(await retry.json()).toMatchObject({ code: 'CHECK_IN_CODE_EXPIRED' })
           }
           const expectCurrentAttendance = async (): Promise<void> => {
             if (corrected) {
@@ -1008,11 +1052,11 @@ test.describe('class QR check-in through the router', () => {
             expect(await legacyArrivals(page)).toEqual([])
           }
           await expectCurrentAttendance()
-          const firstFinished = reachedRouter
+          const firstFinished: Promise<unknown> = reachedRouter
             ? page.waitForResponse('**/api/check-ins').then((response) => response.finished())
             : page.waitForEvent('requestfailed')
           release.resolve()
-          await firstFinished
+          await withTimeLimit(firstFinished, 'El primer fichaje no terminó al liberarlo')
           await expectCurrentAttendance()
           expect(await roster()).toEqual(teacherList)
           const identity = { expected_email: studentEmail, attempt_id: calls[0].body.attempt_id }
