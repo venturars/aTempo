@@ -28,7 +28,7 @@ Docker instala el paquete [delivery-workflow](https://github.com/venturars/deliv
 
 Necesitas en tu ordenador:
 
-- [Docker Desktop](https://www.docker.com/products/docker-desktop/), en marcha.
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/), en marcha, con Docker Engine 25 o posterior.
 - git, [GitHub CLI](https://cli.github.com) (`gh`), Node 24 o superior y bash, para el flujo de delivery-workflow. En Windows, con WSL o Git Bash.
 - Un `.env` en la raíz, ignorado por Git, con dos valores:
   - `FORGE_TOKEN=tu_token`, para delivery-workflow. Crea el token en <https://github.com/settings/tokens/new?scopes=repo>: un token clásico de tu cuenta con el permiso `repo`. Un `.env` que ya use `GITHUB_TOKEN` sigue valiendo.
@@ -83,6 +83,8 @@ docker compose up api-router api-postgresql api-sqlite api-rustfs
 ```
 
 Compose inicia PostgreSQL, RustFS, `create-bucket` y `api-sqlite-init` como dependencias. `docker compose up` sin nombres de servicio también arranca `rustfs` y `create-bucket`. Con Compose directamente, el router necesita además `ATEMPO_ADMIN_STATE_TOKEN` en el `.env`, como explica [api-router](api-router/README.md#docker-compose).
+
+Compose comprueba la salud de cada API llamando a su `GET /health` desde dentro del contenedor, y `docker compose ps` muestra si el servicio está `healthy` o `unhealthy`. La comprobación se repite cada 5 s mientras la API arranca y cada 30 s después. En [api-router](api-router/README.md), la respuesta solo confirma que el proceso atiende. [api-postgresql](api-postgresql/README.md) comprueba además PostgreSQL, [api-sqlite](api-sqlite/README.md) que puede leer su base y [api-rustfs](api-rustfs/README.md) RustFS y el bucket. En Compose, ningún servicio espera a que una API esté `healthy` para arrancar. `pnpm run atempo` sí espera: usa `docker compose up -d --wait`, así que no sigue hasta que `api-router`, `api-postgresql`, `api-sqlite` y `api-rustfs` están `healthy`, y se detiene con un error si alguna queda `unhealthy`. Con `--router-only` espera a las tres primeras, que son las que arranca.
 
 Drizzle Studio, SQLite operativo y blockend van en los perfiles `db`, `sqlite` y `blockend`. `postgres`, `rustfs` y `create-bucket` no tienen perfil, porque las APIs dependen de ellos. Compose no es obligatorio para los almacenes: cada README explica también cómo arrancarlos en el ordenador.
 
