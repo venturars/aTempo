@@ -154,11 +154,21 @@ Variables del script:
 Para una copia de seguridad, `sh scripts/backup-deploy.sh` crea `backups/<fecha-hora>/` (ignorado por Git) con:
 
 - `.env.production` local, con permisos 600.
-- `neon-atempo.dump`: dump de Neon hecho con `pg_dump` desde un contenedor `postgres:17-alpine`, con `DATABASE_URL` de `.env.production`.
+- `neon-atempo.dump`: dump de Neon hecho con `pg_dump` desde un contenedor `postgres:18-alpine`, con `DATABASE_URL` de `.env.production`.
 - `r2-justifications/`: el bucket `justifications` de R2, sincronizado con `amazon/aws-cli`. Las variables `RUSTFS_*` se usan como `AWS_*`.
 - Turso: si la CLI `turso` está instalada, se intenta volcar la base. Si no, el script avisa de que Turso no se ha volcado y hay que usar sus exportaciones.
 
 Variables del script de copia: `ATEMPO_ENV_FILE` (opcional, por defecto `.env.production`), `ATEMPO_BACKUP_STAMP` (opcional, nombre de la carpeta) y `ATEMPO_TURSO_DATABASE_NAME` (opcional, base de Turso para la CLI). Las demás claves salen de `.env.production`. La carpeta contiene secretos: guárdala fuera del ordenador.
+
+### Despliegue desde GitHub Actions
+
+`.github/workflows/deploy-production.yml` despliega producción de dos formas: al publicar una release (despliega el tag de esa release) y a mano desde Actions → «Deploy: producción» → «Run workflow», eligiendo la rama, el tag o el commit. En la VM descarga esa referencia, reconstruye y levanta las cuatro imágenes y ejecuta `scripts/smoke-deploy.sh`. Después comprueba la configuración con `node --test tests/deployment/`, compila la web y despliega el Worker sin `--var`, y comprueba `/api/health` a través de él. No imprime secretos ni los guarda en el repositorio.
+
+Antes del primer despliegue, añade en Settings → Secrets and variables → Actions:
+
+- Secretos: `ATEMPO_SSH_KEY` (clave privada SSH de la VM), `ATEMPO_VM_HOST` (host o IP pública de la VM) y `CLOUDFLARE_API_TOKEN` (token con permiso de edición en Workers).
+- Variables: `CLOUDFLARE_ACCOUNT_ID` (account ID de Cloudflare). Opcionales: `ATEMPO_VM_USER` (por defecto `ubuntu`) y `ATEMPO_VM_DIR` (por defecto `/home/ubuntu/aTempo`).
+- Opcional: el secreto `ATEMPO_VM_KNOWN_HOSTS` fija la huella SSH de la VM. Si falta, el workflow obtiene la huella con `ssh-keyscan`.
 
 Las plantillas de DNS, TLS y la aplicación de Auth0 están en `deploy/templates/`: `dns-tls.example.txt` y `auth0-application.example.json`. Son ejemplos con valores neutros; los valores reales se ponen al configurar las cuentas.
 
