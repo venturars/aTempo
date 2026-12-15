@@ -1,4 +1,5 @@
 import type { ApiPerson } from '../shared/apiPerson'
+import { apiUrl } from '../shared/apiUrl'
 import { withSessionCookieLock } from './sessionCookieLock'
 
 export type WebProfile = 'admin' | 'student'
@@ -90,7 +91,7 @@ function jsonRequest(
   body?: unknown,
   signal?: AbortSignal
 ): Promise<Response> {
-  return fetch(path, {
+  return fetch(apiUrl(path), {
     method,
     credentials: 'include',
     cache: 'no-store',
@@ -106,7 +107,7 @@ async function consumeResponse(response: Response): Promise<void> {
 }
 
 async function refreshWebCookies(signal: AbortSignal): Promise<Response> {
-  const response = await jsonRequest('/api/auth/refresh', 'POST', {}, signal)
+  const response = await jsonRequest('/auth/refresh', 'POST', {}, signal)
   if (response.ok) {
     lastCookieRenewal = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`
     try {
@@ -171,7 +172,7 @@ export async function loginWebSession(
   try {
     return await withSessionCookieLock(async (signal) => {
       const response = await jsonRequest(
-        '/api/auth/login',
+        '/auth/login',
         'POST',
         { email: email.trim().toLowerCase(), password },
         signal
@@ -198,7 +199,7 @@ export async function registerWebSession(email: string, password: string): Promi
   await pendingLogout?.catch(() => undefined)
   return withSessionCookieLock(async (signal) => {
     const response = await jsonRequest(
-      '/api/auth/register',
+      '/auth/register',
       'POST',
       { email: email.trim().toLowerCase(), password },
       signal
@@ -229,11 +230,11 @@ async function errorCode(response: Response): Promise<unknown> {
 
 async function requestSession(checkIn: boolean, signal?: AbortSignal): Promise<Response> {
   if (checkIn) {
-    const session = await jsonRequest('/api/auth/check-in-session', 'POST', undefined, signal)
+    const session = await jsonRequest('/auth/check-in-session', 'POST', undefined, signal)
     if (session.status !== 403) return session
     if ((await errorCode(session)) !== 'CHECK_IN_STUDENT_REQUIRED') throw sessionCheckError()
   }
-  return jsonRequest('/api/auth/me', 'GET', undefined, signal)
+  return jsonRequest('/auth/me', 'GET', undefined, signal)
 }
 
 async function allowsSessionRefresh(response: Response, checkIn: boolean): Promise<boolean> {
@@ -347,7 +348,7 @@ export function logoutWebSession(onLogout: () => void): Promise<void> {
   const logout = (): Promise<void> =>
     withSessionCookieLock(async (signal) => {
       assertCurrentRevision(revision)
-      const response = await jsonRequest('/api/auth/logout', 'POST', {}, signal)
+      const response = await jsonRequest('/auth/logout', 'POST', {}, signal)
       // Las cabeceras confirman el borrado de las cookies.
       if (response.ok) {
         onLogout()

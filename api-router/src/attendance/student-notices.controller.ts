@@ -17,7 +17,7 @@ import {
 } from '../contract/contract-exception'
 import { accessCookieName, readCookie } from '../shared/cookies'
 import { NoticeDto, SubmitNoticeRequestDto } from './dto'
-import { MockApiService } from './mock-api.service'
+import { AttendanceService } from './attendance.service'
 
 // Vale el Bearer de Electron o la cookie de la web. El alumno sale del correo verificado.
 @ApiTags('class notices (mock)')
@@ -25,7 +25,7 @@ import { MockApiService } from './mock-api.service'
 @Controller('students/me/notices')
 export class StudentNoticesController {
   constructor(
-    private readonly mockApi: MockApiService,
+    private readonly attendance: AttendanceService,
     private readonly authService: AuthService,
   ) {}
 
@@ -70,7 +70,7 @@ export class StudentNoticesController {
       ])
     }
     this.assertExpectedEmail(body.expected_email, email)
-    const { notice, created } = await this.mockApi.submitNotice(email, body)
+    const { notice, created } = await this.attendance.submitNotice(email, body)
     response.status(created ? 201 : 200)
     return notice
   }
@@ -110,7 +110,7 @@ export class StudentNoticesController {
         () => origin === undefined || isWebOrigin(origin),
       )
     const email = await this.authService.requireEmailOwnership(bearer)
-    const notices = await this.mockApi.listStudentNotices(email)
+    const notices = await this.attendance.listStudentNotices(email)
     if (!authorization) {
       response.setHeader(
         'X-Atempo-Student-Email',

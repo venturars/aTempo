@@ -1,3 +1,4 @@
+import { apiUrl } from '../../shared/apiUrl'
 import { isValidEmail } from '../../shared/identity'
 import { isAttendanceTimestamp } from '../attendanceStatus'
 
@@ -47,7 +48,7 @@ export async function listStudentAttendances(
   signal: AbortSignal
 ): Promise<StudentAttendancesResult> {
   try {
-    const response = await fetch('/api/students/me/attendances', {
+    const response = await fetch(apiUrl('/students/me/attendances'), {
       credentials: 'include',
       signal
     })

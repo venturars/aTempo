@@ -54,7 +54,7 @@ El paquete `atempo-sdk` en `sdk/` concentra la lógica de negocio. Sus capas son
 
 Auth0 vive en el módulo `auth/`. `AuthService` orquesta los casos de uso de identidad y llama a `afterAuth({ email })` tras el login, el alta o una consulta `me` correctos. `GET /auth/me` devuelve `{ email, person }` con Bearer y `{ email, profile, person }` con la cookie de acceso. La SDK resuelve la persona por el correo verificado y usa `null` cuando el directorio no la conoce. El router traduce `CONFIGURATION` y `PERSISTENCE` a 503 `POSTGRES_API_UNAVAILABLE` y `VALIDATION` a 400.
 
-La SDK decide el perfil web a partir del correo verificado y aplica las reglas de la pestaña Hoy. El módulo `src/mock-api/` adapta las peticiones de apertura y cierre de lista, código del QR, fichajes y correcciones. Para el transporte HTTP, la SDK guarda las sesiones y sus asistencias en SQLite a través de `api-sqlite/`. En el portal del alumno, el router verifica la identidad con Auth0 y la SDK resuelve la matrícula por su correo verificado. El historial autenticado lee las marcas de la misma persistencia que el panel.
+La SDK decide el perfil web a partir del correo verificado y aplica las reglas de la pestaña Hoy. El módulo `src/attendance/` adapta las peticiones de apertura y cierre de lista, código del QR, fichajes y correcciones; el roster sale del directorio persistente. Para el transporte HTTP, la SDK guarda las sesiones y sus asistencias en SQLite a través de `api-sqlite/`. En el portal del alumno, el router verifica la identidad con Auth0 y la SDK resuelve la matrícula por su correo verificado. El historial autenticado lee las marcas de la misma persistencia que el panel.
 
 ## 5. Stack de `api-postgresql/`
 

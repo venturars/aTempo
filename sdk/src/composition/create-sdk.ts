@@ -48,6 +48,11 @@ import type {
 import { createAdminDirectoryRunner } from '../application/admin-directory-runner'
 import { InMemoryPlanningRepository } from '../infrastructure/in-memory-planning-repository'
 import { createDirectory } from './create-directory'
+import {
+  assertProductionPersistence,
+  readPersistenceMode,
+  type PersistenceMode,
+} from './persistence-mode'
 
 export type CreateSdkInput = {
   fetch?: FetchLike
@@ -63,12 +68,15 @@ export type CreateSdkInput = {
   teacherSessionRepository?: TeacherSessionRepository
   sqliteFetch?: TeacherSessionFetch
   readSqliteApiUrl?: () => string | undefined
+  persistence?: PersistenceMode
   classNoticeRepository?: ClassNoticeRepository
   operationalSessions?: OperationalSessionRepository
   readSqliteServiceToken?: () => string | undefined
 }
 
 export function createSdk(input: CreateSdkInput = {}) {
+  const persistence = input.persistence ?? readPersistenceMode()
+  if (persistence === 'production') assertProductionPersistence(input)
   const persons = input.persons ?? new InMemoryPersonRepository()
   const sqliteFetch = input.sqliteFetch ?? globalThis.fetch.bind(globalThis)
   const readSqliteApiUrl =
@@ -212,6 +220,7 @@ function createPersistentDirectory(
     ),
     listCoursePeople: read((directory) => directory.listCoursePeople),
     listCourseStudents: read((directory) => directory.listCourseStudents),
+    listRosterStudents: read((directory) => directory.listRosterStudents),
     getNextScheduledSession: read(
       (directory) => directory.getNextScheduledSession,
     ),

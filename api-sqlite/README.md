@@ -30,11 +30,15 @@ Desde la raíz, ejecuta `docker compose run --rm setup` para instalar `errors/py
 
 El servicio monta `data-access/sqlite/` y `errors/python/` como editables. Ejecuta las pruebas desde la raíz con `docker compose run --rm api-sqlite /work/api-sqlite/.venv/bin/python -m unittest discover -s tests -v`.
 
+En el Compose de producción (`docker-compose.production.yml`) no hay volumen local: el servicio recibe `SQLITE_DATABASE_URL` con `libsql://` y `TURSO_AUTH_TOKEN` desde `.env.production`, y la base es Turso. Esta base es independiente de la SQLite de Electron.
+
 ## Arranque y configuración
 
 El servidor local escucha en `127.0.0.1:3002`. Configura `PORT` para cambiar el puerto. `SQLITE_DATABASE_URL` es obligatoria y no tiene valor por defecto: `data-access/sqlite` la lee al abrir la conexión para el health, las rutas de sesiones o las de avisos. Si falta, la API responde `503`. Para arrancar en local, activa el entorno y defínela antes, desde `api-sqlite/`; esa base es independiente de la de Electron. Compose ya la define.
 
 Antes de arrancar, el inicializador crea las tablas operativas que falten. Requiere una base en disco para compartirla con Flask. Arranca el servidor solo si la inicialización termina correctamente.
+
+`SQLITE_DATABASE_URL` admite dos formas. Con `sqlite:///...` usa un fichero local, como en desarrollo. Con `libsql://<host>` (o `https://`) usa Turso por HTTP, y entonces `TURSO_AUTH_TOKEN` es obligatorio; `http://` no se admite como Turso: si falta, la API responde `503` con cuerpo `{"error": "database unavailable"}`, y el log registra el código `sqlite.TURSO_AUTH_TOKEN.missing_env`, sin mostrar el valor. Ese token va en el entorno, nunca en la URL. No existe una clave `TURSO_DATABASE_URL`.
 
 Windows PowerShell:
 

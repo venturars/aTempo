@@ -104,6 +104,79 @@ Drizzle Studio, SQLite operativo y blockend van en los perfiles `db`, `sqlite` y
 
 RustFS con Docker está en [rustfs](rustfs/README.md#con-docker).
 
+## Despliegue de producción
+
+La web y las APIs se despliegan por separado:
+
+- La web es un Worker de Cloudflare bajo `*.workers.dev`. Su código está en `web/deploy/`: sirve el estático de `web/dist` y reenvía `/api` al router. Así la web y la API comparten sitio y las cookies llegan en todas las peticiones.
+- Las APIs (`api-router`, `api-postgresql`, `api-sqlite` y `api-rustfs`) corren en una VM ARM64 de Oracle Always Free con `docker-compose.production.yml`. Caddy (`Caddyfile`) termina HTTPS en los puertos 80 y 443 y reenvía a `api-router`. Las demás APIs quedan en la red interna de Compose y no publican puerto.
+- PostgreSQL está en Neon. Las sesiones y las asistencias están en Turso: `api-sqlite` habla con Turso por HTTP. Los justificantes están en R2, con las variables `RUSTFS_*`. La identidad la da Auth0 en su plan Free.
+
+`pnpm run atempo` es el arranque local con Docker y Vite, no el despliegue de producción. Producción se lanza solo con el Compose de producción.
+
+### Claves de entorno
+
+Copia `.env.production.example` a `.env.production` en la VM. Ese fichero está ignorado por Git y se rellena allí, nunca en el repositorio. Las claves que importan al despliegue son:
+
+- `ATEMPO_PUBLIC_HOST`: nombre público de la VM para el certificado de Caddy.
+- `ATEMPO_WEB_ORIGIN`: origen HTTPS de la web en el Worker. El router lo usa en CORS con credenciales y en el origen de las cookies.
+- `ATEMPO_PERSISTENCE=production`: sin el mock del panel y con los almacenes reales. El router no arranca si falta alguna de sus claves obligatorias.
+- `ATEMPO_ADMIN_STATE_TOKEN`: el token que el router exige en producción para el estado de administración.
+- `AUTH0_DOMAIN`, `AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET` y `AUTH0_AUDIENCE`: la configuración de Auth0.
+- `DATABASE_URL`: la cadena de conexión a Neon para `api-postgresql`.
+- `SQLITE_DATABASE_URL` y `TURSO_AUTH_TOKEN`: la URL de Turso en el esquema `libsql://` y su token. La URL de Turso va en `SQLITE_DATABASE_URL`; no existe una clave `TURSO_DATABASE_URL`.
+- `RUSTFS_ENDPOINT`, `RUSTFS_PORT`, `RUSTFS_USE_SSL`, `RUSTFS_ACCESS_KEY` y `RUSTFS_SECRET_KEY`: el endpoint de R2 y sus credenciales.
+
+### Primer despliegue en la VM
+
+1. Aplica el esquema en Neon con `DATABASE_URL` en el entorno: `scripts/apply-neon-schema.sh`.
+2. Aplica el esquema en Turso con `SQLITE_DATABASE_URL` y `TURSO_AUTH_TOKEN` en el entorno: `scripts/apply-turso-schema.sh`.
+
+Los dos scripts son idempotentes. Leen las variables del entorno y no imprimen sus valores.
+
+3. Levanta las APIs: `docker compose -f docker-compose.production.yml up -d --build`.
+4. Comprueba el `/health` de las cuatro APIs con `scripts/smoke-deploy.sh`. Sale con 0 solo si las cuatro responden 200. Con `SMOKE_PUBLIC_URL` también sondea la URL pública por HTTPS.
+5. Configura el origen de la API como secreto del Worker, desde `web/`: `pnpm exec wrangler secret put --config deploy/wrangler.toml ATEMPO_API_ORIGIN`, y pega la URL HTTPS de la VM cuando lo pida. El secreto no se guarda en el repositorio; sin él, el Worker responde `502 API_PROXY_UNAVAILABLE`.
+6. Despliega la web: desde `web/`, `pnpm install`, `pnpm build` y `pnpm exec wrangler deploy --config deploy/wrangler.toml`, sin `--var`. Como el origen ya es secreto, esa orden no necesita más datos.
+
+### Despliegues posteriores y backups
+
+Desde el ordenador, `sh scripts/deploy.sh` hace el despliegue completo: en la VM, `git pull`, `docker compose -f docker-compose.production.yml build` y `up -d`; y en local, `pnpm --dir web build` y el `wrangler deploy` sin `--var`. Al final comprueba `/api/health` a través del Worker y muestra la URL pública. No imprime secretos.
+
+Variables del script:
+
+- `ATEMPO_VM_HOST` (obligatoria): host SSH de la VM.
+- `ATEMPO_SSH_KEY` (obligatoria): ruta a la clave privada SSH de la VM.
+- `ATEMPO_VM_USER` (opcional, por defecto `ubuntu`): usuario SSH.
+- `ATEMPO_VM_DIR` (opcional, por defecto `/home/ubuntu/aTempo`): carpeta del repositorio en la VM.
+- `ATEMPO_COPY_ENV=1` (opcional): copia `.env.production` local a la VM con `scp` antes de desplegar. Así el entorno de la VM se actualiza desde el ordenador.
+
+Para una copia de seguridad, `sh scripts/backup-deploy.sh` crea `backups/<fecha-hora>/` (ignorado por Git) con:
+
+- `.env.production` local, con permisos 600.
+- `neon-atempo.dump`: dump de Neon hecho con `pg_dump` desde un contenedor `postgres:18-alpine`, con `DATABASE_URL` de `.env.production`.
+- `r2-justifications/`: el bucket `justifications` de R2, sincronizado con `amazon/aws-cli`. Las variables `RUSTFS_*` se usan como `AWS_*`.
+- Turso: si la CLI `turso` está instalada, se intenta volcar la base. Si no, el script avisa de que Turso no se ha volcado y hay que usar sus exportaciones.
+
+Variables del script de copia: `ATEMPO_ENV_FILE` (opcional, por defecto `.env.production`), `ATEMPO_BACKUP_STAMP` (opcional, nombre de la carpeta) y `ATEMPO_TURSO_DATABASE_NAME` (opcional, base de Turso para la CLI). Las demás claves salen de `.env.production`. La carpeta contiene secretos: guárdala fuera del ordenador.
+
+### Despliegue desde GitHub Actions
+
+`.github/workflows/deploy-production.yml` despliega producción de dos formas: al publicar una release (despliega el tag de esa release) y a mano desde Actions → «Deploy: producción» → «Run workflow», eligiendo la rama, el tag o el commit. En la VM descarga esa referencia, reconstruye y levanta las cuatro imágenes y ejecuta `scripts/smoke-deploy.sh`. Después comprueba la configuración con `node --test tests/deployment/`, compila la web y despliega el Worker sin `--var`, y comprueba `/api/health` a través de él. No imprime secretos ni los guarda en el repositorio.
+
+Antes del primer despliegue, añade en Settings → Secrets and variables → Actions:
+
+- Secretos: `ATEMPO_SSH_KEY` (clave privada SSH de la VM), `ATEMPO_VM_HOST` (host o IP pública de la VM) y `CLOUDFLARE_API_TOKEN` (token con permiso de edición en Workers).
+- Variables: `CLOUDFLARE_ACCOUNT_ID` (account ID de Cloudflare). Opcionales: `ATEMPO_VM_USER` (por defecto `ubuntu`) y `ATEMPO_VM_DIR` (por defecto `/home/ubuntu/aTempo`).
+- Opcional: el secreto `ATEMPO_VM_KNOWN_HOSTS` fija la huella SSH de la VM. Si falta, el workflow obtiene la huella con `ssh-keyscan`.
+
+Las plantillas de DNS, TLS y la aplicación de Auth0 están en `deploy/templates/`: `dns-tls.example.txt` y `auth0-application.example.json`. Son ejemplos con valores neutros; los valores reales se ponen al configurar las cuentas.
+
+- DNS: un registro A de `ATEMPO_PUBLIC_HOST` a la IP pública de la VM, en un servicio de nombres gratuito. Caddy pide el certificado de Let's Encrypt para ese nombre, así que los puertos 80 y 443 tienen que estar abiertos en la VM.
+- Auth0: la aplicación usa los grants `password` y `refresh_token`. Sus URLs de callback, de cierre de sesión y de origen web son el origen HTTPS del Worker, el mismo que `ATEMPO_WEB_ORIGIN`.
+
+Las comprobaciones que no necesitan VM ni cuentas están en `tests/deployment/`, con `node --test tests/deployment/`. Cubren la imagen, el Compose, el origen de la web, la ausencia de estado en memoria y que no haya secretos en el repositorio.
+
 ## Proyectos
 
 Cada proyecto tiene sus dependencias y no hay workspace en la raíz. Los paquetes JavaScript usan pnpm 10.33.0 y versiones fijas. `api-sqlite/`, `data-access/sqlite/` y `errors/python/` usan Python y fijan sus dependencias en su `pyproject.toml`; `data-access/sqlite/` y `errors/python/` se instalan con uv 0.12.15 y su `uv.lock`.

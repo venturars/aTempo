@@ -2,9 +2,11 @@ import { INestApplication } from '@nestjs/common'
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger'
 import { createContractValidationPipe } from './contract/contract-validation.pipe'
 import { ContractExceptionFilter } from './contract/contract-exception.filter'
+import { configuredWebOrigin } from './shared/cookies'
 
 export function configureApp(app: INestApplication): void {
-  app.enableCors()
+  // Solo el origen web configurado puede usar credenciales (cookies); el resto no recibe CORS.
+  app.enableCors({ origin: configuredWebOrigin(), credentials: true })
   app.useGlobalPipes(createContractValidationPipe())
   app.useGlobalFilters(new ContractExceptionFilter(app.getHttpAdapter()))
 

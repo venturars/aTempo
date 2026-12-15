@@ -9,7 +9,7 @@ import {
 import type { Response } from 'express'
 import { AuthService } from '../auth/auth.service'
 import { NoticeDto } from './dto'
-import { MockApiService } from './mock-api.service'
+import { AttendanceService } from './attendance.service'
 
 // Solo Bearer: la cookie de la web no sirve para leer los avisos de toda la clase.
 @ApiTags('class notices (mock)')
@@ -17,7 +17,7 @@ import { MockApiService } from './mock-api.service'
 @Controller('courses/:courseId/notices')
 export class CourseNoticesController {
   constructor(
-    private readonly mockApi: MockApiService,
+    private readonly attendance: AttendanceService,
     private readonly authService: AuthService,
   ) {}
 
@@ -38,6 +38,6 @@ export class CourseNoticesController {
   ): Promise<NoticeDto[]> {
     response.setHeader('Cache-Control', 'no-store')
     const email = await this.authService.requireEmailOwnership(authorization)
-    return this.mockApi.listCourseNotices(email, courseId)
+    return this.attendance.listCourseNotices(email, courseId)
   }
 }

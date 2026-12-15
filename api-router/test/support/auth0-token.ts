@@ -22,7 +22,7 @@ export function auth0AccessToken(
   kid: string,
   claims: {
     sub: string
-    email: string
+    email?: string
     email_verified?: unknown
     exp?: number
   },
