@@ -88,3 +88,4 @@ apm_modules/
 .claude/agents/
 .opencode/
 opencode.json
+.neon

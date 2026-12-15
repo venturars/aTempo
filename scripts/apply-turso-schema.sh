@@ -83,7 +83,7 @@ def present_tables():
 with open(os.environ["TURSO_SCHEMA_FILE"], encoding="utf-8") as schema:
     text = re.sub(r"--[^\n]*", "", schema.read())
 statements = [part.strip() for part in text.split(";") if part.strip()]
-expected = set(re.findall(r"CREATE\s+TABLE\s+(\w+)", text, re.IGNORECASE))
+expected = set(re.findall(r"CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(\w+)", text, re.IGNORECASE))
 if not expected:
     fail("sqlite/schema.sql no define tablas.")
 
