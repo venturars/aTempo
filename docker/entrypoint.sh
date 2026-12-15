@@ -1,6 +1,7 @@
 #!/bin/sh
 # Compose crea los volúmenes de dependencias vacíos y de root.
-# Cada arranque los deja del usuario node y ejecuta el comando con ese usuario.
+# El primer arranque los deja del usuario node y ejecuta el comando con ese usuario.
+# Los siguientes no recorren de nuevo los ficheros: solo cambian el dueño si la raíz no es de node.
 # Así cualquier copia del repositorio puede instalar sin un chown manual.
 
 set -eu
@@ -9,9 +10,12 @@ set -eu
 dependency_folders=/usr/local/share/atempo/dependency-folders.txt
 
 # Deja la carpeta del usuario node. Si no existe en este contenedor, no hace nada.
+# Si la raíz ya es de node, no recorre su contenido: un volumen nuevo es de root.
 give_folder_to_node() {
   if [ -d "$1" ]; then
-    chown -R node:node "$1"
+    if [ "$(stat -c %U "$1")" != "node" ]; then
+      chown -R node:node "$1"
+    fi
     chmod 755 "$1"
   fi
 }
