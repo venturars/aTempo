@@ -25,12 +25,15 @@ export class AdminDirectoryGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     this.transport.canActivate(context)
-    if (!this.sdk.usesPersistentDirectory) return true
-
     const request = context
       .switchToHttp()
       .getRequest<Request<Record<string, string>, unknown, unknown>>()
     const authorization = directoryAuthorization(request)
+    if (!this.sdk.usesPersistentDirectory) {
+      await this.auth.verifyAccessToken(authorization)
+      return true
+    }
+
     const { organizationId, personId } = request.params
     const submittedEmail = readSubmittedEmail(request.body)
 

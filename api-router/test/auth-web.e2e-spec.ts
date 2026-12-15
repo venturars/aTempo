@@ -224,9 +224,13 @@ describe('Web authentication cookies (e2e)', () => {
   })
 
   it('POST /auth/login opens the admin web for the admin of an organization created after the sign-up', async () => {
+    const accessToken = createAccessToken(
+      tokenClaims('auth0|new-admin', 'nueva@escuela.test'),
+    )
+    mockJwks()
     await request(app.getHttpServer())
       .post('/organizations')
-      .set('Authorization', 'Bearer any-token')
+      .set('Authorization', `Bearer ${accessToken}`)
       .send({
         name: 'Escuela Nueva',
         tax_id: 'B12345678',
@@ -251,9 +255,13 @@ describe('Web authentication cookies (e2e)', () => {
   })
 
   it('GET /auth/me and POST /auth/refresh keep the admin of an organization outside the demo', async () => {
+    const accessToken = createAccessToken(
+      tokenClaims('auth0|new-admin', 'nueva@escuela.test'),
+    )
+    mockJwks()
     await request(app.getHttpServer())
       .post('/organizations')
-      .set('Authorization', 'Bearer any-token')
+      .set('Authorization', `Bearer ${accessToken}`)
       .send({
         name: 'Escuela Nueva',
         tax_id: 'B12345678',
@@ -263,11 +271,6 @@ describe('Web authentication cookies (e2e)', () => {
         email: 'nueva@escuela.test',
       })
       .expect(201)
-    const accessToken = createAccessToken(
-      tokenClaims('auth0|new-admin', 'nueva@escuela.test'),
-    )
-    mockJwks()
-
     await request(app.getHttpServer())
       .get('/auth/me')
       .set('Cookie', `atempo_access=${accessToken}`)

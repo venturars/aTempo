@@ -1,4 +1,4 @@
-import { INestApplication } from '@nestjs/common'
+import { INestApplication, UnauthorizedException } from '@nestjs/common'
 import { Test, TestingModule } from '@nestjs/testing'
 import { createSdk } from 'atempo-sdk'
 import request from 'supertest'
@@ -6,6 +6,7 @@ import { App } from 'supertest/types'
 import { AppModule } from '../src/app.module'
 import { ATEMPO_SDK } from '../src/shared/atempo-sdk.token'
 import { configureApp } from '../src/configure-app'
+import { IdentityProvider } from '../src/auth/identity-provider'
 
 const auth = { Authorization: 'Bearer test-token' }
 
@@ -27,6 +28,14 @@ describe('Organizations HTTP (e2e)', () => {
     })
       .overrideProvider(ATEMPO_SDK)
       .useValue(createSdk())
+      .overrideProvider(IdentityProvider)
+      .useValue({
+        verifyAccessToken: async (token: string) => {
+          if (token === 'test-token' || token === 'web-token')
+            return { email: 'profesor@atempo.test', emailVerified: true }
+          throw new UnauthorizedException({ code: 'INVALID_TOKEN' })
+        },
+      })
       .compile()
 
     app = moduleFixture.createNestApplication()

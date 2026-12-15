@@ -1,5 +1,4 @@
 import { ApiProperty } from '@nestjs/swagger'
-import { parseDateOnly } from 'atempo-sdk'
 import { Type } from 'class-transformer'
 import {
   ArrayMinSize,
@@ -11,12 +10,28 @@ import {
   ValidateNested,
 } from 'class-validator'
 
+function isDateOnly(value: unknown): boolean {
+  if (typeof value !== 'string') return false
+  const trimmed = value.trim()
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return false
+
+  const [year, month, day] = trimmed.split('-').map(Number)
+  const date = new Date(Date.UTC(year, month - 1, day))
+  date.setUTCFullYear(year)
+  return (
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day
+  )
+}
+
 function IsDateOnly() {
   return ValidateBy({
     name: 'isDateOnly',
     validator: {
-      validate: (value: unknown) => typeof value === 'string' && parseDateOnly(value).ok,
-      defaultMessage: () => 'La fecha debe ser YYYY-MM-DD y existir en el calendario.',
+      validate: isDateOnly,
+      defaultMessage: () =>
+        'La fecha debe ser YYYY-MM-DD y existir en el calendario.',
     },
   })
 }

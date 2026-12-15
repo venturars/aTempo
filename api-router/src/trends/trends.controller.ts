@@ -7,6 +7,7 @@ import {
   UseGuards,
 } from '@nestjs/common'
 import { ApiBearerAuth, ApiOkResponse, ApiTags } from '@nestjs/swagger'
+import { SessionGuard } from '../auth/session.guard'
 import { BearerGuard } from '../shared/bearer.guard'
 import { TrendRequestDto } from './trend-request.dto'
 import { TrendResponseDto } from './trend-response.dto'
@@ -14,7 +15,7 @@ import { TrendsService } from './trends.service'
 
 @ApiTags('trends')
 @ApiBearerAuth()
-@UseGuards(BearerGuard)
+@UseGuards(BearerGuard, SessionGuard)
 @Controller('trends')
 export class TrendsController {
   constructor(private readonly trends: TrendsService) {}
