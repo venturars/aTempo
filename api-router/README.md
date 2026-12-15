@@ -28,6 +28,36 @@ La respuesta `200` lleva `Cache-Control: no-store` y devuelve `{ "session": { "d
 | `503` | `AUTH_PROVIDER_UNAVAILABLE` | Auth0 falla o falta su configuración. |
 | `503` | `POSTGRES_API_UNAVAILABLE` | Falla la lectura del directorio o falta su configuración. |
 
+## Resumen de la organización
+
+`GET /organization/dashboard?time_zone=Europe%2FMadrid` devuelve el Resumen del mes de la organización de quien pide, sin cambiar ningún registro. Acepta `Authorization: Bearer <accessToken>` o la cookie web `atempo_access`. Una petición con la cookie debe llegar desde `ATEMPO_WEB_ORIGIN` o sin `Origin`. La SDK identifica a la persona por el correo del token y exige que sea `organization_admin` con la invitación activa. La ruta no recibe identificadores. `time_zone` es el único parámetro admitido y debe contener una zona horaria IANA.
+
+La respuesta `200` lleva `Cache-Control: no-store` y tiene la forma del tipo `OrganizationDashboard` de `atempo-sdk`: `organization`, `period { from, to }`, `profile { name, initials, role }`, `reviewStudentCount`, `provisional`, `courses`, `students`, `pending` y `quality`. `profile.role` es la clave `organization.roles.administration`.
+
+La organización, las personas y los cursos de planificación salen del directorio, en `api-postgresql`. Las sesiones y sus registros salen de la [API operativa](../api-sqlite/README.md#api-operativa) de `api-sqlite`: `session.course_id` es el id del curso y `attendance.student_id` el de la persona. Cada petición los lee de nuevo y una organización sin cursos no consulta la API operativa. Las marcas del panel Hoy y del fichaje por QR (`teacher_sessions`) carecen de organización y quedan fuera del Resumen. Una organización sin registros en la API operativa ve sus cursos sin datos.
+
+- **Período:** el mes natural del día actual en `time_zone`. Una sesión pertenece a él según la fecha de su inicio en esa zona. Las métricas y los patrones usan solo las sesiones `closed` del período.
+- **Cursos:** todos los de la organización, ordenados por nombre. `teacher` une con `, ` los nombres de su profesorado.
+- **Métricas:** `absences` y `delays` son `{ count, base, percentage }`, con `percentage` igual a `count / base × 100` y un decimal. Con base cero valen `{ count: 0, base: 0, percentage: null }`.
+  - Ausencias: `count` suma los registros `absent` y `notified_absence`; `base` suma por sesión el mayor de `expected_count` y el número de registros. Si una sesión cerrada del curso carece de `expected_count` o tiene menos registros que esa cifra, los tres campos son `null`.
+  - Retrasos: `count` suma los registros `present_late` y `base` los registros `present` y `present_late`.
+- **Campos fijos:** `justifiedAbsences` es `0` y todos los `provisional` son `false`. El modelo de asistencia carece de ausencias justificadas.
+- **Estudiantes a revisar:** por estudiante y curso, sobre las sesiones cerradas en las que tiene registro, de la más reciente a la más antigua. El patrón `absence` pide 3 o más ausencias en las 5 últimas y el patrón `delay`, 4 o más retrasos en las 6 últimas. `sessions` es el número de sesiones de la ventana, que puede ser menor. `students` tiene una entrada por estudiante de la organización con algún patrón, ordenada por nombre, con los cursos detectados unidos por `, ` y como mucho un patrón de cada tipo, el de mayor `count`. `reviewStudentCount` es el número de entradas. El registro de alguien que ya no está en el directorio cuenta en las métricas del curso.
+- **Pendientes:** `pending` es `[{ "kind": "openSessions", "count": n }]`, con las sesiones `open` o `closing` del período, también cuando es `0`. No incluye justificantes ni correcciones por confirmar, porque ningún almacén los guarda.
+- **Calidad:** sin sesiones cerradas en el período, `quality` lleva solo `organization.quality.noClosedSessions`. Con alguna, lleva `organization.quality.closedSessionsOnly` con `values.count`, las sesiones sin cerrar. Añade `organization.quality.missingRecords` si a una sesión cerrada le faltan registros y `organization.quality.unknownBase` si alguna métrica tiene `percentage` nulo.
+
+| Estado | Código | Causa |
+| --- | --- | --- |
+| `400` | `VALIDATION_FAILED` | Zona ausente, inválida o repetida, o un parámetro adicional. |
+| `401` | `UNAUTHENTICATED` o `INVALID_TOKEN` | Faltan el Bearer y la cookie, o el token es inválido o ha caducado. |
+| `403` | `WEB_ORIGIN_NOT_ALLOWED` | Cookie enviada desde otro origen. |
+| `403` | `FORBIDDEN` | La cuenta no es administradora activa de una organización. |
+| `503` | `AUTH_PROVIDER_UNAVAILABLE` | Auth0 falla o falta su configuración. |
+| `503` | `POSTGRES_API_UNAVAILABLE` | Falla la lectura del directorio o falta su configuración. |
+| `503` | `SERVICE_UNAVAILABLE` | La API operativa falla, responde con otra forma o tarda más de 5 segundos, o falta su configuración. |
+
+El router localiza `api-sqlite` con `API_SQLITE_URL` y necesita `ATEMPO_SQLITE_SERVICE_TOKEN`, la misma credencial que `api-sqlite`, que se queda en el servidor. Cada 503 `SERVICE_UNAVAILABLE` de esta ruta deja la línea `<código> en api-sqlite (<reason>)`, con el código `CONFIGURATION` o `PERSISTENCE`.
+
 ## Sesión y autenticación
 
 Expone `GET /health`, `POST /auth/register`, `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout` y `GET /auth/me`. Electron y web usan los mismos paths. Electron intercambia tokens en JSON; la web, con origen `ATEMPO_WEB_ORIGIN`, guarda access y refresh en cookies HttpOnly. `POST /auth/register` desde la web es el alta de una organización: fija las cookies del alta y devuelve `profile: admin` y `person: null` en la respuesta de registro. `POST /organizations` crea la organización y su persona administradora. `GET /auth/me` con Bearer devuelve `{ "email", "person" }`; con cookie de access, `{ "email", "profile", "person" }`, con el perfil derivado del JWT verificado (no de `atempo_identity`) que decide `findWebProfile` de la SDK: el de la demo para sus dos correos y, fuera de ella, `admin` si la persona es `organization_admin`. `person` es la persona de la SDK con ese correo, con la forma de `GET /people/:personId`, o `null`. `afterAuth` usa el claim `email`; si no hay persona, el resultado es ok y no crea. `CONFIGURATION` o `PERSISTENCE` → 503 `POSTGRES_API_UNAVAILABLE`. `VALIDATION` → 400, no 503. Logout no llama a la SDK, y `afterAuth` solo se llama después de un login o una verificación del token correctos; refresh solo la llama con una cuenta fuera de la demo, para saber su perfil. Una petición puede acabar en error de Auth0 con la SDK ya llamada: el login web llama a `afterAuth` y después comprueba el token, y si en ese paso Auth0 no entrega sus claves de firma, responde 503 `AUTH_PROVIDER_UNAVAILABLE`.
@@ -125,7 +155,7 @@ curl -X POST http://localhost:3000/organizations \
 
 Desde la raíz, `pnpm run atempo --router-only` prepara la SDK y arranca el router, `api-postgresql` con su base y `api-sqlite` en el proyecto Compose `atempo`. El router usa la configuración de Auth0 del `.env` local y escucha en <http://localhost:3000>. Usa `--port` para cambiar el puerto.
 
-Para arrancar con Compose directamente, configura `ATEMPO_ADMIN_STATE_TOKEN` en el `.env` local. El router y `api-postgresql` reciben la misma credencial de servicio. Compose monta `./api-router` y `./sdk` en el contenedor del router, donde se instala la SDK mediante `file:../sdk`. Pasa `API_POSTGRESQL_URL=http://api-postgresql:3001` y `API_SQLITE_URL=http://api-sqlite:3002`. Compose inicia `api-sqlite` como dependencia del router. También pasa `GROQ_API_KEY` y `GROQ_MODEL` sin montar el `.env` de la raíz.
+Para arrancar con Compose directamente, configura `ATEMPO_ADMIN_STATE_TOKEN` en el `.env` local. El router y `api-postgresql` reciben la misma credencial de servicio. Para el [Resumen de la organización](#resumen-de-la-organización), configura también `ATEMPO_SQLITE_SERVICE_TOKEN`, que Compose entrega al router y a `api-sqlite`. `pnpm run atempo` resuelve las dos credenciales; Compose directo no lee las que el lanzador genera en `.env.admin-state` y `.env.sqlite-service`. Compose monta `./api-router` y `./sdk` en el contenedor del router, donde se instala la SDK mediante `file:../sdk`. Pasa `API_POSTGRESQL_URL=http://api-postgresql:3001` y `API_SQLITE_URL=http://api-sqlite:3002`. Compose inicia `api-sqlite` como dependencia del router. También pasa `GROQ_API_KEY` y `GROQ_MODEL` sin montar el `.env` de la raíz.
 
 Desde la raíz, instala y arranca el router con la API PostgreSQL. `setup` compila la SDK y prepara el entorno virtual de `api-sqlite`. La instalación con `--force` actualiza la copia de la SDK que usa el router si su volumen ya existía.
 
@@ -137,7 +167,7 @@ docker compose up api-router api-postgresql
 
 El router queda en <http://localhost:3000>. `GET /health` debe devolver `{ "status": "ok" }` y la documentación interactiva está en <http://localhost:3000/docs>. Para pararlo, `Ctrl+C` o `docker compose stop api-router`.
 
-Si ejecutas el router fuera de Compose, configura `API_POSTGRESQL_URL` con la dirección de la API PostgreSQL y usa el mismo token en ambos servicios. Si activas `API_MOCK=true`, configura también `API_SQLITE_URL`. Después de la instalación, `docker compose up api-router api-postgresql api-sqlite api-rustfs` arranca las cuatro APIs. Los almacenes PostgreSQL y RustFS arrancan como dependencias de sus servicios. Los datos de cada almacén persisten en su propio volumen.
+Si ejecutas el router fuera de Compose, configura `API_POSTGRESQL_URL` con la dirección de la API PostgreSQL y usa el mismo token en ambos servicios. Para el Resumen de la organización o con `API_MOCK=true`, configura también `API_SQLITE_URL`; el Resumen necesita además `ATEMPO_SQLITE_SERVICE_TOKEN` en el router y en `api-sqlite`. Después de la instalación, `docker compose up api-router api-postgresql api-sqlite api-rustfs` arranca las cuatro APIs. Los almacenes PostgreSQL y RustFS arrancan como dependencias de sus servicios. Los datos de cada almacén persisten en su propio volumen.
 
 Las pruebas y comprobaciones se ejecutan con el volumen Linux del paquete:
 

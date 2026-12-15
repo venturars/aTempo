@@ -156,10 +156,9 @@ describe('Organizations HTTP (e2e)', () => {
     expect(response.body.code).toBe('CONFLICT')
   })
 
-  it('does not expose organization dashboard', async () => {
+  it('requires a credential for the organization dashboard', async () => {
     await request(app.getHttpServer())
-      .get('/organization/dashboard')
-      .set(auth)
-      .expect(404)
+      .get('/organization/dashboard?time_zone=Europe/Madrid')
+      .expect(401)
   })
 })
