@@ -38,18 +38,22 @@ const notices = [
 ]
 
 // Hoy sin sesión abierta: solo importan los avisos de la clase.
-function answer(request: RouterRequest, reads: number, failFirst: boolean): RouterReply {
+type ReadMode = 'ok' | 'fail-first' | 'forbidden'
+
+function answer(request: RouterRequest, reads: number, mode: ReadMode): RouterReply {
   if (request.path === '/sessions') return { status: 200, body: [] }
   if (request.path !== noticesPath) return { status: 404, body: {} }
-  if (failFirst && reads === 1) return { status: 503, body: { code: 'SERVICE_UNAVAILABLE' } }
+  if (mode === 'forbidden') return { status: 403, body: { code: 'FORBIDDEN' } }
+  if (mode === 'fail-first' && reads === 1)
+    return { status: 503, body: { code: 'SERVICE_UNAVAILABLE' } }
   return { status: 200, body: notices }
 }
 
 async function withTeacherPanel(
-  failFirstRead: boolean,
+  mode: ReadMode,
   run: (window: Page, requests: RouterRequest[]) => Promise<void>
 ): Promise<void> {
-  const stub = await startRouterStub((request, attempt) => answer(request, attempt, failFirstRead))
+  const stub = await startRouterStub((request, attempt) => answer(request, attempt, mode))
   try {
     await withRouterUrl(stub.url, async () => {
       const app = await launchHiddenElectron(['--api-transport=http'])
@@ -90,7 +94,7 @@ async function expectNoticeRows(window: Page): Promise<void> {
 }
 
 test('lists the class notices after reload', async () => {
-  await withTeacherPanel(false, async (window, requests) => {
+  await withTeacherPanel('ok', async (window, requests) => {
     await expectNoticeRows(window)
     await window.reload()
     await expect(window.getByRole('heading', { level: 1, name: 'Hoy' })).toBeVisible()
@@ -101,11 +105,19 @@ test('lists the class notices after reload', async () => {
 })
 
 test('shows a read error apart from an empty list and retries', async () => {
-  await withTeacherPanel(true, async (window) => {
+  await withTeacherPanel('fail-first', async (window) => {
     const card = window.getByRole('region', { name: es.panel.notices.title })
     await expect(card.getByRole('alert')).toContainText(es.panel.notices.error)
     await expect(card).not.toContainText(es.panel.notices.empty)
     await card.getByRole('button', { name: es.panel.notices.retry, exact: true }).click()
     await expectNoticeRows(window)
+  })
+})
+
+test('hides the notices card when the teacher has no access to the class', async () => {
+  await withTeacherPanel('forbidden', async (window, requests) => {
+    await expect(window.getByRole('region', { name: es.panel.notices.title })).toBeHidden()
+    await expect(window.getByRole('alert')).toBeHidden()
+    expect(requests.some((request) => request.path === noticesPath)).toBe(true)
   })
 })

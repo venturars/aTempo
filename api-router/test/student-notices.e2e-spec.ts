@@ -7,6 +7,7 @@ import { IdentityProvider } from '../src/auth/identity-provider'
 import { configureApp } from '../src/configure-app'
 import { MockApiModule } from '../src/mock-api/mock-api.module'
 import { ATEMPO_SDK } from '../src/shared/atempo-sdk.token'
+import { configuredWebOrigin } from '../src/shared/cookies'
 import { createTestClassNoticeRepository } from './support/class-notice-repository'
 
 const now = Date.parse('2026-11-30T08:05:00Z')
@@ -18,6 +19,8 @@ const privateReason = 'cita medica de Ada'
 const teacher = { Authorization: 'Bearer test-teacher' }
 const ada = { Authorization: 'Bearer test-ada' }
 const victor = { Authorization: 'Bearer test-victor' }
+const adaCookie = 'atempo_access=test-ada'
+const otherOrigin = 'https://otro.example.test'
 const identities = new Map([
   ['test-teacher', { email: 'profesor@atempo.test', emailVerified: true }],
   ['test-ada', { email: 'ada.lopez@clase.test', emailVerified: true }],
@@ -279,5 +282,92 @@ describe('Student notices (e2e)', () => {
 
     expect(sent.body.code).toBe(serviceUnavailableCode)
     expect(JSON.stringify(sent.body)).not.toContain(privateReason)
+  })
+
+  describe('with the web session cookie', () => {
+    const webNotice = { ...lateNotice, expected_email: 'ada.lopez@clase.test' }
+
+    it('rejects a send from another origin and stores nothing', async () => {
+      const router = await startWithMemoryStore()
+
+      const rejected = await router
+        .post('/students/me/notices')
+        .set('Cookie', adaCookie)
+        .set('Origin', otherOrigin)
+        .send(webNotice)
+        .expect(403)
+      const read = await router.get('/students/me/notices').set(ada).expect(200)
+
+      expect(rejected.body.code).toBe('WEB_ORIGIN_NOT_ALLOWED')
+      expect(read.body).toHaveLength(0)
+    })
+
+    it('requires expected_email on a send', async () => {
+      const router = await startWithMemoryStore()
+
+      const rejected = await router
+        .post('/students/me/notices')
+        .set('Cookie', adaCookie)
+        .set('Origin', configuredWebOrigin())
+        .send(lateNotice)
+        .expect(400)
+
+      expect(rejected.body.code).toBe('VALIDATION_FAILED')
+    })
+
+    it('answers 409 when the session account changed and stores nothing', async () => {
+      const router = await startWithMemoryStore()
+
+      const changed = await router
+        .post('/students/me/notices')
+        .set('Cookie', adaCookie)
+        .set('Origin', configuredWebOrigin())
+        .send({ ...webNotice, expected_email: 'otra@clase.test' })
+        .expect(409)
+      const read = await router.get('/students/me/notices').set(ada).expect(200)
+
+      expect(changed.body.code).toBe('WEB_SESSION_CHANGED')
+      expect(read.body).toHaveLength(0)
+    })
+
+    it('saves a send from the web origin', async () => {
+      const router = await startWithMemoryStore()
+
+      await router
+        .post('/students/me/notices')
+        .set('Cookie', adaCookie)
+        .set('Origin', configuredWebOrigin())
+        .send(webNotice)
+        .expect(201)
+      const read = await router.get('/students/me/notices').set(ada).expect(200)
+
+      expect(read.body).toHaveLength(1)
+    })
+
+    it('reads the own notices with the student email header', async () => {
+      const router = await startWithMemoryStore()
+
+      const read = await router
+        .get('/students/me/notices')
+        .set('Cookie', adaCookie)
+        .expect(200)
+
+      expect(read.headers['x-atempo-student-email']).toBe(
+        encodeURIComponent('ada.lopez@clase.test'),
+      )
+      expect(read.headers['cache-control']).toBe('no-store')
+    })
+
+    it('rejects a read from another origin', async () => {
+      const router = await startWithMemoryStore()
+
+      const rejected = await router
+        .get('/students/me/notices')
+        .set('Cookie', adaCookie)
+        .set('Origin', otherOrigin)
+        .expect(403)
+
+      expect(rejected.body.code).toBe('WEB_ORIGIN_NOT_ALLOWED')
+    })
   })
 })

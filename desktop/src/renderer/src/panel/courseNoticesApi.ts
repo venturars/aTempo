@@ -13,7 +13,10 @@ export type CourseNotice = {
 }
 
 type CourseNoticesResult =
-  { kind: 'ready'; notices: CourseNotice[] } | { kind: 'signed-out' } | { kind: 'error' }
+  | { kind: 'ready'; notices: CourseNotice[] }
+  | { kind: 'signed-out' }
+  | { kind: 'forbidden' }
+  | { kind: 'error' }
 
 function isCourseNotice(value: unknown): value is CourseNotice {
   if (typeof value !== 'object' || value === null) return false
@@ -42,6 +45,8 @@ export async function listCourseNotices(): Promise<CourseNoticesResult> {
     })
     if (response.kind === 'no-response') return { kind: 'error' }
     if (response.status === 401) return { kind: 'signed-out' }
+    // Otro profesor o un administrador no ven los avisos de esta clase: reintentar no lo cambia.
+    if (response.status === 403) return { kind: 'forbidden' }
     const { body } = response
     if (response.status !== 200 || !Array.isArray(body) || !body.every(isCourseNotice)) {
       return { kind: 'error' }

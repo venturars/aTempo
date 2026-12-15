@@ -9,7 +9,10 @@ import { classDayLabel } from '../student/classDate'
 import { listCourseNotices, type CourseNotice } from './courseNoticesApi'
 
 type CourseNoticesState =
-  { kind: 'loading' } | { kind: 'ready'; notices: CourseNotice[] } | { kind: 'error' }
+  | { kind: 'loading' }
+  | { kind: 'ready'; notices: CourseNotice[] }
+  | { kind: 'forbidden' }
+  | { kind: 'error' }
 
 // Los avisos viven solo en este componente: al salir de Hoy o de la sesión se descartan.
 export function CourseNotices({ onSignedOut }: { onSignedOut: () => void }): React.JSX.Element {
@@ -47,6 +50,8 @@ export function CourseNotices({ onSignedOut }: { onSignedOut: () => void }): Rea
     setState({ kind: 'loading' })
     load()
   }
+
+  if (state.kind === 'forbidden') return <></>
 
   return (
     <section aria-labelledby="course-notices-title" className="card bg-base-100 shadow-sm">

@@ -5,8 +5,6 @@ import { EventEmitter } from 'node:events'
 import fs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { createServer } from 'node:net'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import {
   apiSqliteInstallScript,
   ensureWebPortAvailable,
@@ -294,25 +292,6 @@ test('el arranque completo mantiene las APIs y Datasette', () => {
     'up', '-d', '--wait', 'api-router', 'api-postgresql', 'api-sqlite', 'api-rustfs', 'datasette'
   ])
 })
-
-const projectEnvFile = fileURLToPath(new URL('../.env', import.meta.url))
-const projectEnvDirectory = dirname(projectEnvFile)
-
-// Sustituye el disco por un mapa en memoria: el lanzador escribe credenciales locales junto al .env.
-function mockLocalFiles(t, files) {
-  t.mock.method(fs, 'existsSync', (path) => files.has(path))
-  t.mock.method(fs, 'readFileSync', (path, options) => {
-    if (!files.has(path)) throw Object.assign(new Error(`ENOENT ${path}`), { code: 'ENOENT' })
-    return files.get(path)
-  })
-  t.mock.method(fs, 'writeFileSync', (path, data, options) => {
-    if (options?.flag === 'wx' && files.has(path)) {
-      throw Object.assign(new Error(`EEXIST ${path}`), { code: 'EEXIST' })
-    }
-    files.set(path, String(data))
-  })
-  syncBuiltinESMExports()
-}
 
 test('prepara y arranca el router, PostgreSQL y SQLite con --router-only', async (t) => {
   const originalExists = fs.existsSync
