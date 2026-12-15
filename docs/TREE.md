@@ -809,6 +809,7 @@ desktop/
   electron.vite.config.ts # alias @web a ../web/src y una sola copia de React, Zustand y TanStack Router
   electron-builder.yml
   playwright.config.ts
+  playwright.capture.config.ts # script de capturas de justificantes de la ficha, ignorado en test:visual
   eslint.config.mjs
   tsconfig.json
   tsconfig.node.json
@@ -903,6 +904,8 @@ desktop/
           StatsView.tsx
           StudentHistory.tsx
           TrendsView.tsx     # sección Tendencias de Estadísticas
+          StudentJustifications.tsx   # justificantes del alumno en su ficha, paginados
+          sampleJustificationFile.ts  # descarga de justificante de ejemplo
           apiValues.ts     # valores del contrato a los de la pantalla
           avatar.tsx
           classCode.ts       # código y enlace del QR de cada periodo de 30 s
@@ -951,6 +954,10 @@ desktop/
       hidden-preflight.cjs # comprobación de ventanas en fuente y build
       hidden-watchdog.cjs  # observador de primer plano y procesos propios
       routerStub.ts        # router HTTP sustituido y renderer compilado para las pruebas
+      studentJustificationRows.ts # 25 justificantes de ejemplo para paginar
+      interactiveStudentJustifications.ts # Vite para montar la lista con React
+      interactive-student-justifications.html
+      interactive-student-justifications-main.tsx
     hidden-electron.spec.ts # smoke del build real: entrada, navegación y captura
     login.spec.ts
     teacher-login.spec.ts # acceso con la cuenta pública del profesor
@@ -970,6 +977,7 @@ desktop/
     student.spec.ts     # acceso del alumno con la cuenta de ejemplo o una invitación, escaneo, historial y estado de asistencia; escaneo e historial en ambos temas a 390/1280 px (fuentes, espaciado y desbordamiento)
     visual-system.spec.ts  # paridad de Storybook y escritorio, temas y rutas
     trends.spec.ts      # seudonimización, parseTrends (CB-05), datos suficientes, buildTrendInput, detectTrends y la sección Tendencias con Electron oculto
+    screenshots/        # evidencias del script de capturas de justificantes; no se versiona
     snapshots/
       login-empty.png
       login-errors.png
