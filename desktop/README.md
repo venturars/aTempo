@@ -113,6 +113,14 @@ Las invitaciones activadas y los cambios de contraseña duran hasta que recargas
 
 La demo aislada muestra el estado vacío con su cuenta de ejemplo. Para consultar el calendario persistido, usa el arranque integrado con Auth0 y la cuenta de prueba matriculada.
 
+## Probar el Resumen de la organización
+
+1. Arranca `pnpm run atempo` con la configuración de [Auth0 de prueba](../README.md#arranque-rápido-con-auth0) e inicia sesión con una cuenta administradora activa, la misma que abre [Administración HTTP](#administración-http).
+2. Desde la cabecera de Administración, pulsa **Resumen**, o abre `#/organization/dashboard`. La pantalla pide el Resumen al router con la zona horaria del equipo y pinta la organización de la sesión, sin la insignia de prototipo. Las métricas sin base válida (base desconocida, enviada como `null`, o base 0) salen como «sin datos»; solo una base mayor que cero con `count` 0 sale como 0.
+3. Con el router parado o con un fallo, la pantalla muestra el error con **Reintentar**. Sin acceso administrativo, o ante un `403`, muestra el aviso de acceso. Un `401` devuelve al login. Pulsa el enlace de la cabecera para volver a Administración.
+
+La demo aislada abre el Resumen con los datos de ejemplo y la insignia de prototipo, sin llamar al router. `pnpm dev -- --organization-dashboard` hace lo mismo sin credenciales de Auth0; con Auth0 configurado abre la misma ruta, pero la pantalla pide el Resumen al router y no pinta el ejemplo.
+
 ## Probar el QR, el historial y las correcciones
 
 1. Arranca `pnpm run atempo` desde la raíz. Como profesor en Electron, entra en **Hoy** y pulsa **Abrir lista**. El QR y el código de seis cifras cambian cada 30 segundos.

@@ -31,7 +31,7 @@ function observe() {
     timeout: 1500,
     encoding: 'utf8'
   })
-  const match = info.match(/"pid"\s*=\s*(\d+)/)
+  const match = info.match(/"?pid"?\s*=\s*(\d+)/)
   if (!match) throw new Error('Missing frontmost PID')
   const foreground = Number(match[1])
   record('foreground', foreground)

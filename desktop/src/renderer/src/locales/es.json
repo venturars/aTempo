@@ -150,7 +150,7 @@
       "recurringAbsencesRule": "Al menos 3 no justificadas en las últimas 5 sesiones.",
       "recurringDelays": "Retrasos recurrentes",
       "recurringDelaysRule": "Al menos 4 en las últimas 6 sesiones.",
-      "excusedExcluded": "Los justificantes aprobados se excluyen del patrón."
+      "excusedExcluded": "Los avisos de ausencia cuentan como ausencias del patrón. Todavía no hay justificantes que las excluyan."
     },
     "metric": {
       "noData": "Sin datos",
@@ -170,8 +170,8 @@
         "one": "{count} justificada",
         "other": "{count} justificadas"
       },
-      "absencesNote": "Ausencias sobre registros alumno-sesión esperados. Las justificadas se incluyen en la tabla.",
-      "delaysNote": "Retrasos sobre asistencias con entrada: desde el minuto 11, con 10 minutos de tolerancia. Se usa el inicio efectivo si el profesor avisó.",
+      "absencesNote": "Ausencias sobre los registros alumno-sesión esperados de las sesiones cerradas del período. Un aviso de ausencia cuenta como ausencia sin justificar.",
+      "delaysNote": "Retrasos sobre los registros con entrada (presentes y tarde) de las sesiones cerradas del período.",
       "range": "{from}–{to} de {total} cursos",
       "pages": "Páginas de cursos"
     },
@@ -202,7 +202,8 @@
       "openSessions": {
         "label": "Sesiones sin cerrar",
         "description": "Fuera de las métricas"
-      }
+      },
+      "notCounted": "Los justificantes y las correcciones todavía no se cuentan."
     },
     "quality": {
       "heading": "Calidad de los datos",
@@ -213,7 +214,18 @@
       "noClosedSessions": "Sin sesiones cerradas en este periodo. Todavía no hay datos de asistencia.",
       "missingRecords": "Faltan registros para completar las métricas del curso.",
       "unknownBase": "Una base desconocida o sin registros se muestra como Sin datos. Las sesiones abiertas no entran en las métricas."
-    }
+    },
+    "status": {
+      "loading": "Cargando el resumen de la organización…",
+      "error": "No se pudo cargar el resumen de la organización.",
+      "retry": "Reintentar"
+    },
+    "noAccess": {
+      "title": "No hay una sesión con acceso al Resumen",
+      "body": "Esta pantalla es para administradores de una organización. Entra con una cuenta de administrador.",
+      "goToLogin": "Ir al login"
+    },
+    "backToAdministration": "Volver a la administración"
   },
   "panel": {
     "nav": {
