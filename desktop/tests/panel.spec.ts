@@ -392,6 +392,57 @@ test('opens the risk explanation with keyboard and pointer without opening the s
   })
 })
 
+test('closes the hovered risk explanation with Escape and removes its keyboard listener', async () => {
+  await withPanel(async (window) => {
+    await window.mouse.move(0, 0)
+    const row = window.getByRole('row', { name: /Meghan Martin/ })
+    const student = row.getByRole('button', { name: 'Meghan Martin', exact: true })
+    const hint = row.getByRole('button', { name: 'Puede faltar', exact: true })
+    const tooltip = window.getByRole('tooltip')
+
+    await window.evaluate(() => {
+      document.body.dataset.escaped = '0'
+      window.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') {
+          document.body.dataset.escaped = String(Number(document.body.dataset.escaped) + 1)
+        }
+      })
+    })
+
+    await student.focus()
+    await hint.hover()
+    await expect(student).toBeFocused()
+    await expect(tooltip).toBeVisible()
+    await window.keyboard.press('Escape')
+    await expect(tooltip).toHaveCount(0)
+    await expect(student).toBeFocused()
+    await expect(row).toBeVisible()
+    await expect(window.getByRole('heading', { level: 1, name: 'Hoy' })).toBeVisible()
+    expect(await window.evaluate(() => document.body.dataset.escaped)).toBe('0')
+
+    await window.keyboard.press('Escape')
+    expect(await window.evaluate(() => document.body.dataset.escaped)).toBe('1')
+    await window.mouse.move(0, 0)
+    await hint.focus()
+    await expect(tooltip).toBeVisible()
+    await window.keyboard.press('Escape')
+    await expect(tooltip).toHaveCount(0)
+    await expect(hint).toBeFocused()
+
+    await student.focus()
+    await hint.focus()
+    await expect(tooltip).toBeVisible()
+    await window
+      .getByRole('navigation', { name: 'Secciones' })
+      .getByRole('button', { name: 'Sesiones' })
+      .evaluate((button) => (button as HTMLElement).click())
+    await expect(window.getByRole('heading', { level: 1, name: 'Sesiones' })).toBeVisible()
+    await expect(tooltip).toHaveCount(0)
+    await window.keyboard.press('Escape')
+    expect(await window.evaluate(() => document.body.dataset.escaped)).toBe('2')
+  })
+})
+
 test('keeps the risk explanation open across the gap above and below the button', async () => {
   await withPanel(async (window) => {
     const row = window.getByRole('row', { name: /Meghan Martin/ })

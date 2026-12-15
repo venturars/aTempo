@@ -75,7 +75,7 @@ Los componentes no traen textos: `labels` es obligatoria y la app pasa los suyos
 
 `eslint/daisyClasses.mjs` es la regla que `desktop/` y `web/` añaden a su ESLint: prohíbe en sus pantallas las clases de daisyUI que ya tienen componente aquí. Cuando una familia nueva entra en el paquete, sus clases se suman a esa regla.
 
-La regla mira cadenas y no sigue variables. Las palabras solas `alert`, `loading`, `link` y `join`, y las variantes `join-…`, solo cuentan dentro de `className`, así que `const box = 'alert w-full'` usado luego en `className={box}` no falla. Los valores literales directos de otros atributos JSX no cuentan como clases: por ejemplo, `data-testid="btn-save"` está permitido.
+La regla mira cadenas y no sigue variables. Las palabras solas `alert`, `loading`, `link` y `join`, y las variantes `join-…`, solo cuentan dentro de `className`, así que `const box = 'alert w-full'` usado luego en `className={box}` no falla. Los operandos de comparación dentro de `className` no cuentan como clases; las ramas que sí aportan clases siguen sujetas a la regla. Los valores literales directos de otros atributos JSX tampoco cuentan como clases: por ejemplo, `data-testid="btn-save"` está permitido.
 
 ## Comprobaciones
 

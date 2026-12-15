@@ -16,25 +16,30 @@ const classAnywhere =
 // así que solo se prohíben dentro de className.
 const wordInClassName = '(^|\\s)(alert|loading|link|join(-[a-z0-9-]+)?)(\\s|$)'
 
+// Los operandos de comparación no aportan clases, aunque estén dentro de className.
+const comparison = 'BinaryExpression[operator=/^(==|===|!=|!==|<|>|<=|>=|in|instanceof)$/]'
+const inClassComparison = (node) =>
+  `:not(JSXAttribute[name.name='className'] ${comparison} ${node})`
+
 export const daisyClassRules = {
   files: ['src/**/*.{ts,tsx}'],
   rules: {
     'no-restricted-syntax': [
       'error',
       {
-        selector: `Literal[value=/${classAnywhere}/]:not(JSXAttribute[name.name!='className'] > Literal):not(JSXAttribute[name.name!='className'] > JSXExpressionContainer > Literal)`,
+        selector: `Literal[value=/${classAnywhere}/]:not(JSXAttribute[name.name!='className'] > Literal):not(JSXAttribute[name.name!='className'] > JSXExpressionContainer > Literal)${inClassComparison('Literal')}`,
         message
       },
       {
-        selector: `TemplateElement[value.cooked=/${classAnywhere}/]:not(JSXAttribute[name.name!='className'] > JSXExpressionContainer > TemplateLiteral > TemplateElement)`,
+        selector: `TemplateElement[value.cooked=/${classAnywhere}/]:not(JSXAttribute[name.name!='className'] > JSXExpressionContainer > TemplateLiteral > TemplateElement)${inClassComparison('TemplateElement')}`,
         message
       },
       {
-        selector: `JSXAttribute[name.name='className'] Literal[value=/${wordInClassName}/]`,
+        selector: `JSXAttribute[name.name='className'] Literal[value=/${wordInClassName}/]${inClassComparison('Literal')}`,
         message
       },
       {
-        selector: `JSXAttribute[name.name='className'] TemplateElement[value.cooked=/${wordInClassName}/]`,
+        selector: `JSXAttribute[name.name='className'] TemplateElement[value.cooked=/${wordInClassName}/]${inClassComparison('TemplateElement')}`,
         message
       }
     ]

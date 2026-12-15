@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Badge, type BadgeLook } from 'atempo-ui'
 import { useText } from '../lang/useText'
@@ -24,6 +24,23 @@ export function RiskHint({ name }: { name: string }): React.JSX.Element | null {
     bottom: number | null
     left: number
   } | null>(null)
+  const isOpen = box !== null && risk !== null
+
+  useEffect(() => {
+    if (!isOpen) return
+
+    function closeOnEscape(event: KeyboardEvent): void {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        setBox(null)
+      }
+    }
+
+    document.addEventListener('keydown', closeOnEscape, true)
+    return () => document.removeEventListener('keydown', closeOnEscape, true)
+  }, [isOpen])
+
   if (risk === null) {
     return null
   }
@@ -73,9 +90,6 @@ export function RiskHint({ name }: { name: string }): React.JSX.Element | null {
           if (!hovered.current) setBox(null)
         }}
         onClick={(event) => event.stopPropagation()}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') setBox(null)
-        }}
       >
         {risk.label}
       </Badge>

@@ -177,8 +177,8 @@ function pageFromComponentStory(file, story) {
 }
 
 function componentImports(imports) {
-  const named = imports.filter((item) => !item.startsWith('* as '))
-  const namespaces = imports.filter((item) => item.startsWith('* as '))
+  const named = imports.filter((item) => !item.startsWith('* as ') && !item.startsWith('type * as '))
+  const namespaces = imports.filter((item) => item.startsWith('* as ') || item.startsWith('type * as '))
   return [
     ...(named.length > 0 ? [`import { ${named.join(', ')} } from 'atempo-ui'`] : []),
     ...namespaces.map((item) => `import ${item} from 'atempo-ui'`)

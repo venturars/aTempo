@@ -16,7 +16,7 @@ export function readComponentStory(file, source) {
   if (!title || !ts.isStringLiteral(title)) fail('La historia no tiene título')
 
   const importedComponents = atempoUiImports(story)
-  const usedImports = new Set([componentName])
+  const usedImports = new Set([importedComponents.get(component.text)])
   const sharedArgs = readArgs(meta.get('args'), 'meta') ?? []
   const examples = findStories(story, storyFilter(meta)).map((entry) => {
     const name = entry.fields.get('name')
@@ -26,9 +26,9 @@ export function readComponentStory(file, source) {
     const args = mergeArgs(ownArgs, sharedArgs)
     const children = args.find((arg) => arg.name === 'children')
     if (children && childrenText(unwrap(children.value)) !== null) {
-      addChildImports(unwrap(children.value), importedComponents, usedImports)
+      addExpressionImports(unwrap(children.value), importedComponents, usedImports)
     }
-    return { name: name.text, jsx: printJsx(componentName, args) }
+    return { name: name.text, jsx: printJsx(component.text, args) }
   })
   if (examples.length === 0) fail('La historia de componente no exporta ninguna historia')
 
@@ -133,40 +133,46 @@ function atempoUiImports(story) {
   for (const statement of story.statements) {
     if (!ts.isImportDeclaration(statement)) continue
     if (!ts.isStringLiteral(statement.moduleSpecifier) || statement.moduleSpecifier.text !== 'atempo-ui') continue
-    if (statement.importClause?.isTypeOnly) continue
+    const typeOnly = statement.importClause?.isTypeOnly
     const bindings = statement.importClause?.namedBindings
     if (!bindings) continue
     if (ts.isNamespaceImport(bindings)) {
-      imports.set(bindings.name.text, `* as ${bindings.name.text}`)
+      imports.set(bindings.name.text, `${typeOnly ? 'type ' : ''}* as ${bindings.name.text}`)
       continue
     }
     if (!ts.isNamedImports(bindings)) continue
     for (const item of bindings.elements) {
-      if (item.isTypeOnly) continue
       const local = item.name.text
       const original = (item.propertyName ?? item.name).text
-      imports.set(local, local === original ? original : `${original} as ${local}`)
+      const named = local === original ? original : `${original} as ${local}`
+      imports.set(local, `${typeOnly || item.isTypeOnly ? 'type ' : ''}${named}`)
     }
   }
   return imports
 }
 
-function addChildImports(node, imports, used) {
-  if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
-    const tag = node.tagName
-    if (ts.isIdentifier(tag) && imports.has(tag.text)) used.add(imports.get(tag.text))
-    if (ts.isPropertyAccessExpression(tag)) addExpressionImports(tag, imports, used)
+function addExpressionImports(node, imports, used, inType = false) {
+  const typePosition = inType || ts.isTypeNode(node)
+  if (ts.isIdentifier(node) && imports.has(node.text)) {
+    const parent = node.parent
+    const isPropertyName = (ts.isPropertyAccessExpression(parent) && parent.name === node) ||
+      (ts.isQualifiedName(parent) && parent.right === node) ||
+      (ts.isJsxAttribute(parent) && parent.name === node) ||
+      (ts.isPropertyAssignment(parent) && parent.name === node)
+    if (!isPropertyName) addUsedImport(imports.get(node.text), used, typePosition)
   }
-  if (ts.isJsxExpression(node) && node.expression) addExpressionImports(node.expression, imports, used)
-  ts.forEachChild(node, (child) => addChildImports(child, imports, used))
+  ts.forEachChild(node, (child) => addExpressionImports(child, imports, used, typePosition))
 }
 
-function addExpressionImports(node, imports, used) {
-  if (ts.isIdentifier(node) && imports.has(node.text)) {
-    const isPropertyName = ts.isPropertyAccessExpression(node.parent) && node.parent.name === node
-    if (!isPropertyName) used.add(imports.get(node.text))
+function addUsedImport(importText, used, typePosition) {
+  if (importText.startsWith('type ')) {
+    used.add(importText)
+  } else if (typePosition) {
+    if (!used.has(importText)) used.add(`type ${importText}`)
+  } else {
+    used.delete(`type ${importText}`)
+    used.add(importText)
   }
-  ts.forEachChild(node, (child) => addExpressionImports(child, imports, used))
 }
 
 function storyFilter(meta) {
@@ -260,7 +266,7 @@ function printJsx(component, args) {
   const oneLine = `${openTag}>${content}</${component}>`
   if (fitsOneLine && !content.includes('\n') && oneLine.length <= 100) return oneLine
   // El espacio que se añade al indentar forma parte de los literales multilínea.
-  if (childrenValue && preserveChildrenSource(childrenValue)) return `${openTag}>${content}</${component}>`
+  if (childrenValue && (!isJsx(childrenValue) || preserveChildrenSource(childrenValue))) return `${openTag}>${content}</${component}>`
   const body = content.split('\n').map((line) => `  ${line}`)
   return [fitsOneLine ? `${openTag}>` : `${openTag}\n>`, ...body, `</${component}>`].join('\n')
 }
@@ -274,12 +280,27 @@ function childrenText(value) {
       : text
   }
   if (ts.isJsxFragment(value)) {
+    if (fragmentHasSignificantWhitespace(value)) return value.getText()
     const text = dedent(value.children.map((child) => child.getFullText()).join(''))
-    if (text === '') return null
+    if (text === '') return value.getText()
     return preserveChildrenSource(value) ? value.getText() : text
   }
   if (ts.isJsxElement(value) || ts.isJsxSelfClosingElement(value)) return value.getText()
+  if (ts.isConditionalExpression(value) || ts.isTemplateExpression(value) || ts.isCallExpression(value) || ts.isBinaryExpression(value)) {
+    return `{${value.getText()}}`
+  }
   return null
+}
+
+function isJsx(node) {
+  return ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node) || ts.isJsxFragment(node)
+}
+
+function fragmentHasSignificantWhitespace(fragment) {
+  const first = fragment.children[0]
+  const last = fragment.children.at(-1)
+  return (first && ts.isJsxText(first) && !/[\r\n]/.test(first.text) && /^\s/.test(first.text)) ||
+    (last && ts.isJsxText(last) && !/[\r\n]/.test(last.text) && /\s$/.test(last.text))
 }
 
 // Los hijos con expresiones multilínea o líneas vacías se conservan sin reindentar.

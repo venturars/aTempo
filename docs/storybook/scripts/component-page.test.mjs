@@ -44,6 +44,15 @@ function assertCompiles(source) {
   assert.deepEqual(errors, [])
 }
 
+function renderExample(jsx, bindings) {
+  const compiled = ts.transpileModule(`const element = (${jsx})`, {
+    compilerOptions: { jsx: ts.JsxEmit.React, target: ts.ScriptTarget.ES2022 }
+  }).outputText
+  const names = Object.keys(bindings)
+  const element = Function('React', ...names, `${compiled}\nreturn element`)(React, ...Object.values(bindings))
+  return renderToStaticMarkup(element)
+}
+
 describe('readComponentStory', () => {
   it('returns null for a story without component', () => {
     assert.equal(story("const meta = { title: 'Datos/Table' } satisfies Meta"), null)
@@ -58,13 +67,14 @@ describe('readComponentStory', () => {
     assert.equal(story(source, "import { DayPicker } from 'react-day-picker'"), null)
   })
 
-  it('prints the original name of an aliased atempo-ui import', () => {
+  it('uses the local alias in the example and the original component for its props', () => {
     const result = story(
       "const meta = { title: 'N/P', component: P } satisfies Meta\nexport const A = { name: 'Uno', args: { page: 1 } }",
       "import { Pagination as P } from 'atempo-ui'"
     )
     assert.equal(result.component, 'Pagination')
-    assert.equal(result.examples[0].jsx, '<Pagination page={1} />')
+    assert.deepEqual(result.imports, ['Pagination as P'])
+    assert.equal(result.examples[0].jsx, '<P page={1} />')
   })
 
   it('prints story args before the meta args it does not override', () => {
@@ -175,7 +185,7 @@ const meta = { title: 'A/Group', component: Group } satisfies Meta
 export const First = { name: 'Uno', args: { children: <Button>Uno</Button> } }
 export const Second = { name: 'Dos', args: { children: <Item><Button>Dos</Button></Item> } }
 `, "import { ButtonGroup as Group, Button, ButtonGroupItem as Item, Badge } from 'atempo-ui'")
-    assert.deepEqual(result.imports, ['ButtonGroup', 'Button', 'ButtonGroupItem as Item'])
+    assert.deepEqual(result.imports, ['ButtonGroup as Group', 'Button', 'ButtonGroupItem as Item'])
     assert.ok(result.examples[1].jsx.includes('<Item>'))
     assert.ok(!result.imports.includes('Badge'))
   })
@@ -189,17 +199,17 @@ export const Second = { name: 'Expresión', args: { children: <Action className=
 import * as UI from 'atempo-ui'
 import type * as OnlyTypes from 'atempo-ui'`)
 
-    assert.deepEqual(result.imports, ['ButtonGroup', '* as UI', 'Button as Action'])
+    assert.deepEqual(result.imports, ['ButtonGroup as Group', '* as UI', 'Button as Action'])
     assert.ok(!result.imports.includes('ButtonProps'))
     assert.ok(!result.imports.includes('* as OnlyTypes'))
-    const imports = "import { ButtonGroup, Button as Action } from 'atempo-ui'\nimport * as UI from 'atempo-ui'"
+    const imports = "import { ButtonGroup as Group, Button as Action } from 'atempo-ui'\nimport * as UI from 'atempo-ui'"
     assertCompiles(`${imports}\n${result.examples.map((item, index) => `const example${index} = (${item.jsx})`).join('\n')}`)
 
     const expressionOnly = story(`
 const meta = { title: 'A/Group', component: Group } satisfies Meta
 export const Example = { name: 'Expresión', args: { children: <span>{UI.buttonClassName()}</span> } }
 `, "import { ButtonGroup as Group } from 'atempo-ui'\nimport * as UI from 'atempo-ui'")
-    assert.deepEqual(expressionOnly.imports, ['ButtonGroup', '* as UI'])
+    assert.deepEqual(expressionOnly.imports, ['ButtonGroup as Group', '* as UI'])
   })
 
   it('preserves nested multiline literals and significant blank lines when rendered', () => {
@@ -219,12 +229,67 @@ export const Example = { name: 'Multilínea', args: { children: (${children}) } 
       const compiled = ts.transpileModule(`const element = (${jsx})`, {
         compilerOptions: { jsx: ts.JsxEmit.React, target: ts.ScriptTarget.ES2022 }
       }).outputText
-      const ButtonGroup = ({ children }) => React.createElement('div', null, children)
-      const element = Function('React', 'ButtonGroup', `${compiled}\nreturn element`)(React, ButtonGroup)
+      const Group = ({ children }) => React.createElement('div', null, children)
+      const element = Function('React', 'Group', `${compiled}\nreturn element`)(React, Group)
       return renderToStaticMarkup(element)
     }
 
-    assert.equal(render(result.examples[0].jsx), render(`<ButtonGroup>${children}</ButtonGroup>`))
+    assert.equal(render(result.examples[0].jsx), render(`<Group>${children}</Group>`))
+  })
+
+  it('compiles and renders direct conditional and multiline template children with their imports', () => {
+    const condition = 'true ? <UI.Button>Guardar</UI.Button> : <UI.Badge>Otro</UI.Badge>'
+    const template = '`Primera línea\n  ${UI.buttonClassName()}\núltima`'
+    const result = story(`
+const meta = { title: 'A/Group', component: Group }
+export const Conditional = { name: 'Condición', args: { children: ${condition} } }
+export const Template = { name: 'Plantilla', args: { children: ${template} } }
+export const Call = { name: 'Llamada', args: { children: UI.buttonClassName() } }
+`, "import { ButtonGroup as Group } from 'atempo-ui'\nimport * as UI from 'atempo-ui'")
+    assert.deepEqual(result.imports, ['ButtonGroup as Group', '* as UI'])
+    assertCompiles(`import { ButtonGroup as Group } from 'atempo-ui'\nimport * as UI from 'atempo-ui'\n${result.examples.map((item, index) => `const example${index} = (${item.jsx})`).join('\n')}`)
+
+    const bindings = {
+      Group: ({ children }) => React.createElement('div', null, children),
+      UI: { Button: ({ children }) => React.createElement('button', null, children), Badge: 'span', buttonClassName: () => 'btn' }
+    }
+    for (const [index, original] of [condition, template, 'UI.buttonClassName()'].entries()) {
+      assert.equal(renderExample(result.examples[index].jsx, bindings), renderExample(`<Group>{${original}}</Group>`, bindings))
+    }
+  })
+
+  it('renders empty fragments, initial spaces and single spaces exactly as the story', () => {
+    const fragments = ['<> Guardar</>', '<> </>', '<></>']
+    const result = story(`
+const meta = { title: 'A/P', component: Pagination }
+export const Initial = { name: 'Inicial', args: { children: ${fragments[0]} } }
+export const Space = { name: 'Espacio', args: { children: ${fragments[1]} } }
+export const Empty = { name: 'Vacío', args: { children: ${fragments[2]} } }
+`)
+    const bindings = { Pagination: ({ children }) => React.createElement('span', null, children) }
+    for (const [index, fragment] of fragments.entries()) {
+      assert.equal(renderExample(result.examples[index].jsx, bindings), renderExample(`<Pagination>${fragment}</Pagination>`, bindings))
+    }
+    assert.equal(renderExample(result.examples[0].jsx, bindings), '<span> Guardar</span>')
+    assert.equal(renderExample(result.examples[1].jsx, bindings), '<span> </span>')
+    assert.equal(renderExample(result.examples[2].jsx, bindings), '<span></span>')
+  })
+
+  it('keeps colliding exported names as local aliases and imports only used types', () => {
+    const result = story(`
+const meta = { title: 'A/Button', component: Action }
+export const Example = { name: 'Uno', args: { children: <Button><UI.Button tone={'primary' as Tone}>Guardar</UI.Button></Button> } }
+`, `import { Button as Action, Badge as Button, type ButtonTone as Tone, type BadgeSize as Unused } from 'atempo-ui'
+import * as UI from 'atempo-ui'`)
+    assert.equal(result.component, 'Button')
+    assert.deepEqual(result.imports, ['Button as Action', 'Badge as Button', '* as UI', 'type ButtonTone as Tone'])
+    assertCompiles(`import { Button as Action, Badge as Button, type ButtonTone as Tone } from 'atempo-ui'\nimport * as UI from 'atempo-ui'\nconst example = (${result.examples[0].jsx})`)
+    const bindings = {
+      Action: ({ children }) => React.createElement('div', null, children),
+      Button: ({ children }) => React.createElement('span', null, children),
+      UI: { Button: ({ children }) => React.createElement('button', null, children) }
+    }
+    assert.equal(renderExample(result.examples[0].jsx, bindings), '<div><span><button>Guardar</button></span></div>')
   })
 
   it('typechecks the generated ButtonGroup examples with their imports', () => {
@@ -293,13 +358,63 @@ export const Example = { name: 'Ejemplo', args: { children: (${children}) } }
         const compiled = ts.transpileModule(`const element = (${jsx})`, {
           compilerOptions: { jsx: ts.JsxEmit.React, target: ts.ScriptTarget.ES2022 }
         }).outputText
-        const ButtonGroup = ({ children }) => React.createElement('div', null, children)
+        const Group = ({ children }) => React.createElement('div', null, children)
         const Action = ({ children }) => React.createElement('button', null, children)
         const UI = { Button: Action, buttonClassName: () => 'btn' }
-        const element = Function('React', 'ButtonGroup', 'Action', 'UI', `${compiled}\nreturn element`)(React, ButtonGroup, Action, UI)
+        const element = Function('React', 'Group', 'Action', 'UI', `${compiled}\nreturn element`)(React, Group, Action, UI)
         return renderToStaticMarkup(element)
       }
-      assert.equal(render(blocks[1]), render(`<ButtonGroup>${children}</ButtonGroup>`))
+      assert.equal(render(blocks[1]), render(`<Group>${children}</Group>`))
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('writes a page whose aliased imports, types, expressions and fragments compile and render together', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'guide-aliases-'))
+    try {
+      const fixture = path.join(root, 'docs/storybook')
+      fs.mkdirSync(fixture, { recursive: true })
+      for (const entry of ['scripts', 'src', '.storybook']) {
+        fs.cpSync(path.resolve(entry), path.join(fixture, entry), { recursive: true })
+      }
+      fs.copyFileSync(path.resolve('package.json'), path.join(fixture, 'package.json'))
+      fs.symlinkSync(path.resolve('node_modules'), path.join(fixture, 'node_modules'), 'dir')
+      fs.mkdirSync(path.join(root, 'ui'), { recursive: true })
+      fs.cpSync(path.resolve('../../ui/src'), path.join(root, 'ui/src'), { recursive: true })
+
+      const condition = "true ? <Button>Hola</Button> : <UI.Button tone={'primary' as Tone}>Otro</UI.Button>"
+      const template = '`Primera línea\n  ${UI.buttonClassName()}\núltima`'
+      fs.writeFileSync(path.join(fixture, 'src/components/AliasedExample.stories.tsx'), `
+import { Button as Action, Badge as Button, type ButtonTone as Tone, type BadgeSize as Unused } from 'atempo-ui'
+import * as UI from 'atempo-ui'
+const meta = { title: 'Pruebas/Aliased', component: Action }
+export const Conditional = { name: 'Condición', args: { children: ${condition} } }
+export const Template = { name: 'Plantilla', args: { children: ${template} } }
+export const Initial = { name: 'Inicial', args: { children: <> Guardar</> } }
+export const Space = { name: 'Espacio', args: { children: <> </> } }
+`)
+      execFileSync(process.execPath, [path.join(fixture, 'scripts/write-guide.mjs')])
+      const markdown = fs.readFileSync(path.join(root, 'docs/guia/pruebas/aliased.md'), 'utf8')
+      const blocks = [...markdown.matchAll(/```tsx\n([\s\S]*?)\n```/g)].map((match) => match[1])
+      assert.equal(blocks.length, 5)
+      assert.match(blocks[0], /Button as Action/)
+      assert.match(blocks[0], /Badge as Button/)
+      assert.match(blocks[0], /type ButtonTone as Tone/)
+      assert.match(blocks[0], /import \* as UI from 'atempo-ui'/)
+      assert.doesNotMatch(blocks[0], /Unused|BadgeSize/)
+      assert.match(markdown, /\| `shape` \|/)
+      assertCompiles(`${blocks[0]}\n${blocks.slice(1).map((jsx, index) => `const example${index} = (${jsx})`).join('\n')}`)
+
+      const bindings = {
+        Action: ({ children }) => React.createElement('div', null, children),
+        Button: ({ children }) => React.createElement('span', null, children),
+        UI: { Button: ({ children }) => React.createElement('button', null, children), buttonClassName: () => 'btn' }
+      }
+      const originals = [`<Action>{${condition}}</Action>`, `<Action>{${template}}</Action>`, '<Action><> Guardar</></Action>', '<Action><> </></Action>']
+      for (const [index, original] of originals.entries()) {
+        assert.equal(renderExample(blocks[index + 1], bindings), renderExample(original, bindings))
+      }
     } finally {
       fs.rmSync(root, { recursive: true, force: true })
     }
@@ -332,11 +447,11 @@ export const A = {
     )
   })
 
-  it('keeps an empty fragment as {…}', () => {
+  it('preserves a fragment containing one space', () => {
     const result = story(
       "const meta = { title: 'A/B', component: Pagination } satisfies Meta\nexport const A = { name: 'Uno', args: { children: <> </> } }"
     )
-    assert.equal(result.examples[0].jsx, '<Pagination children={…} />')
+    assert.equal(result.examples[0].jsx, '<Pagination><> </></Pagination>')
   })
 
   it('splits a self-closing tag that only fits without its closing', () => {
