@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { useAdminStore } from './adminStore'
+import { courseTeacherIds, courseTeachers, useAdminStore } from './adminStore'
 import { SessionForm } from './SessionForm'
 import { DeleteConfirmation } from './DeleteConfirmation'
 import { useAdminDate, useAdminText } from './adminText'
-import { PageHeading, PersonState } from './adminUi'
+import { PageHeading, PersonState, assignedTeacherNames } from './adminUi'
 
 export function SessionDetails({
   sessionId,
@@ -31,7 +31,10 @@ export function SessionDetails({
   if (
     !session ||
     !course ||
-    (readOnly && (course.teacherId !== currentPersonId || course.id !== courseId))
+    (readOnly &&
+      (course.id !== courseId ||
+        currentPersonId === null ||
+        !courseTeacherIds(course).includes(currentPersonId)))
   ) {
     return (
       <>
@@ -45,9 +48,7 @@ export function SessionDetails({
   const students = people.filter(
     (person) => person.organizationId === organization.id && course.studentIds.includes(person.id)
   )
-  const teacher = people.find(
-    (person) => person.id === course.teacherId && person.organizationId === organization.id
-  )
+  const teachers = courseTeachers(course, people)
 
   return (
     <>
@@ -113,12 +114,10 @@ export function SessionDetails({
       ) : null}
       <dl className="flex flex-wrap gap-x-12 gap-y-5">
         <div>
-          <dt className="text-sm text-base-content/60">{t('common.teacher')}</dt>
-          <dd className="mt-1">
-            {teacher?.state === 'invited'
-              ? t('common.withPendingInvitation', { name: teacher.name })
-              : teacher?.name}
-          </dd>
+          <dt className="text-sm text-base-content/60">
+            {t(teachers.length > 1 ? 'common.teachers' : 'common.teacher')}
+          </dt>
+          <dd className="mt-1">{assignedTeacherNames(teachers, t)}</dd>
         </div>
         <div>
           <dt className="text-sm text-base-content/60">{t('common.room')}</dt>

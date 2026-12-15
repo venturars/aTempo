@@ -6,8 +6,9 @@ from contextlib import AbstractContextManager, nullcontext
 from typing import Protocol, TypeVar
 
 from sqlalchemy import create_engine, event, text
+from sqlalchemy.dialects import sqlite
 from sqlalchemy.engine import URL, Engine, Result, make_url
-from sqlalchemy.exc import ArgumentError
+from sqlalchemy.exc import ArgumentError, NoSuchModuleError
 from sqlalchemy.pool import StaticPool
 
 from data_access_sqlite.shared.errors import fail
@@ -68,14 +69,25 @@ def _on_begin(connection: object) -> None:
     connection.exec_driver_sql(sql)  # type: ignore[attr-defined]
 
 
-def read_sqlite_url(url: str) -> URL:
-    """Una URL que no se puede leer o que no es de SQLite es un fallo de config."""
+def read_configured_sqlite_url() -> URL:
+    """Lee la URL de SQLite de SQLITE_DATABASE_URL.
+
+    Es un fallo de config que falte, que no se pueda leer, que no sea de SQLite
+    o que su esquema tenga más de un separador «+».
+    """
+    url = os.environ.get("SQLITE_DATABASE_URL")
+    if not url:
+        fail("sqlite.SQLITE_DATABASE_URL", "missing_env")
     try:
         parsed = make_url(url)
     except ArgumentError as error:
         fail("sqlite.SQLITE_DATABASE_URL", "invalid_url", cause=error)
     if parsed.get_backend_name() != "sqlite":
         fail("sqlite.SQLITE_DATABASE_URL", "not_sqlite")
+    # El esquema es «backend» o «backend+driver»: con dos «+», create_engine
+    # lanza ValueError.
+    if parsed.drivername.count("+") > 1:
+        fail("sqlite.SQLITE_DATABASE_URL", "invalid_url")
     return parsed
 
 
@@ -105,22 +117,28 @@ def _get_database() -> _Database:
 
 def _open_database() -> None:
     global _database
-    url = os.environ.get("SQLITE_DATABASE_URL")
-    if not url:
-        fail("sqlite.SQLITE_DATABASE_URL", "missing_env")
-    parsed = read_sqlite_url(url)
+    parsed = read_configured_sqlite_url()
 
     lock: AbstractContextManager[object]
-    if is_memory_url(parsed):
-        engine = create_engine(
-            parsed,
-            connect_args={"check_same_thread": False},
-            poolclass=StaticPool,
-        )
-        lock = threading.RLock()
-    else:
-        engine = create_engine(parsed)
-        lock = nullcontext()
+    try:
+        if is_memory_url(parsed):
+            engine = create_engine(
+                parsed,
+                connect_args={"check_same_thread": False},
+                poolclass=StaticPool,
+            )
+            lock = threading.RLock()
+        else:
+            engine = create_engine(parsed)
+            lock = nullcontext()
+    except NoSuchModuleError as error:
+        fail("sqlite.SQLITE_DATABASE_URL", "invalid_url", cause=error)
+    except AttributeError as error:
+        # SQLAlchemy busca «dialect» en el atributo de sqlite que nombra la URL.
+        driver = parsed.drivername.partition("+")[2]
+        if error.name == "dialect" and error.obj is getattr(sqlite, driver, object()):
+            fail("sqlite.SQLITE_DATABASE_URL", "invalid_url", cause=error)
+        raise
 
     event.listen(engine, "connect", _configure_connection)
     event.listen(engine, "begin", _on_begin)
@@ -157,13 +175,13 @@ def query(sql: str, params: SqliteParams | None = None) -> QueryResult:
         rethrow_sqlite(error)
 
 
-def with_transaction(fn: Callable[[SqliteQuery], T]) -> T:
+def with_transaction(fn: Callable[[SqliteQuery], T], *, immediate: bool = True) -> T:
     open_run = _transaction_run.get()
     if open_run is not None:
         # Ya hay una transacción abierta en este contexto: se suma a ella.
         return fn(open_run)
 
-    immediate_token = _begin_immediate.set(True)
+    immediate_token = _begin_immediate.set(immediate)
     try:
         database = _get_database()
         with database.lock, database.engine.begin() as connection:

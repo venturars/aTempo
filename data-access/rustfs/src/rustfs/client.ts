@@ -10,7 +10,12 @@ import { fail } from '../shared/errors'
 export type RustfsS3Command =
   HeadBucketCommand | HeadObjectCommand | GetObjectCommand | PutObjectCommand
 
-export type S3Send = (command: RustfsS3Command) => Promise<unknown>
+type S3SendOptions = { abortSignal: AbortSignal }
+
+export type S3Send = (
+  command: RustfsS3Command,
+  options?: S3SendOptions,
+) => Promise<unknown>
 
 type RustfsEnvKey =
   | 'RUSTFS_ENDPOINT'
@@ -53,7 +58,12 @@ function useSslFromEnv(): boolean {
  */
 function hostFromEnv(): string {
   const host = requiredEnv('RUSTFS_ENDPOINT').trim()
-  if (host.includes('://') || host.includes('/') || host.includes(':')) {
+  if (
+    host === '' ||
+    host.includes('://') ||
+    host.includes('/') ||
+    host.includes(':')
+  ) {
     fail('rustfs.RUSTFS_ENDPOINT', 'invalid_env')
   }
   return host
@@ -96,12 +106,13 @@ function getClient(): S3Client {
 
 export async function send<TOutput = unknown>(
   command: RustfsS3Command,
+  options?: S3SendOptions,
 ): Promise<TOutput> {
   if (sendOverride) {
-    return (await sendOverride(command)) as TOutput
+    return (await sendOverride(command, options)) as TOutput
   }
 
-  return (await getClient().send(command as never)) as TOutput
+  return (await getClient().send(command as never, options)) as TOutput
 }
 
 /** Sustituye el driver en los tests. RustFS no tiene que estar en marcha. */

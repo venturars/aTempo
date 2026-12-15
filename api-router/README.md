@@ -1,14 +1,76 @@
 # api-router
 
-Servicio REST con NestJS y TypeScript. Recibe las peticiones de los frontends (Electron y web) y las adapta. Auth0 (`register`, `login`, `refresh`, `logout`, `me`) permanece en `AuthService`. Tras login, register o `me` correctos, el router llama a `afterAuth({ email })` de [`sdk/`](../sdk/) (`atempo-sdk`, `file:../sdk`). El router no implementa reglas de negocio; traduce HTTP y delega en la SDK.
+Servicio REST con NestJS y TypeScript. Recibe las peticiones de los frontends (Electron y web) y las adapta. Auth0 (`register`, `login`, `refresh`, `logout`, `me`) vive en `src/auth/`. `AuthService` orquesta los casos de uso y habla con Auth0 a través del puerto `IdentityProvider`. Lo implementan las piezas `auth0-*`: el cliente de Auth0, la configuración, la verificación del access token y la caché de las claves de firma, que guarda el JWKS 5 minutos. La capa de cada pieza está en el [mapa de capas](../docs/ARCHITECTURE.md#mapa-de-capas). Tras login, register o `me` correctos, el router llama a `afterAuth({ email })` de [`sdk/`](../sdk/) (`atempo-sdk`, `file:../sdk`). El router traduce HTTP y delega las reglas de negocio en la SDK: las de la sesión web (el perfil web y la normalización del correo) y las del mock de la pestaña Hoy en `src/mock-api/` (abrir y cerrar sesiones, código del QR, correcciones y llegadas), descritas más abajo.
 
-Admin HTTP (mock en memoria, `Authorization: Bearer` no vacío o cookie web `atempo_access` no vacía; con la cookie, `Origin` tiene que ser `ATEMPO_WEB_ORIGIN`, y solo un `GET` puede llegar sin `Origin`; si no, `403` `WEB_ORIGIN_NOT_ALLOWED`): módulos Nest `organization/`, `person/` y `course/` (controller → service → `atempo-sdk`). `POST /organizations`; `GET` y `PATCH /organizations/:organizationId`; `POST` y `GET /organizations/:organizationId/people`; `GET`, `PATCH` y `DELETE /people/:personId`; `POST` y `GET /organizations/:organizationId/courses`; `GET /organizations/:organizationId/courses/:courseId`; `GET …/courses/:courseId/students` (solo rol `student`; distinto de `GET /courses/:courseId/students` del mock de Hoy); `POST` y `GET /organizations/:organizationId/courses/:courseId/people`; `DELETE .../people/:personId` (204). Mismo cuerpo de error que el contrato v1.
+## Administración HTTP
 
-Expone `GET /health`, `POST /auth/register`, `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout` y `GET /auth/me`. Electron y web usan los mismos paths. Electron intercambia tokens en JSON; la web, con origen `ATEMPO_WEB_ORIGIN`, guarda access y refresh en cookies HttpOnly. `POST /auth/register` desde la web es el alta de una organización: abre la sesión con perfil `admin` y la persona a `null`, porque la crea `POST /organizations` justo después. `GET /auth/me` con Bearer devuelve `{ "email", "person" }`; con cookie de access, `{ "email", "profile", "person" }`, con el perfil derivado del JWT verificado (no de `atempo_identity`): el de la demo para sus dos correos y, fuera de ella, `admin` si la persona es `organization_admin`. `person` es la persona de la SDK con ese correo, con la forma de `GET /people/:personId`, o `null`. `afterAuth` usa el claim `email`; si no hay persona, el resultado es ok y no crea. `CONFIGURATION` o `PERSISTENCE` → 503 `POSTGRES_API_UNAVAILABLE`. `VALIDATION` → 400, no 503. Logout y Auth0 ko no llaman a la SDK; refresh solo la llama con una cuenta fuera de la demo, para saber su perfil.
+Los módulos `organization/`, `person/` y `course/` delegan en `atempo-sdk`. La SDK lee el directorio desde `api-postgresql` y confirma sus escrituras con control de revisión. PostgreSQL conserva la organización, las personas, los cursos, las asignaciones y las sesiones programadas entre reinicios del router.
+
+- **Directorio.** `POST /organizations`, `GET` y `PATCH /organizations/:organizationId`, `POST` y `GET /organizations/:organizationId/people`, `GET`, `PATCH` y `DELETE /people/:personId`. Cambiar el correo normalizado de la persona administradora devuelve 403 `FORBIDDEN`. Retirar el rol de alumno con matrículas de planificación activas devuelve 400 `VALIDATION`. Borrar al alumno quita sus matrículas de planificación en su organización y avanza la versión de los cursos afectados en la misma escritura.
+- **Cursos.** `POST` y `GET /organizations/:organizationId/courses`, `GET`, `PATCH` y `DELETE /organizations/:organizationId/courses/:courseId`. Con `?view=planning`, `POST` recibe `name`, `student_ids` y una asignación docente en `teacher_id` o en la lista no vacía `teacher_ids`. Si llegan ambos campos, `teacher_id` debe coincidir con el primer elemento de `teacher_ids`. Las respuestas mantienen `teacher_id` para el primer docente y devuelven `teacher_ids` si hay varios. Un curso histórico con `teacher_id` conserva esa asignación. `PATCH` requiere la `version` entera positiva de la ficha leída. Sus campos `name`, `teacher_id`, `teacher_ids` y `student_ids` son opcionales. Un campo omitido conserva su valor. Si se envía la asignación docente o `student_ids`, se sustituye la selección correspondiente. `student_ids: []` retira todas las matrículas de planificación. Las lecturas, el alta y la edición devuelven `id`, `organization_id` y `version` junto con los datos del curso. Un curso nuevo empieza en versión 1. La edición confirmada avanza su versión y una versión obsoleta devuelve 409. Vuelve a leer el curso antes de editarlo de nuevo. La API confirma el curso y sus asignaciones juntos. Las rutas sin el parámetro usan el contrato operativo.
+- **Reintento de un alta de planificación.** `POST` admite `Idempotency-Key` con un UUID. Mientras el resultado sea incierto, repite el mismo contenido con la misma clave. El recibo se guarda junto con el curso, se identifica por organización, identidad y clave y se comprueba antes de validar las asignaciones. Si existe el recibo, repetir la solicitud devuelve 201 con el estado vigente del curso original. Un rechazo 400 `VALIDATION` de la propuesta permite corregir los datos y presentar un alta con una clave nueva. Reutilizar la clave con contenido distinto o tras borrar el curso devuelve 409.
+- **Matrículas de cursos operativos:** `GET .../courses/:courseId/students` lista los alumnos. `POST` y `GET .../courses/:courseId/people` matriculan y consultan personas. `DELETE .../courses/:courseId/people/:personId` quita una matrícula y devuelve 204.
+- **Sesiones programadas.** `GET` y `POST /organizations/:organizationId/courses/:courseId/sessions`, `PATCH` y `DELETE` en la misma ruta con `/:sessionId`. El alta recibe `{date,starts_at,ends_at,room}`, con la fecha `YYYY-MM-DD` y las horas locales `HH:mm`. `PATCH` recibe esos campos y la `version` entera, positiva y segura de la ficha leída. Una versión ausente o inválida devuelve 400. La edición confirmada incrementa la versión en la misma escritura. Una versión obsoleta devuelve 409 `SCHEDULED_SESSION_VERSION_CONFLICT` y conserva la sesión vigente. Consulta la ficha de nuevo antes de editar. Las respuestas de sesión incluyen `id`, `organization_id`, `course_id` y `version`. Las altas individuales y por lotes empiezan en versión 1. Las sesiones históricas sin versión se leen como versión 1. `POST .../sessions/batch` usa `dates` en lugar de `date` y recibe hasta 366 candidatas. Confirma juntas las nuevas ocurrencias, omite duplicados y devuelve `{sessions,candidate_count,skipped_count}`.
+
+El router verifica el JWT de Auth0 y exige una persona administradora activa en la organización consultada para las operaciones de gestión. El alta inicial acepta una identidad de Auth0 que registre su propio correo. El cliente usa `Authorization: Bearer` o la cookie web `atempo_access`. Para la cookie, el origen debe coincidir con `ATEMPO_WEB_ORIGIN`. Una lectura `GET` también admite que falte el origen. Un origen distinto devuelve 403 `WEB_ORIGIN_NOT_ALLOWED`. La falta de autorización devuelve 401 o 403 según la causa. Si falla la consulta de autenticación al directorio, devuelve HTTP 503 con `statusCode: 503`, `error: "Service Unavailable"`, `message: "El directorio no está disponible en este momento."` y `code: "POSTGRES_API_UNAVAILABLE"`. Los fallos de persistencia del directorio también devuelven 503 `POSTGRES_API_UNAVAILABLE`. Si se agotan los reintentos ante un conflicto de revisión, devuelve 409.
+
+## Próxima clase del alumno
+
+`GET /students/me/next-scheduled-session?time_zone=Europe%2FMadrid` exige `Authorization: Bearer <accessToken>` de Auth0. Antes de consultar la SDK, el router exige que el token firmado contenga `email_verified` con el valor booleano `true`. La SDK usa el correo normalizado de ese token para identificar al alumno, leer sus matrículas y consultar el calendario de planificación persistido en PostgreSQL. `time_zone` es el único parámetro admitido y debe contener una zona horaria IANA. El router usa esa zona para convertir el instante de recepción al día y minuto civiles del cliente. La SDK elige el primer inicio posterior a ese minuto.
+
+La respuesta `200` lleva `Cache-Control: no-store` y devuelve `{ "session": { "date": "2026-12-15", "starts_at": "09:00", "course_name": "Matemáticas" } }`. `date` usa `YYYY-MM-DD` y `starts_at` usa `HH:mm`. Si el alumno carece de matrícula o de sesiones futuras, devuelve `{ "session": null }`.
+
+| Estado | Código | Causa |
+| --- | --- | --- |
+| `400` | `VALIDATION_FAILED` | Zona ausente, inválida o repetida, o un parámetro adicional. |
+| `401` | `INVALID_TOKEN` | Bearer ausente, inválido o caducado. |
+| `403` | `FORBIDDEN` | `email_verified` ausente o distinto del booleano `true`, o identidad sin perfil de alumno en el directorio. |
+| `503` | `AUTH_PROVIDER_UNAVAILABLE` | Auth0 falla o falta su configuración. |
+| `503` | `POSTGRES_API_UNAVAILABLE` | Falla la lectura del directorio o falta su configuración. |
+
+## Resumen de la organización
+
+`GET /organization/dashboard?time_zone=Europe%2FMadrid` devuelve el Resumen del mes de la organización de quien pide, sin cambiar ningún registro. Acepta `Authorization: Bearer <accessToken>` o la cookie web `atempo_access`. Una petición con la cookie debe llegar desde `ATEMPO_WEB_ORIGIN` o sin `Origin`. La SDK identifica a la persona por el correo del token y exige que sea `organization_admin` con la invitación activa. La ruta no recibe identificadores. `time_zone` es el único parámetro admitido y debe contener una zona horaria IANA.
+
+La respuesta `200` lleva `Cache-Control: no-store` y tiene la forma del tipo `OrganizationDashboard` de `atempo-sdk`: `organization`, `period { from, to }`, `profile { name, initials, role }`, `reviewStudentCount`, `provisional`, `courses`, `students`, `pending` y `quality`. `profile.role` es la clave `organization.roles.administration`.
+
+La organización, las personas y los cursos de planificación salen del directorio, en `api-postgresql`. Las sesiones y sus registros salen de la [API operativa](../api-sqlite/README.md#api-operativa) de `api-sqlite`: `session.course_id` es el id del curso y `attendance.student_id` el de la persona. Cada petición los lee de nuevo y una organización sin cursos no consulta la API operativa. Las marcas del panel Hoy y del fichaje por QR (`teacher_sessions`) carecen de organización y quedan fuera del Resumen. Una organización sin registros en la API operativa ve sus cursos sin datos.
+
+- **Período:** el mes natural del día actual en `time_zone`. Una sesión pertenece a él según la fecha de su inicio en esa zona. Las métricas y los patrones usan solo las sesiones `closed` del período.
+- **Cursos:** todos los de la organización, ordenados por nombre. `teacher` une con `, ` los nombres de su profesorado.
+- **Métricas:** `absences` y `delays` son `{ count, base, percentage }`, con `percentage` igual a `count / base × 100` y un decimal. Con base cero valen `{ count: 0, base: 0, percentage: null }`.
+  - Ausencias: `count` suma los registros `absent` y `notified_absence`; `base` suma por sesión el mayor de `expected_count` y el número de registros. Si una sesión cerrada del curso carece de `expected_count` o tiene menos registros que esa cifra, los tres campos son `null`.
+  - Retrasos: `count` suma los registros `present_late` y `base` los registros `present` y `present_late`.
+- **Campos fijos:** `justifiedAbsences` es `0` y todos los `provisional` son `false`. El modelo de asistencia carece de ausencias justificadas.
+- **Estudiantes a revisar:** por estudiante y curso, sobre las sesiones cerradas en las que tiene registro, de la más reciente a la más antigua. El patrón `absence` pide 3 o más ausencias en las 5 últimas y el patrón `delay`, 4 o más retrasos en las 6 últimas. `sessions` es el número de sesiones de la ventana, que puede ser menor. `students` tiene una entrada por estudiante de la organización con algún patrón, ordenada por nombre, con los cursos detectados unidos por `, ` y como mucho un patrón de cada tipo, el de mayor `count`. `reviewStudentCount` es el número de entradas. El registro de alguien que ya no está en el directorio cuenta en las métricas del curso.
+- **Pendientes:** `pending` es `[{ "kind": "openSessions", "count": n }]`, con las sesiones `open` o `closing` del período, también cuando es `0`. No incluye justificantes ni correcciones por confirmar, porque ningún almacén los guarda.
+- **Calidad:** sin sesiones cerradas en el período, `quality` lleva solo `organization.quality.noClosedSessions`. Con alguna, lleva `organization.quality.closedSessionsOnly` con `values.count`, las sesiones sin cerrar. Añade `organization.quality.missingRecords` si a una sesión cerrada le faltan registros y `organization.quality.unknownBase` si alguna métrica tiene `percentage` nulo.
+
+| Estado | Código | Causa |
+| --- | --- | --- |
+| `400` | `VALIDATION_FAILED` | Zona ausente, inválida o repetida, o un parámetro adicional. |
+| `401` | `UNAUTHENTICATED` o `INVALID_TOKEN` | Faltan el Bearer y la cookie, o el token es inválido o ha caducado. |
+| `403` | `WEB_ORIGIN_NOT_ALLOWED` | Cookie enviada desde otro origen. |
+| `403` | `FORBIDDEN` | La cuenta no es administradora activa de una organización. |
+| `503` | `AUTH_PROVIDER_UNAVAILABLE` | Auth0 falla o falta su configuración. |
+| `503` | `POSTGRES_API_UNAVAILABLE` | Falla la lectura del directorio o falta su configuración. |
+| `503` | `SERVICE_UNAVAILABLE` | La API operativa falla, responde con otra forma o tarda más de 5 segundos, o falta su configuración. |
+
+El router localiza `api-sqlite` con `API_SQLITE_URL` y necesita `ATEMPO_SQLITE_SERVICE_TOKEN`, la misma credencial que `api-sqlite`, que se queda en el servidor. Cada 503 `SERVICE_UNAVAILABLE` de esta ruta deja la línea `<código> en api-sqlite (<reason>)`, con el código `CONFIGURATION` o `PERSISTENCE`.
+
+## Sesión y autenticación
+
+Expone `GET /health`, `POST /auth/register`, `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout` y `GET /auth/me`. Electron y web usan los mismos paths. Electron intercambia tokens en JSON; la web, con origen `ATEMPO_WEB_ORIGIN`, guarda access y refresh en cookies HttpOnly. `POST /auth/register` desde la web es el alta de una organización: fija las cookies del alta y devuelve `profile: admin` y `person: null` en la respuesta de registro. `POST /organizations` crea la organización y su persona administradora. `GET /auth/me` con Bearer devuelve `{ "email", "person" }`; con cookie de access, `{ "email", "profile", "person" }`, con el perfil derivado del JWT verificado (no de `atempo_identity`) que decide `findWebProfile` de la SDK: el de la demo para sus dos correos y, fuera de ella, `admin` si la persona es `organization_admin`. `person` es la persona de la SDK con ese correo, con la forma de `GET /people/:personId`, o `null`. `afterAuth` usa el claim `email`; si no hay persona, el resultado es ok y no crea. `CONFIGURATION` o `PERSISTENCE` → 503 `POSTGRES_API_UNAVAILABLE`. `VALIDATION` → 400, no 503. Logout no llama a la SDK, y `afterAuth` solo se llama después de un login o una verificación del token correctos; refresh solo la llama con una cuenta fuera de la demo, para saber su perfil. Una petición puede acabar en error de Auth0 con la SDK ya llamada: el login web llama a `afterAuth` y después comprueba el token, y si en ese paso Auth0 no entrega sus claves de firma, responde 503 `AUTH_PROVIDER_UNAVAILABLE`.
+
+`POST /auth/check-in-session` comprueba la sesión web del alumno para abrir un QR. Exige el origen exacto `ATEMPO_WEB_ORIGIN` y la cookie `atempo_access`. Verifica el JWT de Auth0, el correo, el health de PostgreSQL y el perfil web de alumno definido en la SDK. La comprobación puede completarse aunque falle la consulta del directorio. Devuelve 200 con `{ email, profile: "student", person: null }`, con el correo normalizado y `Cache-Control: no-store`. Una cookie ausente o inválida devuelve 401. Un origen indebido o un perfil distinto devuelve 403 `WEB_ORIGIN_NOT_ALLOWED` o `CHECK_IN_STUDENT_REQUIRED`, respectivamente. Si el health de PostgreSQL falla, devuelve 503 `POSTGRES_API_UNAVAILABLE`.
+
+## Registro de fallos
+
+Cada 503 `POSTGRES_API_UNAVAILABLE` deja una línea de error con el código del `AppError` (`CONFIGURATION` o `PERSISTENCE`), el servicio `api-postgresql` y la causa, con el formato común más un texto fijo propio: `tiempo agotado`, cuando la causa es el tiempo agotado de una petición. Un 500 `INTERNAL_ERROR` deja el tipo de la excepción y la causa con ese mismo formato, más las líneas de la traza sin el mensaje; si lo lanzado no es un `Error`, solo `sin código`. El registro no lleva el objeto del error, mensajes libres, datos de conexión ni datos de la petición. La tabla de causas y los puntos que escriben la línea están en [«Registro de fallos»](../docs/ARCHITECTURE.md#registro-de-fallos).
 
 ## Mock del contrato API v1
 
-Con `API_MOCK=true`, el router sirve con datos en memoria los ocho endpoints del [contrato API v1](https://github.com/venturars/aTempo/issues/90#issuecomment-6977966757) que usa la pestaña Hoy del panel del profesor:
+Con `API_MOCK=true`, el router sirve los ocho endpoints del contrato API v1 que usa la pestaña Hoy del panel del profesor:
 
 - `GET /sessions?date=YYYY-MM-DD`
 - `GET /sessions/:sessionId`
@@ -19,13 +81,66 @@ Con `API_MOCK=true`, el router sirve con datos en memoria los ocho endpoints del
 - `PUT /sessions/:sessionId/attendances/:studentId`
 - `GET /courses/:courseId/students`
 
-Está en `src/mock-api/` y aplica las mismas reglas que el mock del escritorio: abrir solo una sesión programada y del día, cerrar pasa los pendientes a ausentes, cada corrección exige motivo. Hay una clase de AI Engineering cada día (09:00–18:00, `+01:00`, margen de 10 minutos) con 16 alumnos: los 15 de la clase y Ada López (`ada.lopez@clase.test`), la alumna de demo de la web. El estado se pierde al reiniciar el servicio. Cada endpoint pide `Authorization: Bearer` con un token no vacío y responde `401 UNAUTHENTICATED` sin él; no lo valida contra Auth0.
+Está en `src/mock-api/`. Las reglas las decide la SDK, con las funciones que expone `createSdk()`: abrir solo una sesión programada y del día, cerrar solo una abierta y pasar sus pendientes a ausentes, generar y validar el código del QR, registrar la llegada y corregir la asistencia. `MockApiService` delega las lecturas y escrituras en `createSdk().teacherSessions`. La SDK guarda en `api-sqlite` la sesión, su hora de apertura y los registros de asistencia vigentes, incluidos los datos de la última corrección. El router conserva la validación, HTTP y autenticación, y usa `src/mock-api/map-attendance-error.ts` para traducir los errores de la SDK. Si la persistencia no está disponible, responde `503 SERVICE_UNAVAILABLE`.
 
-`POST /check-ins` registra la llegada del alumno con `{ "code" }`, las 6 cifras del QR. Es el único endpoint del mock que valida el token contra Auth0, porque el correo del token dice qué alumno llega. Vale el Bearer de Electron o la cookie `atempo_access` de la web, esta solo desde `ATEMPO_WEB_ORIGIN`. El código cambia cada 30 segundos con la misma regla que la web del alumno (`web/src/student/classCode.ts`): vale el del periodo actual y el anterior. Responde `201` con la llegada nueva, presente hasta el inicio más `lateMinutes` y tarde después; `200` si ya estaba registrado; `400 CHECK_IN_CODE_EXPIRED` si el código caducó; `400 CHECK_IN_CODE_INVALID` sin lista abierta o con otro código, y `404 STUDENT_NOT_ENROLLED` si el correo no está en la clase.
+El motivo de una corrección es opcional: sin él, o vacío, el registro guarda `reason: null`. En una corrección a `present` o `late`, no enviar `checkedInAt` conserva la hora del registro y enviar `checkedInAt: null` la deja vacía. Una corrección a `absent` no admite `checkedInAt`, ni siquiera `null`: responde `400 VALIDATION_FAILED`.
+
+Hay una clase de AI Engineering cada día (09:00–18:00, `+01:00`, margen de 10 minutos) con 16 alumnos, incluidos los 15 de la clase y Ada López (`ada.lopez@clase.test`), la alumna de demo de la web. El volumen `api-sqlite-data` conserva el estado entre reinicios del router.
+
+Los ocho endpoints pasan por `BearerGuard` (`src/shared/bearer.guard.ts`). El guard comprueba que llegue `Authorization: Bearer` con un token no vacío o la cookie `atempo_access` enviada desde `ATEMPO_WEB_ORIGIN`. Un `GET` también admite que falte el origen. Si faltan el token y la cookie, responde `401 UNAUTHENTICATED`. Con la cookie desde otro origen, responde `403 WEB_ORIGIN_NOT_ALLOWED`. Las rutas de administración usan el mismo guard y aplican las comprobaciones adicionales de [Administración HTTP](#administración-http).
+
+`POST /check-ins` registra la llegada del alumno con `{ "code" }`, las 6 cifras del QR. Acepta el Bearer de Electron o la cookie `atempo_access` de la web, esta solo desde `ATEMPO_WEB_ORIGIN`. La web añade el campo opcional `expected_email` con el correo verificado al iniciar el fichaje. Con ese campo, el router exige la cookie desde el origen web y comprueba el perfil antes de comparar el correo. Una cuenta autenticada con perfil de administrador u otro perfil distinto de alumno recibe 403 `CHECK_IN_STUDENT_REQUIRED`. Si la cuenta tiene perfil de alumno y `expected_email` difiere del correo autenticado, devuelve 409 `CHECK_IN_SESSION_CHANGED` antes de consultar la lista.
+
+El router verifica el JWT de Auth0 y la SDK comprueba el correo y la salud de PostgreSQL. El fichaje usa el correo verificado para identificar al alumno en la lista abierta de la clase. Puede confirmar la llegada en SQLite aunque el directorio de administración esté indisponible. Un fallo del health de PostgreSQL devuelve 503 `POSTGRES_API_UNAVAILABLE`. Un fallo de configuración o persistencia del panel devuelve 503 `SERVICE_UNAVAILABLE`.
+
+El código sale de la SDK (`sdk/src/domain/check-in-code.ts`) y cambia cada 30 segundos con la misma regla que la web del alumno (`web/src/student/classCode.ts`). Vale el del periodo actual y el anterior. La ruta devuelve `201` para una llegada nueva. La marca como presente hasta el inicio más `lateMinutes`, ese instante incluido, y como tarde después. Devuelve `200` si ya estaba registrada, `400 CHECK_IN_CODE_EXPIRED` si el código caducó, `400 CHECK_IN_CODE_INVALID` si falta la lista abierta o el código es incorrecto, y `404 STUDENT_NOT_ENROLLED` si el correo falta en la lista.
+
+Para recuperar la confirmación de un intento, la web envía también `attempt_id` (UUID v4) en `POST /check-ins`. Este campo exige `expected_email`. Solo una llegada nueva genera un recibo, que queda asociado al intento, al alumno autenticado y a la sesión de clase en la que fichó.
+
+En los fichajes con cookie se admite también `X-Atempo-Expected-Student` con el correo esperado, normalizado y codificado con `encodeURIComponent`. Si el correo de la cabecera difiere del correo verificado, el router devuelve `409 WEB_SESSION_CHANGED`. Los fichajes web con correo esperado devuelven en `200` o `201` dos cabeceras canónicas. `X-Atempo-CheckIn-Session` contiene el identificador de la clase codificado con `encodeURIComponent` y `X-Atempo-CheckIn-Date` contiene la fecha de inicio programada, en formato `YYYY-MM-DD`. El cuerpo conserva el mismo formato de la marca.
+
+En todas las variantes de `POST /check-ins`, el registro que recibe el alumno lleva `reason: null`. El campo `updatedBy` muestra el identificador del propio alumno si él hizo la última actualización y vale `null` en los demás casos. En la lista del profesor se conservan el autor y el motivo de la corrección.
+
+`POST /check-ins/receipt` es una consulta de solo lectura. Recibe `expected_email` y `attempt_id`. El campo opcional `session_id` limita la consulta a esa clase. Exige la cookie de alumno desde `ATEMPO_WEB_ORIGIN` y el mismo cotejo del correo que el fichaje web. Una cookie ausente o inválida recibe `401`, un origen o perfil indebido recibe `403` y un correo distinto al autenticado recibe `409 CHECK_IN_SESSION_CHANGED`.
+
+El recibo se puede consultar aunque haya caducado el QR o se haya cerrado la lista. La respuesta `200` lleva `Cache-Control: no-store` y devuelve solo `status` (`present` o `late`), `checkedInAt` y `updatedAt`, tal como quedaron al registrar la llegada. También incluye las dos cabeceras canónicas de la sesión de clase. Una corrección posterior conserva el recibo original. Un intento inexistente, de otro alumno o de otra clase al indicar `session_id` recibe el mismo `404 CHECK_IN_RECEIPT_NOT_FOUND`. Un fallo de persistencia devuelve `503 SERVICE_UNAVAILABLE`.
+
+`GET /students/me/attendances` devuelve la marca vigente del alumno por sesión desde la misma persistencia que usa Hoy. El router elige al alumno por el correo del token verificado, con independencia de los parámetros de consulta. Acepta `Authorization: Bearer` con prioridad sobre `atempo_access`. Con cookie admite el `ATEMPO_WEB_ORIGIN` configurado o una petición sin `Origin`. Otro origen recibe `403 WEB_ORIGIN_NOT_ALLOWED`. Una sesión ausente o inválida recibe `401`. La respuesta lleva `Cache-Control: no-store`. En un `200` autenticado por cookie, el router añade `X-Atempo-Student-Email` con el correo verificado de esa consulta, normalizado y codificado con `encodeURIComponent`. La web usa la cabecera para vincular la respuesta con el perfil activo.
+
+Un `200` devuelve el mismo array con cookie o Bearer. Cada objeto contiene `sessionId` (`string`), `date` (`YYYY-MM-DD` de la clase guardada), `checkedInAt` (`string` o `null`) y `status` (`present`, `late` o `absent`). La web y Electron aceptan un separador `T` o un espacio entre la fecha y la hora en `checkedInAt`. El historial omite las marcas pendientes y ordena por el instante de inicio descendente, con desempate por `sessionId`. Un alumno matriculado sin marcas recibe `200` con `[]`. Un correo sin matrícula recibe `404 STUDENT_NOT_ENROLLED` y un fallo de persistencia recibe `503 SERVICE_UNAVAILABLE`.
 
 Los errores siguen la sección «Errores» del contrato: `statusCode`, `error`, `code`, `message` y, en validación, `details`. Lo hacen `src/contract/` y el `exceptionFactory` del `ValidationPipe`, que valen también para los endpoints reales.
 
-Compose arranca el router con `API_MOCK=true` y solo lo publica en `127.0.0.1`. Sin la variable, solo sirve `/health` y `/auth`. El mock desaparece cuando la SDK sirva estos endpoints.
+Compose arranca el router con `API_MOCK=true` y solo lo publica en `127.0.0.1`. Los ocho endpoints de la lista, `POST /check-ins`, `POST /check-ins/receipt`, `GET /students/me/attendances` y las [tres rutas de avisos](#avisos-de-retraso-y-ausencia) requieren esa variable. Con `API_MOCK=false`, el router sirve `/health`, `/auth`, `/docs`, las rutas de organización, personas y cursos y la [consulta de próxima clase](#próxima-clase-del-alumno).
+
+## Avisos de retraso y ausencia
+
+Con `API_MOCK=true`, el router sirve tres rutas para los avisos de la clase de ejemplo (`course-ai-engineering`). La SDK decide las reglas y quién lee, y guarda los avisos en `api-sqlite`. Las tres necesitan `API_SQLITE_URL`, `ATEMPO_SQLITE_SERVICE_TOKEN` y un token de Auth0 con `email_verified: true`, y responden con `Cache-Control: no-store`.
+
+| Ruta | Quién | Credencial | Respuesta |
+| --- | --- | --- | --- |
+| `POST /students/me/notices` | Alumno matriculado | Bearer, o cookie `atempo_access` con `Origin` igual a `ATEMPO_WEB_ORIGIN` | `201` con un aviso nuevo; `200` si ese aviso ya estaba guardado |
+| `GET /students/me/notices` | Alumno matriculado | Bearer, o cookie `atempo_access` desde la web o sin `Origin` | `200` con sus avisos |
+| `GET /courses/:courseId/notices` | Profesor de la clase (`profesor@atempo.test`) | Solo Bearer | `200` con los avisos de la clase |
+
+El alumno sale del correo verificado del token. El `POST` recibe `{ id, kind, date, arrivalTime?, reason?, expected_email? }`: `id` es un UUID v4, `kind` es `late` o `absence`, `date` va en `YYYY-MM-DD` y `arrivalTime` en `HH:MM`. Con cookie, `expected_email` es obligatorio y tiene que coincidir con el correo verificado. Cada aviso de la respuesta lleva `id`, `courseId`, `courseName`, `studentId`, `studentName`, `kind`, `date`, `arrivalTime`, `reason` y `createdAt`. Las listas van por fecha de clase descendente y, dentro de cada día, por recepción descendente. En el `GET` del alumno con cookie, `X-Atempo-Student-Email` lleva el correo verificado, como en el historial.
+
+El aviso vale para hoy o una fecha posterior, de lunes a viernes. Un retraso lleva una hora posterior a las 09:00 y anterior a las 18:00, y una ausencia va sin hora. `reason` admite hasta 500 caracteres, se guarda recortado y, vacío, queda en `null`. Reenviar el mismo `id` con los mismos datos deja un solo aviso. Las reglas se aplican también al reenvío.
+
+| Estado | Código | Caso |
+| --- | --- | --- |
+| `400` | `VALIDATION_FAILED` | Cuerpo con forma no válida, o `expected_email` ausente con cookie |
+| `400` | `NOTICE_DATE_PAST`, `NOTICE_NO_CLASS_THAT_DAY` | Fecha anterior a hoy o sin clase |
+| `400` | `NOTICE_ARRIVAL_REQUIRED`, `NOTICE_ARRIVAL_OUT_OF_CLASS`, `NOTICE_ARRIVAL_NOT_ALLOWED` | Retraso sin hora o con hora fuera de la clase, o ausencia con hora |
+| `400` | `NOTICE_REASON_TOO_LONG` | Motivo de más de 500 caracteres |
+| `401` | `UNAUTHENTICATED` | Ruta del alumno sin Bearer ni cookie |
+| `401` | `INVALID_TOKEN` | Token inválido o caducado, o ruta de la clase sin Bearer |
+| `403` | `FORBIDDEN` | Correo sin verificar, o cuenta distinta de la del profesor en la ruta de la clase |
+| `403` | `WEB_ORIGIN_NOT_ALLOWED` | Cookie desde otro origen |
+| `404` | `STUDENT_NOT_ENROLLED`, `COURSE_NOT_FOUND` | Correo sin matrícula en la clase, o curso inexistente |
+| `409` | `WEB_SESSION_CHANGED` | `expected_email` distinto del correo verificado |
+| `409` | `NOTICE_ID_TAKEN` | El `id` ya se usó con otros datos; el aviso original se conserva |
+| `503` | `SERVICE_UNAVAILABLE` | `api-sqlite` no disponible, o falta la credencial de servicio o la rechaza |
 
 ## Arranque
 
@@ -36,21 +151,73 @@ pnpm install
 pnpm dev
 ```
 
-Por defecto escucha en el puerto `3000`. Puedes usar la variable `PORT`.
+Por defecto escucha en el puerto `3000`. Puedes usar la variable `PORT`. Si activas `API_MOCK=true` fuera de Compose, configura `API_SQLITE_URL` con la URL del servicio de persistencia, por ejemplo `http://127.0.0.1:3002`, y para los avisos `ATEMPO_SQLITE_SERVICE_TOKEN` con la misma credencial que `api-sqlite`.
+
+Para repetir la prueba de reinicio con SQLite en disco, arranca una instancia desechable de `api-sqlite` y pasa su URL al proceso de Jest en `ATEMPO_TEST_SQLITE_URL`. Ejecuta `pnpm test --runInBand teacher-session-persistence`.
+
+## Tendencias con Groq
+
+`POST /trends` usa `GROQ_API_KEY` para detectar tendencias de asistencia y responde `502 AI_UNAVAILABLE` si falta la clave. Cuando `GROQ_MODEL` está vacío, el router usa el modelo de `src/config/groq.config.ts`. Las variables de Groq figuran en [`.env.example`](.env.example). La clave solo vive en el servidor.
 
 ## Auth0
 
-Configura `AUTH0_DOMAIN`, `AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET` y `AUTH0_AUDIENCE` en el `.env` local de la raíz antes de iniciar Compose. `AUTH0_DOMAIN` es el dominio HTTPS del tenant y `AUTH0_AUDIENCE` es el API Identifier configurado en Auth0. Compose solo pasa estas variables al servicio `api-router`; el secreto no entra en los frontends ni se versiona. La aplicación Auth0 debe tener Password Grant y acceso a la conexión de usuarios. La web admite las cuentas existentes `profesor@atempo.test` y `ada.lopez@clase.test`, y asigna a cada una el perfil demo acordado.
+Configura `AUTH0_DOMAIN`, `AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET` y `AUTH0_AUDIENCE` en el `.env` local de la raíz antes de iniciar Compose. `AUTH0_DOMAIN` es el dominio HTTPS del tenant y `AUTH0_AUDIENCE` es el API Identifier configurado en Auth0. Compose solo pasa estas variables al servicio `api-router`; el secreto no entra en los frontends ni se versiona. La aplicación Auth0 debe tener Password Grant y acceso a la conexión de usuarios. En la web, las cuentas de la demo `profesor@atempo.test` y `ada.lopez@clase.test` entran con el perfil de demo; fuera de la demo, el login web admite el perfil `admin` de quien es `organization_admin`. Esas reglas y la lista de correos de la demo viven en la SDK (`sdk/src/domain/web-profile.ts`).
 
-`POST /auth/login` recibe `{ "email": "...", "password": "..." }`. Sin origen web responde `{ "accessToken": "...", "expiresIn": 3600, "refreshToken": "..." }` cuando Auth0 incluye duración y refresh. Con origen `ATEMPO_WEB_ORIGIN` (por defecto `http://localhost:5191`) responde `{ "email", "profile", "person" }`, fija cookies HttpOnly `atempo_access`, `atempo_refresh` y `atempo_identity` (`SameSite=Lax`, `Path=/`, `Secure` en HTTPS, sin `Max-Age`) y no incluye tokens en el JSON. Solo admite `profesor@atempo.test` y `ada.lopez@clase.test`. Credenciales rechazadas o un origen distinto del configurado cuando se envía `Origin` devuelven `401` o `403`. `POST /auth/register` recibe el mismo cuerpo y responde `201` con `{ "userId", "token", "refreshToken" }`; un correo duplicado es `409` `USER_EXISTS`. `POST /auth/refresh` con `{ "refreshToken" }` responde `{ "token", "refreshToken" }`; con origen web lee la cookie, llama a Auth0 y reescribe las cookies sin devolver tokens. `POST /auth/logout` con cuerpo revoca el refresh; con origen web revoca el de la cookie y la borra. `GET /auth/me` con `Authorization: Bearer` devuelve `{ "email", "person" }`; con cookie de access valida el JWT y responde `{ "email", "profile", "person" }` según el correo del token. `atempo_identity` es informativa en login y refresh; el servidor no la usa para autorizar. Auth0 debe incluir `email` en el access token; si no, `/auth/me` responde `401` `INVALID_TOKEN`. `/health` y `/docs` son públicos. Las funciones de cookie están en `src/shared/cookies.ts`.
+`POST /auth/login` recibe `{ "email": "...", "password": "..." }`. Sin origen web responde `{ "accessToken": "...", "expiresIn": 3600, "refreshToken": "..." }` cuando Auth0 incluye duración y refresh. Con origen `ATEMPO_WEB_ORIGIN` (por defecto `http://localhost:5191`) responde `{ "email", "profile", "person" }`, fija cookies HttpOnly `atempo_access`, `atempo_refresh` y `atempo_identity` (`SameSite=Lax`, `Path=/`, `Secure` en HTTPS, sin `Max-Age`) y no incluye tokens en el JSON. Con origen web, solo admite las dos cuentas de la demo y a quien es `organization_admin`; cualquier otra cuenta recibe `401` `INVALID_CREDENTIALS`. Credenciales rechazadas o un origen distinto del configurado cuando se envía `Origin` devuelven `401` o `403`. `POST /auth/register` recibe el mismo cuerpo y responde `201`: sin origen web, con `{ "userId", "token", "refreshToken" }`; con origen web, con `{ "email", "profile", "person" }` y las mismas cookies; un correo duplicado es `409` `USER_EXISTS`. `POST /auth/refresh` con `{ "refreshToken" }` responde `{ "token", "refreshToken" }`; con origen web lee la cookie, llama a Auth0 y reescribe las cookies sin devolver tokens. `POST /auth/logout` con cuerpo revoca el refresh; con origen web revoca el de la cookie y la borra. `GET /auth/me` con `Authorization: Bearer` devuelve `{ "email", "person" }`; con cookie de access valida el JWT y responde `{ "email", "profile", "person" }` según el correo del token. `atempo_identity` es informativa en login y refresh; el servidor no la usa para autorizar. Auth0 debe incluir `email` en el access token; si no, `/auth/me` responde `401` `INVALID_TOKEN`. Para la [consulta de próxima clase](#próxima-clase-del-alumno), el access token también debe incluir `email_verified` con el valor booleano `true`; si no, esa ruta responde `403` `FORBIDDEN`. `/health` y `/docs` son públicos. Las funciones de cookie están en `src/shared/cookies.ts`.
 
-Durante el desarrollo, Vite envía `/api/*` al router y quita el prefijo `/api`. El destino por defecto es `http://localhost:3000`; se configura con `ATEMPO_API_ROUTER_PORT`. El comando `pnpm run atempo --router-only` inicia el router en el proyecto Compose `atempo` con el `.env` de Auth0.
+Con una cookie de acceso verificada para una cuenta sin persona ni perfil demo, `GET /auth/me` responde `401 WEB_PROFILE_UNAVAILABLE` y deja intactas las cookies. Esto permite corregir y reenviar el alta mientras el acceso provisional siga vigente. La web vuelve a comprobar el perfil cuando `POST /organizations` crea la persona administradora. Las credenciales caducadas o inválidas siguen el flujo habitual de renovación.
+
+Durante el desarrollo, Vite envía `/api/*` al router y quita el prefijo `/api`. El destino por defecto es `http://localhost:3000` y se configura con `ATEMPO_API_ROUTER_PORT`.
+
+### Dar de alta una organización con una cuenta existente
+
+Envía a `POST /auth/login` el correo y la contraseña de esa cuenta sin cabecera `Origin` para recibir el `accessToken` en JSON. Usa ese token en la petición de alta. El campo `email` debe coincidir con el correo verificado en Auth0. Este ejemplo usa datos ficticios para la cuenta demo.
+
+```sh
+curl -X POST http://localhost:3000/organizations \
+  -H 'Authorization: Bearer <access-token-de-la-cuenta>' \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Neoland","tax_id":"B87654321","first_name":"Ventura","last_name":"Rodríguez","identification_document":"50123456K","email":"profesor@atempo.test"}'
+```
 
 ## Docker Compose
 
-Tras `docker compose run --rm setup`, el servicio forma parte del entorno Compose: desde la raíz, `docker compose up api-router` lo sirve en <http://localhost:3000>. El proyecto Compose `atempo` monta `./api-router` y `./sdk` en ese servicio, instala `file:../sdk` y pasa `API_POSTGRESQL_URL=http://api-postgresql:3001`. `pnpm run atempo --router-only` reutiliza ese mismo servicio y puerto; `--port` permite elegir otro puerto cuando haga falta. `docker compose up api-router api-postgresql api-sqlite api-rustfs` inicia las cuatro APIs actuales; PostgreSQL y RustFS arrancan como dependencias de sus servicios. La base y los datos de persistencia permanecen en volúmenes separados.
+Desde la raíz, `pnpm run atempo --router-only` prepara la SDK y arranca el router, `api-postgresql` con su base y `api-sqlite` en el proyecto Compose `atempo`. El router usa la configuración de Auth0 del `.env` local y escucha en <http://localhost:3000>. Usa `--port` para cambiar el puerto.
 
-Las pruebas y comprobaciones se ejecutan con el volumen Linux del paquete: `docker compose run --rm api-router pnpm test` (sustituye `test` por `typecheck`, `lint` o `build`).
+Para arrancar con Compose directamente, configura `ATEMPO_ADMIN_STATE_TOKEN` en el `.env` local. El router y `api-postgresql` reciben la misma credencial de servicio. Para los avisos de los alumnos y el [Resumen de la organización](#resumen-de-la-organización), configura también `ATEMPO_SQLITE_SERVICE_TOKEN`, que Compose entrega al router y a `api-sqlite`. Sin ella, las rutas de avisos responden `503` y el resto de la asistencia funciona. `pnpm run atempo` resuelve las dos credenciales; Compose directo no lee las que el lanzador genera en `.env.admin-state` y `.env.sqlite-service`. Compose monta `./api-router` y `./sdk` en el contenedor del router, donde se instala la SDK mediante `file:../sdk`. Pasa `API_POSTGRESQL_URL=http://api-postgresql:3001` y `API_SQLITE_URL=http://api-sqlite:3002`. Compose inicia `api-sqlite` como dependencia del router. También pasa `GROQ_API_KEY` y `GROQ_MODEL` sin montar el `.env` de la raíz.
+
+Desde la raíz, instala y arranca el router con la API PostgreSQL. `setup` compila la SDK y prepara el entorno virtual de `api-sqlite`. La instalación con `--force` actualiza la copia de la SDK que usa el router si su volumen ya existía.
+
+```sh
+docker compose run --rm setup
+docker compose run --rm --no-deps api-router pnpm install --frozen-lockfile --force
+docker compose up api-router api-postgresql
+```
+
+El router queda en <http://localhost:3000>. `GET /health` debe devolver `{ "status": "ok" }` y la documentación interactiva está en <http://localhost:3000/docs>. Para pararlo, `Ctrl+C` o `docker compose stop api-router`.
+
+Si ejecutas el router fuera de Compose, configura `API_POSTGRESQL_URL` con la dirección de la API PostgreSQL y usa el mismo token en ambos servicios. Para el Resumen de la organización o con `API_MOCK=true`, configura también `API_SQLITE_URL`; las rutas de avisos y el Resumen necesitan además `ATEMPO_SQLITE_SERVICE_TOKEN` en el router y en `api-sqlite`. Después de la instalación, `docker compose up api-router api-postgresql api-sqlite api-rustfs` arranca las cuatro APIs. Los almacenes PostgreSQL y RustFS arrancan como dependencias de sus servicios. Los datos de cada almacén persisten en su propio volumen.
+
+Las pruebas y comprobaciones se ejecutan con el volumen Linux del paquete:
+
+```sh
+docker compose run --rm api-router pnpm typecheck
+docker compose run --rm api-router pnpm lint
+docker compose run --rm api-router pnpm test
+docker compose run --rm api-router pnpm test:ci
+docker compose run --rm api-router pnpm build
+```
+
+El router usa la copia de la SDK instalada en su volumen. Si la SDK ha cambiado, reconstrúyela antes de comprobar el router:
+
+```sh
+docker compose run --rm sdk pnpm build
+docker compose run --rm api-router pnpm install --frozen-lockfile --force
+```
+
+El script `test:ci` ejecuta la misma suite e2e sin servicios externos para que `code-check.yml` la lance en cada pull request.
+
+La comprobación de fronteras se ejecuta con `docker compose run --rm api-router pnpm exec depcruise --config .dependency-cruiser.cjs src`. Las reglas evitan ciclos, acceso a persistencia, dependencias de presentación desde services/shared/contract y cualquier import de `src/mock-api/` salvo desde `src/app.module.ts`. `atempo-sdk` solo se importa como valor en `src/shared/atempo-sdk.module.ts`, `src/contract/map-app-error.ts` y `src/mock-api/sample-data.ts`, que reexporta `codeForPeriod` y `codePeriodOf` para la prueba e2e del mock; en el resto de `src/`, solo como tipo. Fuera de las propias piezas `src/auth/auth0-*`, solo las importa `src/auth/auth.module.ts`, y ellas no importan controllers, services ni DTOs. El mock se conserva hasta que la SDK sirva esos ocho endpoints del contrato v1.
 
 ## Probar con Swagger
 
@@ -66,10 +233,12 @@ Otros comandos, desde `api-router/`:
 pnpm typecheck
 pnpm lint
 pnpm test
+pnpm test:ci
 pnpm build
 ```
 
 - `pnpm typecheck` — comprobación de tipos.
 - `pnpm lint` — ESLint sobre `src/` y `test/`.
-- `pnpm test` — pruebas e2e de `/health`, Swagger, auth, organizaciones, resumen y el mock del contrato (si `API_MOCK=true`).
+- `pnpm test` — pruebas e2e de `/health`, Swagger, auth (incluidas la caché de claves del JWKS y los 503 de Auth0), organizaciones, cursos, el registro de fallos y el mock del contrato, incluidos sus errores (`test/mock-api-errors.e2e-spec.ts`).
+- `pnpm test:ci` — la suite e2e para CI, sin Docker ni servicios externos.
 - `pnpm build` — compilación a `dist/`.

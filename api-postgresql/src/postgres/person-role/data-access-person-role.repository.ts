@@ -13,4 +13,12 @@ export class DataAccessPersonRoleRepository extends PersonRoleRepository {
     )
     return personRoles
   }
+
+  async assignRole(personRole: PersonRoleRecord): Promise<PersonRoleRecord> {
+    const assigned = await dataAccess.assignRole({
+      personId: personRole.person_id,
+      role: dataAccess.assertRoleName(personRole.role),
+    })
+    return assigned.personRole
+  }
 }

@@ -30,6 +30,8 @@ export function DashboardScreen(): React.JSX.Element {
 
   function onDashboardAction(actionId: DashboardActionId): void {
     if (actionId === 'registrar-asistencia') void navigate({ to: '/student/scan' })
+    if (actionId === 'proxima-clase') void navigate({ to: '/student/next-class' })
+    if (actionId === 'avisar-retrasos-ausencias') void navigate({ to: '/student/notice' })
     if (actionId === 'resumen-asistencia') void navigate({ to: '/student/history' })
   }
 

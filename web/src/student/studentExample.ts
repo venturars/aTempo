@@ -9,7 +9,6 @@ export type ClassEntry = {
 export type StudentAccount = {
   name: string
   email: string
-  history: ClassEntry[]
   // Campos de person en PostgreSQL. La cuenta de ejemplo no los tiene.
   firstName?: string
   lastName?: string
@@ -28,15 +27,7 @@ export type TodayClass = {
 
 export const exampleStudent: StudentAccount = {
   name: 'Ada López',
-  email: 'ada.lopez@clase.test',
-  history: [
-    { date: '2026-11-10', arrival: '08:57', status: 'presente' },
-    { date: '2026-11-09', arrival: '09:16', status: 'tarde' },
-    { date: '2026-11-06', arrival: null, status: 'ausente' },
-    { date: '2026-11-05', arrival: '09:02', status: 'presente' },
-    { date: '2026-11-03', arrival: '08:59', status: 'presente' },
-    { date: '2026-11-02', arrival: '09:13', status: 'tarde' }
-  ]
+  email: 'ada.lopez@clase.test'
 }
 
 export const todayClass: TodayClass = {
@@ -47,6 +38,9 @@ export const todayClass: TodayClass = {
   weekdays: [1, 2, 3, 4, 5],
   id: 'ATEMPO-CLASE-1109'
 }
+
+// Horario de la clase en el servidor, para los avisos. El fichaje de la demo usa todayClass.end.
+export const noticeHours = { start: '09:00', end: '18:00' }
 
 export const lateMinutes = 10
 

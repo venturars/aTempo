@@ -51,7 +51,7 @@ const courseCreate = {
 }
 
 function wrote(calls: { sql: string }[]): boolean {
-  return calls.some((call) => /INSERT|UPDATE/.test(call.sql))
+  return calls.some((call) => /^(INSERT|UPDATE)/.test(call.sql))
 }
 
 describe('reglas de negocio', () => {

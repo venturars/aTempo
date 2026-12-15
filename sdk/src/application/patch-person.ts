@@ -1,4 +1,5 @@
 import { AssignedCourseCount } from '../domain/assigned-course-count'
+import { normalizeEmail } from '../domain/email'
 import { Person } from '../domain/person'
 import { PersonRole } from '../domain/person-role'
 import { parseUuid } from '../domain/scalars'
@@ -7,7 +8,13 @@ import {
   normalizePersonFields,
 } from '../domain/person-fields'
 import { PersonRepository } from '../domain/person-repository'
-import { assertRoleSet, isOrganizationAdmin, isTeacher } from '../domain/roles'
+import type { PlanningRepository } from '../domain/planning-repository'
+import {
+  assertRoleSet,
+  isOrganizationAdmin,
+  isStudent,
+  isTeacher,
+} from '../domain/roles'
 import { assertUniquePersonKeys } from '../domain/uniqueness'
 import { AppError } from '../shared/app-error'
 import { err, ok, Result } from '../shared/result'
@@ -26,6 +33,7 @@ export type PatchPersonInput = {
 export type PatchPersonDeps = {
   persons: PersonRepository
   assignedCourseCount: AssignedCourseCount
+  planning?: Pick<PlanningRepository, 'hasStudentAssignments'>
 }
 
 export function createPatchPerson(deps: PatchPersonDeps) {
@@ -42,6 +50,17 @@ export function createPatchPerson(deps: PatchPersonDeps) {
 
     const fields = nextFields(person, input)
     if (!fields.ok) return fields
+    if (
+      isOrganizationAdmin(person.roles) &&
+      fields.value.email !== normalizeEmail(person.email)
+    ) {
+      return err(
+        new AppError(
+          'VALIDATION',
+          'El administrador debe conservar su correo.',
+        ),
+      )
+    }
 
     const uniquePerson = await assertUniquePersonKeys(deps.persons, {
       ...fields.value,
@@ -64,6 +83,21 @@ export function createPatchPerson(deps: PatchPersonDeps) {
           ),
         )
       }
+    }
+    if (
+      isStudent(person.roles) &&
+      !isStudent(roles.value) &&
+      deps.planning?.hasStudentAssignments({
+        personId: person.id,
+        organizationId: person.organizationId,
+      })
+    ) {
+      return err(
+        new AppError(
+          'VALIDATION',
+          'No se puede dejar de ser alumno con matrículas en cursos de planificación.',
+        ),
+      )
     }
 
     const next: Person = {

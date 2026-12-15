@@ -67,6 +67,10 @@ ERROR_REASONS: dict[str, ErrorReason] = {
         "kind": "CONFLICT",
         "message": lambda label: f"{label} ya existe",
     },
+    "stale": {
+        "kind": "CONFLICT",
+        "message": lambda label: f"{label} no coincide con la revisión guardada",
+    },
     "has_children": {
         "kind": "CONFLICT",
         "message": lambda label: f"{label} todavía tiene asistencias",
@@ -78,6 +82,10 @@ ERROR_REASONS: dict[str, ErrorReason] = {
     "not_created": {
         "kind": "PERSISTENCE",
         "message": lambda label: f"{label} no se ha creado",
+    },
+    "unreadable_row": {
+        "kind": "PERSISTENCE",
+        "message": lambda label: f"No se puede leer una fila de {label}",
     },
     "unmapped": {
         "kind": "PERSISTENCE",
@@ -116,9 +124,11 @@ ErrorReasonName = Literal[
     "forbidden",
     "window",
     "taken",
+    "stale",
     "has_children",
     "missing",
     "not_created",
+    "unreadable_row",
     "unmapped",
     "missing_env",
     "invalid_url",
@@ -145,6 +155,7 @@ ErrorLabel = Literal[
     "attendance.status",
     "attendance.check_in_method",
     "attendance.checked_in_at",
+    "teacher_session.revision",
     "sqlite",
     "sqlite.SQLITE_DATABASE_URL",
     "fecha",

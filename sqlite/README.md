@@ -2,21 +2,41 @@
 
 Copia de fichaje y de `status` durante la ventana: tablas `session` y `attendance`. El modelo está en [docs/SQLITE.md](../docs/SQLITE.md).
 
-Esta carpeta no habla con el escritorio ni con el API-router. El `atempo.sqlite` del profesor es otra base. Se consulta con `sqlite3` o con Datasette.
+Esta carpeta guarda `data/operational.sqlite` para consultas con `sqlite3` o Datasette. Es un fichero local excluido de Git e independiente de la base de Flask y de `desktop/atempo.sqlite`.
 
-El esquema está en `schema.sql`. La base se guarda en `data/operational.sqlite`, que no va a git.
+`schema.sql` también prepara las tablas operativas de Flask en su propio fichero, dentro de `api-sqlite-data` cuando se usa Compose. [Arranque de Flask](../api-sqlite/README.md#docker-compose).
 
-Compose orquesta el mismo Datasette. Pasos: [SQLite operativo con Docker](../README.md#sqlite-operativo-con-docker) en la raíz.
+Compose orquesta el mismo Datasette. Pasos: [Con Docker](#con-docker).
+
+## Con Docker
+
+Necesitas Docker Desktop en marcha, como en [Instalación](../README.md#instalación). Desde la raíz del repositorio:
+
+1. Arranca Datasette. Su servicio `init-db` crea `sqlite/data/operational.sqlite` a partir de `sqlite/schema.sql` solo si el fichero no existe:
+
+   ```sh
+   docker compose --profile sqlite up -d datasette
+   ```
+
+2. Comprueba que la API responde. Devuelve JSON con las filas de `session`:
+
+   ```sh
+   curl http://localhost:8001/operational/session.json
+   ```
+
+3. Abre Datasette en <http://localhost:8001> para verlo en el navegador.
+
+Para parar, `docker compose --profile sqlite stop` conserva los datos. `docker compose --profile sqlite down` quita los contenedores, pero no borra el fichero `sqlite/data/operational.sqlite`: para empezar de cero, bórralo a mano.
 
 ## Pruebas
 
-Desde esta carpeta, contra un fichero temporal (no escribe `data/operational.sqlite`):
+Desde esta carpeta (en Windows, con Git Bash), contra un fichero temporal (no escribe `data/operational.sqlite`):
 
 ```sh
 sh test/run.sh
 ```
 
-Compose:
+Compose, desde la raíz. `sqlite-test` va en el perfil `test` y usa una base efímera, no `data/operational.sqlite`:
 
 ```sh
 docker compose run --rm sqlite-test
@@ -61,7 +81,7 @@ sqlite3 data/operational.sqlite < schema.sql
 sqlite3 data/operational.sqlite '.tables'
 ```
 
-Si `data/operational.sqlite` ya existe, no vuelvas a cargar el esquema: fallaría porque las tablas ya están. SQLite no añade un `CHECK` nuevo a esas tablas. Un fichero creado con un `schema.sql` anterior se queda sin las reglas nuevas (instante UTC con milisegundos, fichaje obligatorio en `present`). Para aplicarlas, borra el fichero con `rm data/operational.sqlite` y vuelve a crearlo. El mismo criterio vale para el volumen `api-sqlite-data`.
+Puedes volver a aplicar el esquema. `CREATE TABLE IF NOT EXISTS` crea las tablas que falten y conserva las filas y definiciones previas. Actualizar los `CHECK` de tablas existentes requiere una migración.
 
 Para consultarla desde la terminal: `sqlite3 data/operational.sqlite`. Para salir, `.quit`.
 

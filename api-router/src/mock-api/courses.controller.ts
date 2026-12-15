@@ -1,6 +1,6 @@
 import { Controller, Get, Param, UseGuards } from '@nestjs/common'
 import { ApiBearerAuth, ApiOkResponse, ApiTags } from '@nestjs/swagger'
-import { BearerGuard } from './bearer.guard'
+import { BearerGuard } from '../shared/bearer.guard'
 import { CourseStudentDto } from './dto'
 import { MockApiService } from './mock-api.service'
 

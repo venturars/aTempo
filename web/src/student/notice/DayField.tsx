@@ -29,15 +29,24 @@ function dayLabel(day: Date): string {
 export function DayField({
   id,
   day,
-  onChange
+  onChange,
+  allowPastDates = false,
+  unsetLabel,
+  calendarMonth
 }: {
   id: string
-  day: Date
+  day: Date | null
   onChange: (day: Date) => void
+  allowPastDates?: boolean
+  unsetLabel?: string
+  calendarMonth?: Date
 }): React.JSX.Element {
   const t = useText()
   const popoverId = useId()
+  const anchorName = `--day-field-${useId().replace(/:/g, '')}`
   const popover = useRef<HTMLDivElement>(null)
+  const initialMonth = calendarMonth ?? day ?? startOfToday()
+  const buttonLabel = day === null ? (unsetLabel ?? '') : dayLabel(day)
 
   return (
     <>
@@ -47,7 +56,8 @@ export function DayField({
         popoverTarget={popoverId}
         aria-haspopup="dialog"
         className="input field-button"
-        style={{ anchorName: '--notice-day' }}
+        data-empty={day === null ? '' : undefined}
+        style={{ anchorName }}
       >
         <svg
           aria-hidden="true"
@@ -61,7 +71,7 @@ export function DayField({
           <rect x="3" y="5" width="18" height="16" rx="2" />
           <path d="M7 2v6m10-6v6M3 11h18" />
         </svg>
-        <span className="field-button-value">{dayLabel(day)}</span>
+        <span className="field-button-value">{buttonLabel}</span>
         <svg
           aria-hidden="true"
           width="14"
@@ -84,7 +94,7 @@ export function DayField({
           className="picker-panel"
           style={{
             position: 'fixed',
-            positionAnchor: '--notice-day',
+            positionAnchor: anchorName,
             margin: 0,
             inset: 'auto',
             top: 'calc(anchor(bottom) + 8px)',
@@ -98,9 +108,9 @@ export function DayField({
             locale={calendarLocale()}
             mode="single"
             navLayout="around"
-            selected={day}
-            disabled={{ before: startOfToday() }}
-            defaultMonth={day}
+            selected={day ?? undefined}
+            disabled={allowPastDates ? undefined : { before: startOfToday() }}
+            defaultMonth={initialMonth}
             onSelect={(next) => {
               if (!next) return
               onChange(next)

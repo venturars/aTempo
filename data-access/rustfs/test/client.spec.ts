@@ -6,6 +6,7 @@ import {
   submitJustification,
 } from '../src'
 import { ConfigurationError } from '@atempo/errors'
+import { S3Client } from '@aws-sdk/client-s3'
 import { endpointFromEnv } from '../src/rustfs/client'
 import {
   DOCUMENT_ID,
@@ -15,8 +16,11 @@ import {
   validJustification,
 } from './helpers'
 
+jest.mock('@aws-sdk/client-s3')
+
 afterEach(() => {
   resetDriver()
+  jest.clearAllMocks()
 })
 
 describe('configuración del cliente', () => {
@@ -26,7 +30,11 @@ describe('configuración del cliente', () => {
       fillEnv()
       delete process.env[missing]
 
-      await expect(check()).rejects.toBeInstanceOf(ConfigurationError)
+      const result = check()
+      await expect(result).rejects.toBeInstanceOf(ConfigurationError)
+      await expect(result).rejects.toMatchObject({
+        id: `rustfs.${missing}.missing_env`,
+      })
     },
   )
 
@@ -36,7 +44,26 @@ describe('configuración del cliente', () => {
       fillEnv()
       process.env[key] = ''
 
-      await expect(check()).rejects.toBeInstanceOf(ConfigurationError)
+      const result = check()
+      await expect(result).rejects.toBeInstanceOf(ConfigurationError)
+      await expect(result).rejects.toMatchObject({
+        id: `rustfs.${key}.missing_env`,
+      })
+    },
+  )
+
+  it.each(['   ', '\t', ' \t '])(
+    'check rechaza RUSTFS_ENDPOINT=%p antes de crear el cliente S3',
+    async (value) => {
+      fillEnv()
+      process.env.RUSTFS_ENDPOINT = value
+
+      const result = check()
+      await expect(result).rejects.toBeInstanceOf(ConfigurationError)
+      await expect(result).rejects.toMatchObject({
+        id: 'rustfs.RUSTFS_ENDPOINT.invalid_env',
+      })
+      expect(S3Client).not.toHaveBeenCalled()
     },
   )
 
@@ -62,12 +89,23 @@ describe('configuración del cliente', () => {
     },
   )
 
-  it('recorta espacios en el host y el puerto', () => {
-    fillEnv()
-    process.env.RUSTFS_ENDPOINT = ' rustfs '
-    process.env.RUSTFS_PORT = ' 9000 '
-    expect(endpointFromEnv()).toBe('http://rustfs:9000')
-  })
+  it.each([
+    [' rustfs ', ' 9000 ', 'false', 'http://rustfs:9000'],
+    [' 127.0.0.1 ', '9443', 'true', 'https://127.0.0.1:9443'],
+  ])(
+    'check configura el cliente S3 para %p',
+    async (host, port, ssl, endpoint) => {
+      fillEnv()
+      process.env.RUSTFS_ENDPOINT = host
+      process.env.RUSTFS_PORT = port
+      process.env.RUSTFS_USE_SSL = ssl
+
+      await expect(check()).resolves.toEqual({ ok: true })
+      expect(S3Client).toHaveBeenCalledWith(
+        expect.objectContaining({ endpoint }),
+      )
+    },
+  )
 
   it.each(['abc', '0', '65536', '90.5', '-1'])(
     'RUSTFS_PORT=%p lanza ConfigurationError',
@@ -100,9 +138,9 @@ describe('configuración del cliente', () => {
     await expect(
       submitJustification({ justification: validJustification }),
     ).rejects.toBeInstanceOf(ConfigurationError)
-    await expect(retrieveJustification({ id: DOCUMENT_ID })).rejects.toBeInstanceOf(
-      ConfigurationError,
-    )
+    await expect(
+      retrieveJustification({ id: DOCUMENT_ID }),
+    ).rejects.toBeInstanceOf(ConfigurationError)
     await expect(
       checkDocumentIdTaken({ id: DOCUMENT_ID }),
     ).rejects.toBeInstanceOf(ConfigurationError)

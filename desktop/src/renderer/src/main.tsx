@@ -8,10 +8,12 @@ import {
   RouterProvider,
   useRouterState
 } from '@tanstack/react-router'
+import { useAdminStore } from '@web/admin/adminStore'
 import { routeTree } from './routeTree.gen'
 import { useText } from './lang/useText'
-import { teacherDemoAccount } from './login/teacherDemoAccount'
-import { useSessionStore } from './session/sessionStore'
+import { startAuthenticatedSession } from './login/authenticatedSession'
+import { usePanelStore } from './panel/panelStore'
+import { dashboardPathForProfile, useSessionStore } from './session/sessionStore'
 import { applySavedTheme } from './theme'
 
 applySavedTheme()
@@ -27,54 +29,85 @@ declare module '@tanstack/react-router' {
 // Pantallas con su propio «Cerrar sesión».
 const ownLogout = ['/teacher/panel', '/student/dashboard']
 
+useSessionStore.subscribe((session, previous) => {
+  // Cualquier cambio de sesión descarta Hoy, también desde Administración.
+  if (session.sessionVersion !== previous.sessionVersion) {
+    usePanelStore.getState().resetToday()
+  }
+  if (
+    previous.canOpenAdministration &&
+    (!session.canOpenAdministration || session.sessionVersion !== previous.sessionVersion)
+  ) {
+    useAdminStore.getState().clear()
+  }
+})
+
+useAdminStore.subscribe((administration) => {
+  const session = useSessionStore.getState()
+  if (!session.canOpenAdministration) return
+  if (administration.loadState === 'signed-out') {
+    session.clearSession()
+    void router.navigate({ to: '/', replace: true })
+  } else if (administration.loadState === 'permission-lost') {
+    session.revokeAdministration()
+    void router.navigate({
+      to: session.profile === 'teacher' ? '/teacher/panel' : '/',
+      replace: true
+    })
+  }
+})
+
 export function AuthSessionBootstrap(): React.JSX.Element {
   const t = useText()
-  const [authConfigured, setAuthConfigured] = useState(false)
+  const authConfigured = useSessionStore((state) => state.authConfigured)
+  const [checkingAuth, setCheckingAuth] = useState(true)
   const profile = useSessionStore((state) => state.profile)
   const pathname = useRouterState({ router, select: (state) => state.location.pathname })
 
+  const isAdministration = pathname === '/admin' || pathname.startsWith('/admin/')
+  const isOrganization = pathname === '/organization/dashboard'
+
   useEffect(() => {
+    let active = true
+    const { sessionVersion } = useSessionStore.getState()
     void window.api.auth
       .isConfigured()
       .then(async (isConfigured) => {
-        setAuthConfigured(isConfigured)
+        if (!active) return
+        useSessionStore.getState().setAuthConfigured(isConfigured)
         if (!isConfigured) return
         const user = await window.api.auth.me()
         // A pending restore must not clear a session created by a newer login.
-        if (useSessionStore.getState().profile !== null) return
+        const session = useSessionStore.getState()
+        if (!active || session.profile !== null || session.sessionVersion !== sessionVersion) return
         if (user === null) {
           useSessionStore.getState().clearSession()
           await router.navigate({ to: '/' })
           return
         }
-        const normalizedEmail = user.email.trim().toLowerCase()
-        const profile =
-          normalizedEmail === 'profesor@atempo.test'
-            ? 'teacher'
-            : normalizedEmail === 'ada.lopez@clase.test'
-              ? 'student'
-              : null
-        if (profile === null) {
+        const restoredProfile = startAuthenticatedSession(user)
+        if (restoredProfile === null) {
+          useSessionStore.getState().endSession()
           await router.navigate({ to: '/' })
           return
         }
-        if (profile === 'teacher') {
-          useSessionStore.getState().startTeacherSession(normalizedEmail, teacherDemoAccount.name)
-        } else {
-          useSessionStore.getState().startSession(profile, normalizedEmail)
-        }
         if (router.state.location.pathname === '/') {
-          await router.navigate({
-            to: profile === 'teacher' ? '/teacher/panel' : '/student/dashboard'
-          })
+          await router.navigate({ to: dashboardPathForProfile(restoredProfile) })
         }
       })
       .catch(() => {
-        if (useSessionStore.getState().profile === null) {
-          useSessionStore.getState().clearSession()
+        const session = useSessionStore.getState()
+        if (active && session.profile === null && session.sessionVersion === sessionVersion) {
+          session.clearSession()
           void router.navigate({ to: '/' })
         }
       })
+      .finally(() => {
+        if (active) setCheckingAuth(false)
+      })
+    return () => {
+      active = false
+    }
   }, [])
 
   function logOut(): void {
@@ -84,8 +117,10 @@ export function AuthSessionBootstrap(): React.JSX.Element {
 
   return (
     <>
-      <RouterProvider router={router} />
-      {authConfigured && profile !== null && !ownLogout.includes(pathname) ? (
+      {checkingAuth && (isAdministration || isOrganization) ? null : (
+        <RouterProvider router={router} />
+      )}
+      {authConfigured && profile !== null && !isAdministration && !ownLogout.includes(pathname) ? (
         <button className="btn btn-ghost fixed right-4 top-4 z-50" type="button" onClick={logOut}>
           {t('common.logOut')}
         </button>

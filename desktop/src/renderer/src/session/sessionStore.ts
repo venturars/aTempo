@@ -10,9 +10,15 @@ type SessionState = {
   email: string | null
   // Nombre que se enseña en el panel y que firma las correcciones. Solo lo tiene el profesor.
   name: string | null
+  canOpenAdministration: boolean
+  sessionVersion: number
+  authConfigured: boolean | null
+  routerStudentSession: number | null
+  setAuthConfigured: (configured: boolean) => void
   startSession: (profile: Profile, email: string) => void
-  startStudentSession: (email: string) => void
-  startTeacherSession: (email: string, name: string) => void
+  startStudentSession: (email: string, source?: 'demo' | 'router') => void
+  startTeacherSession: (email: string, name: string, canOpenAdministration?: boolean) => void
+  revokeAdministration: () => void
   // Salir desde la app: cierra la sesión y borra el token de Auth0 si lo hay.
   endSession: () => void
   // Remove the renderer profile when Auth0 authentication expires.
@@ -30,33 +36,69 @@ export function dashboardPathForProfile(profile: Profile): DashboardPath {
   return dashboardPaths[profile]
 }
 
-let pendingLogout: Promise<unknown> = Promise.resolve()
+let pendingLogout: Promise<void> = Promise.resolve()
+let lastRouterStudentSession = 0
 
 // Un login de Auth0 espera a que termine el logout anterior: si no, ese logout borraría el token nuevo.
-export function afterPendingLogout(): Promise<unknown> {
+export function afterPendingLogout(): Promise<void> {
   return pendingLogout
 }
 
-export const useSessionStore = create<SessionState>((set) => ({
+const emptySession = {
   profile: null,
   email: null,
   name: null,
+  routerStudentSession: null,
+  canOpenAdministration: false
+}
+
+export const useSessionStore = create<SessionState>((set, get) => ({
+  ...emptySession,
+  sessionVersion: 0,
+  authConfigured: null,
+  setAuthConfigured: (authConfigured) => set({ authConfigured }),
   startSession: (profile, email) => {
-    set({ profile, email, name: null })
+    set((state) => ({
+      ...emptySession,
+      profile,
+      email,
+      canOpenAdministration: profile === 'admin',
+      sessionVersion: state.sessionVersion + 1
+    }))
   },
-  startStudentSession: (email) => {
-    set({ profile: 'student', email, name: null })
+  startStudentSession: (email, source = 'demo') => {
+    const routerStudentSession = source === 'router' ? ++lastRouterStudentSession : null
+    set((state) => ({
+      ...emptySession,
+      profile: 'student',
+      email,
+      routerStudentSession,
+      sessionVersion: state.sessionVersion + 1
+    }))
   },
-  startTeacherSession: (email, name) => {
-    set({ profile: 'teacher', email, name })
+  startTeacherSession: (email, name, canOpenAdministration = false) => {
+    set((state) => ({
+      ...emptySession,
+      profile: 'teacher',
+      email,
+      name,
+      canOpenAdministration,
+      sessionVersion: state.sessionVersion + 1
+    }))
+  },
+  revokeAdministration: () => {
+    if (get().profile === 'admin') get().endSession()
+    else set({ canOpenAdministration: false })
   },
   endSession: () => {
-    // En modo demo no hay token y el puente no hace nada; si falla, la sesión de la pantalla se cierra igual.
-    pendingLogout =
-      globalThis.window?.api?.auth.logout().catch(() => undefined) ?? Promise.resolve()
-    set({ profile: null, email: null, name: null })
+    pendingLogout = pendingLogout
+      .then(() => globalThis.window?.api?.auth.logout())
+      .catch(() => {
+        console.error('AUTH_LOGOUT_BRIDGE_ERROR')
+      })
+    get().clearSession()
   },
   clearSession: () => {
-    set({ profile: null, email: null, name: null })
+    set((state) => ({ ...emptySession, sessionVersion: state.sessionVersion + 1 }))
   }
 }))

@@ -39,7 +39,10 @@ describe('Organizations HTTP (e2e)', () => {
   })
 
   it('rejects requests without Bearer', async () => {
-    await request(app.getHttpServer()).post('/organizations').send(adminBody).expect(401)
+    await request(app.getHttpServer())
+      .post('/organizations')
+      .send(adminBody)
+      .expect(401)
   })
 
   it('accepts the web access cookie', async () => {
@@ -153,10 +156,9 @@ describe('Organizations HTTP (e2e)', () => {
     expect(response.body.code).toBe('CONFLICT')
   })
 
-  it('does not expose organization dashboard', async () => {
+  it('requires a credential for the organization dashboard', async () => {
     await request(app.getHttpServer())
-      .get('/organization/dashboard')
-      .set(auth)
-      .expect(404)
+      .get('/organization/dashboard?time_zone=Europe/Madrid')
+      .expect(401)
   })
 })

@@ -1,11 +1,19 @@
-import { Body, Controller, Get, Param, Patch, Post, UseGuards } from '@nestjs/common'
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Patch,
+  Post,
+  UseGuards,
+} from '@nestjs/common'
 import {
   ApiBearerAuth,
   ApiCreatedResponse,
   ApiOkResponse,
   ApiTags,
 } from '@nestjs/swagger'
-import { BearerGuard } from '../shared/bearer.guard'
+import { AdminDirectoryGuard } from '../auth/admin-directory.guard'
 import { CreateOrganizationDto } from './create-organization.dto'
 import {
   CreateOrganizationResponseDto,
@@ -16,20 +24,24 @@ import { PatchOrganizationDto } from './patch-organization.dto'
 
 @ApiTags('organizations')
 @ApiBearerAuth()
-@UseGuards(BearerGuard)
+@UseGuards(AdminDirectoryGuard)
 @Controller('organizations')
 export class OrganizationController {
   constructor(private readonly organizations: OrganizationService) {}
 
   @Post()
   @ApiCreatedResponse({ type: CreateOrganizationResponseDto })
-  create(@Body() body: CreateOrganizationDto): Promise<CreateOrganizationResponseDto> {
+  create(
+    @Body() body: CreateOrganizationDto,
+  ): Promise<CreateOrganizationResponseDto> {
     return this.organizations.create(body)
   }
 
   @Get(':organizationId')
   @ApiOkResponse({ type: OrganizationResponseDto })
-  get(@Param('organizationId') organizationId: string): Promise<OrganizationResponseDto> {
+  get(
+    @Param('organizationId') organizationId: string,
+  ): Promise<OrganizationResponseDto> {
     return this.organizations.get(organizationId)
   }
 

@@ -1,34 +1,53 @@
-import { createAfterAuth } from '../application/after-auth'
-import { createCreateCourse } from '../application/create-course'
-import { createCreateOrganization } from '../application/create-organization'
-import { createDeletePerson } from '../application/delete-person'
-import { createEnrollPersonInCourse } from '../application/enroll-person-in-course'
-import { createGetCourse } from '../application/get-course'
-import { createGetOrganization } from '../application/get-organization'
-import { createGetPerson } from '../application/get-person'
-import { createInvitePerson } from '../application/invite-person'
-import { createListCoursePeople } from '../application/list-course-people'
-import { createListCourseStudents } from '../application/list-course-students'
-import { createListCourses } from '../application/list-courses'
-import { createListPeople } from '../application/list-people'
-import { createPatchOrganization } from '../application/patch-organization'
-import { createPatchPerson } from '../application/patch-person'
-import { createUnenrollPersonFromCourse } from '../application/unenroll-person-from-course'
-import { createModifyCourse } from '../application/modify-course'
-import { createRemoveCourse } from '../application/remove-course'
-import {
-  createEnrollmentAssignedCourseCount,
-  type AssignedCourseCount,
-} from '../domain/assigned-course-count'
+import { createCheckAuthenticatedEmail } from '../application/after-auth'
+import { createDetectAttendanceTrends } from '../application/detect-attendance-trends'
+import { createListCourseNotices } from '../application/list-course-notices'
+import { createListStudentNotices } from '../application/list-student-notices'
+import { createSubmitNotice } from '../application/submit-notice'
+import { createTeacherSessions } from '../application/teacher-sessions'
+import type { AssignedCourseCount } from '../domain/assigned-course-count'
+import type { ClassNoticeRepository } from '../domain/class-notice-repository'
 import type { CourseRepository } from '../domain/course-repository'
+import { normalizeEmail } from '../domain/email'
 import type { EnrollmentRepository } from '../domain/enrollment-repository'
-import { OrganizationRepository } from '../domain/organization-repository'
+import type { OperationalSessionRepository } from '../domain/operational-session-repository'
+import type { TeacherSessionRepository } from '../domain/teacher-session-repository'
+import {
+  createGroqTrendsClient,
+  GroqConfig,
+  GroqFetch,
+} from '../infrastructure/groq-trends-client'
+import { registerArrival } from '../domain/arrival'
+import {
+  correctAttendance,
+  validateAttendanceCorrection,
+} from '../domain/attendance-correction'
+import { createPendingRecord } from '../domain/attendance-record'
+import { getCheckInCode, validateCheckInCode } from '../domain/check-in-code'
+import { closeSession, openSession } from '../domain/class-session'
+import {
+  findDemoWebProfile,
+  findWebProfile,
+  getNewAccountWebProfile,
+} from '../domain/web-profile'
 import { InMemoryCourseRepository } from '../infrastructure/in-memory-course-repository'
 import { InMemoryPersonRepository } from '../infrastructure/in-memory-person-repository'
 import {
   createPostgresHealthClient,
-  FetchLike,
+  type FetchLike,
 } from '../infrastructure/postgres-health-client'
+import { createSqliteNoticeClient } from '../infrastructure/sqlite-notice-client'
+import { createSqliteOperationalSessionClient } from '../infrastructure/sqlite-operational-session-client'
+import {
+  createSqliteTeacherSessionClient,
+  type TeacherSessionFetch,
+} from '../infrastructure/sqlite-teacher-session-client'
+import type {
+  AdminDirectoryState,
+  AdminDirectoryStore,
+} from '../domain/admin-directory-state'
+import { createAdminDirectoryRunner } from '../application/admin-directory-runner'
+import { InMemoryPlanningRepository } from '../infrastructure/in-memory-planning-repository'
+import { createDirectory } from './create-directory'
 
 export type CreateSdkInput = {
   fetch?: FetchLike
@@ -37,70 +56,182 @@ export type CreateSdkInput = {
   healthTimeoutMs?: number
   courses?: CourseRepository & EnrollmentRepository
   assignedCourseCount?: AssignedCourseCount
+  groqFetch?: GroqFetch
+  readGroqConfig?: () => GroqConfig
+  groqTimeoutMs?: number
+  adminState?: AdminDirectoryStore
+  teacherSessionRepository?: TeacherSessionRepository
+  sqliteFetch?: TeacherSessionFetch
+  readSqliteApiUrl?: () => string | undefined
+  classNoticeRepository?: ClassNoticeRepository
+  operationalSessions?: OperationalSessionRepository
+  readSqliteServiceToken?: () => string | undefined
 }
 
 export function createSdk(input: CreateSdkInput = {}) {
   const persons = input.persons ?? new InMemoryPersonRepository()
-  const organizations: OrganizationRepository = {
-    findById: (organizationId) => persons.findOrganizationById(organizationId),
-    findByTaxId: (taxId) => persons.findByTaxId(taxId),
-    save: (organization) => persons.saveOrganization(organization),
-  }
-  const courses = input.courses ?? new InMemoryCourseRepository()
-  const assignedCourseCount =
-    input.assignedCourseCount ?? createEnrollmentAssignedCourseCount(courses)
-  const checkHealth = createPostgresHealthClient({
-    fetch: input.fetch ?? globalThis.fetch.bind(globalThis),
-    timeoutMs: input.healthTimeoutMs,
+  const sqliteFetch = input.sqliteFetch ?? globalThis.fetch.bind(globalThis)
+  const readSqliteApiUrl =
+    input.readSqliteApiUrl ?? (() => process.env.API_SQLITE_URL)
+  const operationalSessions =
+    input.operationalSessions ??
+    createSqliteOperationalSessionClient({
+      fetch: sqliteFetch,
+      readApiUrl: readSqliteApiUrl,
+      readServiceToken:
+        input.readSqliteServiceToken ??
+        (() => process.env.ATEMPO_SQLITE_SERVICE_TOKEN),
+    })
+  const directory = input.adminState
+    ? createPersistentDirectory(
+        { ...input, operationalSessions },
+        input.adminState,
+      )
+    : createDirectory({
+        ...input,
+        operationalSessions,
+        persons,
+        courses: input.courses ?? new InMemoryCourseRepository(),
+        planning: new InMemoryPlanningRepository(),
+      })
+  const detectAttendanceTrends = createDetectAttendanceTrends({
+    detector: createGroqTrendsClient({
+      fetch: input.groqFetch ?? globalThis.fetch.bind(globalThis),
+      readConfig:
+        input.readGroqConfig ??
+        (() => ({ apiKey: undefined, model: undefined })),
+      timeoutMs: input.groqTimeoutMs,
+    }),
   })
-  const afterAuth = createAfterAuth({
-    readPostgresApiUrl:
-      input.readPostgresApiUrl ?? (() => process.env.API_POSTGRESQL_URL),
-    checkHealth,
-    persons,
-  })
-  const directory = { organizations, persons, courses }
+  const teacherSessions = createTeacherSessions(
+    input.teacherSessionRepository ??
+      createSqliteTeacherSessionClient({
+        fetch: sqliteFetch,
+        readApiUrl: readSqliteApiUrl,
+      }),
+  )
+  const notices =
+    input.classNoticeRepository ??
+    createSqliteNoticeClient({
+      fetch: sqliteFetch,
+      readApiUrl: readSqliteApiUrl,
+      readServiceToken:
+        input.readSqliteServiceToken ??
+        (() => process.env.ATEMPO_SQLITE_SERVICE_TOKEN),
+    })
 
   return {
-    afterAuth,
+    ...directory,
+    getAuthenticatedEmail: createCheckAuthenticatedEmail({
+      readPostgresApiUrl:
+        input.readPostgresApiUrl ?? (() => process.env.API_POSTGRESQL_URL),
+      checkHealth: createPostgresHealthClient({
+        fetch: input.fetch ?? globalThis.fetch.bind(globalThis),
+        timeoutMs: input.healthTimeoutMs,
+      }),
+    }),
+    usesPersistentDirectory: input.adminState !== undefined,
+    detectAttendanceTrends,
+    teacherSessions,
+    submitNotice: createSubmitNotice({ notices }),
+    listCourseNotices: createListCourseNotices({ notices }),
+    listStudentNotices: createListStudentNotices({ notices }),
     persons,
-    createOrganization: createCreateOrganization(directory),
-    getOrganization: createGetOrganization({ organizations }),
-    patchOrganization: createPatchOrganization({ organizations }),
-    invitePerson: createInvitePerson(directory),
-    listPeople: createListPeople(directory),
-    getPerson: createGetPerson({ persons }),
-    patchPerson: createPatchPerson({ persons, assignedCourseCount }),
-    deletePerson: createDeletePerson({
-      persons,
-      enrollments: courses,
-      assignedCourseCount,
-    }),
-    createCourse: createCreateCourse({ organizations, courses }),
-    listCourses: createListCourses({ organizations, courses }),
-    getCourse: createGetCourse({ courses }),
-    modifyCourse: createModifyCourse({ courses }),
-    removeCourse: createRemoveCourse({ courses }),
-    enrollPersonInCourse: createEnrollPersonInCourse({
-      persons,
-      courses,
-      enrollments: courses,
-    }),
-    unenrollPersonFromCourse: createUnenrollPersonFromCourse({
-      courses,
-      enrollments: courses,
-    }),
-    listCoursePeople: createListCoursePeople({
-      persons,
-      courses,
-      enrollments: courses,
-    }),
-    listCourseStudents: createListCourseStudents({
-      persons,
-      courses,
-      enrollments: courses,
-    }),
+    normalizeEmail,
+    findDemoWebProfile,
+    findWebProfile,
+    getNewAccountWebProfile,
+    // Reglas de sesión y asistencia: funciones puras sin estado.
+    openSession,
+    closeSession,
+    getCheckInCode,
+    validateCheckInCode,
+    registerArrival,
+    validateAttendanceCorrection,
+    correctAttendance,
+    createPendingRecord,
   }
 }
 
 export type Sdk = ReturnType<typeof createSdk>
+
+function createPersistentDirectory(
+  input: CreateSdkInput & {
+    operationalSessions: OperationalSessionRepository
+  },
+  store: AdminDirectoryStore,
+) {
+  async function open(state: AdminDirectoryState | null) {
+    const persons = new InMemoryPersonRepository(
+      state?.people,
+      state?.organizations,
+    )
+    const courses = new InMemoryCourseRepository()
+    for (const course of state?.courses ?? []) await courses.save(course)
+    for (const { personId, courseId } of state?.enrollments ?? [])
+      await courses.enroll(personId, courseId)
+    const planning = new InMemoryPlanningRepository(
+      state?.planningCourses,
+      state?.sessions,
+      state?.planningCourseReceipts,
+    )
+
+    return {
+      directory: createDirectory({ ...input, persons, courses, planning }),
+      snapshot: (): AdminDirectoryState => ({
+        version: 2,
+        ...persons.snapshot(),
+        ...courses.snapshot(),
+        ...planning.snapshot(),
+      }),
+    }
+  }
+
+  const { read, mutate } = createAdminDirectoryRunner({ store, open })
+  return {
+    afterAuth: read((directory) => directory.afterAuth),
+    createOrganization: mutate((directory) => directory.createOrganization),
+    getOrganization: read((directory) => directory.getOrganization),
+    getOrganizationDashboard: read(
+      (directory) => directory.getOrganizationDashboard,
+    ),
+    patchOrganization: mutate((directory) => directory.patchOrganization),
+    invitePerson: mutate((directory) => directory.invitePerson),
+    listPeople: read((directory) => directory.listPeople),
+    getPerson: read((directory) => directory.getPerson),
+    patchPerson: mutate((directory) => directory.patchPerson),
+    deletePerson: mutate((directory) => directory.deletePerson),
+    createCourse: mutate((directory) => directory.createCourse),
+    listCourses: read((directory) => directory.listCourses),
+    getCourse: read((directory) => directory.getCourse),
+    modifyCourse: mutate((directory) => directory.modifyCourse),
+    removeCourse: mutate((directory) => directory.removeCourse),
+    enrollPersonInCourse: mutate((directory) => directory.enrollPersonInCourse),
+    unenrollPersonFromCourse: mutate(
+      (directory) => directory.unenrollPersonFromCourse,
+    ),
+    listCoursePeople: read((directory) => directory.listCoursePeople),
+    listCourseStudents: read((directory) => directory.listCourseStudents),
+    getNextScheduledSession: read(
+      (directory) => directory.getNextScheduledSession,
+    ),
+    listPlanningCourses: read((directory) => directory.listPlanningCourses),
+    getPlanningCourse: read((directory) => directory.getPlanningCourse),
+    createPlanningCourse: mutate((directory) => directory.createPlanningCourse),
+    modifyPlanningCourse: mutate((directory) => directory.modifyPlanningCourse),
+    removePlanningCourse: mutate((directory) => directory.removePlanningCourse),
+    listScheduledSessions: read((directory) => directory.listScheduledSessions),
+    createScheduledSession: mutate(
+      (directory) => directory.createScheduledSession,
+    ),
+    modifyScheduledSession: mutate(
+      (directory) => directory.modifyScheduledSession,
+    ),
+    removeScheduledSession: mutate(
+      (directory) => directory.removeScheduledSession,
+    ),
+    createScheduledSessionBatch: mutate(
+      (directory) => directory.createScheduledSessionBatch,
+    ),
+  }
+}

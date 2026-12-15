@@ -2,6 +2,8 @@ import { useRef, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { formatTime } from '../../lang/format'
 import { useText } from '../../lang/useText'
+import { studentSiteUrl } from '../../panel/studentSite'
+import { useSessionStore } from '../../session/sessionStore'
 import { statusForArrival, statusLabelKey, type AttendanceStatus } from '../attendanceStatus'
 import { classDayLabel } from '../classDate'
 import { NoStudentSession } from '../NoStudentSession'
@@ -20,11 +22,34 @@ type ScanResult =
   | { kind: 'other' }
 
 export function ScanScreen(): React.JSX.Element {
+  const routerStudentSession = useSessionStore((state) => state.routerStudentSession)
   const student = useCurrentStudent()
+  if (routerStudentSession !== null) {
+    return <PortalScan />
+  }
   if (student === null) {
     return <NoStudentSession />
   }
   return <StudentScan student={student} />
+}
+
+function PortalScan(): React.JSX.Element {
+  const t = useText()
+  const scanUrl = new URL('/student/scan?escribir=true', studentSiteUrl).href
+  return (
+    <main className="flex min-h-screen items-center justify-center p-4 md:p-8">
+      <section className="flex w-full max-w-md flex-col gap-6 rounded-box bg-base-100 p-4 md:p-8">
+        <Link to="/student/dashboard" className="link w-fit">
+          {t('common.back')}
+        </Link>
+        <h1 className="text-3xl font-semibold text-base-content">{t('student.scan.title')}</h1>
+        <p>{t('student.scan.webInstructions')}</p>
+        <a className="btn btn-primary" href={scanUrl} target="_blank" rel="noreferrer">
+          {t('student.scan.openWeb')}
+        </a>
+      </section>
+    </main>
+  )
 }
 
 function StudentScan({ student }: { student: StudentAccount }): React.JSX.Element {

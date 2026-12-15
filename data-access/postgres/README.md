@@ -2,7 +2,7 @@
 
 SDK TypeScript de aTempo. Paquete librería dentro de `data-access/`, con nombre npm `@atempo/data-access-postgres`. Tipos del core, lecturas, escrituras y reglas de PostgreSQL. No es un servicio HTTP. `role` es tabla semilla: no se escribe.
 
-El flujo de producto es Frontend → `api-postgresql` → `data-access/postgres` → PostgreSQL. Este paquete abre la base. Nest no escribe SQL.
+La administración llega por el router y `atempo-sdk` a `api-postgresql`, que delega en este paquete. `data-access/postgres` abre la conexión y ejecuta las consultas.
 
 El código se agrupa por funcionalidad, no por tabla:
 
@@ -13,6 +13,7 @@ El código se agrupa por funcionalidad, no por tabla:
 | `src/roles/` | `assignRole`, `revokeRole`, `changeRole`, `retrieveAllRoles`, `retrieveAllPersonRoles`, `retrieveAllRolesByPerson`, `retrieveAllPersonsByRole` |
 | `src/courses/` | `addCourse`, `modifyCourse`, `removeCourse`, `retrieveCourseById`, `retrieveAllCourses`, `retrieveAllCoursesByOrganization` |
 | `src/enrollment/` | `enrollPerson`, `unenrollPerson`, `retrieveAllPersonCourses`, `retrieveAllPersonsByCourse`, `retrieveAllCoursesByPerson` |
+| `src/admin-directory/` | `retrieveAdminDirectoryState` lee revisión y registros juntos. `patchAdminDirectoryState` aplica cambios por registro. `saveAdminDirectoryState` adapta los reemplazos v1. Las dos escrituras comprueban la revisión y confirman en una transacción. |
 
 Los módulos `organizations/`, `people/`, `roles/` y `courses/` tienen un `rules.ts` con las comprobaciones `ensure*`. Lanzan si la regla falla. No se exportan desde `src/index.ts`; cada `ensure*` tiene `export` dentro de su fichero.
 
@@ -24,7 +25,7 @@ Los módulos `organizations/`, `people/`, `roles/` y `courses/` tienen un `rules
 
 `changeRole({ personId, from, to })` quita `from` y pone `to` en la misma transacción. Lanza `person_role.role.protected` si toca `organization_admin`, `person_role.role.unchanged` si `from` y `to` coinciden, `person_role.missing` si la persona no tiene `from` y `person_role.role.enrolled` si la persona está en algún curso. `revokeRole` aplica la misma regla a student y teacher; `organization_admin` se revoca sin mirar cursos.
 
-Ninguna escritura devuelve `null`: si sale bien devuelve la fila, y si no, lanza. Si un INSERT o UPDATE no devuelve fila, se lanza `PersistenceError` (`course.not_created`, `course.not_updated`). Los borrados (`remove*`, `unenrollPerson`, `revokeRole`) hacen `DELETE … RETURNING` y devuelven la fila borrada (`{ person }`, `{ personCourse }`…); si no había nada que borrar, lanzan `NotFoundError` (`person.missing`, `person_course.missing`). Las lecturas por `id` devuelven `null` dentro de su clave si la fila no existe: `{ person: null }`, `{ course: null }` u `{ organization: null }`.
+Las escrituras del core devuelven la fila guardada o lanzan un error. Si un INSERT o UPDATE no devuelve fila, se lanza `PersistenceError` (`course.not_created`, `course.not_updated`). Los borrados (`remove*`, `unenrollPerson`, `revokeRole`) hacen `DELETE … RETURNING` y devuelven la fila borrada (`{ person }`, `{ personCourse }`…); si no había nada que borrar, lanzan `NotFoundError` (`person.missing`, `person_course.missing`). Las lecturas por `id` devuelven `null` dentro de su clave si la fila no existe: `{ person: null }`, `{ course: null }` u `{ organization: null }`.
 
 Los casos de uso con parámetros reciben un objeto (RORO). Las `retrieveAll*` sin filtro no reciben parámetros, pero devuelven un objeto igualmente.
 
@@ -56,7 +57,7 @@ pnpm build
 
 Antes de un INSERT o UPDATE, `data-access/postgres/` comprueba esas reglas. Si fallan, no escribe. El CHECK y el trigger de PostgreSQL se quedan. Un `23505` o `23503` de `pg` se traduce al mismo `id` de error. `enrollPerson` mira persona, curso, matrícula y rol en una sola consulta, dentro de la transacción del INSERT. Solo un student o un teacher se matricula: otro caso es `person_course.role_required`. `assignRole` comprueba persona, student exclusivo y rol repetido dentro de la transacción de su INSERT.
 
-El email se recorta y pasa a minúsculas, igual que el login del escritorio. `contract_address` se guarda en hex minúsculas: `0xABC…` y `0xabc…` son la misma dirección. `start_at` y `end_at` entran con `Z` o un desfase (`+01:00`) y salen como ISO UTC (`2026-09-01T08:00:00.000Z`). Una hora sin zona (`2026-09-01T08:00`) se rechaza. `birth_date` sale como `YYYY-MM-DD`. Un remove de persona, curso u organización borra las filas hijas (`person_role`, `person_course` y, en organización, también sus cursos) en `BEGIN` / `COMMIT` sobre un mismo cliente del pool. Si el último DELETE falla, hay `ROLLBACK`. Borrar una organización quita todos sus cursos y matrículas. El esquema no usa `ON DELETE CASCADE`.
+El email se recorta y pasa a minúsculas, igual que el login del escritorio. `contract_address` se guarda en hex minúsculas: `0xABC…` y `0xabc…` son la misma dirección. `start_at` y `end_at` entran con `Z` o un desfase (`+01:00`) y salen como ISO UTC (`2026-09-01T08:00:00.000Z`). Una hora sin zona (`2026-09-01T08:00`) se rechaza. `birth_date` sale como `YYYY-MM-DD`. `modifyOrganization` bloquea la fila (`SELECT … FOR UPDATE`) antes de aplicar los cambios, así dos cambios parciales a la vez no se pisan. Un remove de persona, curso u organización borra las filas hijas (`person_role`, `person_course` y, en organización, también sus cursos) en `BEGIN` / `COMMIT` sobre un mismo cliente del pool. Si el último DELETE falla, hay `ROLLBACK`. Borrar una organización quita todos sus cursos y matrículas. El esquema no usa `ON DELETE CASCADE`.
 
 ## Conexión
 

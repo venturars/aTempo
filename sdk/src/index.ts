@@ -37,6 +37,27 @@ export type {
   ListCourseStudentsDeps,
   ListCourseStudentsInput,
 } from './application/list-course-students'
+export { createDetectAttendanceTrends } from './application/detect-attendance-trends'
+export type {
+  DetectAttendanceTrendsDeps,
+  DetectAttendanceTrendsInput,
+} from './application/detect-attendance-trends'
+export { createSubmitNotice } from './application/submit-notice'
+export type {
+  SubmitNoticeDeps,
+  SubmitNoticeInput,
+  SubmitNoticeValue,
+} from './application/submit-notice'
+export { createListCourseNotices } from './application/list-course-notices'
+export type {
+  ListCourseNoticesDeps,
+  ListCourseNoticesInput,
+} from './application/list-course-notices'
+export { createListStudentNotices } from './application/list-student-notices'
+export type {
+  ListStudentNoticesDeps,
+  ListStudentNoticesInput,
+} from './application/list-student-notices'
 export { createDeletePerson } from './application/delete-person'
 export { createEnrollPersonInCourse } from './application/enroll-person-in-course'
 export type {
@@ -62,8 +83,18 @@ export type {
   GetOrganizationDeps,
   GetOrganizationInput,
 } from './application/get-organization'
+export { createGetOrganizationDashboard } from './application/get-organization-dashboard'
+export type {
+  GetOrganizationDashboardDeps,
+  GetOrganizationDashboardInput,
+} from './application/get-organization-dashboard'
 export { createGetPerson } from './application/get-person'
 export type { GetPersonDeps, GetPersonInput } from './application/get-person'
+export { createGetNextScheduledSession } from './application/get-next-scheduled-session'
+export type {
+  GetNextScheduledSessionDeps,
+  GetNextScheduledSessionInput,
+} from './application/get-next-scheduled-session'
 export { createInvitePerson } from './application/invite-person'
 export type {
   InvitePersonDeps,
@@ -122,6 +153,7 @@ export {
 } from './domain/text'
 export type { NonEmptyText, Phone } from './domain/text'
 export type { PersonRepository } from './domain/person-repository'
+export type { WebProfile } from './domain/web-profile'
 export { InMemoryCourseRepository } from './infrastructure/in-memory-course-repository'
 export { InMemoryPersonRepository } from './infrastructure/in-memory-person-repository'
 export {
@@ -132,7 +164,99 @@ export type {
   FetchLike,
   PostgresHealthClientInput,
 } from './infrastructure/postgres-health-client'
+export type {
+  AttendanceTrends,
+  TrendInput,
+  TrendPattern,
+  TrendRecord,
+  TrendScope,
+} from './domain/attendance-trends'
+export {
+  createGroqTrendsClient,
+  GROQ_CHAT_COMPLETIONS_URL,
+  TRENDS_SYSTEM_PROMPT,
+} from './infrastructure/groq-trends-client'
+export type {
+  GroqConfig,
+  GroqFetch,
+  GroqTrendsClientInput,
+} from './infrastructure/groq-trends-client'
+export type { Arrival, RegisterArrivalInput } from './domain/arrival'
+export type {
+  AttendanceCorrection,
+  CorrectAttendanceInput,
+  CorrectedStatus,
+} from './domain/attendance-correction'
+export type { AttendanceErrorReason } from './domain/attendance-errors'
+export type {
+  AttendanceRecord,
+  AttendanceStatus,
+  ClassStudent,
+} from './domain/attendance-record'
+export { codeForPeriod, codePeriodOf } from './domain/check-in-code'
+export type {
+  CheckInCode,
+  GetCheckInCodeInput,
+  ValidateCheckInCodeInput,
+} from './domain/check-in-code'
+export type {
+  ClassSession,
+  CloseSessionInput,
+  OpenSessionInput,
+  SessionState,
+  SessionWithRecords,
+} from './domain/class-session'
+export type { StudentAttendance } from './application/teacher-sessions'
+export type {
+  CheckInReceiptLookup,
+  StoredCheckInReceipt,
+  StoredStudentAttendance,
+  StoredTeacherSession,
+  TeacherSessionRepository,
+  TeacherSessionSnapshot,
+  TeacherSessionWrite,
+} from './domain/teacher-session-repository'
+export type { CheckInReceipt } from './domain/arrival'
+export type { TeacherSessionFetch } from './infrastructure/sqlite-teacher-session-client'
 export { AppError } from './shared/app-error'
 export type { AppErrorCode } from './shared/app-error'
 export { err, ok } from './shared/result'
 export type { Result } from './shared/result'
+
+export type {
+  AdminDirectoryRevision,
+  AdminDirectoryState,
+  AdminDirectoryStore,
+} from './domain/admin-directory-state'
+export type { PlanningCourse, ScheduledSession } from './domain/planning'
+export type { NextScheduledSession } from './domain/next-scheduled-session'
+export type { SessionBatch } from './application/manage-scheduled-sessions'
+export { createPostgresAdminDirectoryStore } from './infrastructure/postgres-admin-directory-store'
+export type {
+  ClassNotice,
+  ClassNoticeKind,
+  ClassNoticeView,
+  NoticeClass,
+  NoticeSubmission,
+} from './domain/class-notice'
+export type {
+  AddedClassNotice,
+  ClassNoticeRepository,
+} from './domain/class-notice-repository'
+export type {
+  AttendancePattern,
+  CourseMetric,
+  OrganizationCourse,
+  OrganizationDashboard,
+  PendingKind,
+  QualityNote,
+  ReviewStudent,
+} from './domain/organization-dashboard'
+export type {
+  OperationalAttendance,
+  OperationalAttendanceStatus,
+  OperationalSession,
+  OperationalSessionRepository,
+  OperationalSessionStatus,
+  OperationalSessionWithAttendances,
+} from './domain/operational-session-repository'

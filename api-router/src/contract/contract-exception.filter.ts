@@ -2,6 +2,7 @@ import { ArgumentsHost, Catch, HttpException, Logger } from '@nestjs/common'
 import { BaseExceptionFilter } from '@nestjs/core'
 import type { Response } from 'express'
 import { ContractException, internalError } from './contract-exception'
+import { describeUnexpected, stackFrames } from './describe-failure'
 
 @Catch()
 export class ContractExceptionFilter extends BaseExceptionFilter {
@@ -16,7 +17,7 @@ export class ContractExceptionFilter extends BaseExceptionFilter {
       return
     }
     if (!(exception instanceof ContractException)) {
-      this.logger.error(exception)
+      this.logger.error(describeUnexpected(exception), stackFrames(exception))
     }
     const contractError =
       exception instanceof ContractException ? exception : internalError()

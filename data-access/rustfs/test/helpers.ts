@@ -32,7 +32,10 @@ export function fillEnv(): void {
 export function missingKeyError(): Error {
   const error = new Error('NotFound')
   error.name = 'NotFound'
-  Object.assign(error, { $metadata: { httpStatusCode: 404 } })
+  Object.assign(error, {
+    $metadata: { httpStatusCode: 404 },
+    $response: { headers: { 'x-amz-request-id': 'rustfs' } },
+  })
   return error
 }
 
@@ -55,9 +58,9 @@ export function mockSend(impl?: S3Send): RustfsS3Command[] {
   const fallback: S3Send = async () => ({})
   const run = impl ?? fallback
 
-  substituteSend(async (command) => {
+  substituteSend(async (command, options) => {
     calls.push(command)
-    return run(command)
+    return run(command, options)
   })
 
   return calls

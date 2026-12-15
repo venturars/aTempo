@@ -47,6 +47,20 @@ describe('Sin DATABASE_URL (e2e)', () => {
     )
   })
 
+  it('POST /person-role responde 503 y registra qué falta', async () => {
+    await request(app.getHttpServer())
+      .post('/person-role')
+      .send({
+        person_id: '8c540e7a-5e8e-4744-9896-e6159dbd0c72',
+        role: 'teacher',
+      })
+      .expect(503)
+
+    expect(JSON.stringify(logged.mock.calls)).toContain(
+      'postgres.DATABASE_URL.missing_env',
+    )
+  })
+
   const PERSON_ID = '22222222-2222-4222-8222-222222222222'
 
   it.each([
@@ -70,6 +84,50 @@ describe('Sin DATABASE_URL (e2e)', () => {
     [
       'DELETE /person/:id',
       () => request(app.getHttpServer()).delete(`/person/${PERSON_ID}`),
+    ],
+  ])('%s responde 503 y registra qué falta', async (_name, send) => {
+    await send().expect(503)
+
+    expect(JSON.stringify(logged.mock.calls)).toContain(
+      'postgres.DATABASE_URL.missing_env',
+    )
+  })
+
+  const ORGANIZATION_ID = '44444444-4444-4444-8444-444444444444'
+
+  it.each([
+    [
+      'GET /organization/:id',
+      () =>
+        request(app.getHttpServer()).get(`/organization/${ORGANIZATION_ID}`),
+    ],
+    [
+      'POST /organization',
+      () =>
+        request(app.getHttpServer())
+          .post('/organization')
+          .send({
+            name: 'Academia Horizonte',
+            tax_id: 'B12345678',
+            admin: {
+              identification_document: '12345678A',
+              email: 'ada@example.test',
+              first_name: 'Ada',
+              last_name: 'López',
+            },
+          }),
+    ],
+    [
+      'PATCH /organization/:id',
+      () =>
+        request(app.getHttpServer())
+          .patch(`/organization/${ORGANIZATION_ID}`)
+          .send({ name: 'Nueva' }),
+    ],
+    [
+      'DELETE /organization/:id',
+      () =>
+        request(app.getHttpServer()).delete(`/organization/${ORGANIZATION_ID}`),
     ],
   ])('%s responde 503 y registra qué falta', async (_name, send) => {
     await send().expect(503)
