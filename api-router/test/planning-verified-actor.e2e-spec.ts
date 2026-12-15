@@ -20,6 +20,7 @@ import { IdentityProvider } from '../src/auth/identity-provider'
 import { configureApp } from '../src/configure-app'
 import { PlanningService } from '../src/course/planning.service'
 import { ATEMPO_SDK } from '../src/shared/atempo-sdk.token'
+import { configuredWebOrigin } from '../src/shared/cookies'
 
 const org = '00000000-0000-4000-8000-000000000001'
 const otherOrg = '00000000-0000-4000-8000-000000000002'
@@ -175,7 +176,7 @@ describe.each([false, true])(
       await request(app.getHttpServer())
         .get(`${courses}?view=planning`)
         .set('Cookie', `atempo_access=${admin}`)
-        .set('Origin', 'http://localhost:5191')
+        .set('Origin', configuredWebOrigin())
         .expect(200)
       await request(app.getHttpServer())
         .get(`${courses}?view=planning&actorEmail=attacker@atempo.test`)
