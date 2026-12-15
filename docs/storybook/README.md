@@ -2,27 +2,36 @@
 
 Tailwind y daisyUI, con los temas `atempo-oscuro` y `atempo-claro`.
 
-Storybook es la fuente de verdad. El markdown de `docs/guia/` sale de aquí y no se versiona.
+Storybook, en esta carpeta, es la fuente de verdad visual. El markdown de `docs/guia/` sale de aquí y no se versiona. Los componentes y las hojas de estilo compartidos viven en el paquete `atempo-ui` ([`ui/`](../../ui/README.md)), que usan `desktop/`, `web/` y Storybook. Las pantallas usan las clases de Tailwind y daisyUI.
 
 ## Abrir
 
-Desde esta carpeta:
+Desde la raíz, con Docker:
+
+```sh
+docker compose up storybook
+```
+
+Storybook queda en <http://localhost:6006>. Para pararlo, `Ctrl+C` o `docker compose stop storybook`.
+
+O en tu ordenador, desde esta carpeta y con sus dependencias instaladas (`pnpm install`):
 
 ```sh
 pnpm storybook
 ```
 
-Abre en `atempo-oscuro`. La barra cambia a `atempo-claro`.
+Abre en el tema `atempo-oscuro`. La barra de Storybook cambia a `atempo-claro`.
 
 ## Markdown
 
-Cada cambio en esta carpeta obliga a regenerar el markdown:
+Cada cambio en esta carpeta o en `ui/src/styles` obliga a regenerar el markdown, que queda en [docs/guia](../guia/README.md). Sin ello se queda desfasado. Desde la raíz:
 
 ```sh
-pnpm guide
+docker compose run --rm storybook pnpm guide
+docker compose run --rm storybook pnpm guide:check
 ```
 
-`pnpm guide:check` comprueba que `docs/guia/` sigue igual que Storybook. No se edita esa carpeta a mano.
+En tu ordenador, desde esta carpeta, son `pnpm guide` y `pnpm guide:check`. `guide:check` comprueba que `docs/guia/` sigue igual que Storybook. No se edita esa carpeta a mano.
 
 ## Historias de componente
 

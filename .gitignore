@@ -52,6 +52,7 @@ builder-debug.yml
 builder-effective-config.yaml
 
 # Pruebas
+desktop/tests/screenshots/
 test-results/
 playwright-report/
 blob-report/

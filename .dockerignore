@@ -1,6 +1,7 @@
 # La imagen no copia el repositorio: el proyecto llega montado.
-# Solo entra el entrypoint, que tiene que vivir dentro de la imagen.
+# Solo entran el entrypoint y su lista de carpetas, que tienen que vivir dentro de la imagen.
 *
 !docker/
 docker/*
 !docker/entrypoint.sh
+!docker/dependency-folders.txt

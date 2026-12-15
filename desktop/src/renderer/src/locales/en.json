@@ -88,12 +88,23 @@
         "summary": "Attendance summary"
       }
     },
+    "nextClass": {
+      "empty": "You have no upcoming classes.",
+      "loading": "Looking for your next class…",
+      "error": "Your next class couldn't be loaded.",
+      "retry": "Try again"
+    },
     "history": {
       "title": "History",
-      "empty": "You don't have any classes yet."
+      "empty": "You don't have any classes yet.",
+      "loading": "Loading history…",
+      "error": "Attendance history couldn't be loaded.",
+      "retry": "Try again"
     },
     "scan": {
       "title": "Check in",
+      "webInstructions": "Scan the attendance QR code with your phone camera or enter the class code in the web portal.",
+      "openWeb": "Open the web portal",
       "todayClass": "Today's class: {day}, {start}",
       "scan": "Scan",
       "otherClass": "This code isn't for this class.",
@@ -103,6 +114,31 @@
         "title": "Reader",
         "arriveAt": "Arrive at {time}",
         "otherClass": "Code from another class"
+      }
+    },
+    "notice": {
+      "title": "Let your teacher know",
+      "kindGroup": "Notice type",
+      "kind": {
+        "late": "I'll be late",
+        "absence": "I can't come"
+      },
+      "day": "Which day?",
+      "chooseDay": "Choose a day",
+      "arrival": "What time will you arrive?",
+      "reason": "Want to say why?",
+      "optional": "· optional",
+      "send": "Send",
+      "sent": "Thanks for letting us know. Your teacher has been told.",
+      "backToDashboard": "Back to dashboard",
+      "errors": {
+        "noClassThatDay": "You don't have class that day.",
+        "arrivalMissing": "What time will you arrive?",
+        "beforeStart": "Class starts at {time}. Only send a notice if you arrive later.",
+        "afterEnd": "Class is over by then. If you can't make it, choose “I can't come”.",
+        "datePast": "That day has passed. Choose today or a later day.",
+        "notEnrolled": "You are not enrolled in this class.",
+        "sendFailed": "The notice couldn't be sent. You can try again."
       }
     }
   },
@@ -139,7 +175,7 @@
       "recurringAbsencesRule": "At least 3 unexcused in the last 5 sessions.",
       "recurringDelays": "Recurring late arrivals",
       "recurringDelaysRule": "At least 4 in the last 6 sessions.",
-      "excusedExcluded": "Approved absence notes don't count toward the pattern."
+      "excusedExcluded": "Absence notices count as absences toward the pattern. There are no absence notes yet to exclude them."
     },
     "metric": {
       "noData": "No data",
@@ -159,8 +195,8 @@
         "one": "{count} excused",
         "other": "{count} excused"
       },
-      "absencesNote": "Absences out of the expected student-session records. Excused absences are included in the table.",
-      "delaysNote": "Late arrivals out of attendances with a check-in: from minute 11, with a 10-minute grace period. The actual start time is used if the teacher gave notice.",
+      "absencesNote": "Absences out of the expected student-session records of the period's closed sessions. An absence notice counts as an unexcused absence.",
+      "delaysNote": "Late arrivals out of the records with a check-in (present and late) of the period's closed sessions.",
       "range": "{from}–{to} of {total} courses",
       "pages": "Course pages"
     },
@@ -191,7 +227,8 @@
       "openSessions": {
         "label": "Unclosed sessions",
         "description": "Not in the metrics"
-      }
+      },
+      "notCounted": "Absence notes and corrections are not counted yet."
     },
     "quality": {
       "heading": "Data quality",
@@ -202,7 +239,18 @@
       "noClosedSessions": "No closed sessions in this period. There's no attendance data yet.",
       "missingRecords": "Some records are missing, so the course metrics are incomplete.",
       "unknownBase": "An unknown base or one with no records shows as No data. Open sessions aren't in the metrics."
-    }
+    },
+    "status": {
+      "loading": "Loading the organization summary…",
+      "error": "The organization summary couldn't be loaded.",
+      "retry": "Try again"
+    },
+    "noAccess": {
+      "title": "No session with access to the Summary",
+      "body": "This screen is for organization administrators. Log in with an administrator account.",
+      "goToLogin": "Go to login"
+    },
+    "backToAdministration": "Back to administration"
   },
   "panel": {
     "nav": {
@@ -214,6 +262,8 @@
     },
     "account": {
       "role": "Teacher",
+      "administration": "Administration",
+      "backToToday": "Back to Today",
       "changePassword": "Change password"
     },
     "password": {
@@ -229,6 +279,7 @@
       "loading": "Loading today's class",
       "retry": "Try again",
       "noClasses": "You have no classes today.",
+      "attendanceRefreshPending": "The attendance register is waiting to refresh.",
       "openList": "Open register",
       "simulateArrival": "Simulate arrival",
       "closeList": "Close register",
@@ -320,6 +371,21 @@
       "validationFailed": "The change isn't valid. Check the mark, the time and the reason.",
       "tooManyRequests": "Too many attempts. Wait a moment and try again.",
       "generic": "Couldn't complete that. Try again."
+    },
+    "notices": {
+      "title": "Class notices",
+      "loading": "Loading notices…",
+      "empty": "There are no notices.",
+      "error": "The notices couldn't be loaded.",
+      "retry": "Try again",
+      "kind": {
+        "late": "Late",
+        "absence": "Absent"
+      },
+      "arrival": "Arrives at {time}",
+      "received": "Received: {date}",
+      "range": "{from}–{to} of {total} notices",
+      "pages": "Notice pages"
     }
   },
   "roster": {
@@ -464,5 +530,26 @@
       },
       "close": "Close notification"
     }
+  },
+  "trends": {
+    "title": "Trends",
+    "sections": {
+      "label": "Statistics sections",
+      "table": "Table",
+      "trends": "Trends"
+    },
+    "scope": {
+      "label": "View",
+      "class": "Class",
+      "student": "Student"
+    },
+    "student": "Student",
+    "loading": "Analysing attendance…",
+    "insufficient": "There is not enough information to detect trends. At least {min} records are needed.",
+    "insufficientClass": "There is not enough information to detect trends. At least {min} held sessions are needed.",
+    "error": "The trends could not be detected.",
+    "retry": "Retry",
+    "period": "Period analysed: {from} – {to}",
+    "noPatterns": "No patterns detected."
   }
 }

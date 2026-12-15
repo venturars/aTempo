@@ -1,27 +1,43 @@
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from '@tanstack/react-router'
-import { Alert, Badge, buttonClassName, Spinner, usePagination } from 'atempo-ui'
+import { Alert, Badge, Button, buttonClassName, Spinner, usePagination } from 'atempo-ui'
 import { formatNumber, formatTime } from '../../lang/format'
 import type { TextKey } from '../../lang/messages'
 import { text, useText } from '../../lang/useText'
+import { useSessionStore } from '../../session/sessionStore'
 import { PagedListFooter } from '../../shared/PagedListFooter'
 import { pageSize } from '../../shared/pageSize'
 import { statusBadgeProps, statusLabelKey } from '../attendanceStatus'
 import { StudentLayout } from '../StudentLayout'
-import { useCurrentStudent } from '../studentAccounts'
 import { dateFromKey, formatShortDate, weekdayName } from '../studentDate'
 import { type ClassEntry } from '../studentExample'
-import { readNoticesFor, type NoticeKind, type StudentNotice } from '../notice/studentNotices'
+import { NoticesStatus } from '../notice/NoticesStatus'
+import type { NoticeKind, StudentNotice } from '../notice/studentNotices'
+import { useStudentNoticesStore } from '../notice/studentNoticesStore'
+import { HistoryFiltersBar } from './HistoryFiltersBar'
+import {
+  useStudentAttendanceHistory,
+  useStudentAttendancesStore,
+  type StudentHistoryEntry
+} from './studentAttendancesStore'
+import {
+  attendancePercentValue,
+  filterHistory,
+  historyDateRangeInvalid,
+  noHistoryFilters,
+  type HistoryFilters
+} from './studentHistoryFilters'
 
 const noticeLabelKey: Record<NoticeKind, TextKey> = {
-  retraso: 'history.noticeKind.late',
-  ausencia: 'history.noticeKind.absent'
+  late: 'history.noticeKind.late',
+  absence: 'history.noticeKind.absent'
 }
 
-// Llegar tarde cuenta como asistencia.
 function attendancePercent(history: ClassEntry[]): string {
   if (history.length === 0) return '—'
-  const attended = history.filter((entry) => entry.status !== 'ausente').length
-  const value = formatNumber(Math.round((attended / history.length) * 100))
+  const percent = attendancePercentValue(history)
+  if (percent === null) return '—'
+  const value = formatNumber(percent)
   return text('history.percent', { value })
 }
 
@@ -33,31 +49,85 @@ export function HistoryScreen({ fixture }: { fixture?: HistoryFixture }): React.
     <StudentLayout>
       <h1 className="text-2xl font-semibold tracking-tight">{t('history.title')}</h1>
       {fixture === 'carga' ? (
-        <p className="panel-card rounded-box flex items-center gap-3 p-5" role="status">
-          <Spinner className="motion-reduce:animate-none" />
-          {t('history.loading')}
-        </p>
+        <HistoryLoading />
       ) : fixture === 'error' ? (
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <Alert as="p" variant="soft" tone="error" className="min-w-0 flex-1" role="alert">
-            {t('history.loadError')}
-          </Alert>
+        <HistoryError>
           <Link className={buttonClassName({ variant: 'ghost' })} to="/student/history" search={{}}>
             {t('history.retry')}
           </Link>
-        </div>
+        </HistoryError>
+      ) : fixture === 'vacio' ? (
+        <HistoryContent history={[]} />
       ) : (
-        <HistoryContent empty={fixture === 'vacio'} />
+        <LiveHistory />
       )}
     </StudentLayout>
   )
 }
 
-function HistoryContent({ empty }: { empty: boolean }): React.JSX.Element {
+function LiveHistory(): React.JSX.Element {
   const t = useText()
-  const student = useCurrentStudent()
-  const history = empty ? [] : student.history
-  const notices = empty ? [] : readNoticesFor(student.email)
+  const sessionVersion = useSessionStore((state) => state.sessionVersion)
+  const status = useStudentAttendancesStore((state) => state.status)
+  const loadAttendances = useStudentAttendancesStore((state) => state.loadAttendances)
+  const history = useStudentAttendanceHistory()
+  const loadNotices = useStudentNoticesStore((state) => state.loadNotices)
+
+  useEffect(() => {
+    void loadAttendances()
+  }, [loadAttendances, sessionVersion])
+
+  useEffect(() => {
+    void loadNotices()
+  }, [loadNotices, sessionVersion])
+
+  if (status === 'idle' || status === 'loading') return <HistoryLoading />
+  if (status === 'error') {
+    return (
+      <HistoryError>
+        <Button variant="ghost" type="button" onClick={() => void loadAttendances()}>
+          {t('history.retry')}
+        </Button>
+      </HistoryError>
+    )
+  }
+  return <HistoryContent history={history} noticesCard={<StudentNoticesCard />} />
+}
+
+function HistoryLoading(): React.JSX.Element {
+  const t = useText()
+  return (
+    <p className="panel-card rounded-box flex items-center gap-3 p-5" role="status">
+      <Spinner className="motion-reduce:animate-none" />
+      {t('history.loading')}
+    </p>
+  )
+}
+
+function HistoryError({ children }: { children: React.ReactNode }): React.JSX.Element {
+  const t = useText()
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <Alert as="p" variant="soft" tone="error" className="min-w-0 flex-1" role="alert">
+        {t('history.loadError')}
+      </Alert>
+      {children}
+    </div>
+  )
+}
+
+function HistoryContent({
+  history,
+  noticesCard
+}: {
+  history: StudentHistoryEntry[]
+  noticesCard?: React.ReactNode
+}): React.JSX.Element {
+  const t = useText()
+  const [filters, setFilters] = useState<HistoryFilters>(noHistoryFilters)
+  const dateRangeInvalid = historyDateRangeInvalid(filters)
+  const filteredHistory = useMemo(() => filterHistory(history, filters), [history, filters])
+  const filterKey = `${filters.status}:${filters.from ?? ''}:${filters.to ?? ''}`
   const late = history.filter((entry) => entry.status === 'tarde').length
   const absent = history.filter((entry) => entry.status === 'ausente').length
 
@@ -70,23 +140,50 @@ function HistoryContent({ empty }: { empty: boolean }): React.JSX.Element {
           <Stat label={t('history.absentCount')} value={formatNumber(absent)} />
         </dl>
       </section>
+      <section className="panel-card rounded-box p-5" aria-label={t('history.filters.panel')}>
+        <HistoryFiltersBar filters={filters} onChange={setFilters} />
+      </section>
       <TableCard title={t('history.classes')}>
         {history.length === 0 ? (
           <p className="px-5 pb-5 text-sm text-base-content/60">{t('history.empty')}</p>
+        ) : dateRangeInvalid ? (
+          <p className="px-5 pb-5 text-sm text-error" role="alert">
+            {t('history.filters.invalidRange')}
+          </p>
+        ) : filteredHistory.length === 0 ? (
+          <p className="px-5 pb-5 text-sm text-base-content/60" role="status">
+            {t('history.filters.noMatch')}
+          </p>
         ) : (
-          <ClassesTable history={history} />
+          <ClassesTable key={filterKey} history={filteredHistory} />
         )}
       </TableCard>
-      {notices.length > 0 ? (
-        <TableCard title={t('history.notices')}>
-          <NoticesTable notices={notices} />
-        </TableCard>
-      ) : null}
+      {noticesCard}
     </>
   )
 }
 
-export function ClassesTable({ history }: { history: ClassEntry[] }): React.JSX.Element {
+// Una lista vacía no enseña la tarjeta; la carga y el fallo, sí.
+function StudentNoticesCard(): React.JSX.Element | null {
+  const t = useText()
+  const notices = useStudentNoticesStore((state) => state.notices)
+  const status = useStudentNoticesStore((state) => state.status)
+
+  if (status === 'ready' && notices.length === 0) return null
+  return (
+    <TableCard title={t('history.notices')}>
+      {status === 'ready' ? (
+        <NoticesTable notices={notices} />
+      ) : (
+        <div className="px-5 pb-5">
+          <NoticesStatus />
+        </div>
+      )}
+    </TableCard>
+  )
+}
+
+export function ClassesTable({ history }: { history: StudentHistoryEntry[] }): React.JSX.Element {
   const t = useText()
   const pages = usePagination(history, pageSize)
   return (
@@ -102,7 +199,7 @@ export function ClassesTable({ history }: { history: ClassEntry[] }): React.JSX.
         </thead>
         <tbody>
           {pages.items.map((entry) => (
-            <HistoryRow key={entry.date} entry={entry} />
+            <HistoryRow key={entry.sessionId} entry={entry} />
           ))}
         </tbody>
       </table>
@@ -131,8 +228,8 @@ export function NoticesTable({ notices }: { notices: StudentNotice[] }): React.J
           </tr>
         </thead>
         <tbody>
-          {pages.items.map((notice, index) => (
-            <NoticeRow key={`${notice.date}-${index}`} notice={notice} />
+          {pages.items.map((notice) => (
+            <NoticeRow key={notice.id} notice={notice} />
           ))}
         </tbody>
       </table>
@@ -213,11 +310,10 @@ function HistoryRow({ entry }: { entry: ClassEntry }): React.JSX.Element {
 
 function noticeDetail(notice: StudentNotice): string {
   const parts: string[] = []
-  if (notice.arrival !== '') {
-    parts.push(text('history.arrivalDetail', { time: formatTime(notice.arrival) }))
+  if (notice.arrivalTime !== null) {
+    parts.push(text('history.arrivalDetail', { time: formatTime(notice.arrivalTime) }))
   }
-  if (notice.reason !== '') parts.push(notice.reason)
-  if (notice.attachmentName !== '') parts.push(notice.attachmentName)
+  if (notice.reason !== null) parts.push(notice.reason)
   return parts.length === 0 ? '—' : parts.join(' · ')
 }
 

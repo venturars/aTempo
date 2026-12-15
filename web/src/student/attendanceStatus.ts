@@ -2,22 +2,28 @@ import type { BadgeLook } from 'atempo-ui'
 import type { TextKey } from '../lang/messages'
 import { minutesOfDay } from './studentDate'
 
-export type AttendanceStatus = 'presente' | 'tarde' | 'ausente'
+export type AttendanceStatus = 'presente' | 'tarde' | 'ausente' | 'justificado'
 
 export const statusLabelKey: Record<AttendanceStatus, TextKey> = {
   presente: 'attendance.status.present',
   tarde: 'attendance.status.late',
-  ausente: 'attendance.status.absent'
+  ausente: 'attendance.status.absent',
+  justificado: 'attendance.status.justified'
 }
 
 const statusBadge: Record<AttendanceStatus, BadgeLook> = {
   presente: { variant: 'soft', size: 'sm', tone: 'success' },
   tarde: { variant: 'soft', size: 'sm', tone: 'warning' },
-  ausente: { variant: 'soft', size: 'sm', tone: 'error' }
+  ausente: { variant: 'soft', size: 'sm', tone: 'error' },
+  justificado: { variant: 'soft', size: 'sm', tone: 'info' }
 }
 
 export function statusBadgeProps(status: AttendanceStatus): BadgeLook {
   return statusBadge[status]
+}
+
+export function countsAsAttendance(status: AttendanceStatus): boolean {
+  return status === 'presente' || status === 'tarde'
 }
 
 export function statusForArrival(
@@ -28,8 +34,16 @@ export function statusForArrival(
   return minutesOfDay(arrival) <= minutesOfDay(start) + marginMinutes ? 'presente' : 'tarde'
 }
 
-export function clockTime(now = new Date()): string {
-  const hours = String(now.getHours()).padStart(2, '0')
-  const minutes = String(now.getMinutes()).padStart(2, '0')
-  return `${hours}:${minutes}`
+export function clockTime(iso: string): string {
+  return iso.slice(11, 16)
+}
+
+export function isAttendanceTimestamp(value: unknown): value is string {
+  const timestampPattern =
+    /^\d{4}-\d{2}-\d{2}[T ](?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:[Zz]|[+-](?:[01]\d|2[0-3]):?[0-5]\d)?$/
+  if (typeof value !== 'string' || !timestampPattern.test(value)) return false
+
+  const day = value.slice(0, 10)
+  const date = new Date(`${day}T00:00:00Z`)
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === day
 }

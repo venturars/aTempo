@@ -46,6 +46,9 @@ export const todayClass: TodayClass = {
   code: 'ATEMPO-CLASE-1109'
 }
 
+// Horario de la clase en el servidor, para los avisos.
+export const noticeHours = { start: '09:00', end: '18:00' }
+
 export const lateMinutes = 10
 
 export const sampleReadings: SampleReading[] = [

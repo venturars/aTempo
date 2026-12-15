@@ -2,6 +2,7 @@ import type {
   GetObjectCommandOutput,
   PutObjectCommandOutput,
 } from '@aws-sdk/client-s3'
+import { addAbortSignal, Readable } from 'node:stream'
 import { fail } from '../../shared/errors'
 import type {
   Justification,
@@ -15,14 +16,39 @@ import {
   putJustificationCommand,
 } from '../commands/justification'
 import {
+  isBucketAccessDeniedOnHead,
   isKeyTakenError,
   isMissingBucketOnHead,
-  isMissingKeyOnGet,
-  isMissingKeyOnHead,
+  isMissingKey,
   rethrowS3,
 } from '../map-error'
 
-async function readBody(body: unknown): Promise<Uint8Array> {
+const justificationTimeoutMs = 10_000
+
+async function withJustificationDeadline<T>(
+  operation: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const controller = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const deadline = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      const error = new DOMException('Plazo de RustFS agotado', 'TimeoutError')
+      reject(error)
+      controller.abort(error)
+    }, justificationTimeoutMs)
+  })
+
+  try {
+    return await Promise.race([operation(controller.signal), deadline])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function readBody(
+  body: unknown,
+  signal: AbortSignal,
+): Promise<Uint8Array> {
   if (body == null) {
     return new Uint8Array()
   }
@@ -35,6 +61,9 @@ async function readBody(body: unknown): Promise<Uint8Array> {
     typeof (body as { transformToByteArray?: unknown }).transformToByteArray ===
       'function'
   ) {
+    if (body instanceof Readable) {
+      addAbortSignal(signal, body)
+    }
     const bytes = await (
       body as { transformToByteArray: () => Promise<Uint8Array> }
     ).transformToByteArray()
@@ -66,7 +95,7 @@ export async function justificationKeyExists(id: string): Promise<boolean> {
     await send(headJustificationCommand(id))
     return true
   } catch (error) {
-    if (isMissingKeyOnHead(error)) {
+    if (isMissingKey(error, 'HEAD')) {
       // El mismo 404 vale para la clave y para el bucket: antes de decir que
       // la clave no existe, se mira si falta el bucket.
       await assertJustificationsBucketIsNotMissing()
@@ -76,11 +105,6 @@ export async function justificationKeyExists(id: string): Promise<boolean> {
   }
 }
 
-/**
- * Lanza PersistenceError solo si HeadBucket dice que el bucket no existe (404).
- * Con unas credenciales que solo pueden leer y escribir objetos, HeadBucket da
- * 403: eso no dice nada del bucket y la respuesta del HEAD de la clave vale.
- */
 async function assertJustificationsBucketIsNotMissing(): Promise<void> {
   try {
     await send(headJustificationsBucketCommand())
@@ -90,6 +114,9 @@ async function assertJustificationsBucketIsNotMissing(): Promise<void> {
         cause: error instanceof Error ? error : undefined,
       })
     }
+    if (!isBucketAccessDeniedOnHead(error)) {
+      rethrowS3(error)
+    }
   }
 }
 
@@ -97,17 +124,20 @@ export async function findJustificationById(
   id: string,
 ): Promise<Justification | null> {
   try {
-    const output = await send<GetObjectCommandOutput>(
-      getJustificationCommand(id),
-    )
-    return {
-      document_id: id,
-      content_type: readContentType(output.ContentType),
-      body: await readBody(output.Body),
-      etag: readEtag(output.ETag),
-    }
+    return await withJustificationDeadline(async (abortSignal) => {
+      const output = await send<GetObjectCommandOutput>(
+        getJustificationCommand(id),
+        { abortSignal },
+      )
+      return {
+        document_id: id,
+        content_type: readContentType(output.ContentType),
+        body: await readBody(output.Body, abortSignal),
+        etag: readEtag(output.ETag),
+      }
+    })
   } catch (error) {
-    if (isMissingKeyOnGet(error)) {
+    if (isMissingKey(error, 'GET')) {
       return null
     }
     rethrowS3(error)
@@ -118,11 +148,14 @@ export async function insertJustification(
   justification: JustificationCreate,
 ): Promise<Justification> {
   try {
-    const output = await send<PutObjectCommandOutput>(
-      putJustificationCommand(
-        justification.document_id,
-        justification.body,
-        justification.content_type,
+    const output = await withJustificationDeadline((abortSignal) =>
+      send<PutObjectCommandOutput>(
+        putJustificationCommand(
+          justification.document_id,
+          justification.body,
+          justification.content_type,
+        ),
+        { abortSignal },
       ),
     )
     return {

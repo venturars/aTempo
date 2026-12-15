@@ -1,8 +1,73 @@
 # atempo-sdk
 
-Lógica de negocio de aTempo (capas shared, dominio, aplicación, infraestructura mock y composición). No es un servicio HTTP: lo consume `api-router/` mediante `file:../sdk`.
+Lógica de negocio de aTempo en las capas shared, dominio, aplicación, infraestructura y composición. `api-router/` la instala mediante `file:../sdk` y expone sus casos de uso por HTTP.
 
-El dominio sigue `postgres/init/01_schema.sql`: `PersonRecord` (tabla `person`, con `organization_id` e `invitation_status`), roles en `person_role` (repositorio mock en mapa aparte) y `OrganizationPerson` como agregado expuesto por los casos de uso. También `course` y matrículas `person_course` en memoria (`InMemoryCourseRepository`): alta mínima de curso, listar cursos de la organización, leer un curso, matricular, desmatricular, listar personas del curso, listar alumnos (rol `student`) y `AssignedCourseCount` real para bloquear borrar o cambiar rol de profesor con asignaciones. Tipos de dominio en `src/domain/`: `Uuid`, `DateOnly` (`scalars.ts`); `Email` (`email.ts`); `TaxId`, `IdentificationDocument`, `ContractAddress` (`identifier.ts`, `contract-address.ts`); `NonEmptyText`, `Phone` (`text.ts`). Los casos de uso parsean en el borde.
+El directorio modela `PersonRecord` con `organization_id` e `invitation_status` y agrupa persona y roles en `OrganizationPerson`. El directorio incluye los cursos y las matrículas de los clientes del contrato operativo. La planificación añade sus cursos con profesor y alumnos asignados y sesiones por curso. `AssignedCourseCount` cuenta los dos tipos de asignación al comprobar la baja de un profesor. Tipos de dominio en `src/domain/`: `Uuid`, `DateOnly` (`scalars.ts`); `Email` (`email.ts`); `WebProfile` (`web-profile.ts`); `TaxId`, `IdentificationDocument`, `ContractAddress` (`identifier.ts`, `contract-address.ts`); `NonEmptyText`, `Phone` (`text.ts`). Los casos de uso parsean en el borde.
+
+El router inyecta el puerto `AdminDirectoryStore` en `createSdk`. Su adaptador HTTP recupera el directorio desde `api-postgresql` y confirma cada mutación mediante una revisión. La SDK reintenta los conflictos sobre el último estado. Las pruebas pueden instanciar `createSdk` con los repositorios en memoria.
+
+`getNextScheduledSession({ actorEmail, date, time })` lee en una misma revisión el perfil de alumno, sus matrículas y las sesiones programadas de sus cursos en la organización. `actorEmail` es el correo verificado por el servidor, `date` es la fecha civil (`YYYY-MM-DD`) y `time` es el minuto civil (`HH:mm`). Elige la primera sesión que empieza después de ese minuto y desempata por ID de curso y después por ID de sesión. Devuelve `{ date, startsAt, courseName }` o `null` si el alumno carece de matrícula o de sesiones futuras. Una identidad sin perfil de alumno recibe `FORBIDDEN`.
+
+`getOrganizationDashboard({ actorEmail, today, timeZone })` devuelve el `OrganizationDashboard` del mes de `today` para la organización de quien pide, sin escribir nada. `actorEmail` es el correo verificado por el servidor y `timeZone`, la zona IANA que da la fecha de cada sesión. Exige una persona `organization_admin` con la invitación activa; si no, devuelve `FORBIDDEN`. Lee la organización, las personas y los cursos de planificación del directorio, y las sesiones del puerto `OperationalSessionRepository` (`src/domain/operational-session-repository.ts`): `listSessionsByCourse(courseId)` y `findSessionWithAttendances(sessionId)`, este solo para las sesiones cerradas del mes. El cálculo está en `src/domain/organization-dashboard.ts` y sus reglas, en el [Resumen de la organización](../api-router/README.md#resumen-de-la-organización).
+
+El adaptador `src/infrastructure/sqlite-operational-session-client.ts` consulta `GET /sessions?course_id=…` y `GET /sessions/{id}` de la [API operativa](../api-sqlite/README.md#api-operativa) con la credencial de servicio y 5 segundos de espera. `createSdk` admite `operationalSessions` para sustituirlo y `readSqliteServiceToken`, que por defecto lee `ATEMPO_SQLITE_SERVICE_TOKEN`; la URL y `fetch` son los de `readSqliteApiUrl` (`API_SQLITE_URL`) y `sqliteFetch`. Sus errores llevan un `reason`:
+
+| Código | `reason` | Causa |
+| --- | --- | --- |
+| `CONFIGURATION` | `SQLITE_API_URL_INVALID` | La URL falta o no es válida. |
+| `CONFIGURATION` | `SQLITE_SERVICE_TOKEN_MISSING` | La credencial falta o no tiene forma de token Bearer. |
+| `PERSISTENCE` | `SQLITE_API_REQUEST_FAILED` | La petición falla, se agota el tiempo o el cuerpo no es JSON. |
+| `PERSISTENCE` | `SQLITE_API_RESPONSE_FAILED` | La API responde con un estado inesperado. |
+| `PERSISTENCE` | `SQLITE_API_INVALID_RESPONSE` | El cuerpo tiene otra forma. |
+
+La SDK decide el perfil web y normaliza el correo. `api-router/` llama a estas funciones y traduce el resultado a HTTP; Auth0, la verificación del token y las cookies se quedan en el router. `createSdk()` expone, además de los casos de uso, cuatro funciones puras sin dependencias:
+
+- `normalizeEmail(value)` recorta los espacios y pasa el correo a minúsculas, sin validar el formato. `parseEmail` la usa y después valida.
+- `findDemoWebProfile(email)` da el perfil de una cuenta de la demo, o `undefined` si el correo no es de la demo.
+- `findWebProfile({ email, person })` da el perfil de la demo y, fuera de ella, `admin` si `person` tiene el rol `organization_admin`; si no, `undefined`.
+- `getNewAccountWebProfile()` da el perfil de quien se da de alta desde la web: `admin`.
+
+Las dos funciones `find` normalizan el correo que reciben. `src/index.ts` exporta el tipo `WebProfile` (`'admin' | 'student'`).
+
+El dominio tiene también las reglas de sesión y asistencia de la pestaña Hoy. Son funciones puras: reciben la sesión, los alumnos, los registros y la hora, y devuelven un `Result` sin leer el reloj ni guardar nada. `createSdk()` expone `openSession`, `closeSession`, `getCheckInCode`, `validateCheckInCode`, `registerArrival`, `validateAttendanceCorrection`, `correctAttendance` y `createPendingRecord`.
+
+- **Registro de asistencia** (`attendance-record.ts`): estados `pending`, `present`, `late` y `absent`. Cada alumno de la clase empieza con un registro pendiente (`createPendingRecord`).
+- **Sesión** (`class-session.ts`): estados `scheduled`, `open`, `closed` y `cancelled`. Solo se abre una sesión programada el día de la clase, con todos los alumnos pendientes. Solo se cierra una sesión abierta, y sus pendientes pasan a ausentes.
+- **Código del QR** (`check-in-code.ts`): periodos de 30 segundos alineados con el reloj y FNV-1a de `ATEMPO-CLASE-1109:<periodo>`, con 6 cifras. Vale el código del periodo actual y el del anterior; uno más antiguo de la misma apertura ha caducado, y cualquier otro no es válido. `codeForPeriod` y `codePeriodOf` también se exportan desde `src/index.ts`.
+- **Llegada** (`arrival.ts`): busca al alumno por su correo, recortado y en minúsculas. Es presente hasta el inicio más `lateMinutes`, ese instante incluido, y tarde después. Una llegada repetida no cambia el registro.
+- **Corrección** (`attendance-correction.ts`): solo con la sesión abierta o cerrada. Un ausente no lleva hora de entrada, ni siquiera `null`. En una corrección a `present` o `late`, no enviar `checkedInAt` conserva la hora del registro y enviar `null` la deja vacía. El motivo es opcional: se guarda recortado, y vacío queda en `null`.
+
+Los errores salen de `attendanceError` (`attendance-errors.ts`) con un `reason` estable en `AppError`, como `SESSION_NOT_OPEN` o `CHECK_IN_CODE_EXPIRED`.
+
+`createSdk().teacherSessions` aplica las reglas del dominio sobre el estado leído mediante `TeacherSessionRepository`. Su adaptador HTTP en `src/infrastructure/sqlite-teacher-session-client.ts` usa `API_SQLITE_URL`. La escritura reúne la sesión, la hora de apertura y los registros. Si cambia la revisión durante una escritura, la SDK vuelve a leer el estado y aplica de nuevo la operación con un máximo de tres intentos.
+
+`teacherSessions.listStudentAttendances({ email, students })` busca el correo verificado en la lista del curso con la misma normalización que el check-in. Si falta matrícula, devuelve `STUDENT_NOT_ENROLLED`. Para el alumno matriculado, llama a `TeacherSessionRepository.listAttendancesForStudent({ studentId })`. El adaptador HTTP consulta `GET /teacher-sessions/attendances/by-student?studentId=…` en `api-sqlite` y valida la lista. El caso de uso omite `pending`, ordena por el instante de inicio descendente y desempata por `sessionId`. Devuelve `{ sessionId, date, checkedInAt, status }` por sesión. `date` conserva la fecha `YYYY-MM-DD` del `startsAt` guardado y `checkedInAt` conserva la hora registrada o `null`.
+
+En `teacherSessions.checkIn`, el campo opcional `attemptId` asocia el intento al alumno y a la sesión donde se registra una llegada nueva. Una repetición devuelve el registro existente. `teacherSessions.getCheckInReceipt` identifica al alumno de la lista por su correo y consulta el intento en el repositorio. Acepta `sessionId` para exigir una clase concreta. Al encontrarlo devuelve el estado y las marcas de tiempo originales, incluso tras una corrección. Si falta el alumno o el recibo correspondiente, devuelve `ok(null)`.
+
+## Avisos de retraso y ausencia
+
+`createSdk()` expone tres casos de uso. Reciben la clase (`id`, `courseName`, `startsAt`, `endsAt`, `teacherEmail`), los alumnos y el correo verificado de quien llama.
+
+- `submitNotice` identifica al alumno por ese correo, aplica las reglas y guarda el aviso. Recibe además `today` y `createdAt`, y devuelve `{ notice, created }`.
+- `listStudentNotices` devuelve solo los avisos del alumno de ese correo.
+- `listCourseNotices` devuelve los avisos de la clase solo si el correo es `teacherEmail`; con otro, `FORBIDDEN`.
+
+Sin matrícula, los dos primeros devuelven `STUDENT_NOT_ENROLLED`. Las respuestas añaden `courseName` y `studentName` a cada aviso.
+
+Las reglas están en `src/domain/class-notice.ts`. La fecha es de hoy o posterior, de lunes a viernes. Un retraso lleva una hora estrictamente entre `startsAt` y `endsAt`; una ausencia va sin hora. El motivo se recorta, admite hasta 500 caracteres y, vacío, queda en `null`. Reenviar el mismo `id` con el mismo contenido devuelve el aviso guardado, mientras los datos sigan cumpliendo las reglas.
+
+| `reason` | Categoría | Caso |
+| --- | --- | --- |
+| `NOTICE_DATE_PAST` | `VALIDATION` | Fecha anterior a hoy |
+| `NOTICE_NO_CLASS_THAT_DAY` | `VALIDATION` | Sábado o domingo |
+| `NOTICE_ARRIVAL_REQUIRED` | `VALIDATION` | Retraso sin hora |
+| `NOTICE_ARRIVAL_OUT_OF_CLASS` | `VALIDATION` | Hora fuera del horario de la clase |
+| `NOTICE_ARRIVAL_NOT_ALLOWED` | `VALIDATION` | Ausencia con hora |
+| `NOTICE_REASON_TOO_LONG` | `VALIDATION` | Motivo de más de 500 caracteres |
+| `NOTICE_ID_TAKEN` | `CONFLICT` | El `id` ya se usó con otros datos |
+
+El puerto es `ClassNoticeRepository` (`add`, `listByCourse`, `listByStudent`), que `createSdk` permite sustituir con `classNoticeRepository`. Su adaptador, `src/infrastructure/sqlite-notice-client.ts`, llama a `api-sqlite` con `API_SQLITE_URL` y envía como Bearer la credencial de servicio `ATEMPO_SQLITE_SERVICE_TOKEN`, que se lee con `readSqliteServiceToken`. Sin URL válida o sin credencial no hace la petición y devuelve `CONFIGURATION`. Un `401`, otro fallo del servicio o una respuesta inválida devuelven `PERSISTENCE`.
 
 ## Comprobaciones locales
 
@@ -18,10 +83,21 @@ pnpm build
 
 ## Docker Compose
 
-Desde la raíz del repositorio, tras `docker compose run --rm setup`:
+Desde la raíz del repositorio, tras `docker compose run --rm setup`, las comprobaciones van en el volumen Linux del paquete:
 
 ```sh
+docker compose run --rm sdk pnpm typecheck
+docker compose run --rm sdk pnpm lint
 docker compose run --rm sdk pnpm test
+docker compose run --rm sdk pnpm build
 ```
 
-Sustituye `test` por `typecheck`, `lint` o `build`. El servicio `sdk` monta el repositorio en `/work` y el volumen `sdk-node-modules` en `sdk/node_modules`. Si instalaste dependencias en el host, borra `sdk/node_modules/` local antes del primer `setup` en Docker para que el volumen no herede permisos de Windows.
+Si `setup` aún no ha instalado `sdk/`, basta con `docker compose run --rm sdk pnpm install --frozen-lockfile` (y `pnpm build` si hace falta). El servicio `sdk` monta el repositorio en `/work` y el volumen `sdk-node-modules` en `sdk/node_modules`. Si instalaste dependencias en el host, borra `sdk/node_modules/` local antes del primer `setup` en Docker para que el volumen no herede permisos de Windows.
+
+### Fronteras entre capas
+
+```sh
+docker compose run --rm sdk pnpm exec depcruise --config .dependency-cruiser.cjs src
+```
+
+El comando comprueba los ciclos y los imports de producción, incluidos los de tipo. Usa el [mapa de capas del SDK](../docs/ARCHITECTURE.md#verificación-de-fronteras) y se ejecuta en `Code: check` cuando la PR cambia el SDK.

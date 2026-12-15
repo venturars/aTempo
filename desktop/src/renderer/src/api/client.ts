@@ -11,6 +11,7 @@ import {
 import { isFixtureName, type FixtureName } from './fixtures'
 import { createHttpTransport, type SendToRouter } from './httpTransport'
 import { localDay } from './isoTime'
+import { usesHttpTransport } from './transportMode'
 import { createMockTransport, type DemoControls } from './mockTransport'
 
 export type ApiClient = {
@@ -131,7 +132,7 @@ function fixtureFromAddress(): FixtureName {
 }
 
 function routerFromAddress(): SendToRouter | null {
-  if (addressParam('apiTransport') !== 'http') return null
+  if (!usesHttpTransport()) return null
   return globalThis.window?.api?.router?.request ?? null
 }
 

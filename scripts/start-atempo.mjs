@@ -1,9 +1,11 @@
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { randomBytes } from 'node:crypto'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
+import { parseEnv } from 'node:util'
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const webRoot = join(projectRoot, 'web')
@@ -54,6 +56,22 @@ function findEnvFile() {
   const envFile = envFiles.find((file) => existsSync(file))
   if (!envFile) throw new Error('Falta el .env con la configuracion de Auth0.')
   return envFile
+}
+
+// El entorno o el .env mandan; si no, se genera una vez y se guarda junto al .env, fuera de Git.
+function loadLocalCredential(envFile, { key, fileName, purpose }) {
+  const configured = process.env[key]?.trim() || parseEnv(readFileSync(envFile, 'utf8'))[key]?.trim()
+  if (configured) return configured
+
+  const credentialFile = join(dirname(envFile), fileName)
+  try {
+    writeFileSync(credentialFile, randomBytes(32).toString('base64url'), { flag: 'wx', mode: 0o600 })
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error
+  }
+  const credential = readFileSync(credentialFile, 'utf8').trim()
+  if (!credential) throw new Error(`Falta la credencial local de ${purpose}.`)
+  return credential
 }
 
 function dockerIsReady() {
@@ -145,9 +163,15 @@ export function stopProcess(child) {
   if (child && child.exitCode === null && child.signalCode === null) child.kill('SIGTERM')
 }
 
+// La credencial del servicio SQLite no llega a la web ni a Electron.
+function frontendEnvironment(environment) {
+  const { ATEMPO_SQLITE_SERVICE_TOKEN, ...rest } = environment
+  return rest
+}
+
 export function webProcessOptions(port, environment = process.env) {
   // El proxy web sigue el puerto publicado por Compose, incluso con --port.
-  return { cwd: webRoot, env: { ...environment, ATEMPO_API_ROUTER_PORT: String(port) } }
+  return { cwd: webRoot, env: { ...frontendEnvironment(environment), ATEMPO_API_ROUTER_PORT: String(port) } }
 }
 
 export async function superviseFrontends(webProcess, electronProcess) {
@@ -191,6 +215,38 @@ export async function waitForWeb(webProcess, {
   throw new Error(`La web no responde en http://localhost:${port}/.`)
 }
 
+// errors/python y data-access/sqlite no están en PyPI: se instalan editables en la misma orden que api-sqlite.
+export const apiSqliteInstallScript =
+  'test -x .venv/bin/python || python3.13 -m venv .venv; ' +
+  '.venv/bin/python -m pip install --disable-pip-version-check --no-cache-dir ' +
+  '-e /work/errors/python -e /work/data-access/sqlite .'
+
+export function startBackend(composeArgs, composeEnvironment, routerOnly, run = runDocker) {
+  // Incorpora la versión actual del SDK antes de instalar su copia local en el router.
+  run([
+    ...composeArgs, 'run', '--rm', '--no-deps', 'sdk', 'sh', '-ec',
+    'pnpm install --frozen-lockfile && pnpm build'
+  ], composeEnvironment)
+  run([
+    ...composeArgs, 'run', '--rm', '--no-deps', 'api-router', 'pnpm', 'install', '--frozen-lockfile', '--force'
+  ], composeEnvironment)
+  // El router usa PostgreSQL para la administración y SQLite para los fichajes.
+  run([
+    ...composeArgs, 'run', '--rm', '--no-deps', 'api-postgresql', 'pnpm', 'install', '--frozen-lockfile'
+  ], composeEnvironment)
+  run([
+    ...composeArgs, 'run', '--rm', '--no-deps', 'api-sqlite', 'sh', '-c', apiSqliteInstallScript
+  ], composeEnvironment)
+  const services = ['api-router', 'api-postgresql', 'api-sqlite']
+  if (!routerOnly) {
+    run([
+      ...composeArgs, 'run', '--rm', '--no-deps', 'api-rustfs', 'pnpm', 'install', '--frozen-lockfile'
+    ], composeEnvironment)
+    services.push('api-rustfs', 'datasette')
+  }
+  run([...composeArgs, 'up', '-d', '--wait', ...services], composeEnvironment)
+}
+
 export async function main() {
   const { port, routerOnly } = readOptions(process.argv.slice(2))
   if (!routerOnly) await ensureWebPortAvailable()
@@ -201,24 +257,20 @@ export async function main() {
   const composeArgs = ['compose', '--env-file', envFile, '-p', composeProjectName]
   const composeEnvironment = {
     ...process.env,
-    ATEMPO_API_ROUTER_PORT: String(port)
+    ATEMPO_API_ROUTER_PORT: String(port),
+    ATEMPO_ADMIN_STATE_TOKEN: loadLocalCredential(envFile, {
+      key: 'ATEMPO_ADMIN_STATE_TOKEN',
+      fileName: '.env.admin-state',
+      purpose: 'persistencia de la administración'
+    }),
+    // api-router y api-sqlite reciben la misma credencial de servicio.
+    ATEMPO_SQLITE_SERVICE_TOKEN: loadLocalCredential(envFile, {
+      key: 'ATEMPO_SQLITE_SERVICE_TOKEN',
+      fileName: '.env.sqlite-service',
+      purpose: 'acceso a la API de asistencia'
+    })
   }
-  // Reutiliza las dependencias del router del proyecto Compose principal.
-  runDocker([...composeArgs, 'run', '--rm', '--no-deps', 'api-router', 'pnpm', 'install', '--frozen-lockfile'], composeEnvironment)
-  if (!routerOnly) {
-    // Prepara los volúmenes de las APIs antes de iniciar sus servicios persistentes.
-    for (const service of ['api-postgresql', 'api-rustfs']) {
-      runDocker([...composeArgs, 'run', '--rm', '--no-deps', service, 'pnpm', 'install', '--frozen-lockfile'], composeEnvironment)
-    }
-    runDocker([
-      ...composeArgs, 'run', '--rm', '--no-deps', 'api-sqlite', 'sh', '-c',
-      'test -x .venv/bin/python || python3.13 -m venv .venv; .venv/bin/python -m pip install --disable-pip-version-check --no-cache-dir .'
-    ], composeEnvironment)
-  }
-  const services = routerOnly
-    ? ['api-router']
-    : ['api-router', 'api-postgresql', 'api-sqlite', 'api-rustfs', 'datasette']
-  runDocker([...composeArgs, 'up', '-d', '--wait', ...services], composeEnvironment)
+  startBackend(composeArgs, composeEnvironment, routerOnly)
   await waitForRouter(port)
   console.log(`api-router listo en http://localhost:${port}`)
 
@@ -232,7 +284,7 @@ export async function main() {
     // La pestaña Hoy usa el mismo router que la web: las llegadas del QR (POST /check-ins) salen en la lista.
     electronProcess = startProcess(process.execPath, [electronVite, 'dev', '--', '--api-transport=http'], {
       cwd: desktopRoot,
-      env: { ...process.env, ATEMPO_API_ROUTER_URL: `http://localhost:${port}` }
+      env: { ...frontendEnvironment(process.env), ATEMPO_API_ROUTER_URL: `http://localhost:${port}` }
     })
     await superviseFrontends(webProcess, electronProcess)
   } finally {

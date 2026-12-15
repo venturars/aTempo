@@ -80,7 +80,7 @@ export async function enrollNewStudent(
 
 export async function countRows(
   database: Pool,
-  table: 'course' | 'person' | 'person_course' | 'person_role',
+  table: 'course' | 'organization' | 'person' | 'person_course' | 'person_role',
 ): Promise<number> {
   const result = await database.query<{ total: string }>(
     `SELECT count(*) AS total FROM ${table}`,

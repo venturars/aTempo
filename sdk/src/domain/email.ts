@@ -10,8 +10,13 @@ export function asEmail(value: string): Email {
   return value as Email
 }
 
+/** Recorta espacios y pasa a minúsculas, sin validar el formato. */
+export function normalizeEmail(value: string): string {
+  return value.trim().toLowerCase()
+}
+
 export function parseEmail(value: string): Result<Email> {
-  const normalized = value.trim().toLowerCase()
+  const normalized = normalizeEmail(value)
   if (!normalized) {
     return err(new AppError('VALIDATION', 'El correo es obligatorio.'))
   }

@@ -1,8 +1,11 @@
 import os
+import tempfile
 import threading
 import time
 import unittest
+from pathlib import Path
 from types import MappingProxyType
+from unittest.mock import patch
 
 from atempo_errors import (
     ConfigurationError,
@@ -11,7 +14,8 @@ from atempo_errors import (
     ValidationError,
 )
 from sqlalchemy import event
-from sqlalchemy.exc import StatementError
+from sqlalchemy.dialects.sqlite import dml, pysqlite
+from sqlalchemy.exc import NoSuchModuleError, StatementError
 
 from data_access_sqlite.attendance.add_attendance import add_attendance
 from data_access_sqlite.attendance.retrieve_all_attendances import (
@@ -47,12 +51,40 @@ class SqliteTests(unittest.TestCase):
     def test_throws_when_url_is_missing(self) -> None:
         os.environ.pop("SQLITE_DATABASE_URL", None)
         reset_pool()
-        with self.assertRaisesRegex(ConfigurationError, "Falta SQLITE_DATABASE_URL"):
+        with self.assertRaisesRegex(
+            ConfigurationError, "Falta SQLITE_DATABASE_URL"
+        ) as caught:
             check()
+        self.assertEqual(caught.exception.id, "sqlite.SQLITE_DATABASE_URL.missing_env")
 
-    def test_pings_with_select_1(self) -> None:
+    def test_check_accepts_an_in_memory_database(self) -> None:
         open_memory_db()
         self.assertEqual(check(), {"ok": True})
+
+    def test_check_preserves_existing_tables_and_rows(self) -> None:
+        temporary_directory = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary_directory.cleanup)
+        path = Path(temporary_directory.name) / "health.sqlite"
+        writable_url = f"sqlite:///{path}"
+        read_only_url = f"sqlite:///{path.as_uri()}?mode=ro&uri=true"
+        os.environ["SQLITE_DATABASE_URL"] = writable_url
+        reset_pool()
+        query("CREATE TABLE health_probe (value INTEGER)")
+        query("INSERT INTO health_probe VALUES (42)")
+
+        for url in (writable_url, read_only_url):
+            with self.subTest(url=url):
+                os.environ["SQLITE_DATABASE_URL"] = url
+                reset_pool()
+
+                self.assertEqual(check(), {"ok": True})
+                tables = query(
+                    "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name"
+                )
+                self.assertEqual(tables.rows, [{"name": "health_probe"}])
+                self.assertEqual(
+                    query("SELECT value FROM health_probe").rows, [{"value": 42}]
+                )
 
     def test_unmapped_sqlite_error_is_persistence_error(self) -> None:
         open_memory_db()
@@ -69,15 +101,116 @@ class SqliteTests(unittest.TestCase):
             query("SELECT :missing")
         self.assertNotIsInstance(caught.exception, PersistenceError)
 
-    def test_url_that_is_not_sqlite_is_a_configuration_error(self) -> None:
-        for url in ("not a url", "mysql://user@host/db"):
+    def test_unreadable_and_non_sqlite_urls_keep_their_configuration_codes(self) -> None:
+        for url, reason in (
+            ("not a url", "invalid_url"),
+            ("mysql://user@host/db", "not_sqlite"),
+        ):
             os.environ["SQLITE_DATABASE_URL"] = url
             reset_pool()
             with self.subTest(url=url):
-                with self.assertRaisesRegex(ConfigurationError, "SQLITE_DATABASE_URL"):
+                with self.assertRaisesRegex(
+                    ConfigurationError, "SQLITE_DATABASE_URL"
+                ) as caught:
                     query("SELECT 1")
-        os.environ.pop("SQLITE_DATABASE_URL", None)
+                self.assertEqual(
+                    caught.exception.id, f"sqlite.SQLITE_DATABASE_URL.{reason}"
+                )
+
+    def test_unknown_driver_is_a_configuration_error_for_memory_and_file(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "driver.sqlite"
+            for driver, cause_type in (
+                ("missingdriver", NoSuchModuleError),
+                ("dml", AttributeError),
+            ):
+                for database in (":memory:", path.as_posix()):
+                    url = f"sqlite+{driver}:///{database}"
+                    with self.subTest(url=url):
+                        os.environ["SQLITE_DATABASE_URL"] = url
+                        reset_pool()
+                        with self.assertRaises(ConfigurationError) as caught:
+                            check()
+                        self.assertEqual(
+                            caught.exception.id, "sqlite.SQLITE_DATABASE_URL.invalid_url"
+                        )
+                        cause = caught.exception.__cause__
+                        self.assertIsInstance(cause, cause_type)
+                        if isinstance(cause, AttributeError):
+                            self.assertEqual(cause.name, "dialect")
+                            self.assertIs(cause.obj, dml)
+
+    def test_second_driver_separator_is_a_configuration_error_for_memory_and_file(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "typo.sqlite"
+            for url in (
+                "sqlite+pysqlite+typo:///:memory:",
+                f"sqlite+pysqlite+typo:///{path.as_posix()}",
+                "sqlite++pysqlite:///:memory:",
+                "sqlite+pysqlite+:///:memory:",
+            ):
+                with self.subTest(url=url):
+                    os.environ["SQLITE_DATABASE_URL"] = url
+                    reset_pool()
+                    with self.assertRaises(ConfigurationError) as caught:
+                        check()
+                    self.assertEqual(
+                        caught.exception.id, "sqlite.SQLITE_DATABASE_URL.invalid_url"
+                    )
+                    self.assertIsNone(caught.exception.__cause__)
+
+    def test_non_sqlite_url_with_two_separators_keeps_its_code(self) -> None:
+        for url in (
+            "mysql+pymysql+typo://user@host/db",
+            "postgresql+psycopg+typo://user@host/db",
+        ):
+            with self.subTest(url=url):
+                os.environ["SQLITE_DATABASE_URL"] = url
+                reset_pool()
+                with self.assertRaises(ConfigurationError) as caught:
+                    check()
+                self.assertEqual(
+                    caught.exception.id, "sqlite.SQLITE_DATABASE_URL.not_sqlite"
+                )
+
+    def test_plus_outside_the_scheme_is_accepted(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "a+b.sqlite"
+            os.environ["SQLITE_DATABASE_URL"] = (
+                f"sqlite+pysqlite:///{path.as_posix()}"
+            )
+            reset_pool()
+            self.assertEqual(check(), {"ok": True})
+
+    def test_unopenable_database_is_a_persistence_error(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "missing" / "health.sqlite"
+            os.environ["SQLITE_DATABASE_URL"] = f"sqlite:///{path.as_posix()}"
+            reset_pool()
+            with self.assertRaises(PersistenceError) as caught:
+                check()
+            self.assertEqual(caught.exception.id, "sqlite.unmapped")
+
+    def test_unexpected_error_from_create_engine_propagates(self) -> None:
+        os.environ["SQLITE_DATABASE_URL"] = "sqlite+pysqlite://"
         reset_pool()
+        for unexpected in (
+            RuntimeError("unexpected failure"),
+            AttributeError("unexpected module", name="dialect", obj=dml),
+            AttributeError("unexpected attribute", name="dbapi", obj=pysqlite),
+        ):
+            with self.subTest(error=unexpected):
+                with (
+                    patch(
+                        "data_access_sqlite.sqlite.pool.create_engine",
+                        side_effect=unexpected,
+                    ),
+                    self.assertRaises(type(unexpected)) as caught,
+                ):
+                    check()
+                self.assertIs(caught.exception, unexpected)
 
     def test_select_rowcount_is_not_negative(self) -> None:
         open_memory_db()

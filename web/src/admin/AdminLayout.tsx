@@ -20,6 +20,7 @@ export function AdminLayout(): React.JSX.Element {
   const loadState = useAdminStore((state) => state.loadState)
   const clearAdmin = useAdminStore((state) => state.clear)
   const profile = useSessionStore((state) => state.profile)
+  const clearSession = useSessionStore((state) => state.clearSession)
   const endStudentSession = useSessionStore((state) => state.endStudentSession)
   const isLoggingOut = useSessionStore((state) => state.isLoggingOut)
   const text = useText()
@@ -32,15 +33,16 @@ export function AdminLayout(): React.JSX.Element {
   const [theme, setTheme] = useState(readTheme)
   const currentPerson = people.find((person) => person.id === currentPersonId)
 
+  useEffect(() => clearAdmin, [clearAdmin])
+
   useEffect(() => {
     if (profile === 'admin' && loadState === 'idle') {
       void useAdminStore.getState().load()
     }
     if (loadState === 'signed-out') {
-      useSessionStore.setState({ email: null, profile: null })
-      clearAdmin()
+      clearSession()
     }
-  }, [clearAdmin, loadState, profile])
+  }, [clearSession, loadState, profile])
 
   function onTheme(): void {
     const next = theme === 'atempo-claro' ? 'atempo-oscuro' : 'atempo-claro'
@@ -50,11 +52,13 @@ export function AdminLayout(): React.JSX.Element {
 
   async function onExit(): Promise<void> {
     if (!(await endStudentSession())) return
-    clearAdmin()
     void navigate({ to: '/admin' })
   }
 
-  if (profile === 'admin' && loadState === 'without-organization') {
+  if (
+    profile === 'admin' &&
+    (loadState === 'without-organization' || loadState === 'permission-lost')
+  ) {
     return (
       <AdminLocaleProvider value={locale}>
         <AdminNotice
@@ -83,7 +87,10 @@ export function AdminLayout(): React.JSX.Element {
 
   if (
     profile === 'admin' &&
-    (loadState === 'idle' || loadState === 'loading' || loadState === 'signed-out')
+    (loadState === 'idle' ||
+      loadState === 'loading' ||
+      loadState === 'checking-access' ||
+      loadState === 'signed-out')
   ) {
     return (
       <main className="flex min-h-screen items-center justify-center" role="status">

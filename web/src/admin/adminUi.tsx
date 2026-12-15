@@ -16,6 +16,19 @@ export function personRoleKey(person: Person): AdminTextKey {
   return person.roles.includes('teacher') ? 'roles.teacher' : 'roles.student'
 }
 
+export function assignedTeacherNames(
+  teachers: Person[],
+  t: ReturnType<typeof useAdminText>
+): string {
+  return teachers
+    .map((person) =>
+      person.state === 'invited'
+        ? t('common.withPendingInvitation', { name: person.name })
+        : person.name
+    )
+    .join(', ')
+}
+
 export function PersonState({ person }: { person: Person }): React.JSX.Element {
   const t = useAdminText()
   return (

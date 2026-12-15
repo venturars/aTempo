@@ -32,6 +32,7 @@ export function DeleteConfirmation({
 
   async function confirm(): Promise<void> {
     if (isDeleting) return
+    setError('')
     setIsDeleting(true)
     let result: MutationResult<null>
     try {
@@ -54,7 +55,7 @@ export function DeleteConfirmation({
       aria-describedby={descriptionId}
       onCancel={(event) => {
         event.preventDefault()
-        onCancel()
+        if (!isDeleting) onCancel()
       }}
     >
       <div className="modal-box flex flex-col gap-5">
@@ -64,7 +65,7 @@ export function DeleteConfirmation({
         <p id={descriptionId}>{description}</p>
         <FormError message={error} />
         <div className="flex justify-end gap-3">
-          <Button autoFocus type="button" onClick={onCancel}>
+          <Button autoFocus type="button" onClick={onCancel} disabled={isDeleting}>
             {t('common.cancel')}
           </Button>
           <Button tone="error" type="button" disabled={isDeleting} onClick={() => void confirm()}>

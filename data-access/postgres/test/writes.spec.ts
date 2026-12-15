@@ -287,7 +287,7 @@ describe('escrituras', () => {
     await expect(
       modifyCourse({ id: COURSE_ID, changes: { name: 'Primero' } }),
     ).rejects.toMatchObject({ id: 'course.missing' })
-    expect(calls.some((call) => call.sql.includes('UPDATE'))).toBe(false)
+    expect(calls.some((call) => call.sql.startsWith('UPDATE'))).toBe(false)
   })
 
   it('throws instead of returning null when a write returns no row', async () => {

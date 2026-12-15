@@ -1,7 +1,7 @@
 -- SQLite operativo. session y attendance. UUID del core sin FK SQL.
 -- Instantes solo como 2026-09-01T08:00:00.000Z, para que end_at > start_at sea cronológico.
 
-CREATE TABLE session (
+CREATE TABLE IF NOT EXISTS session (
   id TEXT PRIMARY KEY,
   course_id TEXT NOT NULL,
   professor_id TEXT NOT NULL,
@@ -25,7 +25,7 @@ CREATE TABLE session (
   )
 );
 
-CREATE TABLE attendance (
+CREATE TABLE IF NOT EXISTS attendance (
   session_id TEXT NOT NULL REFERENCES session (id),
   student_id TEXT NOT NULL,
   status TEXT NOT NULL CHECK (

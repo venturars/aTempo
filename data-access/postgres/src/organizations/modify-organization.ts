@@ -1,6 +1,6 @@
 import { fail } from '../shared/errors'
 import {
-  findOrganizationById,
+  lockOrganizationById,
   updateOrganizationRow,
 } from '../postgres/executors/organization'
 import { withTransaction } from '../postgres/pool'
@@ -36,7 +36,7 @@ export async function modifyOrganization(
   const changes = assertOrganizationChanges(input.changes)
 
   const modified = await withTransaction(async (run) => {
-    const current = await findOrganizationById(id, run)
+    const current = await lockOrganizationById(id, run)
     if (!current) {
       fail('organization', 'missing')
     }

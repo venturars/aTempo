@@ -2,12 +2,18 @@ import { useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { Button, textLinkClassName, usePagination } from 'atempo-ui'
 import { pageSize } from '../shared/pageSize'
-import { useAdminStore, type ClassSession, type Person } from './adminStore'
+import {
+  courseTeacherIds,
+  courseTeachers,
+  useAdminStore,
+  type ClassSession,
+  type Person
+} from './adminStore'
 import { CourseForm } from './CourseForm'
 import { SessionForm } from './SessionForm'
 import { DeleteConfirmation } from './DeleteConfirmation'
 import { useAdminDate, useAdminMessages, useAdminText, type AdminMessage } from './adminText'
-import { AdminListPages, PageHeading, PersonState } from './adminUi'
+import { AdminListPages, PageHeading, PersonState, assignedTeacherNames } from './adminUi'
 
 export function CourseDetails({
   courseId,
@@ -29,13 +35,14 @@ export function CourseDetails({
     (item) => item.id === courseId && item.organizationId === organization.id
   )
 
-  if (!course || (readOnly && course.teacherId !== currentPersonId)) {
+  if (
+    !course ||
+    (readOnly && (currentPersonId === null || !courseTeacherIds(course).includes(currentPersonId)))
+  ) {
     return <UnavailableCourse readOnly={readOnly} />
   }
 
-  const teacher = people.find(
-    (person) => person.id === course.teacherId && person.organizationId === organization.id
-  )
+  const teachers = courseTeachers(course, people)
   const students = people.filter(
     (person) => person.organizationId === organization.id && course.studentIds.includes(person.id)
   )
@@ -55,11 +62,8 @@ export function CourseDetails({
       </Link>
       <PageHeading
         title={course.name}
-        description={t('course.teacherLine', {
-          name:
-            teacher?.state === 'invited'
-              ? t('common.withPendingInvitation', { name: teacher.name })
-              : (teacher?.name ?? t('common.unassigned'))
+        description={t(teachers.length > 1 ? 'course.teachersLine' : 'course.teacherLine', {
+          name: assignedTeacherNames(teachers, t) || t('common.unassigned')
         })}
       >
         {!readOnly && !creating && !editing ? (

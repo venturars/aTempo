@@ -37,11 +37,13 @@ export function SessionForm({
   const [weekly, setWeekly] = useState(false)
   const [endDate, setEndDate] = useState('')
   const [weekdays, setWeekdays] = useState<number[]>([])
+  const [editing] = useState(() => session && { id: session.id, version: session.version })
   const [date, setDate] = useState(session?.date ?? '')
   const [startsAt, setStartsAt] = useState(session?.startsAt ?? '09:00')
   const [endsAt, setEndsAt] = useState(session?.endsAt ?? '10:00')
   const [room, setRoom] = useState(session?.room ?? '')
   const [error, setError] = useState<AdminError | ''>('')
+  const [isSaving, setIsSaving] = useState(false)
   const t = useAdminText()
   const messages = useAdminMessages()
   const formatDate = useAdminDate()
@@ -50,47 +52,55 @@ export function SessionForm({
   const recurrenceInput = { courseId, startDate: date, endDate, weekdays, startsAt, endsAt, room }
   const preview = weekly ? previewRecurringSessions(state, recurrenceInput) : null
 
-  function onSubmit(event: FormEvent<HTMLFormElement>): void {
+  async function onSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
+    if (isSaving) return
     setError('')
     setNotice([])
-    if (weekly && !session) {
-      const result = state.createRecurringSessions(recurrenceInput)
+    setIsSaving(true)
+    try {
+      if (weekly && !editing) {
+        const result = await state.createRecurringSessions(recurrenceInput)
+        if (!result.ok) {
+          setError(result.error)
+          return
+        }
+        if (result.value.sessions.length === 0) {
+          setNotice([
+            { key: 'sessionForm.nothingNew', values: { count: result.value.candidateCount } }
+          ])
+          return
+        }
+        if (onRecurringSaved) onRecurringSaved(result.value)
+        else void navigate({ to: '/admin/courses/$courseId', params: { courseId } })
+        return
+      }
+      const input = { courseId, date, startsAt, endsAt, room }
+      const result = editing
+        ? await updateSession(editing.id, { ...input, version: editing.version })
+        : await createSession(input)
       if (!result.ok) {
         setError(result.error)
         return
       }
-      if (result.value.sessions.length === 0) {
-        setNotice([
-          { key: 'sessionForm.nothingNew', values: { count: result.value.candidateCount } }
-        ])
+      if (onSaved) {
+        onSaved()
         return
       }
-      if (onRecurringSaved) onRecurringSaved(result.value)
-      else void navigate({ to: '/admin/courses/$courseId', params: { courseId } })
-      return
+      void navigate({
+        to: '/admin/sessions/$sessionId',
+        params: { sessionId: result.value.id }
+      })
+    } finally {
+      setIsSaving(false)
     }
-    const input = { courseId, date, startsAt, endsAt, room }
-    const result = session ? updateSession(session.id, input) : createSession(input)
-    if (!result.ok) {
-      setError(result.error)
-      return
-    }
-    if (onSaved) {
-      onSaved()
-      return
-    }
-    void navigate({
-      to: '/admin/sessions/$sessionId',
-      params: { sessionId: result.value.id }
-    })
   }
 
   return (
     <form
       noValidate
       className="flex max-w-lg flex-col gap-5"
-      onSubmit={onSubmit}
+      onSubmit={(event) => void onSubmit(event)}
       onChange={() => {
         setError('')
         setNotice([])
@@ -101,7 +111,7 @@ export function SessionForm({
         {session ? t('sessionForm.edit') : t('sessionForm.new')}
       </h2>
       {!session ? (
-        <fieldset className="flex flex-wrap gap-4">
+        <fieldset className="flex flex-wrap gap-4" disabled={isSaving}>
           <legend className="mb-2 font-medium">{t('sessionForm.repetition')}</legend>
           {[false, true].map((value) => (
             <label className="flex min-h-11 items-center gap-2" key={String(value)}>
@@ -126,6 +136,7 @@ export function SessionForm({
           id="session-date"
           className="input w-full"
           type="date"
+          disabled={isSaving}
           value={date}
           onChange={(event) => setDate(event.target.value)}
         />
@@ -138,11 +149,12 @@ export function SessionForm({
               id="session-end-date"
               className="input w-full"
               type="date"
+              disabled={isSaving}
               value={endDate}
               onChange={(event) => setEndDate(event.target.value)}
             />
           </div>
-          <fieldset>
+          <fieldset disabled={isSaving}>
             <legend className="mb-2 font-medium">{t('sessionForm.weekdays')}</legend>
             <div className="flex flex-wrap gap-x-5 gap-y-2">
               {[1, 2, 3, 4, 5, 6, 0].map((day) => (
@@ -173,6 +185,7 @@ export function SessionForm({
             id="session-start"
             className="input w-full"
             type="time"
+            disabled={isSaving}
             value={startsAt}
             onChange={(event) => setStartsAt(event.target.value)}
           />
@@ -183,6 +196,7 @@ export function SessionForm({
             id="session-end"
             className="input w-full"
             type="time"
+            disabled={isSaving}
             value={endsAt}
             onChange={(event) => setEndsAt(event.target.value)}
           />
@@ -193,6 +207,7 @@ export function SessionForm({
         <input
           id="session-room"
           className="input w-full"
+          disabled={isSaving}
           value={room}
           onChange={(event) => setRoom(event.target.value)}
         />
@@ -235,14 +250,16 @@ export function SessionForm({
       <FormError message={error} />
       {notice.length > 0 ? <p role="status">{messages(notice)}</p> : null}
       <div className="flex flex-wrap gap-3">
-        <Button tone="primary" type="submit">
-          {session
-            ? t('common.saveChanges')
-            : weekly
-              ? t('sessionForm.saveAll')
-              : t('sessionForm.saveOne')}
+        <Button tone="primary" type="submit" disabled={isSaving}>
+          {isSaving
+            ? t('common.saving')
+            : session
+              ? t('common.saveChanges')
+              : weekly
+                ? t('sessionForm.saveAll')
+                : t('sessionForm.saveOne')}
         </Button>
-        <Button variant="ghost" type="button" onClick={onCancel}>
+        <Button variant="ghost" type="button" onClick={onCancel} disabled={isSaving}>
           {t('common.cancel')}
         </Button>
       </div>

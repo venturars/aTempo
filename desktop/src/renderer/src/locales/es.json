@@ -88,12 +88,23 @@
         "summary": "Resumen de asistencia"
       }
     },
+    "nextClass": {
+      "empty": "No tienes próximas clases programadas.",
+      "loading": "Buscando tu próxima clase…",
+      "error": "No se pudo cargar tu próxima clase.",
+      "retry": "Reintentar"
+    },
     "history": {
       "title": "Historial",
-      "empty": "Todavía no tienes clases."
+      "empty": "Todavía no tienes clases.",
+      "loading": "Cargando el historial…",
+      "error": "No se pudo cargar el historial de asistencia.",
+      "retry": "Reintentar"
     },
     "scan": {
       "title": "Registrar asistencia",
+      "webInstructions": "Escanea el QR de la lista con la cámara del móvil o escribe el código de la lista en el portal web.",
+      "openWeb": "Abrir el portal web",
       "todayClass": "Clase de hoy: {day}, {start}",
       "scan": "Escanear",
       "otherClass": "Este código no es de esta clase.",
@@ -103,6 +114,31 @@
         "title": "Lector",
         "arriveAt": "Llegar a las {time}",
         "otherClass": "Código de otra clase"
+      }
+    },
+    "notice": {
+      "title": "Avisa a tu profesor",
+      "kindGroup": "Tipo de aviso",
+      "kind": {
+        "late": "Llego tarde",
+        "absence": "No puedo ir"
+      },
+      "day": "¿Qué día?",
+      "chooseDay": "Elegir día",
+      "arrival": "¿A qué hora llegas?",
+      "reason": "¿Quieres contar por qué?",
+      "optional": "· opcional",
+      "send": "Enviar",
+      "sent": "Gracias por avisar. Tu profesor ya lo sabe.",
+      "backToDashboard": "Volver al dashboard",
+      "errors": {
+        "noClassThatDay": "Ese día no tienes clase.",
+        "arrivalMissing": "¿A qué hora llegarás?",
+        "beforeStart": "La clase empieza a las {time}. Avisa solo si llegas después.",
+        "afterEnd": "A esa hora la clase ya terminó. Si no vas a llegar, elige «No puedo ir».",
+        "datePast": "Ese día ya pasó. Elige hoy o un día posterior.",
+        "notEnrolled": "No estás matriculado en esta clase.",
+        "sendFailed": "No se pudo enviar el aviso. Puedes volver a intentarlo."
       }
     }
   },
@@ -139,7 +175,7 @@
       "recurringAbsencesRule": "Al menos 3 no justificadas en las últimas 5 sesiones.",
       "recurringDelays": "Retrasos recurrentes",
       "recurringDelaysRule": "Al menos 4 en las últimas 6 sesiones.",
-      "excusedExcluded": "Los justificantes aprobados se excluyen del patrón."
+      "excusedExcluded": "Los avisos de ausencia cuentan como ausencias del patrón. Todavía no hay justificantes que las excluyan."
     },
     "metric": {
       "noData": "Sin datos",
@@ -159,8 +195,8 @@
         "one": "{count} justificada",
         "other": "{count} justificadas"
       },
-      "absencesNote": "Ausencias sobre registros alumno-sesión esperados. Las justificadas se incluyen en la tabla.",
-      "delaysNote": "Retrasos sobre asistencias con entrada: desde el minuto 11, con 10 minutos de tolerancia. Se usa el inicio efectivo si el profesor avisó.",
+      "absencesNote": "Ausencias sobre los registros alumno-sesión esperados de las sesiones cerradas del período. Un aviso de ausencia cuenta como ausencia sin justificar.",
+      "delaysNote": "Retrasos sobre los registros con entrada (presentes y tarde) de las sesiones cerradas del período.",
       "range": "{from}–{to} de {total} cursos",
       "pages": "Páginas de cursos"
     },
@@ -191,7 +227,8 @@
       "openSessions": {
         "label": "Sesiones sin cerrar",
         "description": "Fuera de las métricas"
-      }
+      },
+      "notCounted": "Los justificantes y las correcciones todavía no se cuentan."
     },
     "quality": {
       "heading": "Calidad de los datos",
@@ -202,7 +239,18 @@
       "noClosedSessions": "Sin sesiones cerradas en este periodo. Todavía no hay datos de asistencia.",
       "missingRecords": "Faltan registros para completar las métricas del curso.",
       "unknownBase": "Una base desconocida o sin registros se muestra como Sin datos. Las sesiones abiertas no entran en las métricas."
-    }
+    },
+    "status": {
+      "loading": "Cargando el resumen de la organización…",
+      "error": "No se pudo cargar el resumen de la organización.",
+      "retry": "Reintentar"
+    },
+    "noAccess": {
+      "title": "No hay una sesión con acceso al Resumen",
+      "body": "Esta pantalla es para administradores de una organización. Entra con una cuenta de administrador.",
+      "goToLogin": "Ir al login"
+    },
+    "backToAdministration": "Volver a la administración"
   },
   "panel": {
     "nav": {
@@ -214,6 +262,8 @@
     },
     "account": {
       "role": "Profesor",
+      "administration": "Administración",
+      "backToToday": "Volver a Hoy",
       "changePassword": "Cambiar contraseña"
     },
     "password": {
@@ -229,6 +279,7 @@
       "loading": "Cargando la clase de hoy",
       "retry": "Reintentar",
       "noClasses": "No tienes clases hoy.",
+      "attendanceRefreshPending": "La actualización de las asistencias está pendiente.",
       "openList": "Abrir lista",
       "simulateArrival": "Simular llegada",
       "closeList": "Cerrar lista",
@@ -320,6 +371,21 @@
       "validationFailed": "El cambio no es válido. Revisa la marca, la hora y el motivo.",
       "tooManyRequests": "Demasiados intentos. Espera un momento y vuelve a probar.",
       "generic": "No se ha podido completar. Inténtalo de nuevo."
+    },
+    "notices": {
+      "title": "Avisos de la clase",
+      "loading": "Cargando los avisos…",
+      "empty": "No hay avisos.",
+      "error": "No se pudieron cargar los avisos.",
+      "retry": "Reintentar",
+      "kind": {
+        "late": "Retraso",
+        "absence": "Ausencia"
+      },
+      "arrival": "Llega a las {time}",
+      "received": "Recibido: {date}",
+      "range": "{from}–{to} de {total} avisos",
+      "pages": "Páginas de avisos"
     }
   },
   "roster": {
@@ -464,5 +530,26 @@
       },
       "close": "Cerrar notificación"
     }
+  },
+  "trends": {
+    "title": "Tendencias",
+    "sections": {
+      "label": "Secciones de estadísticas",
+      "table": "Tabla",
+      "trends": "Tendencias"
+    },
+    "scope": {
+      "label": "Vista",
+      "class": "Clase",
+      "student": "Alumno"
+    },
+    "student": "Alumno",
+    "loading": "Analizando la asistencia…",
+    "insufficient": "No hay suficiente información para detectar tendencias. Hacen falta al menos {min} registros.",
+    "insufficientClass": "No hay suficiente información para detectar tendencias. Hacen falta al menos {min} sesiones celebradas.",
+    "error": "No se han podido detectar las tendencias.",
+    "retry": "Reintentar",
+    "period": "Periodo analizado: {from} – {to}",
+    "noPatterns": "No se han detectado patrones."
   }
 }

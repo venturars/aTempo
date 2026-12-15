@@ -177,6 +177,69 @@ describe('organization directory', () => {
     expect(studentTeacher.error.code).toBe('VALIDATION')
   })
 
+  it('keeps the admin email through concurrent directory updates', async () => {
+    const sdk = createSdk()
+    const created = await sdk.createOrganization(admin)
+    expect(created.ok).toBe(true)
+    if (!created.ok) return
+    const person = created.value.person
+
+    const [changedAddress, editedName] = await Promise.all([
+      sdk.patchPerson({
+        personId: person.id,
+        email: 'otro@neoland.example',
+        lastName: 'Otro apellido',
+      }),
+      sdk.patchPerson({
+        personId: person.id,
+        email: '  PROFESOR@ATEMPO.TEST ',
+        firstName: 'Álvaro',
+      }),
+    ])
+
+    expect(changedAddress).toMatchObject({
+      ok: false,
+      error: { code: 'VALIDATION' },
+    })
+    expect(editedName).toEqual({
+      ok: true,
+      value: { ...person, firstName: 'Álvaro' },
+    })
+    expect(await sdk.persons.findByEmail(person.email)).toMatchObject({
+      id: person.id,
+      firstName: 'Álvaro',
+      lastName: person.lastName,
+    })
+    expect(await sdk.persons.findByEmail('otro@neoland.example')).toBeNull()
+  })
+
+  it('updates and reindexes the email for a teacher', async () => {
+    const sdk = createSdk()
+    const created = await sdk.createOrganization(admin)
+    expect(created.ok).toBe(true)
+    if (!created.ok) return
+    const invited = await sdk.invitePerson({
+      organizationId: created.value.organization.id,
+      ...teacher,
+    })
+    expect(invited.ok).toBe(true)
+    if (!invited.ok) return
+
+    const updated = await sdk.patchPerson({
+      personId: invited.value.id,
+      email: '  DOCENTE@Neoland.Example ',
+    })
+
+    expect(updated).toEqual({
+      ok: true,
+      value: { ...invited.value, email: 'docente@neoland.example' },
+    })
+    expect(await sdk.persons.findByEmail(invited.value.email)).toBeNull()
+    expect(
+      await sdk.persons.findByEmail('docente@neoland.example'),
+    ).toMatchObject({ id: invited.value.id })
+  })
+
   it('rejects identifier outside 5-20 letters or digits without writing', async () => {
     const sdk = createSdk()
     const result = await sdk.createOrganization({

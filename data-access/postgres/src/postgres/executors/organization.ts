@@ -11,6 +11,7 @@ import {
   GET_ORGANIZATION_BY_ID,
   INSERT_ORGANIZATION,
   LIST_ORGANIZATIONS,
+  LOCK_ORGANIZATION_BY_ID,
   UPDATE_ORGANIZATION,
 } from '../queries/organization'
 import { query, type PostgresQuery } from '../pool'
@@ -30,6 +31,18 @@ export async function findOrganizationById(
   run: PostgresQuery = query,
 ): Promise<Organization | null> {
   const result = await run(GET_ORGANIZATION_BY_ID, [id])
+  return (result.rows[0] as Organization | undefined) ?? null
+}
+
+/**
+ * Lee la organización y bloquea su fila hasta que termine la transacción.
+ * Otra transacción que quiera modificarla espera y lee los datos ya guardados.
+ */
+export async function lockOrganizationById(
+  id: string,
+  run: PostgresQuery,
+): Promise<Organization | null> {
+  const result = await run(LOCK_ORGANIZATION_BY_ID, [id])
   return (result.rows[0] as Organization | undefined) ?? null
 }
 

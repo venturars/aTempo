@@ -15,14 +15,14 @@ import {
   ApiOkResponse,
   ApiTags,
 } from '@nestjs/swagger'
-import { BearerGuard } from '../shared/bearer.guard'
+import { AdminDirectoryGuard } from '../auth/admin-directory.guard'
 import { PatchPersonDto } from './patch-person.dto'
 import { PersonResponseDto } from './person-response.dto'
 import { PersonService } from './person.service'
 
 @ApiTags('people')
 @ApiBearerAuth()
-@UseGuards(BearerGuard)
+@UseGuards(AdminDirectoryGuard)
 @Controller('people')
 export class PersonController {
   constructor(private readonly people: PersonService) {}

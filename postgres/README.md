@@ -2,13 +2,73 @@
 
 Tablas permanentes de aTempo: `organization`, `person`, `course`, `person_course`, `role` y `person_role`. El modelo está en [docs/POSTGRES.md](../docs/POSTGRES.md).
 
-Esta carpeta no habla con el escritorio ni con el API-router. Se consulta con `psql` o con un cliente visual, por ejemplo Drizzle Studio ([Ver las tablas con Drizzle Studio](#ver-las-tablas-con-drizzle-studio)). Compose orquesta el mismo PostgreSQL. Pasos: [Postgres con Docker](../README.md#postgres-con-docker) en la raíz.
+Esta carpeta no habla con el escritorio ni con el API-router. Se consulta con `psql` o con un cliente visual, por ejemplo Drizzle Studio ([Visor: Drizzle Studio](#visor-drizzle-studio)). Compose orquesta el mismo PostgreSQL. Pasos: [Con Docker](#con-docker).
 
 El esquema está en `init/01_schema.sql`. Una base ya creada no vuelve a ejecutar esa carpeta: los índices `lower(email)`, `lower(contract_address)`, `lower(tax_id)` y `lower(identification_document)` se aplican con `psql -d atempo -f init/02_unique_lower.sql`. Ese script falla si ya hay duplicados que solo se diferencian en mayúsculas.
 
+## Con Docker
+
+Necesitas Docker Desktop en marcha y el `.env` de la raíz, como en [Instalación](../README.md#instalación). `postgres` no tiene perfil, para que las APIs puedan arrancarlo como dependencia. `drizzle-studio` está en el perfil `db`.
+
+Desde la raíz del repositorio:
+
+1. Arranca PostgreSQL y Drizzle Studio:
+
+   ```sh
+   docker compose --profile db up -d postgres drizzle-studio
+   ```
+
+2. Comprueba que `postgres` está `healthy`:
+
+   ```sh
+   docker compose --profile db ps
+   ```
+
+3. Comprueba que el esquema está cargado:
+
+   ```sh
+   docker compose --profile db exec postgres psql -U atempo -d atempo -c '\dt'
+   ```
+
+   No necesitas `psql` en tu ordenador para esto.
+
+4. Abre Drizzle Studio en <https://local.drizzle.studio>. Esa página habla con el servidor del contenedor `drizzle-studio` en <http://localhost:4983>. La primera vez, antes de arrancarlo, ejecuta `docker compose run --rm setup` para instalar las dependencias de `postgres/`.
+
+Si quieres conectarte desde tu ordenador con un cliente propio, usa `localhost:5433` y las credenciales configuradas en `.env`. PostgreSQL 17 comparte `postgres-data` con la API. Si tienes datos de PostgreSQL 16 en el volumen anterior, no lo montes directamente en PostgreSQL 17: haz una copia de seguridad y una migración explícita antes de cambiar de versión.
+
+### Cambiar usuario o contraseña
+
+Configura `ATEMPO_POSTGRES_PASSWORD` en el `.env` ignorado de la raíz; se acepta `POSTGRES_PASSWORD` como alternativa. El usuario y la base son `atempo` por defecto. Compose lee las credenciales para inicializar PostgreSQL y configurar la API.
+
+PostgreSQL aplica el usuario, la contraseña y la base al crear el volumen por primera vez. Cambiar esas variables no modifica un volumen existente; no borres el volumen para actualizar credenciales sin una copia de seguridad.
+
+### Parar
+
+- `docker compose --profile db stop`: para los contenedores y conserva los datos.
+- `docker compose --profile db down`: quita los contenedores. Los datos siguen en el volumen.
+- Para borrar también los datos, tras `down` lanza `docker volume rm atempo_postgres-data`. La próxima vez Docker crea la base vacía y vuelve a cargar el esquema.
+
 ## Pruebas
 
-Contra una base de prueba, no contra `atempo`. Desde esta carpeta:
+Las pruebas de esquema usan una base aparte, nunca la base `atempo` de desarrollo.
+
+### Con Compose
+
+El servidor `postgres-test-db` y el cliente `postgres-test` usan la misma imagen que desarrollo, `postgres:17.12-trixie`. El servidor carga `postgres/init/` al arrancar y guarda los datos en un `tmpfs` que se vacía al detenerlo.
+
+Desde la raíz del repositorio, con las dependencias de la API instaladas según la [guía de instalación](../README.md#instalación), ejecuta las dos suites en este orden.
+
+```sh
+docker compose run --rm postgres-test
+docker compose run --rm --no-deps api-postgresql pnpm test:db
+docker compose --profile test stop postgres-test-db
+```
+
+`postgres-test` y `postgres-test-db` van en el perfil `test` y no usan el volumen `postgres-data`. El primer comando arranca `postgres-test-db` y comprueba las tablas, los índices, los roles y las restricciones. El segundo prueba las rutas de la API contra esa misma base en `postgres-test-db:5432`. La opción `--no-deps` evita arrancar el servicio `postgres` de desarrollo.
+
+### Con una instalación local
+
+Desde la carpeta `postgres/` (en Windows, con Git Bash), crea una base dedicada al esquema de prueba.
 
 ```sh
 createdb atempo_schema_test
@@ -20,12 +80,6 @@ Windows:
 ```sh
 createdb -U postgres atempo_schema_test
 PGDATABASE=atempo_schema_test PGUSER=postgres sh test/run.sh
-```
-
-Compose, contra una Postgres efímera (no usa el volumen `postgres-data`):
-
-```sh
-docker compose run --rm postgres-test
 ```
 
 ## Con PostgreSQL
