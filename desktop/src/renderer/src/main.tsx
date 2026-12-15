@@ -65,6 +65,7 @@ export function AuthSessionBootstrap(): React.JSX.Element {
   const pathname = useRouterState({ router, select: (state) => state.location.pathname })
 
   const isAdministration = pathname === '/admin' || pathname.startsWith('/admin/')
+  const isOrganization = pathname === '/organization/dashboard'
 
   useEffect(() => {
     let active = true
@@ -116,7 +117,9 @@ export function AuthSessionBootstrap(): React.JSX.Element {
 
   return (
     <>
-      {checkingAuth && isAdministration ? null : <RouterProvider router={router} />}
+      {checkingAuth && (isAdministration || isOrganization) ? null : (
+        <RouterProvider router={router} />
+      )}
       {authConfigured && profile !== null && !isAdministration && !ownLogout.includes(pathname) ? (
         <button className="btn btn-ghost fixed right-4 top-4 z-50" type="button" onClick={logOut}>
           {t('common.logOut')}

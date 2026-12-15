@@ -917,8 +917,11 @@ desktop/
           studentSite.ts     # dirección del sitio del alumno que abre el QR
           trends.ts          # registros para POST /trends, alias «alumno N» (pseudonymizeInput, revealAliases) y validación de la respuesta
         organization/
-          OrganizationDashboardScreen.tsx
+          OrganizationDashboardScreen.tsx # elige entre ejemplo, router y aviso de acceso
+          OrganizationDashboardStatus.tsx # carga, fallo con reintento y aviso de acceso
+          organizationDashboardApi.ts     # consulta GET /organization/dashboard por IPC y valida el cuerpo
           organizationExample.ts
+          useOrganizationDashboard.ts     # carga, descarte por sesión y reintento
         student/
           NoStudentSession.tsx # aviso cuando la sesión no es de un alumno con cuenta
           attendanceStatus.ts  # estado de asistencia y margen de tarde
@@ -947,6 +950,7 @@ desktop/
       hidden-electron.cjs  # guardas antes de cargar el main construido
       hidden-preflight.cjs # comprobación de ventanas en fuente y build
       hidden-watchdog.cjs  # observador de primer plano y procesos propios
+      routerStub.ts        # router HTTP sustituido y renderer compilado para las pruebas
     hidden-electron.spec.ts # smoke del build real: entrada, navegación y captura
     login.spec.ts
     teacher-login.spec.ts # acceso con la cuenta pública del profesor
@@ -956,6 +960,7 @@ desktop/
     panel-api.spec.ts   # pestaña Hoy con el cliente mock: reglas y fixtures
     teacher-qr.spec.ts  # QR legible, código de 6 cifras, periodos del reloj, llegadas y dos temas a 390/1280 px
     organization-dashboard.spec.ts
+    organization-dashboard-router.spec.ts # el Resumen con datos del router: estados, cambio de cuenta, enlaces y textos
     dashboard.spec.ts
     navigation.spec.ts  # rutas, flags de arranque y dashboard de cada perfil
     student-notice.spec.ts # formulario de aviso del alumno

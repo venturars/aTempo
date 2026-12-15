@@ -1,9 +1,11 @@
+import { Link } from '@tanstack/react-router'
 import { usePagination } from 'atempo-ui'
 import { formatDateRange, formatNumber } from '../lang/format'
 import type { TextKey } from '../lang/messages'
 import { useText } from '../lang/useText'
 import { PagedListFooter } from '../navigation/PagedListFooter'
 import { pageSize } from '../navigation/pageSize'
+import { useSessionStore } from '../session/sessionStore'
 import {
   organizationExample,
   type CourseMetric,
@@ -11,6 +13,12 @@ import {
   type PendingKind,
   type ReviewStudent
 } from './organizationExample'
+import {
+  OrganizationDashboardFailure,
+  OrganizationDashboardLoading,
+  OrganizationDashboardNoAccess
+} from './OrganizationDashboardStatus'
+import { useOrganizationDashboard } from './useOrganizationDashboard'
 
 const upcomingAreas: TextKey[] = [
   'organization.navigation.areas.coursesAndCalendar',
@@ -41,23 +49,54 @@ function periodLabel(period: OrganizationDashboard['period']): string {
   return formatDateRange(from, to, { day: 'numeric', month: 'long', year: 'numeric' })
 }
 
-type DashboardProps = { model?: OrganizationDashboard }
+// La demo aislada (sin Auth0) pinta el ejemplo; con Auth0 solo pinta lo que responde el router.
+export function OrganizationDashboardScreen(): React.JSX.Element {
+  const authConfigured = useSessionStore((state) => state.authConfigured)
+  const profile = useSessionStore((state) => state.profile)
+  const canOpenAdministration = useSessionStore((state) => state.canOpenAdministration)
 
-export function OrganizationDashboardScreen({
-  model = organizationExample
-}: DashboardProps): React.JSX.Element {
+  if (authConfigured === false) {
+    return <OrganizationDashboardView model={organizationExample} prototype />
+  }
+  if (authConfigured === true && profile !== null && canOpenAdministration) {
+    return <RouterOrganizationDashboard />
+  }
+  return <OrganizationDashboardNoAccess />
+}
+
+function RouterOrganizationDashboard(): React.JSX.Element {
+  const { state, retry } = useOrganizationDashboard()
+  if (state.kind === 'loading') return <OrganizationDashboardLoading />
+  if (state.kind === 'error') return <OrganizationDashboardFailure onRetry={retry} />
+  if (state.kind === 'forbidden') return <OrganizationDashboardNoAccess />
+  return <OrganizationDashboardView model={state.dashboard} administrationLink />
+}
+
+type DashboardViewProps = {
+  model: OrganizationDashboard
+  prototype?: boolean
+  administrationLink?: boolean
+}
+
+function OrganizationDashboardView({
+  model,
+  prototype = false,
+  administrationLink = false
+}: DashboardViewProps): React.JSX.Element {
   const t = useText()
   return (
     <div className="min-h-screen lg:grid lg:grid-cols-[220px_minmax(0,1fr)]">
       <OrganizationNavigation organization={model.organization} />
       <div className="min-w-0">
-        <OrganizationHeader model={model} />
+        <OrganizationHeader model={model} administrationLink={administrationLink} />
         <main className="mx-auto flex max-w-[1440px] flex-col gap-6 p-5 md:p-8">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <h1 className="text-2xl font-semibold">{t('organization.summary')}</h1>
-            <p className="badge badge-ghost h-auto py-2 text-meta">
-              {t('organization.prototypeBadge')}
-            </p>
+            {prototype ? (
+              <p className="badge badge-ghost h-auto py-2 text-meta">
+                {t('organization.prototypeBadge')}
+              </p>
+            ) : null}
           </div>
           {model.provisional ? (
             <div role="alert" className="alert alert-soft alert-warning">
@@ -127,7 +166,13 @@ function OrganizationNavigation({ organization }: { organization: string }): Rea
   )
 }
 
-function OrganizationHeader({ model }: { model: OrganizationDashboard }): React.JSX.Element {
+function OrganizationHeader({
+  model,
+  administrationLink
+}: {
+  model: OrganizationDashboard
+  administrationLink: boolean
+}): React.JSX.Element {
   const t = useText()
   const hasPendingNotices = model.pending.some((item) => item.count > 0)
 
@@ -138,6 +183,11 @@ function OrganizationHeader({ model }: { model: OrganizationDashboard }): React.
         <p className="mt-1 text-meta text-base-content/60">{periodLabel(model.period)}</p>
       </div>
       <div className="flex flex-wrap items-center gap-5">
+        {administrationLink ? (
+          <Link to="/admin" className="btn btn-ghost btn-sm">
+            {t('organization.backToAdministration')}
+          </Link>
+        ) : null}
         {hasPendingNotices ? (
           <span className="badge badge-warning badge-soft h-auto py-2 text-meta">
             {t('organization.header.pendingNotices')}
@@ -264,8 +314,8 @@ export function CourseOverview({ model }: { model: OrganizationDashboard }): Rea
                   {pages.items.map((course) => (
                     <tr key={course.id}>
                       <th scope="row" className="min-w-36 py-4 font-normal normal-case">
-                        <span className="block text-sm font-medium">{course.name}</span>
-                        <span className="mt-1 block text-meta text-base-content/60">
+                        <span className="block break-words text-sm font-medium">{course.name}</span>
+                        <span className="mt-1 block break-words text-meta text-base-content/60">
                           {course.teacher}
                         </span>
                         {course.provisional ? (
@@ -276,9 +326,13 @@ export function CourseOverview({ model }: { model: OrganizationDashboard }): Rea
                       </th>
                       <td>
                         <MetricValue metric={course.absences} />
-                        <span className="mt-1 block whitespace-nowrap text-meta text-base-content/60">
-                          {t('organization.courses.justified', { count: course.justifiedAbsences })}
-                        </span>
+                        {course.justifiedAbsences > 0 ? (
+                          <span className="mt-1 block whitespace-nowrap text-meta text-base-content/60">
+                            {t('organization.courses.justified', {
+                              count: course.justifiedAbsences
+                            })}
+                          </span>
+                        ) : null}
                       </td>
                       <td>
                         <MetricValue metric={course.delays} />
@@ -317,9 +371,9 @@ function StudentRow({ student }: { student: ReviewStudent }): React.JSX.Element 
       </span>
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center justify-between gap-1">
-          <h3 className="text-sm font-medium">{student.name}</h3>
+          <h3 className="min-w-0 text-sm font-medium [overflow-wrap:anywhere]">{student.name}</h3>
         </div>
-        <p className="mt-1 text-meta text-base-content/60">{student.course}</p>
+        <p className="mt-1 break-words text-meta text-base-content/60">{student.course}</p>
         {student.provisional ? (
           <p className="mt-1 text-meta text-warning">{t('organization.pendingConfirmation')}</p>
         ) : null}
@@ -348,7 +402,7 @@ export function ReviewStudents({ model }: { model: OrganizationDashboard }): Rea
   const t = useText()
   const pages = usePagination(model.students, pageSize)
   return (
-    <section aria-labelledby="students-heading" className="card bg-base-100">
+    <section aria-labelledby="students-heading" className="card min-w-0 bg-base-100">
       <div className="card-body gap-5 p-6">
         <div>
           <h2 id="students-heading" className="text-base font-medium">
@@ -377,15 +431,24 @@ export function ReviewStudents({ model }: { model: OrganizationDashboard }): Rea
   )
 }
 
+const pendingColumns: Record<number, string> = {
+  1: '',
+  2: 'sm:grid-cols-2',
+  3: 'sm:grid-cols-3'
+}
+
 function PendingOverview({ model }: { model: OrganizationDashboard }): React.JSX.Element {
   const t = useText()
+  const countsReviewItems = model.pending.some(
+    (item) => item.kind === 'justifications' || item.kind === 'corrections'
+  )
   return (
-    <section aria-labelledby="pending-heading" className="card bg-base-100">
+    <section aria-labelledby="pending-heading" className="card min-w-0 bg-base-100">
       <div className="card-body gap-5 p-6">
         <h2 id="pending-heading" className="text-base font-medium">
           {t('organization.pending.heading')}
         </h2>
-        <ul className="grid gap-4 sm:grid-cols-3">
+        <ul className={`grid gap-4 ${pendingColumns[model.pending.length] ?? 'sm:grid-cols-3'}`}>
           {model.pending.map((item) => (
             <li key={item.kind} className="border-l-2 border-base-300 pl-3">
               <p className="text-2xl font-medium tabular-nums">{item.count}</p>
@@ -396,6 +459,9 @@ function PendingOverview({ model }: { model: OrganizationDashboard }): React.JSX
             </li>
           ))}
         </ul>
+        {countsReviewItems ? null : (
+          <p className="text-meta text-base-content/60">{t('organization.pending.notCounted')}</p>
+        )}
       </div>
     </section>
   )

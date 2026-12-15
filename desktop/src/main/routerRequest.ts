@@ -9,6 +9,7 @@ const planningCourses = RegExp(`^${courses}${planningQuery}$`)
 const planningCourse = RegExp(`^${course}${planningQuery}$`)
 const sessions = `${course}/sessions`
 const person = `/people/${segment}`
+const timeZoneQuery = '\\?time_zone=[A-Za-z][A-Za-z\\d_.-]*(?:(?:%2[Ff]|%2[Bb])[A-Za-z\\d_.-]+)*'
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
 
 const adminRoutes: Record<RouterRequest['method'], RegExp[]> = {
@@ -34,7 +35,8 @@ const contractRoutes: Record<RouterRequest['method'], RegExp[]> = {
     RegExp(`^/courses/${segment}/students$`),
     /^\/students\/me\/attendances$/,
     RegExp(`^/courses/${segment}/notices$`),
-    /^\/students\/me\/next-scheduled-session\?time_zone=[A-Za-z][A-Za-z\d_.-]*(?:(?:%2[Ff]|%2[Bb])[A-Za-z\d_.-]+)*$/
+    RegExp(`^/students/me/next-scheduled-session${timeZoneQuery}$`),
+    RegExp(`^/organization/dashboard${timeZoneQuery}$`)
   ],
   POST: [
     RegExp(`^/sessions/${segment}/open$`),
