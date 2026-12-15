@@ -1,4 +1,4 @@
-import { INestApplication, Logger } from '@nestjs/common'
+import { INestApplication, Logger, UnauthorizedException } from '@nestjs/common'
 import { Test, TestingModule } from '@nestjs/testing'
 import { AppError, createSdk, err, type Sdk } from 'atempo-sdk'
 import request from 'supertest'
@@ -6,6 +6,7 @@ import { App } from 'supertest/types'
 import { AppModule } from '../src/app.module'
 import { configureApp } from '../src/configure-app'
 import { ATEMPO_SDK } from '../src/shared/atempo-sdk.token'
+import { IdentityProvider } from '../src/auth/identity-provider'
 
 const auth = { Authorization: 'Bearer test-token' }
 
@@ -53,6 +54,12 @@ describe('Failure log (e2e)', () => {
       .useValue(sdk)
       .compile()
 
+    jest
+      .spyOn(moduleFixture.get(IdentityProvider), 'verifyAccessToken')
+      .mockImplementation(async (token: string) => {
+        if (token === 'test-token') return { email, emailVerified: true }
+        throw new UnauthorizedException({ code: 'INVALID_TOKEN' })
+      })
     app = moduleFixture.createNestApplication()
     configureApp(app)
     await app.init()

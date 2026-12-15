@@ -157,6 +157,8 @@ Para repetir la prueba de reinicio con SQLite en disco, arranca una instancia de
 
 ## Tendencias con Groq
 
+`POST /trends` acepta `Authorization: Bearer <accessToken>` o la cookie `atempo_access` enviada desde `ATEMPO_WEB_ORIGIN`. Si llegan ambas credenciales, usa la cabecera. El router verifica la sesión antes de consultar la SDK o Groq. Si falta la credencial, responde `401 UNAUTHENTICATED`; si el token es inválido o ha caducado, `401 INVALID_TOKEN`. Una cookie enviada desde otro origen o sin `Origin` recibe `403 WEB_ORIGIN_NOT_ALLOWED`. Si Auth0 no está configurado o falla la consulta de sus claves, responde `503 AUTH_PROVIDER_NOT_CONFIGURED` o `503 AUTH_PROVIDER_UNAVAILABLE`.
+
 `POST /trends` usa `GROQ_API_KEY` para detectar tendencias de asistencia y responde `502 AI_UNAVAILABLE` si falta la clave. Cuando `GROQ_MODEL` está vacío, el router usa el modelo de `src/config/groq.config.ts`. Las variables de Groq figuran en [`.env.example`](.env.example). La clave solo vive en el servidor.
 
 ## Auth0

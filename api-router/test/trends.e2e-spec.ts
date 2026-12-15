@@ -1,12 +1,18 @@
-import { INestApplication } from '@nestjs/common'
+import {
+  INestApplication,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common'
 import { Test, TestingModule } from '@nestjs/testing'
-import { createSdk } from 'atempo-sdk'
-import type { GroqFetch } from 'atempo-sdk'
+import { createSdk, parseDateOnly } from 'atempo-sdk'
+import type { GroqFetch, Sdk } from 'atempo-sdk'
 import request from 'supertest'
 import { App } from 'supertest/types'
 import { AppModule } from '../src/app.module'
+import { IdentityProvider } from '../src/auth/identity-provider'
 import { ATEMPO_SDK } from '../src/shared/atempo-sdk.token'
 import { configureApp } from '../src/configure-app'
+import { configuredWebOrigin } from '../src/shared/cookies'
 
 const auth = { Authorization: 'Bearer test-token' }
 
@@ -32,16 +38,27 @@ function groqAnswering(content: string): jest.Mock {
 
 describe('Trends HTTP (e2e)', () => {
   let app: INestApplication<App>
+  let sdk: Sdk
+  const verifyAccessToken = jest.fn(async (token: string) => {
+    if (token === 'test-token')
+      return { email: 'admin@atempo.test', emailVerified: true }
+    if (token === 'unavailable-token')
+      throw new ServiceUnavailableException({ code: 'IDENTITY_UNAVAILABLE' })
+    throw new UnauthorizedException({ code: 'INVALID_TOKEN' })
+  })
 
   async function startAppWith(
     groqFetch: GroqFetch,
     readGroqConfig = () => config,
   ) {
+    sdk = createSdk({ groqFetch, readGroqConfig })
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
     })
       .overrideProvider(ATEMPO_SDK)
-      .useValue(createSdk({ groqFetch, readGroqConfig }))
+      .useValue(sdk)
+      .overrideProvider(IdentityProvider)
+      .useValue({ verifyAccessToken })
       .compile()
 
     app = moduleFixture.createNestApplication()
@@ -50,6 +67,7 @@ describe('Trends HTTP (e2e)', () => {
   }
 
   afterEach(async () => {
+    jest.clearAllMocks()
     await app.close()
   })
 
@@ -73,6 +91,8 @@ describe('Trends HTTP (e2e)', () => {
       period: { from: '2026-09-14', to: '2026-11-02' },
       patterns: [{ title: 'Faltas al final', explanation: 'alumno 1 falta.' }],
     })
+    expect(verifyAccessToken).toHaveBeenCalledTimes(1)
+    expect(verifyAccessToken).toHaveBeenCalledWith('test-token')
     expect(groqFetch).toHaveBeenCalledTimes(1)
   })
 
@@ -86,6 +106,159 @@ describe('Trends HTTP (e2e)', () => {
       .expect(401)
 
     expect(groqFetch).not.toHaveBeenCalled()
+  })
+
+  it('rejects a token without a session before calling the SDK or Groq', async () => {
+    const groqFetch = groqAnswering('{"patterns":[]}')
+    await startAppWith(groqFetch)
+    const detect = jest.spyOn(sdk, 'detectAttendanceTrends')
+
+    const response = await request(app.getHttpServer())
+      .post('/trends')
+      .set('Authorization', 'Bearer invalid-token')
+      .send(trendsBody)
+      .expect(401)
+
+    expect(response.body.code).toBe('INVALID_TOKEN')
+    expect(response.body).not.toHaveProperty('patterns')
+    for (const key of Object.keys(response.body))
+      expect(['code', 'error', 'message', 'statusCode']).toContain(key)
+    expect(verifyAccessToken).toHaveBeenCalledTimes(1)
+    expect(detect).not.toHaveBeenCalled()
+    expect(groqFetch).not.toHaveBeenCalled()
+  })
+
+  it('accepts a valid session cookie from the configured web origin', async () => {
+    const groqFetch = groqAnswering('{"patterns":[]}')
+    await startAppWith(groqFetch)
+
+    await request(app.getHttpServer())
+      .post('/trends')
+      .set('Origin', configuredWebOrigin())
+      .set('Cookie', 'atempo_access=test-token')
+      .send(trendsBody)
+      .expect(200)
+
+    expect(verifyAccessToken).toHaveBeenCalledTimes(1)
+    expect(verifyAccessToken).toHaveBeenCalledWith('test-token')
+    expect(groqFetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('rejects an invalid session cookie before calling the SDK or Groq', async () => {
+    const groqFetch = groqAnswering('{"patterns":[]}')
+    await startAppWith(groqFetch)
+    const detect = jest.spyOn(sdk, 'detectAttendanceTrends')
+
+    await request(app.getHttpServer())
+      .post('/trends')
+      .set('Origin', configuredWebOrigin())
+      .set('Cookie', 'atempo_access=invalid-token')
+      .send(trendsBody)
+      .expect(401)
+
+    expect(verifyAccessToken).toHaveBeenCalledWith('invalid-token')
+    expect(detect).not.toHaveBeenCalled()
+    expect(groqFetch).not.toHaveBeenCalled()
+  })
+
+  it('rejects a cookie from another origin before verifying it', async () => {
+    const groqFetch = groqAnswering('{"patterns":[]}')
+    await startAppWith(groqFetch)
+    const detect = jest.spyOn(sdk, 'detectAttendanceTrends')
+
+    const response = await request(app.getHttpServer())
+      .post('/trends')
+      .set('Origin', 'https://other.invalid')
+      .set('Cookie', 'atempo_access=test-token')
+      .send(trendsBody)
+      .expect(403)
+
+    expect(response.body.code).toBe('WEB_ORIGIN_NOT_ALLOWED')
+    expect(verifyAccessToken).not.toHaveBeenCalled()
+    expect(detect).not.toHaveBeenCalled()
+    expect(groqFetch).not.toHaveBeenCalled()
+  })
+
+  it('uses the authorization header before a valid cookie', async () => {
+    const groqFetch = groqAnswering('{"patterns":[]}')
+    await startAppWith(groqFetch)
+    const detect = jest.spyOn(sdk, 'detectAttendanceTrends')
+
+    await request(app.getHttpServer())
+      .post('/trends')
+      .set('Origin', configuredWebOrigin())
+      .set('Authorization', 'Bearer invalid-token')
+      .set('Cookie', 'atempo_access=test-token')
+      .send(trendsBody)
+      .expect(401)
+
+    expect(verifyAccessToken).toHaveBeenCalledWith('invalid-token')
+    expect(detect).not.toHaveBeenCalled()
+    expect(groqFetch).not.toHaveBeenCalled()
+  })
+
+  it('does not use a valid cookie when a malformed header is present', async () => {
+    const groqFetch = groqAnswering('{"patterns":[]}')
+    await startAppWith(groqFetch)
+    const detect = jest.spyOn(sdk, 'detectAttendanceTrends')
+
+    await request(app.getHttpServer())
+      .post('/trends')
+      .set('Origin', configuredWebOrigin())
+      .set('Authorization', 'Basic invalid')
+      .set('Cookie', 'atempo_access=test-token')
+      .send(trendsBody)
+      .expect(401)
+
+    expect(verifyAccessToken).not.toHaveBeenCalled()
+    expect(detect).not.toHaveBeenCalled()
+    expect(groqFetch).not.toHaveBeenCalled()
+  })
+
+  it('returns identity unavailability before calling the SDK or Groq', async () => {
+    const groqFetch = groqAnswering('{"patterns":[]}')
+    await startAppWith(groqFetch)
+    const detect = jest.spyOn(sdk, 'detectAttendanceTrends')
+
+    const response = await request(app.getHttpServer())
+      .post('/trends')
+      .set('Authorization', 'Bearer unavailable-token')
+      .send(trendsBody)
+      .expect(503)
+
+    expect(response.body.code).toBe('IDENTITY_UNAVAILABLE')
+    expect(detect).not.toHaveBeenCalled()
+    expect(groqFetch).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    '2026-09-14',
+    '2024-02-29',
+    '2027-02-29',
+    '2026-04-31',
+    ' 2026-09-14 ',
+    '0000-01-01',
+    '0000-02-29',
+    '0099-12-31',
+    '10000-01-01',
+    '2026-1-01',
+  ])('matches the SDK date contract for %s', async (date) => {
+    const groqFetch = groqAnswering('{"patterns":[]}')
+    await startAppWith(groqFetch)
+    const detect = jest.spyOn(sdk, 'detectAttendanceTrends')
+    const acceptedBySdk = parseDateOnly(date).ok
+
+    await request(app.getHttpServer())
+      .post('/trends')
+      .set(auth)
+      .send({
+        scope: 'class',
+        records: [{ student: 'alumno 1', date, status: 'late' }],
+      })
+      .expect(acceptedBySdk ? 200 : 400)
+
+    expect(detect).toHaveBeenCalledTimes(acceptedBySdk ? 1 : 0)
+    expect(groqFetch).toHaveBeenCalledTimes(acceptedBySdk ? 1 : 0)
   })
 
   it.each([

@@ -14,6 +14,7 @@ import { BearerGuard } from '../shared/bearer.guard'
 import { AuthService } from './auth.service'
 import type { MeResponseDto } from './me-response.dto'
 import { directoryAuthorization } from './directory-authorization'
+import { setVerifiedActorEmail } from './verified-actor'
 
 @Injectable()
 export class AdminDirectoryGuard implements CanActivate {
@@ -25,12 +26,16 @@ export class AdminDirectoryGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     this.transport.canActivate(context)
-    if (!this.sdk.usesPersistentDirectory) return true
-
     const request = context
       .switchToHttp()
       .getRequest<Request<Record<string, string>, unknown, unknown>>()
     const authorization = directoryAuthorization(request)
+    if (!this.sdk.usesPersistentDirectory) {
+      const { email } = await this.auth.verifyAccessToken(authorization)
+      setVerifiedActorEmail(request, email)
+      return true
+    }
+
     const { organizationId, personId } = request.params
     const submittedEmail = readSubmittedEmail(request.body)
 
@@ -47,10 +52,11 @@ export class AdminDirectoryGuard implements CanActivate {
       ) {
         throw forbiddenDirectoryAccess()
       }
+      setVerifiedActorEmail(request, actor.email)
       return true
     }
 
-    const { person } = await this.getAuthenticatedUser(authorization)
+    const { email, person } = await this.getAuthenticatedUser(authorization)
     if (
       !person ||
       person.invitation_status !== 'active' ||
@@ -60,6 +66,7 @@ export class AdminDirectoryGuard implements CanActivate {
     if (organizationId !== undefined) {
       if (organizationId !== person.organization_id)
         throw forbiddenDirectoryAccess()
+      setVerifiedActorEmail(request, email)
       return true
     }
     if (personId === undefined) throw forbiddenDirectoryAccess()
@@ -74,6 +81,7 @@ export class AdminDirectoryGuard implements CanActivate {
     ) {
       throw forbiddenDirectoryAccess()
     }
+    setVerifiedActorEmail(request, email)
     return true
   }
 
