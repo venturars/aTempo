@@ -4,6 +4,10 @@ import {
   AppError,
   err,
   ok,
+  createSdk,
+  type OperationalAttendanceStatus,
+  type OperationalSession,
+  type OperationalSessionRepository,
   type OrganizationDashboard,
   type Sdk,
 } from 'atempo-sdk'
@@ -182,3 +186,234 @@ describe('Organization dashboard HTTP (e2e)', () => {
       .expect(({ body }) => expect(body.code).toBe('POSTGRES_API_UNAVAILABLE'))
   })
 })
+
+// Recorrido real: router → createSdk → caso de uso → repositorio operativo.
+// Solo se sustituyen la identidad y la API operativa (en memoria).
+describe('Organization dashboard HTTP with the real SDK (e2e)', () => {
+  let app: INestApplication<App>
+
+  const now = new Date()
+  const startsAt = new Date(now.getTime() - 60_000).toISOString()
+  const path = '/organization/dashboard?time_zone=UTC'
+
+  type Seeded = {
+    adminEmail: string
+    courseId: string
+    studentId: string
+  }
+
+  // Cada organización recibe su administradora, un profesor, un alumno y un curso.
+  async function seedOrganization(
+    sdk: ReturnType<typeof createSdk>,
+    data: {
+      name: string
+      taxId: string
+      email: string
+      document: string
+      teacherDocument: string
+      studentDocument: string
+      courseName?: string
+    },
+  ): Promise<Seeded> {
+    const created = await sdk.createOrganization({
+      name: data.name,
+      taxId: data.taxId,
+      firstName: 'Admin',
+      lastName: data.name,
+      identificationDocument: data.document,
+      email: data.email,
+    })
+    if (!created.ok) throw created.error
+    const organizationId = created.value.organization.id
+    const teacher = await sdk.invitePerson({
+      organizationId,
+      firstName: 'Profe',
+      lastName: data.name,
+      identificationDocument: data.teacherDocument,
+      email: `profe-${data.email}`,
+      role: 'teacher',
+    })
+    const student = await sdk.invitePerson({
+      organizationId,
+      firstName: 'Alumno',
+      lastName: data.name,
+      identificationDocument: data.studentDocument,
+      email: `alumno-${data.email}`,
+      role: 'student',
+    })
+    if (!teacher.ok) throw teacher.error
+    if (!student.ok) throw student.error
+    if (data.courseName === undefined) {
+      return {
+        adminEmail: data.email,
+        courseId: '',
+        studentId: student.value.id,
+      }
+    }
+    const course = await sdk.createPlanningCourse({
+      organizationId,
+      actorEmail: data.email,
+      name: data.courseName,
+      teacherId: teacher.value.id,
+      studentIds: [student.value.id],
+    })
+    if (!course.ok) throw course.error
+    return {
+      adminEmail: data.email,
+      courseId: course.value.id,
+      studentId: student.value.id,
+    }
+  }
+
+  async function startRouter(
+    sessions: OperationalSessionRepository,
+    seed: (sdk: ReturnType<typeof createSdk>) => Promise<Seeded[]>,
+  ) {
+    const sdk = createSdk({ operationalSessions: sessions })
+    const seeded = await seed(sdk)
+    const emailByToken = new Map(
+      seeded.map((item, index) => [`admin-${index}`, item.adminEmail]),
+    )
+    const moduleFixture = await Test.createTestingModule({
+      imports: [AppModule],
+    })
+      .overrideProvider(ATEMPO_SDK)
+      .useValue(sdk)
+      .overrideProvider(IdentityProvider)
+      .useValue({
+        verifyAccessToken: async (token: string) => ({
+          email: emailByToken.get(token) ?? 'nadie@atempo.test',
+          emailVerified: true,
+        }),
+      })
+      .compile()
+    app = moduleFixture.createNestApplication<INestApplication<App>>()
+    configureApp(app)
+    await app.init()
+    return seeded
+  }
+
+  const neoland = {
+    name: 'Neoland',
+    taxId: 'B87654321',
+    email: 'admin@neoland.test',
+    document: '12345678A',
+    teacherDocument: '11111111H',
+    studentDocument: '22222222J',
+    courseName: 'Curso de Neoland',
+  }
+  const academy = {
+    name: 'Academia Sur',
+    taxId: 'A12345674',
+    email: 'admin@academia.test',
+    document: '33333333P',
+    teacherDocument: '44444444A',
+    studentDocument: '55555555K',
+    courseName: 'Curso de Academia Sur',
+  }
+
+  afterEach(async () => {
+    await app.close()
+  })
+
+  it('returns only the requester organization records', async () => {
+    const sessions: StoredSession[] = []
+    const [first, second] = await startRouter(
+      memorySessions(sessions),
+      async (sdk) => {
+        const seeded = [
+          await seedOrganization(sdk, neoland),
+          await seedOrganization(sdk, academy),
+        ]
+        sessions.push(
+          closedSession('sesion-1', seeded[0], startsAt, 'absent'),
+          closedSession('sesion-2', seeded[1], startsAt, 'present'),
+        )
+        return seeded
+      },
+    )
+
+    const { body } = await request(app.getHttpServer())
+      .get(path)
+      .set({ Authorization: 'Bearer admin-0' })
+      .expect(200)
+
+    expect(body.organization).toBe('Neoland')
+    expect(body.courses).toHaveLength(1)
+    expect(body.courses[0]).toMatchObject({
+      id: first.courseId,
+      name: 'Curso de Neoland',
+      absences: { count: 1, base: 1, percentage: 100 },
+    })
+    const text = JSON.stringify(body)
+    expect(text).not.toContain(second.courseId)
+    expect(text).not.toContain(second.studentId)
+    expect(text).not.toContain('Academia Sur')
+  })
+
+  it('returns an empty organization summary', async () => {
+    await startRouter(memorySessions([]), async (sdk) => [
+      await seedOrganization(sdk, { ...neoland, courseName: undefined }),
+      await seedOrganization(sdk, academy),
+    ])
+    const { body: empty } = await request(app.getHttpServer())
+      .get(path)
+      .set({ Authorization: 'Bearer admin-0' })
+      .expect(200)
+
+    expect(empty.organization).toBe('Neoland')
+    expect(empty.provisional).toBe(false)
+    expect(empty.pending).toEqual([{ kind: 'openSessions', count: 0 }])
+    expect(empty.quality).toEqual([
+      { key: 'organization.quality.noClosedSessions' },
+    ])
+    expect(empty.courses).toEqual([])
+    expect(JSON.stringify(empty)).not.toContain('Curso de Academia Sur')
+  })
+})
+
+type StoredSession = {
+  session: OperationalSession
+  attendances: { studentId: string; status: OperationalAttendanceStatus }[]
+}
+
+function closedSession(
+  id: string,
+  seeded: { courseId: string; studentId: string },
+  startsAt: string,
+  status: OperationalAttendanceStatus,
+): StoredSession {
+  return {
+    session: {
+      id,
+      courseId: seeded.courseId,
+      startsAt,
+      status: 'closed',
+      expectedCount: 1,
+    },
+    attendances: [{ studentId: seeded.studentId, status }],
+  }
+}
+
+// API operativa en memoria: lee el estado actual de `sessions`.
+function memorySessions(
+  sessions: StoredSession[],
+): OperationalSessionRepository {
+  return {
+    async listSessionsByCourse(courseId) {
+      return ok(
+        sessions
+          .filter(({ session }) => session.courseId === courseId)
+          .map(({ session }) => session),
+      )
+    },
+    async findSessionWithAttendances(sessionId) {
+      const found = sessions.find(({ session }) => session.id === sessionId)
+      return ok(
+        found
+          ? { session: found.session, attendances: found.attendances }
+          : null,
+      )
+    },
+  }
+}
