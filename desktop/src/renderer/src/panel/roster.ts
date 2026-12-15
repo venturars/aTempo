@@ -435,7 +435,7 @@ export function studentJustifications(
   book: SessionMarkBook = {}
 ): JustificationEntry[] {
   return studentHistory(name, book)
-    .filter((entry) => entry.just === 'pend' || entry.just === 'ok')
+    .filter((entry) => entry.mark === 'ausente' && (entry.just === 'pend' || entry.just === 'ok'))
     .map((entry) => ({
       sessionId: entry.sessionId,
       sessionTime: entry.sessionTime,

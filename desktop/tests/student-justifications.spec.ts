@@ -17,6 +17,13 @@ test('studentJustifications keeps pend and ok, newest session first', () => {
   expect(entries[1].status).toBe('pend')
 })
 
+test('studentJustifications drops a justification when the teacher corrects the absence', () => {
+  const corrected = studentJustifications('Meghan Martin', {
+    '2026-11-09': { 'Meghan Martin': 'presente' }
+  })
+  expect(corrected.map((entry) => entry.sessionId)).toEqual(['2026-11-05'])
+})
+
 test('studentJustifications omits the unused Manuel Diaz reason', () => {
   const manuel = studentJustifications('Manuel Diaz')
   expect(manuel.map((entry) => entry.sessionId)).not.toContain('2026-10-27')
@@ -41,7 +48,7 @@ test.describe('student justifications list', () => {
     expect(html).not.toContain(list!.item(10))
     expect(html).toContain(list!.range)
     expect(html).toContain(`aria-label="${list!.navigation}"`)
-    expect(html).toContain('aria-label="Descargar: Motivo 1"')
+    expect(html).toMatch(/aria-label="Descargar: Motivo 1, [^"]+"/)
     expect(html).toContain('Aprobado')
     expect(html).toContain('Pendiente')
   })
@@ -113,7 +120,7 @@ test('downloads a sample file from a justification row', async () => {
 
     const section = window.getByRole('region', { name: 'Justificantes' })
     const downloadPromise = window.waitForEvent('download')
-    await section.getByRole('button', { name: 'Descargar: Visita médica' }).click()
+    await section.getByRole('button', { name: /^Descargar: Visita médica, / }).click()
     const download = await downloadPromise
     expect(download.suggestedFilename()).toMatch(/^justificante-.+\.txt$/)
   } finally {

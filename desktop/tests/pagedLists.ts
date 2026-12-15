@@ -147,6 +147,7 @@ function withRouter(element: ReactElement): ReactElement {
 
 export type PagedList = {
   name: string
+  snapshotName?: string
   app: 'desktop' | 'web'
   render: () => ReactElement
   range: string
@@ -173,6 +174,7 @@ export const lists: PagedList[] = [
   },
   {
     name: 'student-justifications',
+    snapshotName: 'student-justifications-reference',
     app: 'desktop',
     render: () => createElement(StudentJustifications, { entries: studentJustificationRows }),
     range: '1–10 de 25 justificantes',

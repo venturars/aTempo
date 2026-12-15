@@ -466,7 +466,8 @@
         "empty": "This student has no absence notes.",
         "range": "{from}–{to} of {total} absence notes",
         "pages": "Student absence note pages",
-        "reasonFallback": "Reason not specified"
+        "reasonFallback": "Reason not specified",
+        "download": "Download: {reason}, {date}"
       }
     },
     "mobile": {

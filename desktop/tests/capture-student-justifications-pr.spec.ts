@@ -1,13 +1,13 @@
-import { expect, test, type Page, _electron as electron } from '@playwright/test'
-import { mkdtempSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
+import { expect, test, type Page } from '@playwright/test'
+import { mkdirSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { createRequire } from 'node:module'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { StudentJustifications } from '../src/renderer/src/panel/StudentJustifications'
 import { studentJustifications } from '../src/renderer/src/panel/roster'
+import { launchHiddenElectron } from './helpers/electron'
 import {
   closeInteractiveStudentJustificationsServer,
   interactiveStudentJustificationsUrl
@@ -15,7 +15,6 @@ import {
 import { lists, useSpanish } from './pagedLists'
 
 const appRoot = path.resolve(__dirname, '..')
-const require = createRequire(path.join(appRoot, 'package.json'))
 const evidenceDir = path.join(__dirname, 'screenshots')
 const scratchDir = path.join(tmpdir(), 'atempo-capture-231')
 
@@ -42,21 +41,7 @@ test.describe('PR evidence for #231', () => {
 
   test('writes desktop screenshots for the pull request', async () => {
     mkdirSync(evidenceDir, { recursive: true })
-    const executable = require('electron') as string
-    const auditDir = mkdtempSync(path.join(tmpdir(), 'atempo-pr-capture-'))
-    const auditFile = path.join(auditDir, 'native.jsonl')
-    const app = await electron.launch({
-      executablePath: executable,
-      args: ['--force-device-scale-factor=1', path.join(__dirname, 'helpers/hidden-electron.cjs')],
-      env: {
-        ...process.env,
-        TZ: 'Europe/Madrid',
-        ELECTRON_DISABLE_SECURITY_WARNINGS: 'true',
-        ATEMPO_NATIVE_AUDIT: auditFile
-      },
-      cwd: appRoot,
-      timeout: 60_000
-    })
+    const app = await launchHiddenElectron([])
     try {
       const window = await app.firstWindow({ timeout: 30_000 })
       await window.setViewportSize({ width: 1440, height: 900 })
@@ -71,7 +56,7 @@ test.describe('PR evidence for #231', () => {
         timeout: 120_000
       })
     } finally {
-      await app.close({ force: true })
+      await app.close()
     }
   })
 

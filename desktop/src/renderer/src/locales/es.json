@@ -466,7 +466,8 @@
         "empty": "Este alumno no tiene justificantes.",
         "range": "{from}–{to} de {total} justificantes",
         "pages": "Páginas de justificantes del alumno",
-        "reasonFallback": "Motivo no especificado"
+        "reasonFallback": "Motivo no especificado",
+        "download": "Descargar: {reason}, {date}"
       }
     },
     "mobile": {

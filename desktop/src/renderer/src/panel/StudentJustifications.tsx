@@ -57,7 +57,10 @@ export function StudentJustifications({
                 <button
                   type="button"
                   className="btn btn-xs btn-ghost w-fit shrink-0"
-                  aria-label={`${t('panel.marks.download')}: ${entry.reason}`}
+                  aria-label={t('history.justifications.student.download', {
+                    reason: entry.reason,
+                    date: sessionDateLabel(entry.sessionId)
+                  })}
                   onClick={() =>
                     downloadSampleJustification(entry.name, sessionTitle(entry.sessionId))
                   }
