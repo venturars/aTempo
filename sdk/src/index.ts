@@ -83,6 +83,11 @@ export type {
   GetOrganizationDeps,
   GetOrganizationInput,
 } from './application/get-organization'
+export { createGetOrganizationDashboard } from './application/get-organization-dashboard'
+export type {
+  GetOrganizationDashboardDeps,
+  GetOrganizationDashboardInput,
+} from './application/get-organization-dashboard'
 export { createGetPerson } from './application/get-person'
 export type { GetPersonDeps, GetPersonInput } from './application/get-person'
 export { createGetNextScheduledSession } from './application/get-next-scheduled-session'
@@ -238,3 +243,20 @@ export type {
   AddedClassNotice,
   ClassNoticeRepository,
 } from './domain/class-notice-repository'
+export type {
+  AttendancePattern,
+  CourseMetric,
+  OrganizationCourse,
+  OrganizationDashboard,
+  PendingKind,
+  QualityNote,
+  ReviewStudent,
+} from './domain/organization-dashboard'
+export type {
+  OperationalAttendance,
+  OperationalAttendanceStatus,
+  OperationalSession,
+  OperationalSessionRepository,
+  OperationalSessionStatus,
+  OperationalSessionWithAttendances,
+} from './domain/operational-session-repository'

@@ -411,6 +411,9 @@ sdk/
       teacher-session-repository.ts # puerto para leer y guardar el estado del panel
       attendance-trends.ts   # TrendInput, TrendPattern, AttendanceTrends y su validación
       trends-detector.ts     # puerto TrendsDetector
+      organization-dashboard.ts  # tipos y cálculo del Resumen de la organización
+      organization-dashboard.spec.ts
+      operational-session-repository.ts # puerto de lectura de sesiones y fichajes de la API operativa
     application/
       after-auth.ts
       admin-directory-runner.ts  # carga del directorio y confirmación por revisión
@@ -418,6 +421,8 @@ sdk/
       manage-scheduled-sessions.ts
       get-next-scheduled-session.ts # consulta la planificación según la matrícula del alumno
       get-next-scheduled-session.spec.ts
+      get-organization-dashboard.ts # autoriza y reúne directorio y sesiones para el Resumen
+      get-organization-dashboard.spec.ts
       planning-access.ts
       create-organization.ts
       create-course.ts
@@ -446,6 +451,8 @@ sdk/
       sqlite-teacher-session-client.ts # acceso HTTP a api-sqlite
       sqlite-notice-client.ts # acceso HTTP a las rutas de avisos de api-sqlite
       sqlite-notice-client.spec.ts
+      sqlite-operational-session-client.ts # lectura HTTP de la API operativa de api-sqlite
+      sqlite-operational-session-client.spec.ts
       in-memory-planning-repository.ts
       in-memory-person-repository.ts
       in-memory-course-repository.ts
@@ -686,6 +693,7 @@ api-router/
       contract-exception.ts        # errores con el formato del contrato
       contract-exception.filter.ts # responde con ese formato
       contract-validation.pipe.ts
+      civil-date-time.ts           # fecha y hora civiles en la zona time_zone de la query
       map-app-error.ts             # AppError de la SDK a error del contrato; registra los 503 que produce
       describe-failure.ts          # texto del registro de un 503 o un 500, sin mensajes
     health/
@@ -727,6 +735,9 @@ api-router/
       organization.module.ts
       organization.controller.ts
       organization.service.ts
+      organization-dashboard.controller.ts # GET /organization/dashboard
+      organization-dashboard.service.ts    # llama a la SDK y traduce los fallos a 503
+      organization-dashboard-response.dto.ts
     person/
       person.module.ts
       person.controller.ts
@@ -782,6 +793,7 @@ api-router/
     auth-web.e2e-spec.ts
     auth-provider.e2e-spec.ts   # caché de claves del JWKS y 503 de Auth0
     organizations.e2e-spec.ts
+    organization-dashboard.e2e-spec.ts
     courses.e2e-spec.ts
     failure-log.e2e-spec.ts
     jest-e2e.json

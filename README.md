@@ -18,7 +18,7 @@ El comando instala las dependencias de `web/` y `desktop/` si faltan, compila la
 
 El router escucha en el puerto 3000, la web en <http://localhost:5191> y Electron usa ese mismo router. Con `pnpm run atempo --port 3005` la web y Electron pasan a usar el puerto 3005. En un worktree dentro de `.worktrees/`, el script usa el `.env` de la copia principal si el worktree carece de uno. Los servicios Docker quedan arrancados al cerrar Electron. Para arrancar solo el router y sus servicios de persistencia, usa `pnpm run atempo --router-only`. Ese modo arranca `api-postgresql` con su base y `api-sqlite`. Usa las cuentas y contraseñas configuradas en Auth0.
 
-La administración de Electron y la web guardan la organización, las personas, los cursos, las asignaciones y las sesiones programadas en PostgreSQL. Hoy guarda las sesiones de asistencia, los fichajes y sus correcciones en SQLite. El lanzador usa `ATEMPO_ADMIN_STATE_TOKEN` del entorno o del `.env` para comunicar el router con `api-postgresql`. Si falta, genera una credencial local y la reutiliza desde `.env.admin-state`, junto al `.env` y fuera de Git.
+La administración de Electron y la web guardan la organización, las personas, los cursos, las asignaciones y las sesiones programadas en PostgreSQL. Hoy guarda las sesiones de asistencia, los fichajes y sus correcciones en SQLite. El lanzador usa `ATEMPO_ADMIN_STATE_TOKEN` del entorno o del `.env` para comunicar el router con `api-postgresql`. Si falta, genera una credencial local y la reutiliza desde `.env.admin-state`, junto al `.env` y fuera de Git. Resuelve igual `ATEMPO_SQLITE_SERVICE_TOKEN`, la credencial con la que el router consulta la [API operativa](api-sqlite/README.md#api-operativa) de `api-sqlite` para el [Resumen de la organización](api-router/README.md#resumen-de-la-organización), y guarda la generada en `.env.sqlite-service`.
 
 Los avisos de retraso y ausencia que envían los alumnos desde la [web](web/README.md#avisar-de-un-retraso-o-una-ausencia) o desde [Electron](desktop/README.md#probar-los-avisos) se guardan en la SQLite del servicio, y el profesor de la clase los consulta en **Hoy**. El router llega a las rutas de avisos de `api-sqlite` con la credencial de servicio `ATEMPO_SQLITE_SERVICE_TOKEN`. El lanzador la toma del entorno o del `.env`. Si falta, genera una local, la reutiliza desde `.env.sqlite-service`, junto al `.env` y fuera de Git, y la pasa a `api-router` y `api-sqlite`.
 
@@ -30,7 +30,7 @@ Docker instala el paquete [delivery-workflow](https://github.com/venturars/deliv
 
 Necesitas en tu ordenador:
 
-- [Docker Desktop](https://www.docker.com/products/docker-desktop/), en marcha.
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/), en marcha, con Docker Engine 25 o posterior.
 - git, [GitHub CLI](https://cli.github.com) (`gh`), Node 24 o superior y bash, para el flujo de delivery-workflow. En Windows, con WSL o Git Bash.
 - Un `.env` en la raíz, ignorado por Git, con dos valores:
   - `FORGE_TOKEN=tu_token`, para delivery-workflow. Crea el token en <https://github.com/settings/tokens/new?scopes=repo>: un token clásico de tu cuenta con el permiso `repo`. Un `.env` que ya use `GITHUB_TOKEN` sigue valiendo.
@@ -84,7 +84,9 @@ Después de `docker compose run --rm setup`, las cuatro APIs arrancan juntas des
 docker compose up api-router api-postgresql api-sqlite api-rustfs
 ```
 
-Compose inicia PostgreSQL, RustFS, `create-bucket` y `api-sqlite-init` como dependencias. `docker compose up` sin nombres de servicio también arranca `rustfs` y `create-bucket`. Con Compose directamente, define además en el `.env` `ATEMPO_ADMIN_STATE_TOKEN` y, para los avisos, `ATEMPO_SQLITE_SERVICE_TOKEN`, como explica [api-router](api-router/README.md#docker-compose).
+Compose inicia PostgreSQL, RustFS, `create-bucket` y `api-sqlite-init` como dependencias. `docker compose up` sin nombres de servicio también arranca `rustfs` y `create-bucket`. Con Compose directamente, el router necesita además `ATEMPO_ADMIN_STATE_TOKEN` en el `.env` y, para los avisos de los alumnos y el Resumen de la organización, `ATEMPO_SQLITE_SERVICE_TOKEN`, como explica [api-router](api-router/README.md#docker-compose).
+
+Compose comprueba la salud de cada API llamando a su `GET /health` desde dentro del contenedor, y `docker compose ps` muestra si el servicio está `healthy` o `unhealthy`. La comprobación se repite cada 5 s mientras la API arranca y cada 30 s después. En [api-router](api-router/README.md), la respuesta solo confirma que el proceso atiende. [api-postgresql](api-postgresql/README.md) comprueba además PostgreSQL, [api-sqlite](api-sqlite/README.md) que puede leer su base y [api-rustfs](api-rustfs/README.md) RustFS y el bucket. En Compose, ningún servicio espera a que una API esté `healthy` para arrancar. `pnpm run atempo` sí espera: usa `docker compose up -d --wait`, así que no sigue hasta que `api-router`, `api-postgresql`, `api-sqlite` y `api-rustfs` están `healthy`, y se detiene con un error si alguna queda `unhealthy`. Con `--router-only` espera a las tres primeras, que son las que arranca.
 
 Drizzle Studio, SQLite operativo y blockend van en los perfiles `db`, `sqlite` y `blockend`. `postgres`, `rustfs` y `create-bucket` no tienen perfil, porque las APIs dependen de ellos. Compose no es obligatorio para los almacenes: cada README explica también cómo arrancarlos en el ordenador.
 

@@ -8,6 +8,18 @@ El router inyecta el puerto `AdminDirectoryStore` en `createSdk`. Su adaptador H
 
 `getNextScheduledSession({ actorEmail, date, time })` lee en una misma revisión el perfil de alumno, sus matrículas y las sesiones programadas de sus cursos en la organización. `actorEmail` es el correo verificado por el servidor, `date` es la fecha civil (`YYYY-MM-DD`) y `time` es el minuto civil (`HH:mm`). Elige la primera sesión que empieza después de ese minuto y desempata por ID de curso y después por ID de sesión. Devuelve `{ date, startsAt, courseName }` o `null` si el alumno carece de matrícula o de sesiones futuras. Una identidad sin perfil de alumno recibe `FORBIDDEN`.
 
+`getOrganizationDashboard({ actorEmail, today, timeZone })` devuelve el `OrganizationDashboard` del mes de `today` para la organización de quien pide, sin escribir nada. `actorEmail` es el correo verificado por el servidor y `timeZone`, la zona IANA que da la fecha de cada sesión. Exige una persona `organization_admin` con la invitación activa; si no, devuelve `FORBIDDEN`. Lee la organización, las personas y los cursos de planificación del directorio, y las sesiones del puerto `OperationalSessionRepository` (`src/domain/operational-session-repository.ts`): `listSessionsByCourse(courseId)` y `findSessionWithAttendances(sessionId)`, este solo para las sesiones cerradas del mes. El cálculo está en `src/domain/organization-dashboard.ts` y sus reglas, en el [Resumen de la organización](../api-router/README.md#resumen-de-la-organización).
+
+El adaptador `src/infrastructure/sqlite-operational-session-client.ts` consulta `GET /sessions?course_id=…` y `GET /sessions/{id}` de la [API operativa](../api-sqlite/README.md#api-operativa) con la credencial de servicio y 5 segundos de espera. `createSdk` admite `operationalSessions` para sustituirlo y `readSqliteServiceToken`, que por defecto lee `ATEMPO_SQLITE_SERVICE_TOKEN`; la URL y `fetch` son los de `readSqliteApiUrl` (`API_SQLITE_URL`) y `sqliteFetch`. Sus errores llevan un `reason`:
+
+| Código | `reason` | Causa |
+| --- | --- | --- |
+| `CONFIGURATION` | `SQLITE_API_URL_INVALID` | La URL falta o no es válida. |
+| `CONFIGURATION` | `SQLITE_SERVICE_TOKEN_MISSING` | La credencial falta o no tiene forma de token Bearer. |
+| `PERSISTENCE` | `SQLITE_API_REQUEST_FAILED` | La petición falla, se agota el tiempo o el cuerpo no es JSON. |
+| `PERSISTENCE` | `SQLITE_API_RESPONSE_FAILED` | La API responde con un estado inesperado. |
+| `PERSISTENCE` | `SQLITE_API_INVALID_RESPONSE` | El cuerpo tiene otra forma. |
+
 La SDK decide el perfil web y normaliza el correo. `api-router/` llama a estas funciones y traduce el resultado a HTTP; Auth0, la verificación del token y las cookies se quedan en el router. `createSdk()` expone, además de los casos de uso, cuatro funciones puras sin dependencias:
 
 - `normalizeEmail(value)` recorta los espacios y pasa el correo a minúsculas, sin validar el formato. `parseEmail` la usa y después valida.

@@ -11,7 +11,8 @@ El router traduce HTTP y delega las reglas de negocio en la [SDK de dominio](#sd
 | Directorio de administración | web o Electron → [`api-router`](#api-router) → [SDK](#sdk-de-dominio) → [`api-postgresql`](#api-postgresql) → [`data-access/postgres`](#data-accesspostgres) | PostgreSQL |
 | Próxima clase del alumno | Electron → `api-router` → SDK → `api-postgresql` → `data-access/postgres` | PostgreSQL |
 | Sesiones del panel, fichaje, historial del alumno y avisos de retraso y ausencia | Electron o web → `api-router` → SDK → [`api-sqlite`](#api-sqlite) → [`data-access/sqlite`](#data-accesssqlite) | SQLite del servicio |
-| API operativa de sesiones y fichajes | servidor autorizado → `api-sqlite` → `data-access/sqlite` | SQLite del servicio |
+| Resumen de la organización | `api-router` → SDK → `api-postgresql` (directorio) y API operativa de [`api-sqlite`](#api-sqlite) (sesiones y fichajes) | PostgreSQL y SQLite del servicio |
+| API operativa de sesiones y fichajes | servidor autorizado, como `api-router` a través de la SDK → `api-sqlite` → `data-access/sqlite` | SQLite del servicio |
 | Justificantes, previsto | servidor autorizado → [`api-rustfs`](#api-rustfs) → [`data-access/rustfs`](#data-accessrustfs) | RustFS |
 | [Identidad](#identidad) | frontend → `api-router` | Auth0 |
 | [Tendencias de asistencia](#tendencias-de-asistencia) | Electron → `api-router` → SDK | Groq |
@@ -38,7 +39,7 @@ flowchart LR
   web -->|login, administración y fichaje| router
   router --> sdk
   sdk -->|directorio de administración y planificación| apiPg
-  sdk -->|sesiones del panel, asistencias y avisos| sqliteApi
+  sdk -->|sesiones del panel, asistencias, avisos y Resumen| sqliteApi
   sqliteApi --> sqliteDataAccess
   sqliteDataAccess --> serviceSqlite
   apiPg --> postgresDataAccess
@@ -58,7 +59,7 @@ Carpeta: `api-router/`. Servicio NestJS que comparten Electron y la web. Las rut
 
 `course/` sirve `GET /students/me/next-scheduled-session` para Electron también con `API_MOCK=false`. Antes de pasar el correo a la SDK, el router exige que el JWT firmado de Auth0 acredite su titularidad con `email_verified: true`. La SDK comprueba el rol de alumno, filtra los cursos de su organización por matrícula y lee su planificación en la misma revisión del directorio. [Consulta de próxima clase](../api-router/README.md#próxima-clase-del-alumno).
 
-`AtempoSdkModule` crea la SDK con el adaptador HTTP del directorio (`API_POSTGRESQL_URL` y `ATEMPO_ADMIN_STATE_TOKEN`) y la configuración de Groq. La SDK localiza `api-sqlite` con `API_SQLITE_URL` y llama a sus rutas de avisos con `ATEMPO_SQLITE_SERVICE_TOKEN`. En Compose, `api-router` depende de `api-sqlite` y recibe esas variables.
+`AtempoSdkModule` crea la SDK con el adaptador HTTP del directorio (`API_POSTGRESQL_URL` y `ATEMPO_ADMIN_STATE_TOKEN`) y la configuración de Groq. La SDK localiza `api-sqlite` con `API_SQLITE_URL` y llama a su API operativa y a sus rutas de avisos con `ATEMPO_SQLITE_SERVICE_TOKEN`. En Compose, `api-router` depende de `api-sqlite` y recibe esas variables.
 
 ### Identidad
 
@@ -90,6 +91,8 @@ Carpeta: `sdk/`. Nombre del paquete: `atempo-sdk`. Sus capas son shared (`Result
 **Directorio.** La SDK lee el directorio en una revisión coherente y envía los cambios por registro. Si la revisión está obsoleta, vuelve a leer y ejecuta de nuevo el comando. El contrato con la API de persistencia está en [Directorio de administración](../api-postgresql/README.md#directorio-de-administración).
 
 **Sesiones del panel.** La SDK aplica las reglas de sesión y asistencia y guarda el resultado a través de [`api-sqlite`](#api-sqlite).
+
+**Resumen de la organización.** `getOrganizationDashboard` es de solo lectura: toma la organización, las personas y los cursos del directorio, y las sesiones con sus fichajes de la API operativa de [`api-sqlite`](#api-sqlite), y calcula el [Resumen](../api-router/README.md#resumen-de-la-organización) en el dominio. Las marcas del panel (`teacher_sessions`) carecen de organización y quedan fuera. La pantalla Resumen sigue pintando su ejemplo.
 
 ## Tendencias de asistencia
 
@@ -129,7 +132,7 @@ Carpeta: `api-sqlite/`. Servicio Flask que usa modelos Pydantic para validar el 
 
 `GET /health` llama a `check()` de `data-access/sqlite`. Las rutas internas de `teacher_sessions.py` llaman al módulo público `data_access_sqlite.teacher_sessions` para leer y guardar el estado del panel. La lectura interna `GET /teacher-sessions/attendances/by-student` proyecta la marca del identificador resuelto por la SDK sobre esas mismas sesiones. Un fallo de configuración o de acceso a la base devuelve `503`. Las rutas internas están en [Sesiones del panel](../api-sqlite/README.md#sesiones-del-panel).
 
-El blueprint `operational_sessions.py` expone las rutas internas de `/sessions` y `/attendances`. Valida el Bearer de servicio configurado en `ATEMPO_SQLITE_SERVICE_TOKEN` y delega en la raíz pública `data_access_sqlite`. El servidor llamante conserva la credencial y autoriza a cada usuario para el recurso y la operación. La consulta de una sesión y sus fichajes usa una sola transacción de lectura. [API operativa](../api-sqlite/README.md#api-operativa).
+El blueprint `operational_sessions.py` expone las rutas internas de `/sessions` y `/attendances`. Valida el Bearer de servicio configurado en `ATEMPO_SQLITE_SERVICE_TOKEN` y delega en la raíz pública `data_access_sqlite`. El servidor llamante conserva la credencial y autoriza a cada usuario para el recurso y la operación; `api-router` lo hace a través de la SDK en el Resumen de la organización. La consulta de una sesión y sus fichajes usa una sola transacción de lectura. [API operativa](../api-sqlite/README.md#api-operativa).
 
 El blueprint `student_notices.py` expone las rutas internas de `/student-notices` y delega en el módulo público `data_access_sqlite.student_notices`. Comparte con `operational_sessions.py` la comprobación del Bearer de servicio, en `service_auth.py`. [Avisos de los alumnos](../api-sqlite/README.md#avisos-de-los-alumnos).
 
@@ -395,7 +398,7 @@ El relato de arriba fija el flujo y las rutas. Estas tablas solo nombran el rol 
 | Presentación | — | Este paquete no expone HTTP |
 | Aplicación | `sdk/src/application/*.ts` | Casos de uso. `teacher-sessions.ts` aplica las operaciones del panel y coordina las escrituras por revisión |
 | Dominio | `sdk/src/domain/` | Tipos, reglas y puertos |
-| Infraestructura | `sdk/src/infrastructure/` | Repositorios en memoria, clientes de health de PostgreSQL y de Groq y adaptadores HTTP del directorio, de las sesiones del panel y de los avisos |
+| Infraestructura | `sdk/src/infrastructure/` | Repositorios en memoria, clientes de health de PostgreSQL y de Groq y adaptadores HTTP del directorio, de las sesiones del panel, de la API operativa y de los avisos |
 | Shared | `sdk/src/shared/` | `Result` y `AppError` |
 | Platform | — | No hay carpeta |
 | Raíz de composición | `sdk/src/composition/` | `sdk/src/index.ts` reexporta la API pública |
@@ -505,6 +508,7 @@ Verbos del negocio con los que se nombran casos de uso, métodos, rutas y client
 | Autenticación | `findWebProfile` | Buscar el perfil web de una cuenta: el de la demo y, fuera de ella, `admin` si administra una organización | `findWebProfile` de `atempo-sdk` |
 | Autenticación | `getNewAccountWebProfile` | Dar el perfil web de quien se da de alta desde la web | `getNewAccountWebProfile` de `atempo-sdk` |
 | Organización | `create`, `get`, `patch` | Registrar, leer y cambiar una organización | `createOrganization`, `getOrganization`, `patchOrganization`; `/organizations` |
+| Organización | `getOrganizationDashboard` | Dar el Resumen del mes de la organización a quien la administra | `getOrganizationDashboard` de `atempo-sdk`, `GET /organization/dashboard` |
 | Persona | `invite`, `get`, `list`, `patch`, `delete` | Invitar, leer, listar, cambiar y borrar personas | `invitePerson`, `getPerson`, `listPeople`, `patchPerson`, `deletePerson`; `/organizations/:organizationId/people` y `/people/:personId` |
 | Curso | `create`, `get`, `list`, `modify`, `remove` | Crear, leer, listar, cambiar y borrar cursos | `createCourse`, `getCourse`, `listCourses`, `modifyCourse`, `removeCourse`; `/organizations/:organizationId/courses` |
 | Matrícula | `enroll`, `unenroll`, `list` | Apuntar y quitar a una persona de un curso, y listar las personas o el alumnado de un curso | `enrollPersonInCourse`, `unenrollPersonFromCourse`, `listCoursePeople`, `listCourseStudents`; `…/courses/:courseId/people` y `…/courses/:courseId/students` |
@@ -516,7 +520,7 @@ Verbos del negocio con los que se nombran casos de uso, métodos, rutas y client
 - Dónde vive el catálogo: `sdk/src/shared/app-error.ts`. Los códigos de sesión, asistencia y avisos (`AttendanceErrorReason`) y su fábrica (`attendanceError`), en `sdk/src/domain/attendance-errors.ts`.
 - `kind` además de `VALIDATION`, `NOT_FOUND` y `CONFLICT`: `CONFIGURATION`, `PERSISTENCE`, `FORBIDDEN` y `AI_UNAVAILABLE`.
 - `AppError` lleva un cuarto campo opcional, `reason`: el código estable de la regla que falla. Lo traen los errores de sesión y asistencia y el conflicto de versión de una sesión programada.
-- En el router, `api-router/src/contract/map-app-error.ts` traduce `VALIDATION` a 400, `FORBIDDEN` a 403, `CONFLICT` a 409, `NOT_FOUND` a 404, `AI_UNAVAILABLE` a 502 y `CONFIGURATION` o `PERSISTENCE` a 503 `POSTGRES_API_UNAVAILABLE`.
+- En el router, `api-router/src/contract/map-app-error.ts` traduce `VALIDATION` a 400, `FORBIDDEN` a 403, `CONFLICT` a 409, `NOT_FOUND` a 404, `AI_UNAVAILABLE` a 502 y `CONFIGURATION` o `PERSISTENCE` a 503 `POSTGRES_API_UNAVAILABLE`. En el Resumen de la organización, un `reason` que empieza por `SQLITE_` da 503 `SERVICE_UNAVAILABLE`.
 - En las rutas del panel y de avisos, `api-router/src/mock-api/map-attendance-error.ts` usa el `reason` como código del contrato y devuelve `ABSENT_WITH_CHECK_IN_TIME` como `VALIDATION_FAILED` del campo `checkedInAt`. Los fallos de configuración o persistencia de SQLite devuelven 503 `SERVICE_UNAVAILABLE`. Los demás errores sin `reason` pasan a `mapAppError`.
 - `api-postgresql/src/domain-error.filter.ts` traduce los errores de `data-access/postgres` a 400, 404, 409 o 503. Los blueprints de `api-sqlite` traducen `ConfigurationError` y `PersistenceError` de `data-access/sqlite` a 503. La API operativa traduce los errores de validación, recurso ausente y conflicto a 400, 404 y 409 con el código del paquete. El blueprint de avisos responde 400 a una entrada inválida y 500 `internal_error` a un fallo inesperado.
 - El router de justificantes de `api-rustfs` traduce `ValidationError` a 400, `ConflictError` de escritura a 409 y `ConfigurationError` o `PersistenceError` a 503. Una lectura sin objeto devuelve 404. Un fallo inesperado devuelve 500. Los errores de objetos llevan un código público fijo.
@@ -545,7 +549,7 @@ El paquete escribe con `console.error` la línea `postgres: se ha roto una conex
 
 `api-rustfs` escribe con `console.error` la línea `health: RustFS no responde (…)` para el health. En las rutas de objetos usa `submitJustification` o `retrieveJustification` como prefijo. Registra el `id` del error y la causa, sin la traza. Si el fallo no es un `AtempoError`, escribe solo la causa. Cuando la causa es un `Error`, conserva su nombre si lo reconoce y usa `Error` para los demás nombres. La función que la describe es `describeFailure`, en `api-rustfs/src/shared/describe-error.ts`.
 
-En cada 503 `POSTGRES_API_UNAVAILABLE`, `api-router` escribe el código del `AppError` (`CONFIGURATION` o `PERSISTENCE`), el servicio `api-postgresql` y la causa. En administración lo escribe `mapAppError` (`src/contract/map-app-error.ts`). `AuthService` usa su `Logger` al traducir los fallos de sesión y fichaje en `src/auth/after-auth-result.ts`. En las rutas del panel y de avisos, un 503 `SERVICE_UNAVAILABLE` lo escribe `mapAttendanceError` con el código del `AppError`, `api-sqlite` y su `reason` o `sin código`.
+En cada 503 `POSTGRES_API_UNAVAILABLE`, `api-router` escribe el código del `AppError` (`CONFIGURATION` o `PERSISTENCE`), el servicio `api-postgresql` y la causa. En administración lo escribe `mapAppError` (`src/contract/map-app-error.ts`). `AuthService` usa su `Logger` al traducir los fallos de sesión y fichaje en `src/auth/after-auth-result.ts`. En las rutas del panel y de avisos, un 503 `SERVICE_UNAVAILABLE` lo escribe `mapAttendanceError` con el código del `AppError`, `api-sqlite` y su `reason` o `sin código`. En el Resumen de la organización, `OrganizationDashboardService` escribe para su 503 `SERVICE_UNAVAILABLE` el código del `AppError`, `api-sqlite` y el `reason`.
 
 Pasan por `afterAuth` estas rutas:
 

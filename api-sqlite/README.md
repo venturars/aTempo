@@ -51,7 +51,7 @@ export SQLITE_DATABASE_URL=sqlite:///./api-sqlite.sqlite
 python -m data_access_sqlite.sqlite.bootstrap ../sqlite/schema.sql && python -m api_sqlite
 ```
 
-Para habilitar la API operativa y las [rutas de avisos](#avisos-de-los-alumnos), define `ATEMPO_SQLITE_SERVICE_TOKEN` en el entorno que inicia Flask o Compose. La credencial se configura por despliegue y carece de valor predeterminado. Para probar en local, usa una credencial y datos de prueba.
+Para habilitar la API operativa y las [rutas de avisos](#avisos-de-los-alumnos), define `ATEMPO_SQLITE_SERVICE_TOKEN` en el entorno que inicia Flask o Compose. La credencial se configura por despliegue y carece de valor predeterminado. `api-router` es un servidor llamante: con la misma credencial consulta `GET /sessions` y `GET /sessions/{id}` para el [Resumen de la organización](../api-router/README.md#resumen-de-la-organización), y guarda y lee los avisos de los alumnos. Si falta en el entorno y en el `.env`, `pnpm run atempo` genera una local y Compose la entrega a los dos servicios. Para probar en local, usa una credencial y datos de prueba.
 
 ## Pruebas
 

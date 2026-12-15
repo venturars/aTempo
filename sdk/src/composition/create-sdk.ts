@@ -9,6 +9,7 @@ import type { ClassNoticeRepository } from '../domain/class-notice-repository'
 import type { CourseRepository } from '../domain/course-repository'
 import { normalizeEmail } from '../domain/email'
 import type { EnrollmentRepository } from '../domain/enrollment-repository'
+import type { OperationalSessionRepository } from '../domain/operational-session-repository'
 import type { TeacherSessionRepository } from '../domain/teacher-session-repository'
 import {
   createGroqTrendsClient,
@@ -35,6 +36,7 @@ import {
   type FetchLike,
 } from '../infrastructure/postgres-health-client'
 import { createSqliteNoticeClient } from '../infrastructure/sqlite-notice-client'
+import { createSqliteOperationalSessionClient } from '../infrastructure/sqlite-operational-session-client'
 import {
   createSqliteTeacherSessionClient,
   type TeacherSessionFetch,
@@ -62,15 +64,32 @@ export type CreateSdkInput = {
   sqliteFetch?: TeacherSessionFetch
   readSqliteApiUrl?: () => string | undefined
   classNoticeRepository?: ClassNoticeRepository
+  operationalSessions?: OperationalSessionRepository
   readSqliteServiceToken?: () => string | undefined
 }
 
 export function createSdk(input: CreateSdkInput = {}) {
   const persons = input.persons ?? new InMemoryPersonRepository()
+  const sqliteFetch = input.sqliteFetch ?? globalThis.fetch.bind(globalThis)
+  const readSqliteApiUrl =
+    input.readSqliteApiUrl ?? (() => process.env.API_SQLITE_URL)
+  const operationalSessions =
+    input.operationalSessions ??
+    createSqliteOperationalSessionClient({
+      fetch: sqliteFetch,
+      readApiUrl: readSqliteApiUrl,
+      readServiceToken:
+        input.readSqliteServiceToken ??
+        (() => process.env.ATEMPO_SQLITE_SERVICE_TOKEN),
+    })
   const directory = input.adminState
-    ? createPersistentDirectory(input, input.adminState)
+    ? createPersistentDirectory(
+        { ...input, operationalSessions },
+        input.adminState,
+      )
     : createDirectory({
         ...input,
+        operationalSessions,
         persons,
         courses: input.courses ?? new InMemoryCourseRepository(),
         planning: new InMemoryPlanningRepository(),
@@ -84,9 +103,6 @@ export function createSdk(input: CreateSdkInput = {}) {
       timeoutMs: input.groqTimeoutMs,
     }),
   })
-  const sqliteFetch = input.sqliteFetch ?? globalThis.fetch.bind(globalThis)
-  const readSqliteApiUrl =
-    input.readSqliteApiUrl ?? (() => process.env.API_SQLITE_URL)
   const teacherSessions = createTeacherSessions(
     input.teacherSessionRepository ??
       createSqliteTeacherSessionClient({
@@ -140,7 +156,9 @@ export function createSdk(input: CreateSdkInput = {}) {
 export type Sdk = ReturnType<typeof createSdk>
 
 function createPersistentDirectory(
-  input: CreateSdkInput,
+  input: CreateSdkInput & {
+    operationalSessions: OperationalSessionRepository
+  },
   store: AdminDirectoryStore,
 ) {
   async function open(state: AdminDirectoryState | null) {
@@ -174,6 +192,9 @@ function createPersistentDirectory(
     afterAuth: read((directory) => directory.afterAuth),
     createOrganization: mutate((directory) => directory.createOrganization),
     getOrganization: read((directory) => directory.getOrganization),
+    getOrganizationDashboard: read(
+      (directory) => directory.getOrganizationDashboard,
+    ),
     patchOrganization: mutate((directory) => directory.patchOrganization),
     invitePerson: mutate((directory) => directory.invitePerson),
     listPeople: read((directory) => directory.listPeople),
