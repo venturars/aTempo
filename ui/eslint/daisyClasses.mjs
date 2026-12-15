@@ -26,7 +26,7 @@ export const daisyClassRules = {
         message
       },
       {
-        selector: `TemplateElement[value.raw=/${classAnywhere}/]:not(JSXAttribute[name.name!='className'] > JSXExpressionContainer > TemplateLiteral > TemplateElement)`,
+        selector: `TemplateElement[value.cooked=/${classAnywhere}/]:not(JSXAttribute[name.name!='className'] > JSXExpressionContainer > TemplateLiteral > TemplateElement)`,
         message
       },
       {
@@ -34,7 +34,7 @@ export const daisyClassRules = {
         message
       },
       {
-        selector: `JSXAttribute[name.name='className'] TemplateElement[value.raw=/${wordInClassName}/]`,
+        selector: `JSXAttribute[name.name='className'] TemplateElement[value.cooked=/${wordInClassName}/]`,
         message
       }
     ]

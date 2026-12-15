@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -131,15 +131,24 @@ export function uiPackageIsCurrent(packageRoot) {
   }
 }
 
-export function prepareDependencies({ exists = existsSync, install = installDependencies, uiIsCurrent = uiPackageIsCurrent } = {}) {
+export function prepareDependencies({
+  exists = existsSync,
+  install = installDependencies,
+  uiIsCurrent = uiPackageIsCurrent,
+  applications = [['web', webRoot, webVite], ['desktop', desktopRoot, electronVite]]
+} = {}) {
   // Comprueba cada copia del paquete: pnpm no la actualiza solo porque cambie su fuente.
-  for (const [name, root, executable] of [['web', webRoot, webVite], ['desktop', desktopRoot, electronVite]]) {
+  for (const [name, root, executable] of applications) {
+    const pendingFile = join(root, '.cache', 'atempo-install-pending')
     const alreadyInstalled = exists(executable)
-    const current = alreadyInstalled && uiIsCurrent(root)
+    const current = alreadyInstalled && !existsSync(pendingFile) && uiIsCurrent(root)
     if (current) continue
     console.log(`Instalando dependencias de ${name}/.`)
+    mkdirSync(dirname(pendingFile), { recursive: true })
+    writeFileSync(pendingFile, '')
     install(root, { force: alreadyInstalled })
     if (!uiIsCurrent(root)) throw new Error(`La instalación de ${name}/ no actualizó atempo-ui.`)
+    rmSync(pendingFile)
   }
 }
 

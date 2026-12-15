@@ -138,7 +138,7 @@ function pageFromComponentStory(file, story) {
     '',
     ...(story.description ? [story.description, ''] : []),
     '```tsx',
-    `import { ${story.imports.join(', ')} } from 'atempo-ui'`,
+    ...componentImports(story.imports),
     '```',
     ''
   ]
@@ -174,6 +174,15 @@ function pageFromComponentStory(file, story) {
 
   const [group, name] = splitTitle(story.title, file)
   return { title: story.title, group, name, output: outputPath(story.title), markdown: finish(parts.join('\n')) }
+}
+
+function componentImports(imports) {
+  const named = imports.filter((item) => !item.startsWith('* as '))
+  const namespaces = imports.filter((item) => item.startsWith('* as '))
+  return [
+    ...(named.length > 0 ? [`import { ${named.join(', ')} } from 'atempo-ui'`] : []),
+    ...namespaces.map((item) => `import ${item} from 'atempo-ui'`)
+  ]
 }
 
 function code(text) {

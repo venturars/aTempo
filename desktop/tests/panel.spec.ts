@@ -392,6 +392,56 @@ test('opens the risk explanation with keyboard and pointer without opening the s
   })
 })
 
+test('keeps the risk explanation open across the gap above and below the button', async () => {
+  await withPanel(async (window) => {
+    const row = window.getByRole('row', { name: /Meghan Martin/ })
+    const hint = row.getByRole('button', { name: 'Puede faltar', exact: true })
+    const anchor = hint.locator('..')
+    const tooltip = window.getByRole('tooltip')
+    const card = tooltip.locator('.tip')
+
+    for (const position of ['below', 'above'] as const) {
+      await window.mouse.move(0, 0)
+      await anchor.evaluate((element, placement) => {
+        element.style.position = 'fixed'
+        element.style.left = '400px'
+        element.style.top = placement === 'below' ? '100px' : `${window.innerHeight - 50}px`
+        element.style.zIndex = '51'
+      }, position)
+      await hint.hover()
+      await expect(hint).not.toBeFocused()
+      await expect(tooltip).toBeVisible()
+
+      const buttonBox = await hint.boundingBox()
+      const cardBox = await card.boundingBox()
+      if (buttonBox === null || cardBox === null) throw new Error('Falta el botón o el aviso.')
+      const x = buttonBox.x + buttonBox.width / 2
+      const buttonY = buttonBox.y + buttonBox.height / 2
+      const cardY = cardBox.y + cardBox.height / 2
+      const gap =
+        position === 'below'
+          ? cardBox.y - (buttonBox.y + buttonBox.height)
+          : buttonBox.y - (cardBox.y + cardBox.height)
+      expect(gap).toBeGreaterThan(0)
+      const gapY =
+        position === 'below' ? buttonBox.y + buttonBox.height + gap / 2 : buttonBox.y - gap / 2
+
+      await window.mouse.move(x, gapY, { steps: 4 })
+      await expect(tooltip).toBeVisible()
+      await window.mouse.move(x, cardY, { steps: 8 })
+      await expect(tooltip).toBeVisible()
+      await window.mouse.click(x, cardY)
+      await expect(window.getByRole('heading', { level: 1, name: 'Meghan Martin' })).toHaveCount(0)
+      await window.mouse.move(x, gapY, { steps: 8 })
+      await expect(tooltip).toBeVisible()
+      await window.mouse.move(x, buttonY, { steps: 4 })
+      await expect(tooltip).toBeVisible()
+      await window.mouse.move(0, 0)
+      await expect(tooltip).toHaveCount(0)
+    }
+  })
+})
+
 test('scrolls the fifteen students inside the card and keeps the header visible', async () => {
   await withPanel(async (window) => {
     // 1024 px sigue en escritorio y deja las sesiones más anchas que la tarjeta.
@@ -690,11 +740,11 @@ for (const theme of ['atempo-oscuro', 'atempo-claro']) {
       await expectInheritedType(risk, inherited.tracking, inherited.family)
       await risk.hover()
       const riskTip = window
-        .locator('body > .teacher-panel.tip')
+        .locator('body > .teacher-panel[role="tooltip"]')
         .filter({ hasText: 'Ha faltado 2 veces' })
       await expect(riskTip).toBeVisible()
       await expectInheritedType(
-        riskTip.locator(':scope, :scope > span'),
+        riskTip.locator(':scope, .tip, .tip > span'),
         inherited.tracking,
         inherited.family
       )

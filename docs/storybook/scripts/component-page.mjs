@@ -135,7 +135,12 @@ function atempoUiImports(story) {
     if (!ts.isStringLiteral(statement.moduleSpecifier) || statement.moduleSpecifier.text !== 'atempo-ui') continue
     if (statement.importClause?.isTypeOnly) continue
     const bindings = statement.importClause?.namedBindings
-    if (!bindings || !ts.isNamedImports(bindings)) continue
+    if (!bindings) continue
+    if (ts.isNamespaceImport(bindings)) {
+      imports.set(bindings.name.text, `* as ${bindings.name.text}`)
+      continue
+    }
+    if (!ts.isNamedImports(bindings)) continue
     for (const item of bindings.elements) {
       if (item.isTypeOnly) continue
       const local = item.name.text
@@ -150,6 +155,7 @@ function addChildImports(node, imports, used) {
   if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
     const tag = node.tagName
     if (ts.isIdentifier(tag) && imports.has(tag.text)) used.add(imports.get(tag.text))
+    if (ts.isPropertyAccessExpression(tag)) addExpressionImports(tag, imports, used)
   }
   if (ts.isJsxExpression(node) && node.expression) addExpressionImports(node.expression, imports, used)
   ts.forEachChild(node, (child) => addChildImports(child, imports, used))
@@ -240,7 +246,8 @@ function mergeArgs(ownArgs, sharedArgs) {
 
 function printJsx(component, args) {
   const childrenArg = args.find((arg) => arg.name === 'children')
-  const content = childrenArg ? childrenText(unwrap(childrenArg.value)) : null
+  const childrenValue = childrenArg ? unwrap(childrenArg.value) : null
+  const content = childrenValue ? childrenText(childrenValue) : null
   const propArgs = content === null ? args : args.filter((arg) => arg !== childrenArg)
   const props = propArgs.map((arg) => printProp(arg.name, unwrap(arg.value)))
   const oneLineProps = props.map((prop) => ` ${prop}`).join('')
@@ -252,6 +259,8 @@ function printJsx(component, args) {
   if (content === null) return fitsOneLine ? `${openTag} />` : `${openTag}\n/>`
   const oneLine = `${openTag}>${content}</${component}>`
   if (fitsOneLine && !content.includes('\n') && oneLine.length <= 100) return oneLine
+  // El espacio que se añade al indentar forma parte de los literales multilínea.
+  if (childrenValue && preserveChildrenSource(childrenValue)) return `${openTag}>${content}</${component}>`
   const body = content.split('\n').map((line) => `  ${line}`)
   return [fitsOneLine ? `${openTag}>` : `${openTag}\n>`, ...body, `</${component}>`].join('\n')
 }
@@ -266,10 +275,25 @@ function childrenText(value) {
   }
   if (ts.isJsxFragment(value)) {
     const text = dedent(value.children.map((child) => child.getFullText()).join(''))
-    return text === '' ? null : text
+    if (text === '') return null
+    return preserveChildrenSource(value) ? value.getText() : text
   }
   if (ts.isJsxElement(value) || ts.isJsxSelfClosingElement(value)) return value.getText()
   return null
+}
+
+// Los hijos con expresiones multilínea o líneas vacías se conservan sin reindentar.
+function preserveChildrenSource(node) {
+  if (!ts.isJsxElement(node) && !ts.isJsxSelfClosingElement(node) && !ts.isJsxFragment(node)) return false
+  let preserve = false
+  function visit(child) {
+    if (ts.isJsxExpression(child) && /[\r\n]/.test(child.getText())) preserve = true
+    if (ts.isStringLiteral(child) && /[\r\n]/.test(child.getText())) preserve = true
+    if (ts.isJsxText(child) && /\r?\n[\t ]*\r?\n/.test(child.getFullText())) preserve = true
+    if (!preserve) ts.forEachChild(child, visit)
+  }
+  visit(node)
+  return preserve
 }
 
 function dedent(text) {

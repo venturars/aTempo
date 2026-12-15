@@ -7,6 +7,29 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { installDependencies, prepareDependencies, uiPackageIsCurrent } from './start-atempo.mjs'
 
+function prepareLockfile(cwd, { run = spawnSync, platform = process.platform, env = process.env } = {}) {
+  const command = platform === 'win32' ? (process.env.ComSpec ?? 'cmd.exe') : 'pnpm'
+  const args = platform === 'win32'
+    ? ['/d', '/s', '/c', 'pnpm install --lockfile-only --ignore-scripts --offline']
+    : ['install', '--lockfile-only', '--ignore-scripts', '--offline']
+  return run(command, args, { cwd, env, encoding: 'utf8', timeout: 15000 })
+}
+
+test('prepara lockfiles con la invocación adecuada para cada plataforma', () => {
+  const calls = []
+  const run = (command, args, options) => {
+    calls.push({ command, args, options })
+    return { status: 0 }
+  }
+  prepareLockfile('/proyecto/web', { run, platform: 'linux' })
+  prepareLockfile('C:/proyecto/web', { run, platform: 'win32' })
+  assert.equal(calls[0].command, 'pnpm')
+  assert.deepEqual(calls[0].args, ['install', '--lockfile-only', '--ignore-scripts', '--offline'])
+  assert.equal(calls[1].command, process.env.ComSpec ?? 'cmd.exe')
+  assert.deepEqual(calls[1].args, ['/d', '/s', '/c', 'pnpm install --lockfile-only --ignore-scripts --offline'])
+  assert.equal(calls[1].options.cwd, 'C:/proyecto/web')
+})
+
 test('pnpm actualiza una dependencia local con el lockfile congelado', (t) => {
   const root = fs.mkdtempSync(join(tmpdir(), 'atempo-pnpm-test-'))
   t.after(() => fs.rmSync(root, { recursive: true, force: true }))
@@ -18,7 +41,7 @@ test('pnpm actualiza una dependencia local con el lockfile congelado', (t) => {
   fs.writeFileSync(join(ui, 'src', 'index.js'), 'export const version = "anterior"\n')
   fs.writeFileSync(join(app, 'package.json'), JSON.stringify({ name: 'app-test', version: '1.0.0', dependencies: { 'atempo-ui': 'file:../ui' } }))
   const env = { ...process.env, npm_config_store_dir: join(root, 'store'), npm_config_offline: 'true' }
-  const lock = spawnSync('pnpm', ['install', '--lockfile-only', '--ignore-scripts'], { cwd: app, env, encoding: 'utf8' })
+  const lock = prepareLockfile(app, { env })
   assert.equal(lock.status, 0, lock.stderr)
   const run = (command, args, options) => spawnSync(command, args, { ...options, env, stdio: 'pipe', encoding: 'utf8' })
 
@@ -59,7 +82,7 @@ test('preparar el arranque reemplaza con pnpm una copia antigua de UI y reutiliz
     fs.writeFileSync(join(app, 'package.json'), JSON.stringify({
       name: `${name}-test`, version: '1.0.0', dependencies: { 'atempo-ui': 'file:../ui', react: 'file:../react' }
     }))
-    const lock = run('pnpm', ['install', '--lockfile-only', '--ignore-scripts', '--offline'], { cwd: app, timeout: 15000 })
+    const lock = prepareLockfile(app, { run, env })
     assert.equal(lock.status, 0, lock.stderr)
     installDependencies(app, { run })
     assert.equal(uiPackageIsCurrent(app), true)
@@ -70,16 +93,16 @@ test('preparar el arranque reemplaza con pnpm una copia antigua de UI y reutiliz
   fs.writeFileSync(installedFile, '// versión antigua de la copia instalada\n')
   assert.equal(uiPackageIsCurrent(apps.web), false)
   const installations = []
-  const appFor = (path) => apps[path.endsWith('web') ? 'web' : 'desktop']
   const originalLog = console.log
   console.log = () => {}
   try {
     const options = {
+      applications: Object.entries(apps).map(([name, path]) => [name, path, join(path, 'vite')]),
       exists: () => true,
-      uiIsCurrent: (path) => uiPackageIsCurrent(appFor(path)),
+      uiIsCurrent: (path) => uiPackageIsCurrent(path),
       install: (path, { force }) => {
         installations.push(path.endsWith('web') ? 'web' : 'desktop')
-        installDependencies(appFor(path), { run, force })
+        installDependencies(path, { run, force })
       }
     }
     prepareDependencies(options)

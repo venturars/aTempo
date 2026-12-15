@@ -34,7 +34,6 @@ export function RiskHint({ name }: { name: string }): React.JSX.Element | null {
       return
     }
     const width = 256
-    const gap = 6
     const edge = 8
     const left = Math.max(edge, Math.min(rect.left, window.innerWidth - edge - width))
     const roomBelow = window.innerHeight - rect.bottom
@@ -42,8 +41,8 @@ export function RiskHint({ name }: { name: string }): React.JSX.Element | null {
     const opensAbove = roomBelow < 96 && roomAbove > roomBelow
     setBox({
       left,
-      top: opensAbove ? null : rect.bottom + gap,
-      bottom: opensAbove ? window.innerHeight - rect.top + gap : null
+      top: opensAbove ? null : rect.bottom,
+      bottom: opensAbove ? window.innerHeight - rect.top : null
     })
   }
 
@@ -85,15 +84,18 @@ export function RiskHint({ name }: { name: string }): React.JSX.Element | null {
             <span
               id={tooltipId}
               role="tooltip"
-              className="teacher-panel tip popover-in fixed z-50 flex w-64 flex-col gap-1 px-3.5 py-3 text-sm leading-snug"
+              className={`teacher-panel fixed z-50 w-64 ${box.top === null ? 'pb-1.5' : 'pt-1.5'}`}
               style={{
                 top: box.top ?? undefined,
                 bottom: box.bottom ?? undefined,
                 left: box.left
               }}
+              onClick={(event) => event.stopPropagation()}
             >
-              <span className="font-medium">{risk.header}</span>
-              <span className="tip-body">{risk.explanation}</span>
+              <span className="tip popover-in flex w-64 flex-col gap-1 px-3.5 py-3 text-sm leading-snug">
+                <span className="font-medium">{risk.header}</span>
+                <span className="tip-body">{risk.explanation}</span>
+              </span>
             </span>,
             document.body
           )

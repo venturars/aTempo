@@ -49,7 +49,8 @@ test('la web no recibe la credencial del servicio SQLite', () => {
   assert.equal(options.env.NODE_ENV, 'development')
 })
 
-test('prepara solo los paquetes sin ejecutable de desarrollo', () => {
+test('prepara solo los paquetes sin ejecutable de desarrollo', (t) => {
+  const roots = temporaryApplications(t)
   const installed = []
   const messages = []
   const originalLog = console.log
@@ -57,6 +58,7 @@ test('prepara solo los paquetes sin ejecutable de desarrollo', () => {
 
   try {
     prepareDependencies({
+      applications: applicationList(roots),
       exists: (path) => path.includes('web'),
       install: (path) => installed.push(path),
       uiIsCurrent: () => true
@@ -70,13 +72,14 @@ test('prepara solo los paquetes sin ejecutable de desarrollo', () => {
   assert.deepEqual(messages, ['Instalando dependencias de desktop/.'])
 })
 
-test('instala dependencias de web y desktop cuando faltan ambos ejecutables', () => {
+test('instala dependencias de web y desktop cuando faltan ambos ejecutables', (t) => {
+  const roots = temporaryApplications(t)
   const installed = []
   const originalLog = console.log
   console.log = () => {}
 
   try {
-    prepareDependencies({ exists: () => false, install: (path) => installed.push(path), uiIsCurrent: () => true })
+    prepareDependencies({ applications: applicationList(roots), exists: () => false, install: (path) => installed.push(path), uiIsCurrent: () => true })
   } finally {
     console.log = originalLog
   }
@@ -99,6 +102,10 @@ function temporaryApplications(t) {
   const directory = fs.mkdtempSync(join(tmpdir(), 'atempo-ui-test-'))
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }))
   return { web: join(directory, 'web'), desktop: join(directory, 'desktop') }
+}
+
+function applicationList(roots) {
+  return Object.entries(roots).map(([name, root]) => [name, root, join(root, 'vite')])
 }
 
 test('detecta cambios de contenido, archivos añadidos y borrados en la copia de UI', (t) => {
@@ -138,8 +145,8 @@ test('actualiza solo la copia desfasada y reutiliza ambas instalaciones al repet
   const originalLog = console.log
   console.log = () => {}
   try {
-    prepareDependencies({ exists: () => true, uiIsCurrent, install })
-    prepareDependencies({ exists: () => true, uiIsCurrent, install })
+    prepareDependencies({ applications: applicationList(roots), exists: () => true, uiIsCurrent, install })
+    prepareDependencies({ applications: applicationList(roots), exists: () => true, uiIsCurrent, install })
   } finally {
     console.log = originalLog
   }
@@ -163,14 +170,102 @@ test('una instalación fallida no se considera actualizada y se reintenta', (t) 
   const originalLog = console.log
   console.log = () => {}
   try {
-    assert.throws(() => prepareDependencies({ exists: (path) => path.includes('desktop'), uiIsCurrent, install }), /instalación fallida/)
+    assert.throws(() => prepareDependencies({ applications: applicationList(roots), exists: (path) => path.includes('desktop'), uiIsCurrent, install }), /instalación fallida/)
     assert.equal(uiPackageIsCurrent(roots.web), false)
-    prepareDependencies({ exists: (path) => path.includes('desktop'), uiIsCurrent, install })
+    prepareDependencies({ applications: applicationList(roots), exists: (path) => path.includes('desktop'), uiIsCurrent, install })
   } finally {
     console.log = originalLog
   }
   assert.equal(attempts, 2)
   assert.equal(uiPackageIsCurrent(roots.web), true)
+})
+
+test('reintenta solo desktop tras un fallo tardío y reutiliza ambas instalaciones al completar', (t) => {
+  const roots = temporaryApplications(t)
+  makeInstalledUi(roots.web)
+  fs.writeFileSync(join(roots.web, 'vite'), '')
+  const attempts = []
+  const pending = join(roots.desktop, '.cache', 'atempo-install-pending')
+  const options = {
+    applications: applicationList(roots),
+    install: (root, { force }) => {
+      assert.equal(root, roots.desktop)
+      attempts.push(force)
+      makeInstalledUi(root)
+      fs.writeFileSync(join(root, 'vite'), '')
+      if (attempts.length === 1) throw new Error('fallo tardío')
+    }
+  }
+  const originalLog = console.log
+  console.log = () => {}
+  try {
+    assert.throws(() => prepareDependencies(options), /fallo tardío/)
+    assert.equal(uiPackageIsCurrent(roots.desktop), true)
+    assert.equal(fs.existsSync(join(roots.desktop, 'vite')), true)
+    assert.equal(fs.existsSync(pending), true)
+    assert.equal(fs.existsSync(join(roots.web, '.cache', 'atempo-install-pending')), false)
+    prepareDependencies(options)
+    assert.equal(fs.existsSync(pending), false)
+    prepareDependencies(options)
+  } finally {
+    console.log = originalLog
+  }
+  assert.deepEqual(attempts, [false, true])
+})
+
+test('la marca de una instalación interrumpida obliga a reintentar solo esa aplicación', (t) => {
+  const roots = temporaryApplications(t)
+  for (const root of Object.values(roots)) {
+    makeInstalledUi(root)
+    fs.writeFileSync(join(root, 'vite'), '')
+  }
+  const pending = join(roots.web, '.cache', 'atempo-install-pending')
+  fs.mkdirSync(join(roots.web, '.cache'))
+  fs.writeFileSync(pending, '')
+  const calls = []
+  const originalLog = console.log
+  console.log = () => {}
+  try {
+    const options = {
+      applications: applicationList(roots),
+      install: (root, args) => calls.push({ root, args })
+    }
+    prepareDependencies(options)
+    assert.equal(fs.existsSync(pending), false)
+    prepareDependencies(options)
+  } finally {
+    console.log = originalLog
+  }
+  assert.deepEqual(calls, [{ root: roots.web, args: { force: true } }])
+})
+
+test('conserva la marca si falla la comprobación de UI y reintenta después', (t) => {
+  const roots = temporaryApplications(t)
+  makeInstalledUi(roots.desktop)
+  fs.writeFileSync(join(roots.desktop, 'vite'), '')
+  const pending = join(roots.web, '.cache', 'atempo-install-pending')
+  const calls = []
+  const options = {
+    applications: applicationList(roots),
+    install: (root, { force }) => {
+      assert.equal(root, roots.web)
+      calls.push(force)
+      fs.writeFileSync(join(root, 'vite'), '')
+      if (calls.length > 1) makeInstalledUi(root)
+    }
+  }
+  const originalLog = console.log
+  console.log = () => {}
+  try {
+    assert.throws(() => prepareDependencies(options), /no actualizó atempo-ui/)
+    assert.equal(fs.existsSync(pending), true)
+    prepareDependencies(options)
+    assert.equal(fs.existsSync(pending), false)
+    prepareDependencies(options)
+  } finally {
+    console.log = originalLog
+  }
+  assert.deepEqual(calls, [false, true])
 })
 
 test('no acepta una instalación que termina sin actualizar la copia', (t) => {
@@ -179,6 +274,7 @@ test('no acepta una instalación que termina sin actualizar la copia', (t) => {
   console.log = () => {}
   try {
     assert.throws(() => prepareDependencies({
+      applications: applicationList(roots),
       exists: () => false,
       uiIsCurrent: (root) => uiPackageIsCurrent(roots[root.endsWith('web') ? 'web' : 'desktop']),
       install: () => {}

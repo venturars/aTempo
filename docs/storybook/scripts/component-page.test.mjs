@@ -180,6 +180,53 @@ export const Second = { name: 'Dos', args: { children: <Item><Button>Dos</Button
     assert.ok(!result.imports.includes('Badge'))
   })
 
+  it('keeps namespace imports used by child tags or expressions alongside named aliases', () => {
+    const result = story(`
+const meta = { title: 'A/Group', component: Group } satisfies Meta
+export const First = { name: 'Etiqueta', args: { children: <UI.Button>Uno</UI.Button> } }
+export const Second = { name: 'Expresión', args: { children: <Action className={UI.buttonClassName()}>Dos</Action> } }
+`, `import { ButtonGroup as Group, Button as Action, type ButtonProps } from 'atempo-ui'
+import * as UI from 'atempo-ui'
+import type * as OnlyTypes from 'atempo-ui'`)
+
+    assert.deepEqual(result.imports, ['ButtonGroup', '* as UI', 'Button as Action'])
+    assert.ok(!result.imports.includes('ButtonProps'))
+    assert.ok(!result.imports.includes('* as OnlyTypes'))
+    const imports = "import { ButtonGroup, Button as Action } from 'atempo-ui'\nimport * as UI from 'atempo-ui'"
+    assertCompiles(`${imports}\n${result.examples.map((item, index) => `const example${index} = (${item.jsx})`).join('\n')}`)
+
+    const expressionOnly = story(`
+const meta = { title: 'A/Group', component: Group } satisfies Meta
+export const Example = { name: 'Expresión', args: { children: <span>{UI.buttonClassName()}</span> } }
+`, "import { ButtonGroup as Group } from 'atempo-ui'\nimport * as UI from 'atempo-ui'")
+    assert.deepEqual(expressionOnly.imports, ['ButtonGroup', '* as UI'])
+  })
+
+  it('preserves nested multiline literals and significant blank lines when rendered', () => {
+    const children = `<>
+      <span>{\`primera línea
+  segunda \${'anidada'}
+
+  última línea\`}</span>
+
+      <span>{['uno', 'dos'].map((value) => <b key={value}>{value}</b>)}</span>
+    </>`
+    const result = story(`
+const meta = { title: 'A/Group', component: Group } satisfies Meta
+export const Example = { name: 'Multilínea', args: { children: (${children}) } }
+`, "import { ButtonGroup as Group } from 'atempo-ui'")
+    const render = (jsx) => {
+      const compiled = ts.transpileModule(`const element = (${jsx})`, {
+        compilerOptions: { jsx: ts.JsxEmit.React, target: ts.ScriptTarget.ES2022 }
+      }).outputText
+      const ButtonGroup = ({ children }) => React.createElement('div', null, children)
+      const element = Function('React', 'ButtonGroup', `${compiled}\nreturn element`)(React, ButtonGroup)
+      return renderToStaticMarkup(element)
+    }
+
+    assert.equal(render(result.examples[0].jsx), render(`<ButtonGroup>${children}</ButtonGroup>`))
+  })
+
   it('typechecks the generated ButtonGroup examples with their imports', () => {
     const file = path.resolve('src/components/ButtonGroup.stories.tsx')
     const result = readComponentStory(file, fs.readFileSync(file, 'utf8'))
@@ -204,6 +251,55 @@ export const Second = { name: 'Dos', args: { children: <Item><Button>Dos</Button
       const blocks = [...markdown.matchAll(/```tsx\n([\s\S]*?)\n```/g)].map((match) => match[1])
       assert.equal(blocks.length, 3)
       assertCompiles(`${blocks[0]}\n${blocks.slice(1).map((jsx, index) => `const example${index} = (${jsx})`).join('\n')}`)
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('writes namespace and named imports for a generated page that compiles', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'guide-namespace-'))
+    try {
+      const fixture = path.join(root, 'docs/storybook')
+      fs.mkdirSync(fixture, { recursive: true })
+      for (const entry of ['scripts', 'src', '.storybook']) {
+        fs.cpSync(path.resolve(entry), path.join(fixture, entry), { recursive: true })
+      }
+      fs.copyFileSync(path.resolve('package.json'), path.join(fixture, 'package.json'))
+      fs.symlinkSync(path.resolve('node_modules'), path.join(fixture, 'node_modules'), 'dir')
+      fs.mkdirSync(path.join(root, 'ui'), { recursive: true })
+      fs.cpSync(path.resolve('../../ui/src'), path.join(root, 'ui/src'), { recursive: true })
+      const children = `<>
+  <UI.Button>{\`Uno
+
+  Dos \${'tres'}\`}</UI.Button>
+
+  <Action className={UI.buttonClassName()}>Cuatro</Action>
+</>`
+      fs.writeFileSync(path.join(fixture, 'src/components/NamespaceExample.stories.tsx'), `
+import { ButtonGroup as Group, Button as Action, type ButtonProps } from 'atempo-ui'
+import * as UI from 'atempo-ui'
+import type * as OnlyTypes from 'atempo-ui'
+const meta = { title: 'Pruebas/Namespace', component: Group }
+export const Example = { name: 'Ejemplo', args: { children: (${children}) } }
+`)
+      execFileSync(process.execPath, [path.join(fixture, 'scripts/write-guide.mjs')])
+      const markdown = fs.readFileSync(path.join(root, 'docs/guia/pruebas/namespace.md'), 'utf8')
+      const blocks = [...markdown.matchAll(/```tsx\n([\s\S]*?)\n```/g)].map((match) => match[1])
+      assert.equal(blocks.length, 2)
+      assert.match(blocks[0], /import \* as UI from 'atempo-ui'/)
+      assert.doesNotMatch(blocks[0], /OnlyTypes|ButtonProps/)
+      assertCompiles(`${blocks[0]}\nconst example = (${blocks[1]})`)
+      const render = (jsx) => {
+        const compiled = ts.transpileModule(`const element = (${jsx})`, {
+          compilerOptions: { jsx: ts.JsxEmit.React, target: ts.ScriptTarget.ES2022 }
+        }).outputText
+        const ButtonGroup = ({ children }) => React.createElement('div', null, children)
+        const Action = ({ children }) => React.createElement('button', null, children)
+        const UI = { Button: Action, buttonClassName: () => 'btn' }
+        const element = Function('React', 'ButtonGroup', 'Action', 'UI', `${compiled}\nreturn element`)(React, ButtonGroup, Action, UI)
+        return renderToStaticMarkup(element)
+      }
+      assert.equal(render(blocks[1]), render(`<ButtonGroup>${children}</ButtonGroup>`))
     } finally {
       fs.rmSync(root, { recursive: true, force: true })
     }

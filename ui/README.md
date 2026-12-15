@@ -50,7 +50,7 @@ function SessionList({ sessions }: { sessions: Session[] }) {
 }
 ```
 
-pnpm copia el paquete al instalar. `pnpm run atempo` comprueba y actualiza las copias de `desktop/` y `web/` si no coinciden con `ui/`. Para otros flujos, tras cambiar `ui/`, actualiza la copia con `pnpm install --frozen-lockfile --force` en la app que lo usa, o con `docker compose run --rm storybook pnpm install --frozen-lockfile --force` para Storybook.
+pnpm copia el paquete al instalar. `pnpm run atempo` comprueba y actualiza las copias de `desktop/` y `web/` si no coinciden con `ui/`. Si la instalación de una aplicación falla o se interrumpe, el siguiente arranque vuelve a intentarla. Para otros flujos, tras cambiar `ui/`, actualiza la copia con `pnpm install --frozen-lockfile --force` en la app que lo usa, o con `docker compose run --rm storybook pnpm install --frozen-lockfile --force` para Storybook.
 
 ## Componentes
 
