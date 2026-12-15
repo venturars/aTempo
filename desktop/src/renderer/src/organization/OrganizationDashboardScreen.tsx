@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { Alert, Badge, usePagination } from 'atempo-ui'
+import { Alert, Badge, buttonClassName, usePagination } from 'atempo-ui'
 import { formatDateRange, formatNumber } from '../lang/format'
 import type { TextKey } from '../lang/messages'
 import { useText } from '../lang/useText'
@@ -184,7 +184,7 @@ function OrganizationHeader({
       </div>
       <div className="flex flex-wrap items-center gap-5">
         {administrationLink ? (
-          <Link to="/admin" className="btn btn-ghost btn-sm">
+          <Link to="/admin" className={buttonClassName({ variant: 'ghost', size: 'sm' })}>
             {t('organization.backToAdministration')}
           </Link>
         ) : null}

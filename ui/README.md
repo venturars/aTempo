@@ -61,11 +61,11 @@ Los componentes no traen textos: `labels` es obligatoria y la app pasa los suyos
 - `ListPages`: debajo de una lista, el rango («1–10 de 45 cursos») a la izquierda y `Pagination` a la derecha. Recibe `pages` (lo que devuelve `usePagination`), `range` (el texto del rango) y `labels`, y opcionalmente `className`. Con una página no pinta nada.
 - `PasswordInput`: un campo de contraseña con un botón de ojo que la enseña y la oculta. Recibe `labels` (`show` y `hide`) y los atributos de `input`, menos `type`. `className` va al contenedor (`input w-full` por defecto). Al enviar el formulario la contraseña vuelve a ocultarse.
 - `pageItems(page, pageCount, siblings)`: los botones de página, con `'gap'` en los huecos.
-- `Button`: `variant` (`solid`, `soft` o `ghost`), `tone` (`primary`, `success`, `warning` o `error`; sin él, el gris), `size` (`xs`, `sm`, `md` o `lg`) y `shape` (`square` o `circle`). No pone `type`: dentro de un formulario envía, como un `<button>`.
+- `Button`: `variant` (`solid`, `soft` o `ghost`), `tone` (`primary`, `success`, `warning` o `error`; sin él, el gris), `size` (`xs`, `sm`, `md` o `lg`), `shape` (`square` o `circle`) y `active`, que marca el botón pulsado de un grupo. No pone `type`: dentro de un formulario envía, como un `<button>`.
 - `buttonClassName(look, className)`: las clases de `Button`, más las de colocación, para el `Link` del router. `<Button as={Link}>` pierde los tipos de las rutas.
 - `ButtonGroup`: botones pegados (`join`). Cada `Button` de dentro se marca solo; `ButtonGroupItem` marca otra pieza, como un campo, y lo que lleva dentro ya no cuenta como parte del grupo.
 - `Badge`: `variant` (`solid`, `soft` o `ghost`), `tone` (`neutral`, `info`, `success`, `warning` o `error`; sin él, el gris) y `size` (`sm` o `md`).
-- `Alert`: `variant` (`solid` o `soft`) y `tone` (`info`, `warning` o `error`). El `role` lo pone quien lo usa.
+- `Alert`: `variant` (`solid` o `soft`) y `tone` (`info`, `success`, `warning` o `error`). El `role` lo pone quien lo usa.
 - `Spinner`: `size` (`md` o `lg`) y `label`, que va como texto oculto para el lector de pantalla. Sin `label`, el spinner es decorativo.
 - `TextLink` y `textLinkClassName(look, className)`: enlace dentro de un texto, con `tone="primary"` y `hover` (subrayado solo al pasar).
 

@@ -13,6 +13,8 @@ export type ButtonLook = {
   tone?: ButtonTone
   size?: ButtonSize
   shape?: ButtonShape
+  // El botón pulsado de un grupo, como el ámbito elegido. Pinta `btn-active`.
+  active?: boolean
 }
 
 export type ButtonProps<T extends ElementType = 'button'> = ButtonLook & AsProps<T, ButtonLook>
@@ -46,7 +48,7 @@ const shapeClass: Record<ButtonShape, string> = {
 // que así conserva sus tipos de rutas:
 // <Link to="/admin/courses" className={buttonClassName({ tone: 'primary' }, 'w-fit')}>.
 export function buttonClassName(
-  { variant = 'solid', tone, size = 'md', shape }: ButtonLook = {},
+  { variant = 'solid', tone, size = 'md', shape, active }: ButtonLook = {},
   className?: string
 ): string {
   return classNames(
@@ -55,6 +57,7 @@ export function buttonClassName(
     tone && toneClass[tone],
     sizeClass[size],
     shape && shapeClass[shape],
+    active && 'btn-active',
     className
   )
 }
@@ -67,13 +70,14 @@ export function Button<T extends ElementType = 'button'>({
   tone,
   size = 'md',
   shape,
+  active,
   className,
   ...props
 }: ButtonProps<T>): React.JSX.Element {
   const inGroup = useContext(ButtonGroupContext)
   const Root: ElementType = as ?? 'button'
   const classes = buttonClassName(
-    { variant, tone, size, shape },
+    { variant, tone, size, shape, active },
     classNames(inGroup && 'join-item', className)
   )
   return <Root {...props} className={classes} />

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Alert, Button, ButtonGroup } from 'atempo-ui'
 import { useText } from '../lang/useText'
 import { usePanelStore } from './panelStore'
 import { compareByName, rosterNames, sessionDateLabel } from './roster'
@@ -75,19 +76,20 @@ export function TrendsView({
           {t('trends.title')}
         </h2>
         <div className="flex flex-wrap items-center gap-4">
-          <div className="join" role="group" aria-label={t('trends.scope.label')}>
+          <ButtonGroup role="group" aria-label={t('trends.scope.label')}>
             {(['class', 'student'] as const).map((option) => (
-              <button
+              <Button
                 key={option}
+                size="sm"
+                active={scope === option}
                 type="button"
-                className={`btn btn-sm join-item ${scope === option ? 'btn-active' : ''}`}
                 aria-pressed={scope === option}
                 onClick={() => setScope(option)}
               >
                 {t(`trends.scope.${option}`)}
-              </button>
+              </Button>
             ))}
-          </div>
+          </ButtonGroup>
           {scope === 'student' ? (
             <label className="flex items-center gap-2 text-sm">
               <span>{t('trends.student')}</span>
@@ -118,12 +120,12 @@ export function TrendsView({
           </p>
         ) : null}
         {state === 'error' ? (
-          <div role="alert" className="alert alert-error alert-soft">
+          <Alert variant="soft" tone="error" role="alert">
             <span>{t('trends.error')}</span>
-            <button type="button" className="btn btn-sm" onClick={() => setAttempt(attempt + 1)}>
+            <Button size="sm" type="button" onClick={() => setAttempt(attempt + 1)}>
               {t('trends.retry')}
-            </button>
-          </div>
+            </Button>
+          </Alert>
         ) : null}
         {state === 'ready' && trends ? (
           <>

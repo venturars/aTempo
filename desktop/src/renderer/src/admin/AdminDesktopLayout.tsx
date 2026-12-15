@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
-import { Button, Spinner } from 'atempo-ui'
+import { Button, buttonClassName, Spinner } from 'atempo-ui'
 import { Link, Navigate, Outlet, useNavigate } from '@tanstack/react-router'
 import { setAdminApi, useAdminStore } from '@web/admin/adminStore'
 import { adminText, AdminLocaleProvider, type AdminTextKey } from '@web/admin/adminText'
@@ -38,12 +38,15 @@ export function AdminDesktopLayout(): React.JSX.Element {
   const desktopText = useText()
   const backToToday =
     profile === 'teacher' ? (
-      <Link to="/teacher/panel" className="btn btn-ghost btn-sm">
+      <Link to="/teacher/panel" className={buttonClassName({ variant: 'ghost', size: 'sm' })}>
         {desktopText('panel.account.backToToday')}
       </Link>
     ) : null
   const overviewLink = usesHttpTransport() ? (
-    <Link to="/organization/dashboard" className="btn btn-ghost btn-sm">
+    <Link
+      to="/organization/dashboard"
+      className={buttonClassName({ variant: 'ghost', size: 'sm' })}
+    >
       {desktopText('organization.summary')}
     </Link>
   ) : null
@@ -73,18 +76,18 @@ export function AdminDesktopLayout(): React.JSX.Element {
           <p role="alert">{t(unavailable ? 'errors.connection' : 'layout.noOrganization')}</p>
           <div className="flex flex-wrap gap-3">
             {unavailable ? (
-              <button
-                className="btn btn-primary"
+              <Button
+                tone="primary"
                 type="button"
                 onClick={() => void useAdminStore.getState().load()}
               >
                 {t('layout.retry')}
-              </button>
+              </Button>
             ) : null}
             {backToToday}
-            <button className="btn btn-ghost" type="button" onClick={onExit}>
+            <Button variant="ghost" type="button" onClick={onExit}>
               {t('layout.logOut')}
-            </button>
+            </Button>
           </div>
         </section>
       </main>

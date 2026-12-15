@@ -17,6 +17,15 @@ describe('Button', () => {
     )
   })
 
+  it('marks the pressed button of a group with btn-active', () => {
+    render(
+      <Button size="sm" active>
+        Clase
+      </Button>
+    )
+    expect(screen.getByRole('button', { name: 'Clase' }).className).toBe('btn btn-sm btn-active')
+  })
+
   it('is the plain grey button without props', () => {
     render(<Button>Cancelar</Button>)
     expect(screen.getByRole('button', { name: 'Cancelar' }).className).toBe('btn')

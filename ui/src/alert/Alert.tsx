@@ -3,7 +3,7 @@ import { classNames } from '../classNames'
 import type { AsProps } from '../polymorphic'
 
 export type AlertVariant = 'solid' | 'soft'
-export type AlertTone = 'info' | 'warning' | 'error'
+export type AlertTone = 'info' | 'success' | 'warning' | 'error'
 
 export type AlertLook = {
   variant?: AlertVariant
@@ -19,6 +19,7 @@ const variantClass: Record<AlertVariant, string> = {
 
 const toneClass: Record<AlertTone, string> = {
   info: 'alert-info',
+  success: 'alert-success',
   warning: 'alert-warning',
   error: 'alert-error'
 }

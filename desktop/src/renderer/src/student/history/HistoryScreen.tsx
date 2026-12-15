@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { textLinkClassName } from 'atempo-ui'
+import { Alert, Button, textLinkClassName } from 'atempo-ui'
 import { clockTime } from '../../api/isoTime'
 import { formatTime } from '../../lang/format'
 import { useText } from '../../lang/useText'
@@ -81,12 +81,12 @@ function RouterHistory({ session }: { session: number }): React.JSX.Element {
   } else if (history.kind === 'error') {
     content = (
       <div className="flex flex-col gap-3">
-        <p role="alert" className="alert alert-error">
+        <Alert as="p" tone="error" role="alert">
           {t('student.history.error')}
-        </p>
-        <button type="button" className="btn btn-primary w-fit" onClick={reload}>
+        </Alert>
+        <Button tone="primary" className="w-fit" type="button" onClick={reload}>
           {t('student.history.retry')}
-        </button>
+        </Button>
       </div>
     )
   } else {

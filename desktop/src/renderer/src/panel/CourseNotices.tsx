@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { usePagination } from 'atempo-ui'
+import { Alert, Badge, Button, usePagination } from 'atempo-ui'
 import { formatDateTime, formatTime } from '../lang/format'
 import { useText } from '../lang/useText'
 import { PagedListFooter } from '../navigation/PagedListFooter'
@@ -65,12 +65,12 @@ export function CourseNotices({ onSignedOut }: { onSignedOut: () => void }): Rea
           </p>
         ) : null}
         {state.kind === 'error' ? (
-          <div role="alert" className="alert alert-error alert-soft">
+          <Alert variant="soft" tone="error" role="alert">
             <span>{t('panel.notices.error')}</span>
-            <button type="button" className="btn btn-sm" onClick={retry}>
+            <Button size="sm" type="button" onClick={retry}>
               {t('panel.notices.retry')}
-            </button>
-          </div>
+            </Button>
+          </Alert>
         ) : null}
         {state.kind === 'ready' ? <NoticeList notices={state.notices} /> : null}
       </div>
@@ -93,9 +93,9 @@ function NoticeList({ notices }: { notices: CourseNotice[] }): React.JSX.Element
           <li key={notice.id} className="flex flex-col gap-1 py-3">
             <div className="flex items-center justify-between gap-3">
               <p className="text-sm font-medium">{notice.studentName}</p>
-              <span className="badge badge-sm badge-soft">
+              <Badge size="sm" variant="soft">
                 {t(`panel.notices.kind.${notice.kind}`)}
-              </span>
+              </Badge>
             </div>
             <p className="text-sm text-base-content/60">
               {notice.courseName} · {classDayLabel(notice.date)}

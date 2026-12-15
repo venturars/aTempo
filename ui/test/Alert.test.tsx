@@ -16,6 +16,15 @@ describe('Alert', () => {
     expect(alert.className).toBe('alert alert-soft alert-error')
   })
 
+  it('paints the success tone', () => {
+    render(
+      <Alert variant="soft" tone="success" role="status">
+        Aviso enviado.
+      </Alert>
+    )
+    expect(screen.getByRole('status').className).toBe('alert alert-soft alert-success')
+  })
+
   it('has no role of its own', () => {
     render(<Alert>Aviso</Alert>)
     expect(screen.getByText('Aviso').getAttribute('role')).toBeNull()
