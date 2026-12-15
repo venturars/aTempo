@@ -28,6 +28,7 @@ const directoryCredential = 'directory-fixture'
 const currentInstant = Date.parse('2026-12-12T23:00:35Z')
 const civilDate = '2026-12-13'
 const signingKeyId = 'planning-key'
+const auth0UserInfoUrl = `https://${auth0Config.AUTH0_DOMAIN}/userinfo`
 const tokenExpiresAt = Math.floor(currentInstant / 1000) + 3600
 
 function makeIdentityFixture(subject: string, email: string) {
@@ -172,6 +173,13 @@ describe('Next scheduled student session (HTTP)', () => {
     fetchAuth0 = jest
       .spyOn(global, 'fetch')
       .mockImplementation(async (input) => {
+        // Los tokens sin email_verified booleano piden /userinfo: sin verificar.
+        if (input === auth0UserInfoUrl) {
+          return Response.json({
+            email: firstStudent.email,
+            email_verified: false,
+          })
+        }
         expect(input).toBe(auth0JwksUrl)
         return auth0JwksResponse(signingKeyId)
       })

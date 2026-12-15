@@ -5,7 +5,8 @@ export type JwtHeader = { alg: 'RS256'; kid: string }
 
 export type JwtPayload = {
   aud: string | string[]
-  email: string
+  // Auth0 no siempre incluye email en el access token: se pide a /userinfo.
+  email?: string
   email_verified?: unknown
   exp: number
   iss: string
@@ -45,8 +46,20 @@ export function isJwtPayload(value: unknown): value is JwtPayload {
     (value.nbf === undefined || typeof value.nbf === 'number') &&
     typeof value.sub === 'string' &&
     value.sub.length > 0 &&
+    (value.email === undefined || typeof value.email === 'string')
+  )
+}
+
+// Respuesta de /userinfo: solo interesan el correo y su verificación.
+export type Auth0UserInfo = { email: string; email_verified?: boolean }
+
+export function isAuth0UserInfo(value: unknown): value is Auth0UserInfo {
+  return (
+    isRecord(value) &&
     typeof value.email === 'string' &&
-    value.email.trim() !== ''
+    value.email.trim() !== '' &&
+    (value.email_verified === undefined ||
+      typeof value.email_verified === 'boolean')
   )
 }
 

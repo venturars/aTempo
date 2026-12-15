@@ -2,9 +2,11 @@ import { createPublicKey, verify } from 'node:crypto'
 import { Inject, Injectable, UnauthorizedException } from '@nestjs/common'
 import type { Sdk } from 'atempo-sdk'
 import { ATEMPO_SDK } from '../shared/atempo-sdk.token'
-import type { Auth0Config } from './auth0-config'
+import { auth0RequestTimeoutMs, type Auth0Config } from './auth0-config'
 import {
   Auth0RsaKey,
+  Auth0UserInfo,
+  isAuth0UserInfo,
   isJwtHeader,
   isJwtPayload,
   JwtHeader,
@@ -28,9 +30,12 @@ export class Auth0TokenVerifier {
     @Inject(ATEMPO_SDK) private readonly sdk: Sdk,
   ) {}
 
+  // Auth0 no siempre pone email y email_verified en el access token. Si falta
+  // alguno, se piden a /userinfo con el mismo token; el token ya está verificado.
   async verify(
     accessToken: string,
     config: Auth0Config,
+    fetchImpl: typeof fetch = fetch,
   ): Promise<VerifiedIdentity> {
     const token = this.decode(accessToken)
     const key = await this.signingKeys.findSigningKey(
@@ -44,9 +49,52 @@ export class Auth0TokenVerifier {
       throw this.invalidToken()
     }
 
-    const email = this.sdk.normalizeEmail(token.payload.email)
-    const emailVerified = token.payload.email_verified === true
-    return { email, emailVerified }
+    const claimedEmail = readClaimedEmail(token.payload)
+    const claimedVerified = token.payload.email_verified
+    if (claimedEmail !== undefined && typeof claimedVerified === 'boolean') {
+      return {
+        email: this.sdk.normalizeEmail(claimedEmail),
+        emailVerified: claimedVerified,
+      }
+    }
+
+    const userInfo = await this.requestUserInfo(accessToken, config, fetchImpl)
+    return {
+      email: this.sdk.normalizeEmail(claimedEmail ?? userInfo.email),
+      emailVerified:
+        typeof claimedVerified === 'boolean'
+          ? claimedVerified
+          : userInfo.email_verified === true,
+    }
+  }
+
+  // Si /userinfo falla o no devuelve un correo válido, el token se rechaza.
+  private async requestUserInfo(
+    accessToken: string,
+    config: Auth0Config,
+    fetchImpl: typeof fetch,
+  ): Promise<Auth0UserInfo> {
+    const body = await this.fetchUserInfoBody(accessToken, config, fetchImpl)
+    if (!isAuth0UserInfo(body)) throw this.invalidToken()
+    return body
+  }
+
+  private async fetchUserInfoBody(
+    accessToken: string,
+    config: Auth0Config,
+    fetchImpl: typeof fetch,
+  ): Promise<unknown> {
+    try {
+      const response = await fetchImpl(`${config.issuer}userinfo`, {
+        headers: { authorization: `Bearer ${accessToken}` },
+        signal: AbortSignal.timeout(auth0RequestTimeoutMs),
+      })
+      if (!response.ok) throw this.invalidToken()
+      return await response.json()
+    } catch {
+      // El error original puede contener la URL o el token: no se propaga.
+      throw this.invalidToken()
+    }
   }
 
   private decode(accessToken: string): DecodedToken {
@@ -112,4 +160,11 @@ export class Auth0TokenVerifier {
   private invalidToken(): UnauthorizedException {
     return new UnauthorizedException({ code: 'INVALID_TOKEN' })
   }
+}
+
+// El correo del token cuenta solo si trae texto no vacío.
+function readClaimedEmail(payload: JwtPayload): string | undefined {
+  return payload.email !== undefined && payload.email.trim() !== ''
+    ? payload.email
+    : undefined
 }

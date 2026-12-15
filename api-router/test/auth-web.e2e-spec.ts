@@ -100,6 +100,7 @@ describe('Web authentication cookies (e2e)', () => {
     return {
       iss: 'https://tenant.example.test/',
       aud: auth0Config.AUTH0_AUDIENCE,
+      email_verified: true,
       exp: Math.floor(Date.now() / 1000) + 300,
       sub: subject,
       email,
