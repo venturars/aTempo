@@ -115,6 +115,31 @@
         "arriveAt": "Arrive at {time}",
         "otherClass": "Code from another class"
       }
+    },
+    "notice": {
+      "title": "Let your teacher know",
+      "kindGroup": "Notice type",
+      "kind": {
+        "late": "I'll be late",
+        "absence": "I can't come"
+      },
+      "day": "Which day?",
+      "chooseDay": "Choose a day",
+      "arrival": "What time will you arrive?",
+      "reason": "Want to say why?",
+      "optional": "· optional",
+      "send": "Send",
+      "sent": "Thanks for letting us know. Your teacher has been told.",
+      "backToDashboard": "Back to dashboard",
+      "errors": {
+        "noClassThatDay": "You don't have class that day.",
+        "arrivalMissing": "What time will you arrive?",
+        "beforeStart": "Class starts at {time}. Only send a notice if you arrive later.",
+        "afterEnd": "Class is over by then. If you can't make it, choose “I can't come”.",
+        "datePast": "That day has passed. Choose today or a later day.",
+        "notEnrolled": "You are not enrolled in this class.",
+        "sendFailed": "The notice couldn't be sent. You can try again."
+      }
     }
   },
   "organization": {
@@ -334,6 +359,21 @@
       "validationFailed": "The change isn't valid. Check the mark, the time and the reason.",
       "tooManyRequests": "Too many attempts. Wait a moment and try again.",
       "generic": "Couldn't complete that. Try again."
+    },
+    "notices": {
+      "title": "Class notices",
+      "loading": "Loading notices…",
+      "empty": "There are no notices.",
+      "error": "The notices couldn't be loaded.",
+      "retry": "Try again",
+      "kind": {
+        "late": "Late",
+        "absence": "Absent"
+      },
+      "arrival": "Arrives at {time}",
+      "received": "Received: {date}",
+      "range": "{from}–{to} of {total} notices",
+      "pages": "Notice pages"
     }
   },
   "roster": {

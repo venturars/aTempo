@@ -1,7 +1,5 @@
 """Internal HTTP interface to the operational session and attendance records."""
 
-import re
-from hmac import compare_digest
 from logging import LogRecord
 from urllib.parse import unquote, urlsplit
 
@@ -29,12 +27,13 @@ from flasgger import swag_from
 from flask import Blueprint, Response, current_app, jsonify, request, url_for
 from werkzeug.exceptions import HTTPException
 
+from api_sqlite.service_auth import require_service_token
+
 operational_sessions_blueprint = Blueprint("operational_sessions", __name__)
 
 SESSION_FIELDS = frozenset(SessionCreate.model_fields)
 ATTENDANCE_CREATE_FIELDS = frozenset(Attendance.model_fields) - {"session_id"}
 ATTENDANCE_UPDATE_FIELDS = ATTENDANCE_CREATE_FIELDS - {"student_id"}
-BEARER_TOKEN = re.compile(r"[A-Za-z0-9._~+/-]+=*")
 
 
 def redact_operational_access_log(record: LogRecord) -> bool:
@@ -65,20 +64,7 @@ def _error(code: str, status: int) -> Response:
     return response
 
 
-@operational_sessions_blueprint.before_request
-def require_service_token() -> Response | None:
-    configured = current_app.config.get("ATEMPO_SQLITE_SERVICE_TOKEN")
-    if not isinstance(configured, str) or not BEARER_TOKEN.fullmatch(configured):
-        return _error("service_unavailable", 503)
-
-    scheme, _, credential = request.headers.get("Authorization", "").partition(" ")
-    if scheme.lower() != "bearer" or not compare_digest(
-        credential.lstrip(" ").encode(), configured.encode()
-    ):
-        response = _error("unauthorized", 401)
-        response.headers["WWW-Authenticate"] = "Bearer"
-        return response
-    return None
+operational_sessions_blueprint.before_request(require_service_token)
 
 
 @operational_sessions_blueprint.before_request

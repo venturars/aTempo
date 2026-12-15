@@ -17,6 +17,7 @@ import { Route as OrganizationDashboardRouteImport } from './routes/organization
 import { Route as StudentDashboardRouteImport } from './routes/student/dashboard'
 import { Route as StudentHistoryRouteImport } from './routes/student/history'
 import { Route as StudentNextClassRouteImport } from './routes/student/next-class'
+import { Route as StudentNoticeRouteImport } from './routes/student/notice'
 import { Route as StudentScanRouteImport } from './routes/student/scan'
 import { Route as TeacherPanelRouteImport } from './routes/teacher/panel'
 import { Route as AdminCoursesIndexRouteImport } from './routes/admin/courses/index'
@@ -65,6 +66,11 @@ const StudentHistoryRoute = StudentHistoryRouteImport.update({
 const StudentNextClassRoute = StudentNextClassRouteImport.update({
   id: '/student/next-class',
   path: '/student/next-class',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const StudentNoticeRoute = StudentNoticeRouteImport.update({
+  id: '/student/notice',
+  path: '/student/notice',
   getParentRoute: () => rootRouteImport,
 } as any)
 const StudentScanRoute = StudentScanRouteImport.update({
@@ -123,6 +129,7 @@ export interface FileRoutesByFullPath {
   '/student/dashboard': typeof StudentDashboardRoute
   '/student/history': typeof StudentHistoryRoute
   '/student/next-class': typeof StudentNextClassRoute
+  '/student/notice': typeof StudentNoticeRoute
   '/student/scan': typeof StudentScanRoute
   '/teacher/panel': typeof TeacherPanelRoute
   '/admin/': typeof AdminIndexRoute
@@ -141,6 +148,7 @@ export interface FileRoutesByTo {
   '/student/dashboard': typeof StudentDashboardRoute
   '/student/history': typeof StudentHistoryRoute
   '/student/next-class': typeof StudentNextClassRoute
+  '/student/notice': typeof StudentNoticeRoute
   '/student/scan': typeof StudentScanRoute
   '/teacher/panel': typeof TeacherPanelRoute
   '/admin': typeof AdminIndexRoute
@@ -160,6 +168,7 @@ export interface FileRoutesById {
   '/student/dashboard': typeof StudentDashboardRoute
   '/student/history': typeof StudentHistoryRoute
   '/student/next-class': typeof StudentNextClassRoute
+  '/student/notice': typeof StudentNoticeRoute
   '/student/scan': typeof StudentScanRoute
   '/teacher/panel': typeof TeacherPanelRoute
   '/admin/': typeof AdminIndexRoute
@@ -181,6 +190,7 @@ export interface FileRouteTypes {
     | '/student/dashboard'
     | '/student/history'
     | '/student/next-class'
+    | '/student/notice'
     | '/student/scan'
     | '/teacher/panel'
     | '/admin/'
@@ -199,6 +209,7 @@ export interface FileRouteTypes {
     | '/student/dashboard'
     | '/student/history'
     | '/student/next-class'
+    | '/student/notice'
     | '/student/scan'
     | '/teacher/panel'
     | '/admin'
@@ -217,6 +228,7 @@ export interface FileRouteTypes {
     | '/student/dashboard'
     | '/student/history'
     | '/student/next-class'
+    | '/student/notice'
     | '/student/scan'
     | '/teacher/panel'
     | '/admin/'
@@ -236,6 +248,7 @@ export interface RootRouteChildren {
   StudentDashboardRoute: typeof StudentDashboardRoute
   StudentHistoryRoute: typeof StudentHistoryRoute
   StudentNextClassRoute: typeof StudentNextClassRoute
+  StudentNoticeRoute: typeof StudentNoticeRoute
   StudentScanRoute: typeof StudentScanRoute
   TeacherPanelRoute: typeof TeacherPanelRoute
 }
@@ -296,6 +309,13 @@ declare module '@tanstack/react-router' {
       path: '/student/next-class'
       fullPath: '/student/next-class'
       preLoaderRoute: typeof StudentNextClassRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/student/notice': {
+      id: '/student/notice'
+      path: '/student/notice'
+      fullPath: '/student/notice'
+      preLoaderRoute: typeof StudentNoticeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/student/scan': {
@@ -409,6 +429,7 @@ const rootRouteChildren: RootRouteChildren = {
   StudentDashboardRoute: StudentDashboardRoute,
   StudentHistoryRoute: StudentHistoryRoute,
   StudentNextClassRoute: StudentNextClassRoute,
+  StudentNoticeRoute: StudentNoticeRoute,
   StudentScanRoute: StudentScanRoute,
   TeacherPanelRoute: TeacherPanelRoute,
 }

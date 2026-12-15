@@ -32,7 +32,7 @@ El servicio monta `data-access/sqlite/` y `errors/python/` como editables. Ejecu
 
 ## Arranque y configuración
 
-El servidor local escucha en `127.0.0.1:3002`. Configura `PORT` para cambiar el puerto. `SQLITE_DATABASE_URL` es obligatoria y no tiene valor por defecto: `data-access/sqlite` la lee al abrir la conexión para el health o las rutas de sesiones. Si falta, la API responde `503`. Para arrancar en local, activa el entorno y defínela antes, desde `api-sqlite/`; esa base es independiente de la de Electron. Compose ya la define.
+El servidor local escucha en `127.0.0.1:3002`. Configura `PORT` para cambiar el puerto. `SQLITE_DATABASE_URL` es obligatoria y no tiene valor por defecto: `data-access/sqlite` la lee al abrir la conexión para el health, las rutas de sesiones o las de avisos. Si falta, la API responde `503`. Para arrancar en local, activa el entorno y defínela antes, desde `api-sqlite/`; esa base es independiente de la de Electron. Compose ya la define.
 
 Antes de arrancar, el inicializador crea las tablas operativas que falten. Requiere una base en disco para compartirla con Flask. Arranca el servidor solo si la inicialización termina correctamente.
 
@@ -51,7 +51,7 @@ export SQLITE_DATABASE_URL=sqlite:///./api-sqlite.sqlite
 python -m data_access_sqlite.sqlite.bootstrap ../sqlite/schema.sql && python -m api_sqlite
 ```
 
-Para habilitar la API operativa, define `ATEMPO_SQLITE_SERVICE_TOKEN` en el entorno que inicia Flask o Compose. La credencial se configura por despliegue y carece de valor predeterminado. `api-router` es un servidor llamante: con la misma credencial consulta `GET /sessions` y `GET /sessions/{id}` para el [Resumen de la organización](../api-router/README.md#resumen-de-la-organización). Si falta en el entorno y en el `.env`, `pnpm run atempo` genera una local y Compose la entrega a los dos servicios. Para probar en local, usa una credencial y datos de prueba.
+Para habilitar la API operativa y las [rutas de avisos](#avisos-de-los-alumnos), define `ATEMPO_SQLITE_SERVICE_TOKEN` en el entorno que inicia Flask o Compose. La credencial se configura por despliegue y carece de valor predeterminado. `api-router` es un servidor llamante: con la misma credencial consulta `GET /sessions` y `GET /sessions/{id}` para el [Resumen de la organización](../api-router/README.md#resumen-de-la-organización), y guarda y lee los avisos de los alumnos. Si falta en el entorno y en el `.env`, `pnpm run atempo` genera una local y Compose la entrega a los dos servicios. Para probar en local, usa una credencial y datos de prueba.
 
 ## Pruebas
 
@@ -73,7 +73,7 @@ La suite también cubre la validación Pydantic antes del acceso a la base, Swag
 docker compose run --rm --no-deps api-sqlite .venv/bin/lint-imports --no-cache
 ```
 
-Para ejecutarlo con un entorno virtual local, instala `'.[dev]'` en lugar de `.` en la orden de instalación. Import Linter detecta ciclos entre módulos hermanos de `api_sqlite` y prohíbe los imports de `sqlite3`, `sqlalchemy` y del paquete de datos. Las excepciones permiten que `api_sqlite.health`, `api_sqlite.teacher_sessions` y `api_sqlite.operational_sessions` importen la raíz pública `data_access_sqlite`. El blueprint del panel también importa `data_access_sqlite.teacher_sessions` para sus operaciones. `Code: check` ejecuta los mismos contratos para los cambios en `api-sqlite/`. [Mapa de capas y reglas](../docs/ARCHITECTURE.md#verificación-de-fronteras).
+Para ejecutarlo con un entorno virtual local, instala `'.[dev]'` en lugar de `.` en la orden de instalación. Import Linter detecta ciclos entre módulos hermanos de `api_sqlite` y prohíbe los imports de `sqlite3`, `sqlalchemy` y del paquete de datos. Las excepciones permiten que `api_sqlite.health`, `api_sqlite.teacher_sessions`, `api_sqlite.operational_sessions` y `api_sqlite.student_notices` importen la raíz pública `data_access_sqlite`. El blueprint del panel también importa `data_access_sqlite.teacher_sessions` y el de avisos, `data_access_sqlite.student_notices`. `Code: check` ejecuta los mismos contratos para los cambios en `api-sqlite/`. [Mapa de capas y reglas](../docs/ARCHITECTURE.md#verificación-de-fronteras).
 
 ## Sesiones del panel
 
@@ -87,6 +87,25 @@ La SDK llama a estas rutas internas. Las lecturas de sesión devuelven `{ revisi
 - `POST /teacher-sessions/check-in-receipts/lookup` consulta por `studentId`, `attemptId` y, opcionalmente, `sessionId`. Devuelve `200` con `{ status, checkedInAt, updatedAt }` si coincide o `null` si falta el recibo. Un cuerpo inválido devuelve `400`.
 
 Un fallo de configuración o de acceso a SQLite devuelve `503`. El log conserva el identificador del error. Los datos de sesión y asistencia quedan en la base.
+
+## Avisos de los alumnos
+
+La SDK llama a estas rutas internas. Las tres exigen `Authorization: Bearer <ATEMPO_SQLITE_SERVICE_TOKEN>` y responden con `Cache-Control: no-store`. Las reglas del aviso y la autorización de cada persona las aplica la SDK.
+
+- `POST /student-notices` recibe `id` (UUID v4), `courseId`, `studentId`, `kind` (`late` o `absence`), `date` (`YYYY-MM-DD`), `arrivalTime` (`HH:MM` en un retraso, `null` en una ausencia), `reason` (`string` o `null`) y `createdAt` (instante UTC con milisegundos). Devuelve `201` con el aviso nuevo, o `200` con el que ya estaba guardado con ese `id`.
+- `GET /student-notices?courseId=…` devuelve `200` con los avisos del curso.
+- `POST /student-notices/lookup` recibe `{ "studentId" }` y devuelve `200` con los avisos del alumno. El identificador va en el cuerpo para que quede fuera de la URL y del log de acceso.
+
+Las listas van por fecha de clase descendente y, dentro de cada día, por recepción descendente. Una entrada inválida devuelve `400`.
+
+| Estado | Error | Caso |
+| --- | --- | --- |
+| `401` | `unauthorized`, con `WWW-Authenticate: Bearer` | Bearer ausente o distinto |
+| `503` | `service_unavailable` | El servicio no tiene una credencial válida configurada |
+| `503` | `database unavailable` | Fallo de configuración o de acceso a SQLite |
+| `500` | `internal_error` | Fallo inesperado |
+
+La credencial se comprueba antes de leer el cuerpo o abrir la base. El log de un fallo lleva un texto fijo y un código, sin datos del aviso.
 
 ## API operativa
 

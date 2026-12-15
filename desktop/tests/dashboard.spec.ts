@@ -40,12 +40,13 @@ test('shows the student dashboard mockup', async () => {
   })
 })
 
-test('keeps the dashboard when the notice button is pressed', async () => {
+test('opens the notice form when the notice button is pressed', async () => {
   await withDashboardApp(async (window) => {
     await window.locator('#avisar-retrasos-ausencias').click()
 
-    await expect(window.getByRole('heading', { name: 'Dashboard alumno', level: 1 })).toBeVisible()
-    await expect(window.getByText('Bienvenido Ada López')).toBeVisible()
-    await expect(window).toHaveURL(/#\/student\/dashboard$/)
+    await expect(window).toHaveURL(/#\/student\/notice$/)
+    await expect(
+      window.getByRole('heading', { name: 'Avisa a tu profesor', level: 1 })
+    ).toBeVisible()
   })
 })

@@ -1,13 +1,18 @@
 import type { BrowserContext, Page, Route } from '@playwright/test'
 import { mockStudentAttendances } from './studentHistoryTestData'
+import { createNoticeServer, mockStudentNotices, type NoticeServer } from './studentNoticeTestData'
 
 // Un miércoles con clase, veinte minutos antes de que empiece.
 export const classMorning = new Date('2026-11-11T08:40:00+01:00')
 
 // Simula la sesión de Ada en /api/auth: entra con el login y sale con el logout.
-export async function mockStudentSession(context: BrowserContext): Promise<void> {
+export async function mockStudentSession(
+  context: BrowserContext,
+  server: NoticeServer = createNoticeServer()
+): Promise<NoticeServer> {
   let signedIn = false
   await mockStudentAttendances(context)
+  await mockStudentNotices(context, server)
   await context.route(
     /\/api\/auth\/(login|me|check-in-session|refresh|logout)$/,
     async (route: Route) => {
@@ -33,6 +38,7 @@ export async function mockStudentSession(context: BrowserContext): Promise<void>
       })
     }
   )
+  return server
 }
 
 export async function signIn(page: Page, submit: string): Promise<void> {

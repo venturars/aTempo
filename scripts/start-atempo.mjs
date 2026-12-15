@@ -163,9 +163,15 @@ export function stopProcess(child) {
   if (child && child.exitCode === null && child.signalCode === null) child.kill('SIGTERM')
 }
 
+// La credencial del servicio SQLite no llega a la web ni a Electron.
+function frontendEnvironment(environment) {
+  const { ATEMPO_SQLITE_SERVICE_TOKEN, ...rest } = environment
+  return rest
+}
+
 export function webProcessOptions(port, environment = process.env) {
   // El proxy web sigue el puerto publicado por Compose, incluso con --port.
-  return { cwd: webRoot, env: { ...environment, ATEMPO_API_ROUTER_PORT: String(port) } }
+  return { cwd: webRoot, env: { ...frontendEnvironment(environment), ATEMPO_API_ROUTER_PORT: String(port) } }
 }
 
 export async function superviseFrontends(webProcess, electronProcess) {
@@ -278,7 +284,7 @@ export async function main() {
     // La pestaña Hoy usa el mismo router que la web: las llegadas del QR (POST /check-ins) salen en la lista.
     electronProcess = startProcess(process.execPath, [electronVite, 'dev', '--', '--api-transport=http'], {
       cwd: desktopRoot,
-      env: { ...process.env, ATEMPO_API_ROUTER_URL: `http://localhost:${port}` }
+      env: { ...frontendEnvironment(process.env), ATEMPO_API_ROUTER_URL: `http://localhost:${port}` }
     })
     await superviseFrontends(webProcess, electronProcess)
   } finally {
