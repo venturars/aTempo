@@ -72,6 +72,12 @@ docker compose build
 
 Si tu herramienta abre Dev Containers, como VS Code, puedes abrir el proyecto con `.devcontainer/devcontainer.json`: usa la misma imagen base, con un comando que mantiene el contenedor en marcha (etapa `devcontainer` del `Dockerfile`). Es opcional.
 
+El entrypoint solo cambia el dueño de un volumen de dependencias la primera vez, cuando su carpeta raíz es de root. Si un volumen que ya es de `node` tiene ficheros de root dentro, fuerza el cambio con el servicio que lo monta (aquí `sdk` y su carpeta `/work/sdk/node_modules`):
+
+```sh
+docker compose run --rm --user root --entrypoint chown sdk -R node:node /work/sdk/node_modules
+```
+
 Los comandos de `pnpm` de cada proyecto se lanzan con `docker compose run --rm <servicio> pnpm <script>`; el README de cada proyecto dice cuáles.
 
 ## Servicios de Compose
