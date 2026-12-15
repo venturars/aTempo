@@ -36,6 +36,8 @@ debug-storybook.log
 # Secretos
 .env
 .env.*
+# Copias de seguridad de producción: contienen .env.production y datos reales
+backups/
 !.env.example
 !.env.production.example
 *.pem

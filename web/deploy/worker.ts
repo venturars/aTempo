@@ -3,7 +3,9 @@
 
 interface WorkerEnvironment {
   ASSETS: Fetcher
-  // Origen HTTPS del api-router en la VM. El valor real no va en el repositorio: se fija al desplegar.
+  // Origen HTTPS del api-router en la VM, guardado como secreto del Worker.
+  ATEMPO_API_ORIGIN?: string
+  // Nombre anterior, conservado para no romper despliegues ya publicados.
   API_ORIGIN?: string
 }
 
@@ -13,7 +15,7 @@ export default {
   async fetch(request: Request, environment: WorkerEnvironment): Promise<Response> {
     const url = new URL(request.url)
     if (isApiPath(url.pathname)) {
-      const apiOrigin = environment.API_ORIGIN?.trim()
+      const apiOrigin = environment.ATEMPO_API_ORIGIN?.trim() || environment.API_ORIGIN?.trim()
       // Sin origen no hay a dónde reenviar: se responde el mismo error que una API caída.
       if (!apiOrigin) return apiUnavailable()
       return forwardToApi(request, url, apiOrigin)

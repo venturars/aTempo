@@ -1,7 +1,10 @@
 # Worker de la web de aTempo. Sirve web/dist y reenvía /api al api-router de la VM.
-# Desplegar tras `pnpm build` desde web/, con el origen HTTPS de la VM en la misma orden:
-#   pnpm exec wrangler deploy --config deploy/wrangler.toml --var API_ORIGIN:https://<host-de-la-vm>
-# Sin API_ORIGIN el Worker responde 502 API_PROXY_UNAVAILABLE. Este fichero no guarda el origen.
+# El origen HTTPS de la VM es el secreto del Worker ATEMPO_API_ORIGIN; este fichero no lo guarda.
+# Configurarlo una vez, pegando la URL HTTPS de la VM:
+#   pnpm exec wrangler secret put --config deploy/wrangler.toml ATEMPO_API_ORIGIN
+# Desplegar tras `pnpm build` desde web/, sin --var:
+#   pnpm exec wrangler deploy --config deploy/wrangler.toml
+# Sin el secreto el Worker responde 502 API_PROXY_UNAVAILABLE.
 # keep_vars conserva las variables que ya tenga el Worker en Cloudflare cuando se despliega.
 
 name = "atempo-web"

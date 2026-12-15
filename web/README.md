@@ -121,12 +121,18 @@ Los fixtures solo funcionan en desarrollo. Sin `fixture`, el historial carga las
 
 En producción no hay proxy de Vite. Un Worker de Cloudflare bajo `*.workers.dev` sirve el estático de `dist/` y reenvía `/api` al api-router de la VM. Su código y su configuración están en `deploy/` (`worker.ts` y `wrangler.toml`). La web y la API comparten sitio, así que las cookies llegan en todas las peticiones.
 
-La base de la API sale de `VITE_API_BASE_URL`. Sin esa variable vale `/api`, que es lo que usan el proxy de Vite y el Worker. El origen de la VM (`API_ORIGIN`) se fija en el despliegue, no en el repositorio: `wrangler.toml` no lleva ese valor. Sin él, el Worker responde `502 API_PROXY_UNAVAILABLE` en `/api`.
+La base de la API sale de `VITE_API_BASE_URL`. Sin esa variable vale `/api`, que es lo que usan el proxy de Vite y el Worker. El origen de la VM es el secreto del Worker `ATEMPO_API_ORIGIN`, no un `--var` ni un valor del repositorio: `wrangler.toml` no lleva ese valor. Sin él, el Worker responde `502 API_PROXY_UNAVAILABLE` en `/api`. La variable `API_ORIGIN` queda como nombre anterior y solo se lee si falta el secreto.
 
-Desde `web/`, `pnpm install` deja `wrangler` y `@cloudflare/workers-types` en `devDependencies`. `pnpm build` genera `dist/` y comprueba `deploy/worker.ts`. Este comando publica el Worker con el origen HTTPS de la VM:
+Desde `web/`, `pnpm install` deja `wrangler` y `@cloudflare/workers-types` en `devDependencies`. `pnpm build` genera `dist/` y comprueba `deploy/worker.ts`. El secreto se fija una vez, pegando la URL HTTPS de la VM:
 
 ```sh
-pnpm exec wrangler deploy --config deploy/wrangler.toml --var API_ORIGIN:https://<host-de-la-vm>
+pnpm exec wrangler secret put --config deploy/wrangler.toml ATEMPO_API_ORIGIN
+```
+
+Y después este comando publica el Worker, sin `--var`:
+
+```sh
+pnpm exec wrangler deploy --config deploy/wrangler.toml
 ```
 
 `keep_vars = true` en `wrangler.toml` conserva las variables que ya tenga el Worker en Cloudflare. El despliegue completo, con la VM y las claves, está en [la raíz](../README.md#despliegue-de-producción).

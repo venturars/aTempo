@@ -128,7 +128,29 @@ Los dos scripts son idempotentes. Leen las variables del entorno y no imprimen s
 
 3. Levanta las APIs: `docker compose -f docker-compose.production.yml up -d --build`.
 4. Comprueba el `/health` de las cuatro APIs con `scripts/smoke-deploy.sh`. Sale con 0 solo si las cuatro responden 200. Con `SMOKE_PUBLIC_URL` también sondea la URL pública por HTTPS.
-5. Despliega la web: desde `web/`, `pnpm install` y `pnpm build`, y después `pnpm exec wrangler deploy --config deploy/wrangler.toml --var API_ORIGIN:https://<host-de-la-vm>`. El origen HTTPS de la VM se pasa en esa orden y no se guarda en el repositorio; sin él, el Worker responde `502 API_PROXY_UNAVAILABLE`.
+5. Configura el origen de la API como secreto del Worker, desde `web/`: `pnpm exec wrangler secret put --config deploy/wrangler.toml ATEMPO_API_ORIGIN`, y pega la URL HTTPS de la VM cuando lo pida. El secreto no se guarda en el repositorio; sin él, el Worker responde `502 API_PROXY_UNAVAILABLE`.
+6. Despliega la web: desde `web/`, `pnpm install`, `pnpm build` y `pnpm exec wrangler deploy --config deploy/wrangler.toml`, sin `--var`. Como el origen ya es secreto, esa orden no necesita más datos.
+
+### Despliegues posteriores y backups
+
+Desde el ordenador, `sh scripts/deploy.sh` hace el despliegue completo: en la VM, `git pull`, `docker compose -f docker-compose.production.yml build` y `up -d`; y en local, `pnpm --dir web build` y el `wrangler deploy` sin `--var`. Al final comprueba `/api/health` a través del Worker y muestra la URL pública. No imprime secretos.
+
+Variables del script:
+
+- `ATEMPO_VM_HOST` (obligatoria): host SSH de la VM.
+- `ATEMPO_SSH_KEY` (obligatoria): ruta a la clave privada SSH de la VM.
+- `ATEMPO_VM_USER` (opcional, por defecto `ubuntu`): usuario SSH.
+- `ATEMPO_VM_DIR` (opcional, por defecto `/home/ubuntu/aTempo`): carpeta del repositorio en la VM.
+- `ATEMPO_COPY_ENV=1` (opcional): copia `.env.production` local a la VM con `scp` antes de desplegar. Así el entorno de la VM se actualiza desde el ordenador.
+
+Para una copia de seguridad, `sh scripts/backup-deploy.sh` crea `backups/<fecha-hora>/` (ignorado por Git) con:
+
+- `.env.production` local, con permisos 600.
+- `neon-atempo.dump`: dump de Neon hecho con `pg_dump` desde un contenedor `postgres:17-alpine`, con `DATABASE_URL` de `.env.production`.
+- `r2-justifications/`: el bucket `justifications` de R2, sincronizado con `amazon/aws-cli`. Las variables `RUSTFS_*` se usan como `AWS_*`.
+- Turso: si la CLI `turso` está instalada, se intenta volcar la base. Si no, el script avisa de que Turso no se ha volcado y hay que usar sus exportaciones.
+
+Variables del script de copia: `ATEMPO_ENV_FILE` (opcional, por defecto `.env.production`), `ATEMPO_BACKUP_STAMP` (opcional, nombre de la carpeta) y `ATEMPO_TURSO_DATABASE_NAME` (opcional, base de Turso para la CLI). Las demás claves salen de `.env.production`. La carpeta contiene secretos: guárdala fuera del ordenador.
 
 Las plantillas de DNS, TLS y la aplicación de Auth0 están en `deploy/templates/`: `dns-tls.example.txt` y `auth0-application.example.json`. Son ejemplos con valores neutros; los valores reales se ponen al configurar las cuentas.
 
