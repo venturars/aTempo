@@ -460,7 +460,15 @@
       "approved": "Approved",
       "empty": "There are no absence notes.",
       "range": "{from}–{to} of {total} absence notes",
-      "pages": "Absence note pages"
+      "pages": "Absence note pages",
+      "student": {
+        "title": "Absence notes",
+        "empty": "This student has no absence notes.",
+        "range": "{from}–{to} of {total} absence notes",
+        "pages": "Student absence note pages",
+        "reasonFallback": "Reason not specified",
+        "download": "Download: {reason}, {date}"
+      }
     },
     "mobile": {
       "attendanceByStudent": "Attendance by student",

@@ -1,5 +1,5 @@
-import { Inject, Injectable } from '@nestjs/common'
-import type { Result, Sdk } from 'atempo-sdk'
+import { Inject, Injectable, Optional } from '@nestjs/common'
+import type { ClassStudent, Result, Sdk } from 'atempo-sdk'
 import { notFound } from '../contract/contract-exception'
 import { ATEMPO_SDK } from '../shared/atempo-sdk.token'
 import type {
@@ -13,14 +13,14 @@ import type {
   SubmitNoticeRequestDto,
 } from './dto'
 import { mapAttendanceError } from './map-attendance-error'
+import { MOCK_ROSTER } from './mock-roster.token'
 import {
   sampleCourse,
   sampleDay,
   sampleSession,
-  sampleStudents,
   sampleTeacherEmail,
   sampleTeacherId,
-} from './sample-data'
+} from './class-template'
 
 function unwrapAttendance<T>(result: Result<T>): T {
   if (result.ok) {
@@ -38,10 +38,28 @@ const sampleNoticeClass = {
 }
 
 @Injectable()
-export class MockApiService {
-  private readonly students = sampleStudents()
+export class AttendanceService {
+  constructor(
+    @Inject(ATEMPO_SDK) private readonly sdk: Sdk,
+    @Optional()
+    @Inject(MOCK_ROSTER)
+    private readonly mockRoster?: CourseStudentDto[],
+  ) {}
 
-  constructor(@Inject(ATEMPO_SDK) private readonly sdk: Sdk) {}
+  // El roster es el alumnado del directorio persistente; con el mock activo, la lista de ejemplo.
+  private async roster(): Promise<ClassStudent[]> {
+    if (this.mockRoster) {
+      return this.mockRoster.map((student) => ({ ...student }))
+    }
+    const people = unwrapAttendance(
+      await this.sdk.listRosterStudents(undefined),
+    )
+    return people.map((person) => ({
+      studentId: person.id,
+      name: `${person.firstName} ${person.lastName}`,
+      email: person.email,
+    }))
+  }
 
   async listSessions(date: string): Promise<SessionDto[]> {
     return unwrapAttendance(
@@ -66,7 +84,7 @@ export class MockApiService {
       await this.sdk.teacherSessions.listAttendances({
         sessionId,
         dailySession: sampleSession(sampleDay()),
-        students: this.students,
+        students: await this.roster(),
       }),
     )
   }
@@ -75,7 +93,7 @@ export class MockApiService {
     return unwrapAttendance(
       await this.sdk.teacherSessions.listStudentAttendances({
         email,
-        students: this.students,
+        students: await this.roster(),
       }),
     )
   }
@@ -88,7 +106,7 @@ export class MockApiService {
         sessionId,
         dailySession: sampleSession(today),
         today,
-        students: this.students,
+        students: await this.roster(),
         now,
       }),
     )
@@ -131,7 +149,7 @@ export class MockApiService {
         email,
         code,
         attemptId,
-        students: this.students,
+        students: await this.roster(),
         now: Date.now(),
       }),
     )
@@ -147,7 +165,7 @@ export class MockApiService {
         email,
         attemptId,
         sessionId,
-        students: this.students,
+        students: await this.roster(),
       }),
     )
     if (receipt === null) {
@@ -170,7 +188,7 @@ export class MockApiService {
         sessionId,
         dailySession: sampleSession(sampleDay(now)),
         studentId,
-        students: this.students,
+        students: await this.roster(),
         correction: {
           status: correctionDto.status,
           checkedInAt: correctionDto.checkedInAt,
@@ -182,9 +200,9 @@ export class MockApiService {
     )
   }
 
-  listCourseStudents(courseId: string): CourseStudentDto[] {
+  async listCourseStudents(courseId: string): Promise<CourseStudentDto[]> {
     this.requireSampleCourse(courseId)
-    return this.students.map((student) => ({ ...student }))
+    return this.roster()
   }
 
   async submitNotice(
@@ -195,7 +213,7 @@ export class MockApiService {
     return unwrapAttendance(
       await this.sdk.submitNotice({
         email,
-        students: this.students,
+        students: await this.roster(),
         course: sampleNoticeClass,
         submission,
         today: sampleDay(now),
@@ -208,7 +226,7 @@ export class MockApiService {
     return unwrapAttendance(
       await this.sdk.listStudentNotices({
         email,
-        students: this.students,
+        students: await this.roster(),
         course: sampleNoticeClass,
       }),
     )
@@ -222,7 +240,7 @@ export class MockApiService {
     return unwrapAttendance(
       await this.sdk.listCourseNotices({
         email,
-        students: this.students,
+        students: await this.roster(),
         course: sampleNoticeClass,
       }),
     )

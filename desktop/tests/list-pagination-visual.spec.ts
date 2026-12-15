@@ -31,9 +31,10 @@ async function capture(page: Page, list: PagedList): Promise<void> {
   )
   await page.goto(pathToFileURL(file).href)
   await page.evaluate(() => document.fonts.ready)
-  await expect(page.locator('main')).toHaveScreenshot(`pagination-${list.name}.png`, {
-    animations: 'disabled'
-  })
+  await expect(page.locator('main')).toHaveScreenshot(
+    `pagination-${list.snapshotName ?? list.name}.png`,
+    { animations: 'disabled' }
+  )
 }
 
 test.describe('pagination of every list', () => {

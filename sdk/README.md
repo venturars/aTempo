@@ -45,6 +45,10 @@ Los errores salen de `attendanceError` (`attendance-errors.ts`) con un `reason` 
 
 En `teacherSessions.checkIn`, el campo opcional `attemptId` asocia el intento al alumno y a la sesión donde se registra una llegada nueva. Una repetición devuelve el registro existente. `teacherSessions.getCheckInReceipt` identifica al alumno de la lista por su correo y consulta el intento en el repositorio. Acepta `sessionId` para exigir una clase concreta. Al encontrarlo devuelve el estado y las marcas de tiempo originales, incluso tras una corrección. Si falta el alumno o el recibo correspondiente, devuelve `ok(null)`.
 
+### Modo de persistencia
+
+`createSdk()` acepta la opción `persistence`. Si no la recibe, la lee de `ATEMPO_PERSISTENCE` con `readPersistenceMode`. Sin variable, o con `development`, la SDK conserva los dobles en memoria de las pruebas. Con `production`, exige la persistencia de directorio (`API_POSTGRESQL_URL` y `ATEMPO_ADMIN_STATE_TOKEN`) y la de sesiones y asistencias (`API_SQLITE_URL`). Si falta alguna, falla al arrancar y nombra la clave, sin mostrar su valor. Cualquier otro valor de `ATEMPO_PERSISTENCE` lanza un error.
+
 ## Avisos de retraso y ausencia
 
 `createSdk()` expone tres casos de uso. Reciben la clase (`id`, `courseName`, `startsAt`, `endsAt`, `teacherEmail`), los alumnos y el correo verificado de quien llama.

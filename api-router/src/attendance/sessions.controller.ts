@@ -18,25 +18,25 @@ import {
   SessionDto,
   SessionsQueryDto,
 } from './dto'
-import { MockApiService } from './mock-api.service'
+import { AttendanceService } from './attendance.service'
 
-@ApiTags('sessions (mock)')
+@ApiTags('sessions')
 @ApiBearerAuth()
 @UseGuards(BearerGuard)
 @Controller('sessions')
 export class SessionsController {
-  constructor(private readonly mockApi: MockApiService) {}
+  constructor(private readonly attendance: AttendanceService) {}
 
   @Get()
   @ApiOkResponse({ type: SessionDto, isArray: true })
   listSessions(@Query() query: SessionsQueryDto): Promise<SessionDto[]> {
-    return this.mockApi.listSessions(query.date)
+    return this.attendance.listSessions(query.date)
   }
 
   @Get(':sessionId')
   @ApiOkResponse({ type: SessionDto })
   getSession(@Param('sessionId') sessionId: string): Promise<SessionDto> {
-    return this.mockApi.getSession(sessionId)
+    return this.attendance.getSession(sessionId)
   }
 
   @Get(':sessionId/attendances')
@@ -44,27 +44,27 @@ export class SessionsController {
   listAttendances(
     @Param('sessionId') sessionId: string,
   ): Promise<AttendanceRecordDto[]> {
-    return this.mockApi.listAttendances(sessionId)
+    return this.attendance.listAttendances(sessionId)
   }
 
   @Post(':sessionId/open')
   @HttpCode(200)
   @ApiOkResponse({ type: SessionDto })
   openSession(@Param('sessionId') sessionId: string): Promise<SessionDto> {
-    return this.mockApi.openSession(sessionId)
+    return this.attendance.openSession(sessionId)
   }
 
   @Post(':sessionId/close')
   @HttpCode(200)
   @ApiOkResponse({ type: SessionDto })
   closeSession(@Param('sessionId') sessionId: string): Promise<SessionDto> {
-    return this.mockApi.closeSession(sessionId)
+    return this.attendance.closeSession(sessionId)
   }
 
   @Get(':sessionId/check-in-code')
   @ApiOkResponse({ type: CheckInCodeDto })
   checkInCode(@Param('sessionId') sessionId: string): Promise<CheckInCodeDto> {
-    return this.mockApi.checkInCode(sessionId)
+    return this.attendance.checkInCode(sessionId)
   }
 
   @Put(':sessionId/attendances/:studentId')
@@ -74,6 +74,6 @@ export class SessionsController {
     @Param('studentId') studentId: string,
     @Body() correction: AttendanceCorrectionDto,
   ): Promise<AttendanceRecordDto> {
-    return this.mockApi.correctAttendance(sessionId, studentId, correction)
+    return this.attendance.correctAttendance(sessionId, studentId, correction)
   }
 }

@@ -1,0 +1,20 @@
+{
+  "_comentario": "Plantilla de la aplicación Auth0 (tenant Free). Ejemplo neutro: no es un valor real. Los valores reales se escriben en el panel de Auth0 o en .env.production, nunca aquí.",
+  "name": "atempo-api-router",
+  "application_type": "regular_web",
+  "grant_types": ["password", "refresh_token"],
+  "allowed_callback_urls": ["https://atempo-web.example.workers.dev/"],
+  "allowed_logout_urls": ["https://atempo-web.example.workers.dev/"],
+  "allowed_web_origins": ["https://atempo-web.example.workers.dev"],
+  "allowed_origins": ["https://atempo-web.example.workers.dev"],
+  "_claves_de_entorno": {
+    "AUTH0_DOMAIN": "TENANT.REGION.auth0.com (sin esquema)",
+    "AUTH0_CLIENT_ID": "id de la aplicación (no es secreto, pero no se versiona)",
+    "AUTH0_CLIENT_SECRET": "secreto de la aplicación (solo en .env.production)",
+    "AUTH0_AUDIENCE": "identificador de la API registrada en Auth0"
+  },
+  "_notas": [
+    "El router usa los grants password y refresh_token: deben estar activos en la aplicación.",
+    "El origen del Worker sale de ATEMPO_WEB_ORIGIN; cambiarlo exige revisar estas URLs."
+  ]
+}

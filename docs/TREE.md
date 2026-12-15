@@ -1,11 +1,17 @@
 # Árbol de `web/`
 
+Este documento no es exhaustivo hoy. Los ficheros de la raíz del repositorio para el despliegue (`Caddyfile`, `docker-compose.production.yml`, `deploy/`, `scripts/apply-*.sh`, `scripts/smoke-deploy.sh` y `tests/deployment/`) no tienen bloque propio aquí.
+
 ```text
 web/
-  package.json           # Vite, React y TanStack Router; pnpm 10.33.0
+  package.json           # Vite, React y TanStack Router; wrangler y @cloudflare/workers-types para el Worker; pnpm 10.33.0
   pnpm-lock.yaml
   eslint.config.mjs      # las mismas reglas que ui/
   README.md              # inicio de sesión Auth0, admin y portal del alumno
+  deploy/
+    worker.ts            # Worker: sirve el estático y reenvía /api al router
+    wrangler.toml        # configuración del Worker; sin API_ORIGIN (keep_vars), el valor real se fija al desplegar
+    tsconfig.json        # comprueba worker.ts con los tipos de Workers
   src/
     admin/
       adminStore.ts      # estado del panel, carga y mutaciones confirmadas
@@ -26,6 +32,7 @@ web/
         es.json          # textos originales y reserva
         en.json
     shared/
+      apiUrl.ts          # base de la API: VITE_API_BASE_URL, por defecto /api
       ThemeToggle.tsx    # control existente compartido con StudentLayout
       PagedListFooter.tsx # rango y páginas de una lista, con los textos traducidos
       pageSize.ts        # 10 elementos por página
@@ -250,7 +257,8 @@ data-access/
           attendance.py     # assert_checked_in_at_in_session: fichaje dentro de la sesión
       sqlite/
         columns.py
-        pool.py             # SQLITE_DATABASE_URL, BEGIN y BEGIN IMMEDIATE
+        pool.py             # SQLITE_DATABASE_URL, BEGIN y BEGIN IMMEDIATE; con libsql:// o https:// abre la ruta Turso
+        turso.py            # conexión a Turso por HTTP con TURSO_AUTH_TOKEN
         check.py            # check(): lee el catálogo principal de SQLite
         bootstrap.py        # aplica el esquema que usa api-sqlite-init
         map_error.py        # UNIQUE/FK a errores de aTempo
@@ -460,6 +468,7 @@ sdk/
     composition/
       create-directory.ts
       create-sdk.ts
+      persistence-mode.ts  # lee ATEMPO_PERSISTENCE: development o production
       create-sdk.spec.ts
 ```
 
@@ -704,7 +713,7 @@ api-router/
   src/
     main.ts
     configure-app.ts   # CORS, ValidationPipe, filtro de errores del contrato, Swagger /docs
-    app.module.ts      # carga mock-api/ con API_MOCK=true; AuthService llama afterAuth
+    app.module.ts      # monta attendance/ siempre y mock-api/ solo con API_MOCK=true fuera de producción; AuthService llama afterAuth
     contract/
       contract-exception.ts        # errores con el formato del contrato
       contract-exception.filter.ts # responde con ese formato
@@ -720,7 +729,7 @@ api-router/
       cookies.ts             # lectura, atributos y borrado de cookies Auth0
       atempo-sdk.token.ts
       atempo-sdk.module.ts   # conecta el SDK global y el adaptador del directorio
-      bearer.guard.ts        # Bearer no vacío o cookie atempo_access del origen web (admin y mock-api)
+      bearer.guard.ts        # Bearer no vacío o cookie atempo_access del origen web (admin y attendance)
     auth/
       auth.module.ts               # conecta IdentityProvider con Auth0IdentityProvider
       admin-directory.guard.ts     # identidad y alcance para el directorio persistente
@@ -773,24 +782,29 @@ api-router/
       planning.service.ts
     config/
       groq.config.ts         # única lectura de GROQ_API_KEY y GROQ_MODEL
+      persistence.config.ts  # claves obligatorias en producción; ATEMPO_PERSISTENCE
     trends/
       trends.module.ts
       trends.controller.ts   # POST /trends
       trends.service.ts
       trend-request.dto.ts
       trend-response.dto.ts
-    mock-api/
-      mock-api.module.ts
+    attendance/            # rutas de asistencia; se monta siempre
+      attendance.module.ts
+      attendance.service.ts  # adaptador de las operaciones del panel y del alumno a la SDK; roster con sdk.listRosterStudents
       sessions.controller.ts # /sessions del contrato API v1
       courses.controller.ts  # /courses/:courseId/students
       check-ins.controller.ts # POST /check-ins, valida el token contra Auth0
       student-attendances.controller.ts # GET /students/me/attendances, verifica la identidad del alumno
       student-notices.controller.ts # POST y GET /students/me/notices
       course-notices.controller.ts # GET /courses/:courseId/notices, para el profesor de la clase
-      mock-api.service.ts    # adaptador de las operaciones del panel a la SDK
       map-attendance-error.ts # errores de sesión y asistencia de la SDK a la respuesta del contrato
+      class-template.ts      # plantilla de la clase de hoy (curso, horario, aula, profesor); sin roster
+      mock-roster.token.ts   # token MOCK_ROSTER para el roster de ejemplo
       dto.ts
-      sample-data.ts         # clase y alumnos de ejemplo; reexporta el código del QR de la SDK
+    mock-api/              # solo con API_MOCK=true fuera de producción
+      mock-api.module.ts     # aporta el roster de ejemplo con MOCK_ROSTER
+      sample-data.ts         # alumnos de ejemplo, códigos del QR y reexport de la plantilla para e2e
   test/
     health.e2e-spec.ts
     admin-planning.e2e-spec.ts
@@ -825,6 +839,7 @@ desktop/
   electron.vite.config.ts # alias @web a ../web/src y una sola copia de React, Zustand y TanStack Router
   electron-builder.yml
   playwright.config.ts
+  playwright.capture.config.ts # script de capturas de justificantes de la ficha, ignorado en test:visual
   eslint.config.mjs
   tsconfig.json
   tsconfig.node.json
@@ -919,6 +934,8 @@ desktop/
           StatsView.tsx
           StudentHistory.tsx
           TrendsView.tsx     # sección Tendencias de Estadísticas
+          StudentJustifications.tsx   # justificantes del alumno en su ficha, paginados
+          sampleJustificationFile.ts  # descarga de justificante de ejemplo
           apiValues.ts     # valores del contrato a los de la pantalla
           avatar.tsx
           classCode.ts       # código y enlace del QR de cada periodo de 30 s
@@ -967,6 +984,10 @@ desktop/
       hidden-preflight.cjs # comprobación de ventanas en fuente y build
       hidden-watchdog.cjs  # observador de primer plano y procesos propios
       routerStub.ts        # router HTTP sustituido y renderer compilado para las pruebas
+      studentJustificationRows.ts # 25 justificantes de ejemplo para paginar
+      interactiveStudentJustifications.ts # Vite para montar la lista con React
+      interactive-student-justifications.html
+      interactive-student-justifications-main.tsx
     hidden-electron.spec.ts # smoke del build real: entrada, navegación y captura
     login.spec.ts
     teacher-login.spec.ts # acceso con la cuenta pública del profesor
@@ -986,6 +1007,7 @@ desktop/
     student.spec.ts     # acceso del alumno con la cuenta de ejemplo o una invitación, escaneo, historial y estado de asistencia; escaneo e historial en ambos temas a 390/1280 px (fuentes, espaciado y desbordamiento)
     visual-system.spec.ts  # paridad de Storybook y escritorio, temas y rutas
     trends.spec.ts      # seudonimización, parseTrends (CB-05), datos suficientes, buildTrendInput, detectTrends y la sección Tendencias con Electron oculto
+    screenshots/        # evidencias del script de capturas de justificantes; no se versiona
     snapshots/
       login-empty.png
       login-errors.png

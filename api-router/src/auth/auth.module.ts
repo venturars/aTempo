@@ -8,6 +8,7 @@ import { Auth0IdentityProvider } from './auth0-identity-provider'
 import { Auth0SigningKeys } from './auth0-signing-keys'
 import { Auth0TokenVerifier } from './auth0-token-verifier'
 import { IdentityProvider } from './identity-provider'
+import { SessionGuard } from './session.guard'
 import { WebSessionService } from './web-session.service'
 
 @Module({
@@ -17,12 +18,13 @@ import { WebSessionService } from './web-session.service'
     AuthService,
     AdminDirectoryGuard,
     BearerGuard,
+    SessionGuard,
     WebSessionService,
     Auth0SigningKeys,
     Auth0TokenVerifier,
     { provide: IdentityProvider, useClass: Auth0IdentityProvider },
   ],
   // POST /check-ins del mock obtiene el correo verificado con getCheckInEmail.
-  exports: [AuthService, AdminDirectoryGuard, BearerGuard],
+  exports: [AuthService, AdminDirectoryGuard, BearerGuard, SessionGuard],
 })
 export class AuthModule {}

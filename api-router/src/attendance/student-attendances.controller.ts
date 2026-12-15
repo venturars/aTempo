@@ -12,14 +12,14 @@ import { isWebOrigin } from '../auth/web-origin'
 import { ContractException } from '../contract/contract-exception'
 import { accessCookieName, readCookie } from '../shared/cookies'
 import { StudentAttendanceDto } from './dto'
-import { MockApiService } from './mock-api.service'
+import { AttendanceService } from './attendance.service'
 
-@ApiTags('student attendances (mock)')
+@ApiTags('student attendances')
 @ApiBearerAuth()
 @Controller('students/me/attendances')
 export class StudentAttendancesController {
   constructor(
-    private readonly mockApi: MockApiService,
+    private readonly attendance: AttendanceService,
     private readonly authService: AuthService,
   ) {}
 
@@ -49,7 +49,7 @@ export class StudentAttendancesController {
     response.setHeader('Cache-Control', 'no-store')
     const bearer = authorization || this.cookieBearer(cookieHeader, origin)
     const { email } = await this.authService.verifyAccessToken(bearer)
-    const attendances = await this.mockApi.listStudentAttendances(email)
+    const attendances = await this.attendance.listStudentAttendances(email)
     if (!authorization) {
       response.setHeader(
         'X-Atempo-Student-Email',

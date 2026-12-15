@@ -17,7 +17,15 @@ import {
 
 const subject = 'auth0|Person'
 const canonicalEmail = 'profesor@atempo.test'
-const identityClaims = { sub: subject, email: '  Profesor@aTempo.test  ' }
+const identityClaims = {
+  sub: subject,
+  email: '  Profesor@aTempo.test  ',
+  email_verified: true,
+}
+const userInfoBody = {
+  email: '  Profesor@aTempo.test  ',
+  email_verified: false,
+}
 
 describe('Auth0 identity provider (e2e)', () => {
   let app: INestApplication<App>
@@ -53,10 +61,13 @@ describe('Auth0 identity provider (e2e)', () => {
     Object.assign(process.env, originalEnvironment)
   })
 
-  function getMe(kid: string) {
+  function getMe(
+    kid: string,
+    claims: Parameters<typeof auth0AccessToken>[1] = identityClaims,
+  ) {
     return request(app.getHttpServer())
       .get('/auth/me')
-      .set('Authorization', `Bearer ${auth0AccessToken(kid, identityClaims)}`)
+      .set('Authorization', `Bearer ${auth0AccessToken(kid, claims)}`)
   }
 
   function fetchedUrls(): string[] {
@@ -86,6 +97,10 @@ describe('Auth0 identity provider (e2e)', () => {
     'reports an unverified email when email_verified is %s',
     async (_label, emailVerified) => {
       fetchMock.mockResolvedValueOnce(auth0JwksResponse('first-key'))
+      // Sin booleano en el token, el verificador pide el dato a /userinfo.
+      if (typeof emailVerified !== 'boolean') {
+        fetchMock.mockResolvedValueOnce(Response.json(userInfoBody))
+      }
       const token = auth0AccessToken('first-key', {
         ...identityClaims,
         email_verified: emailVerified,
@@ -103,11 +118,38 @@ describe('Auth0 identity provider (e2e)', () => {
   it('keeps GET /auth/me available to an identity with an unverified email', async () => {
     fetchMock.mockResolvedValueOnce(auth0JwksResponse('first-key'))
 
-    await getMe('first-key').expect(200, {
+    await getMe('first-key', {
+      ...identityClaims,
+      email_verified: false,
+    }).expect(200, { email: canonicalEmail, person: null })
+    expect(afterAuth).toHaveBeenCalledWith({ email: canonicalEmail })
+  })
+
+  it('answers GET /auth/me from /userinfo when the access token has no email claims', async () => {
+    fetchMock
+      .mockResolvedValueOnce(auth0JwksResponse('first-key'))
+      .mockResolvedValueOnce(Response.json(userInfoBody))
+
+    await getMe('first-key', { sub: subject }).expect(200, {
       email: canonicalEmail,
       person: null,
     })
+    expect(fetchedUrls()).toEqual([
+      auth0JwksUrl,
+      'https://tenant.example.test/userinfo',
+    ])
     expect(afterAuth).toHaveBeenCalledWith({ email: canonicalEmail })
+  })
+
+  it('answers 401 INVALID_TOKEN when /userinfo fails for a token without email claims', async () => {
+    fetchMock
+      .mockResolvedValueOnce(auth0JwksResponse('first-key'))
+      .mockResolvedValueOnce(new Response('denied', { status: 401 }))
+
+    await getMe('first-key', { sub: subject }).expect(401, {
+      code: 'INVALID_TOKEN',
+    })
+    expect(afterAuth).not.toHaveBeenCalled()
   })
 
   it('rejects a token with a boolean verification claim and an invalid signature', async () => {

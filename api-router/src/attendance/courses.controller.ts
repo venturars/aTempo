@@ -1,19 +1,21 @@
 import { Controller, Get, Param, UseGuards } from '@nestjs/common'
 import { ApiBearerAuth, ApiOkResponse, ApiTags } from '@nestjs/swagger'
 import { BearerGuard } from '../shared/bearer.guard'
+import { AttendanceService } from './attendance.service'
 import { CourseStudentDto } from './dto'
-import { MockApiService } from './mock-api.service'
 
-@ApiTags('courses (mock)')
+@ApiTags('courses')
 @ApiBearerAuth()
 @UseGuards(BearerGuard)
 @Controller('courses')
 export class CoursesController {
-  constructor(private readonly mockApi: MockApiService) {}
+  constructor(private readonly attendance: AttendanceService) {}
 
   @Get(':courseId/students')
   @ApiOkResponse({ type: CourseStudentDto, isArray: true })
-  listCourseStudents(@Param('courseId') courseId: string): CourseStudentDto[] {
-    return this.mockApi.listCourseStudents(courseId)
+  listCourseStudents(
+    @Param('courseId') courseId: string,
+  ): Promise<CourseStudentDto[]> {
+    return this.attendance.listCourseStudents(courseId)
   }
 }

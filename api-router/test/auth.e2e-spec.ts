@@ -161,6 +161,7 @@ describe('Authentication (e2e)', () => {
       const claims = {
         iss: 'https://tenant.example.test/',
         aud: auth0Config.AUTH0_AUDIENCE,
+        email_verified: true,
         exp: Math.floor(now / 1000) + 300,
         sub: 'auth0|test-student',
         email: '  ADA.LOPEZ@CLASE.TEST ',
@@ -610,6 +611,7 @@ describe('Authentication (e2e)', () => {
     const token = createAccessToken({
       iss: 'https://tenant.example.test/',
       aud: auth0Config.AUTH0_AUDIENCE,
+      email_verified: true,
       exp: Math.floor(Date.now() / 1000) + 300,
       sub: 'auth0|test-user',
       email: '  Profesor@ATEMPO.TEST ',
@@ -632,6 +634,7 @@ describe('Authentication (e2e)', () => {
     const token = createAccessToken({
       iss: 'https://tenant.example.test/',
       aud: auth0Config.AUTH0_AUDIENCE,
+      email_verified: true,
       exp: Math.floor(Date.now() / 1000) + 300,
       sub: 'auth0|test-user',
       email: '  Profesor@ATEMPO.TEST ',
@@ -666,6 +669,7 @@ describe('Authentication (e2e)', () => {
     const token = createAccessToken({
       iss: 'https://tenant.example.test/',
       aud: auth0Config.AUTH0_AUDIENCE,
+      email_verified: true,
       exp: Math.floor(Date.now() / 1000) + 300,
       sub: 'auth0|test-user',
       email: 'profesor@atempo.test',
@@ -690,6 +694,7 @@ describe('Authentication (e2e)', () => {
     const token = createAccessToken({
       iss: 'https://tenant.example.test/',
       aud: auth0Config.AUTH0_AUDIENCE,
+      email_verified: true,
       exp: Math.floor(Date.now() / 1000) + 300,
       sub: 'auth0|test-user',
       email: 'nadie@atempo.test',
@@ -707,6 +712,7 @@ describe('Authentication (e2e)', () => {
     const token = createAccessToken({
       iss: 'https://tenant.example.test/',
       aud: auth0Config.AUTH0_AUDIENCE,
+      email_verified: true,
       exp: Math.floor(Date.now() / 1000) + 300,
       sub: 'auth0|test-user',
     })
@@ -727,6 +733,7 @@ describe('Authentication (e2e)', () => {
     const token = createAccessToken({
       iss: 'https://tenant.example.test/',
       aud: auth0Config.AUTH0_AUDIENCE,
+      email_verified: true,
       exp: Math.floor(Date.now() / 1000) + 300,
       sub: 'auth0|test-user',
       email: 'profesor@atempo.test',
@@ -752,6 +759,7 @@ describe('Authentication (e2e)', () => {
     const token = createAccessToken({
       iss: 'https://tenant.example.test/',
       aud: auth0Config.AUTH0_AUDIENCE,
+      email_verified: true,
       exp: Math.floor(Date.now() / 1000) + 300,
       sub: 'auth0|test-user',
     })
@@ -799,6 +807,7 @@ describe('Authentication (e2e)', () => {
     const token = createAccessToken({
       iss: 'https://tenant.example.test/',
       aud: auth0Config.AUTH0_AUDIENCE,
+      email_verified: true,
       exp: Math.floor(Date.now() / 1000) + 300,
       sub: 'auth0|test-user',
       email: 'profesor@atempo.test',
@@ -820,6 +829,7 @@ describe('Authentication (e2e)', () => {
       {
         iss: 'https://tenant.example.test/',
         aud: auth0Config.AUTH0_AUDIENCE,
+        email_verified: true,
         exp: Math.floor(Date.now() / 1000) + 300,
         sub: 'auth0|test-user',
         email: 'profesor@atempo.test',

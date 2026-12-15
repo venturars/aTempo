@@ -11,7 +11,7 @@ import { mapAppError } from '../contract/map-app-error'
 const logger = new Logger('mapAttendanceError')
 
 // Traduce un error de las reglas de sesión y asistencia de la SDK a la respuesta del contrato v1.
-// El código de la respuesta es el `reason` del error, que es el que el mock ya respondía.
+// El código de la respuesta es el `reason` del error, que es el que ya respondían las rutas de asistencia.
 export function mapAttendanceError(error: AppError): ContractException {
   if (error.code === 'PERSISTENCE' || error.code === 'CONFIGURATION') {
     logger.error(

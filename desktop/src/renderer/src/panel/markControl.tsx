@@ -5,7 +5,8 @@ import { formatDateTime } from '../lang/format'
 import { text, useText } from '../lang/useText'
 import { markBadge, markLabel } from './marks'
 import type { MarkChange } from './panelStore'
-import { course, type Attendance, type JustKey } from './roster'
+import { type Attendance, type JustKey } from './roster'
+import { downloadSampleJustification } from './sampleJustificationFile'
 
 // Las props del Button de cada estado: se pasan con `<Button {...markButton[status]}>`.
 const markButton: Record<Attendance, ButtonLook> = {
@@ -309,7 +310,7 @@ function MarkNote({
                       <button
                         type="button"
                         className="mt-1 w-fit cursor-pointer border-0 bg-transparent p-0 text-sm font-medium underline"
-                        onClick={() => downloadSampleNote(name, when)}
+                        onClick={() => downloadSampleJustification(name, when)}
                       >
                         {t('panel.marks.download')}
                       </button>
@@ -325,24 +326,4 @@ function MarkNote({
         : null}
     </span>
   )
-}
-
-function downloadSampleNote(name: string, when: string): void {
-  const note = [
-    text('panel.marks.sampleNoteTitle'),
-    name,
-    when,
-    course.name,
-    text('panel.marks.sampleNoteWarning')
-  ].join('\n')
-  const url = URL.createObjectURL(new Blob([note], { type: 'text/plain' }))
-  const link = document.createElement('a')
-  const slug = `${name}-${when}`
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '')
-  link.href = url
-  link.download = text('panel.marks.sampleNoteFile', { slug })
-  link.click()
-  URL.revokeObjectURL(url)
 }

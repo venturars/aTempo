@@ -3,6 +3,7 @@ import type { Request } from 'express'
 import type { PlanningCourse, ScheduledSession, Sdk } from 'atempo-sdk'
 import { AuthService } from '../auth/auth.service'
 import { directoryAuthorization } from '../auth/directory-authorization'
+import { getVerifiedActorEmail } from '../auth/verified-actor'
 import { unwrapSdk } from '../contract/map-app-error'
 import { ATEMPO_SDK } from '../shared/atempo-sdk.token'
 import type {
@@ -211,6 +212,8 @@ export class PlanningService {
   }
 
   private async actorEmail(request: Credentials): Promise<string> {
+    const verifiedEmail = getVerifiedActorEmail(request)
+    if (verifiedEmail !== undefined) return verifiedEmail
     const { email } = await this.auth.verifyAccessToken(
       directoryAuthorization(request),
     )

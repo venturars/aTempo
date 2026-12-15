@@ -1,0 +1,157 @@
+import { UnauthorizedException } from '@nestjs/common'
+import { createSdk } from 'atempo-sdk'
+import { Auth0Config } from '../src/auth/auth0-config'
+import { Auth0SigningKeys } from '../src/auth/auth0-signing-keys'
+import { Auth0TokenVerifier } from '../src/auth/auth0-token-verifier'
+import {
+  auth0AccessToken,
+  auth0Config as auth0EnvironmentConfig,
+  auth0JwksResponse,
+  auth0JwksUrl,
+  withInvalidSignature,
+} from './support/auth0-token'
+
+const config: Auth0Config = {
+  issuer: `https://${auth0EnvironmentConfig.AUTH0_DOMAIN}/`,
+  clientId: auth0EnvironmentConfig.AUTH0_CLIENT_ID,
+  clientSecret: auth0EnvironmentConfig.AUTH0_CLIENT_SECRET,
+  audience: auth0EnvironmentConfig.AUTH0_AUDIENCE,
+}
+const userInfoUrl = `${config.issuer}userinfo`
+const subject = 'auth0|Person'
+
+// Access token como lo emite Auth0 para la API: sin email ni email_verified.
+function tokenWithoutEmailClaims(): string {
+  return auth0AccessToken('key', { sub: subject })
+}
+
+function userInfoResponse(body: unknown, status = 200): Response {
+  return Response.json(body, { status })
+}
+
+function rejectionCode(reason: unknown): unknown {
+  return reason instanceof UnauthorizedException
+    ? reason.getResponse()
+    : undefined
+}
+
+describe('Auth0TokenVerifier (unit)', () => {
+  let verifier: Auth0TokenVerifier
+  let jwksFetch: jest.SpyInstance
+  let userInfoFetch: jest.Mock
+
+  beforeEach(() => {
+    // La clave JWKS la pide el verificador con el fetch global.
+    jwksFetch = jest
+      .spyOn(global, 'fetch')
+      .mockImplementation(async () => auth0JwksResponse('key'))
+    userInfoFetch = jest.fn()
+    const sdk = createSdk({ persistence: 'development' })
+    verifier = new Auth0TokenVerifier(new Auth0SigningKeys(), sdk)
+  })
+
+  afterEach(() => {
+    jest.restoreAllMocks()
+  })
+
+  it('uses the email claims of the token without calling /userinfo', async () => {
+    const token = auth0AccessToken('key', {
+      sub: subject,
+      email: '  Profesor@aTempo.test ',
+      email_verified: true,
+    })
+
+    await expect(
+      verifier.verify(token, config, userInfoFetch),
+    ).resolves.toEqual({ email: 'profesor@atempo.test', emailVerified: true })
+    expect(userInfoFetch).not.toHaveBeenCalled()
+  })
+
+  it('takes email and email_verified from /userinfo when the token has no claims', async () => {
+    userInfoFetch.mockResolvedValueOnce(
+      userInfoResponse({
+        email: '  Profesor@aTempo.test ',
+        email_verified: true,
+      }),
+    )
+
+    await expect(
+      verifier.verify(tokenWithoutEmailClaims(), config, userInfoFetch),
+    ).resolves.toEqual({ email: 'profesor@atempo.test', emailVerified: true })
+    expect(userInfoFetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('calls /userinfo with the same access token', async () => {
+    const token = tokenWithoutEmailClaims()
+    userInfoFetch.mockResolvedValueOnce(
+      userInfoResponse({
+        email: 'profesor@atempo.test',
+        email_verified: false,
+      }),
+    )
+
+    await verifier.verify(token, config, userInfoFetch)
+
+    const [url, init] = userInfoFetch.mock.calls[0] as [string, RequestInit]
+    expect(url).toBe(userInfoUrl)
+    expect(init.headers).toEqual({ authorization: `Bearer ${token}` })
+    expect(init.signal).toBeDefined()
+  })
+
+  it('reports an unverified email when /userinfo says email_verified is false', async () => {
+    userInfoFetch.mockResolvedValueOnce(
+      userInfoResponse({
+        email: 'profesor@atempo.test',
+        email_verified: false,
+      }),
+    )
+
+    await expect(
+      verifier.verify(tokenWithoutEmailClaims(), config, userInfoFetch),
+    ).resolves.toEqual({ email: 'profesor@atempo.test', emailVerified: false })
+  })
+
+  it.each([
+    ['a network error', () => Promise.reject(new Error('network down'))],
+    ['an HTTP error', async () => userInfoResponse({ error: 'x' }, 401)],
+    [
+      'a body without email',
+      async () => userInfoResponse({ email_verified: true }),
+    ],
+    ['an empty email', async () => userInfoResponse({ email: '   ' })],
+    ['a non-JSON body', async () => new Response('<html>')],
+  ])(
+    'rejects with INVALID_TOKEN when /userinfo fails with %s',
+    async (_label, respond) => {
+      userInfoFetch.mockImplementationOnce(respond)
+
+      const reason = await verifier
+        .verify(tokenWithoutEmailClaims(), config, userInfoFetch)
+        .then(
+          () => undefined,
+          (error: unknown) => error,
+        )
+
+      expect(rejectionCode(reason)).toEqual({ code: 'INVALID_TOKEN' })
+    },
+  )
+
+  it('rejects an invalid signature without calling /userinfo', async () => {
+    const token = withInvalidSignature(
+      auth0AccessToken('key', {
+        sub: subject,
+        email: 'profesor@atempo.test',
+        email_verified: true,
+      }),
+    )
+
+    const reason = await verifier.verify(token, config, userInfoFetch).then(
+      () => undefined,
+      (error: unknown) => error,
+    )
+
+    expect(rejectionCode(reason)).toEqual({ code: 'INVALID_TOKEN' })
+    expect(userInfoFetch).not.toHaveBeenCalled()
+    expect(jwksFetch).toHaveBeenCalledWith(auth0JwksUrl, expect.anything())
+  })
+})

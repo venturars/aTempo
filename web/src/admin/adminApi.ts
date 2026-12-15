@@ -1,4 +1,5 @@
 import { beginAdminSessionRequest, readWebSession } from '../auth/webSession'
+import { apiUrl } from '../shared/apiUrl'
 import type { ApiPerson, ApiRole } from '../shared/apiPerson'
 import type { AdminError } from './adminText'
 
@@ -176,7 +177,7 @@ const send: AdminRequest = async (path, method, body, idempotencyKey) => {
   if (body !== undefined) headers.set('Content-Type', 'application/json')
   if (idempotencyKey !== undefined) headers.set('Idempotency-Key', idempotencyKey)
   try {
-    const response = await fetch(`/api${path}`, {
+    const response = await fetch(apiUrl(path), {
       method,
       credentials: 'include',
       cache: 'no-store',
