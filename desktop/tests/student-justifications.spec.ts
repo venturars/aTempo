@@ -17,11 +17,20 @@ test('studentJustifications keeps pend and ok, newest session first', () => {
   expect(entries[1].status).toBe('pend')
 })
 
-test('studentJustifications drops a justification when the teacher corrects the absence', () => {
+test('studentJustifications keeps approved and pending documents after attendance is corrected', () => {
+  useSpanish()
   const corrected = studentJustifications('Meghan Martin', {
-    '2026-11-09': { 'Meghan Martin': 'presente' }
+    '2026-11-09': { 'Meghan Martin': 'presente' },
+    '2026-11-05': { 'Meghan Martin': 'presente' }
   })
-  expect(corrected.map((entry) => entry.sessionId)).toEqual(['2026-11-05'])
+  expect(corrected.map(({ sessionId, status }) => ({ sessionId, status }))).toEqual([
+    { sessionId: '2026-11-09', status: 'ok' },
+    { sessionId: '2026-11-05', status: 'pend' }
+  ])
+
+  const html = renderToStaticMarkup(createElement(StudentJustifications, { entries: corrected }))
+  expect(html).toMatch(/aria-label="Descargar: Visita médica, [^"]+"/)
+  expect(html).toMatch(/aria-label="Descargar: Cita familiar, [^"]+"/)
 })
 
 test('studentJustifications omits the unused Manuel Diaz reason', () => {
