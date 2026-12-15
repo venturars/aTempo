@@ -247,6 +247,15 @@ test('keeps the date filter when changing the course filter', async () => {
   })
 })
 
+test('keeps the session rows while the date calendar is open', async () => {
+  await withPanel(async (window) => {
+    await window.getByRole('button', { name: 'Sesiones' }).click()
+    await window.locator('.date-filter .date-trigger').click()
+    await expect(window.getByRole('dialog', { name: 'Elegir fechas' })).toBeVisible()
+    await expect(sessionRows(window)).toHaveCount(Math.min(pageSize, sessionsListDemo.length))
+  })
+})
+
 test('shows the cancelled session in Sesiones without opening the roll call', async () => {
   await withPanel(async (window) => {
     await window.getByRole('button', { name: 'Sesiones' }).click()
