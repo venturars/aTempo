@@ -10,12 +10,15 @@ type SessionState = {
   email: string | null
   // Nombre que se enseña en el panel y que firma las correcciones. Solo lo tiene el profesor.
   name: string | null
+  canOpenAdministration: boolean
+  sessionVersion: number
   authConfigured: boolean | null
   routerStudentSession: number | null
   setAuthConfigured: (configured: boolean) => void
   startSession: (profile: Profile, email: string) => void
   startStudentSession: (email: string, source?: 'demo' | 'router') => void
-  startTeacherSession: (email: string, name: string) => void
+  startTeacherSession: (email: string, name: string, canOpenAdministration?: boolean) => void
+  revokeAdministration: () => void
   // Salir desde la app: cierra la sesión y borra el token de Auth0 si lo hay.
   endSession: () => void
   // Remove the renderer profile when Auth0 authentication expires.
@@ -45,22 +48,47 @@ const emptySession = {
   profile: null,
   email: null,
   name: null,
-  routerStudentSession: null
+  routerStudentSession: null,
+  canOpenAdministration: false
 }
 
-export const useSessionStore = create<SessionState>((set) => ({
+export const useSessionStore = create<SessionState>((set, get) => ({
   ...emptySession,
+  sessionVersion: 0,
   authConfigured: null,
   setAuthConfigured: (authConfigured) => set({ authConfigured }),
   startSession: (profile, email) => {
-    set({ ...emptySession, profile, email })
+    set((state) => ({
+      ...emptySession,
+      profile,
+      email,
+      canOpenAdministration: profile === 'admin',
+      sessionVersion: state.sessionVersion + 1
+    }))
   },
   startStudentSession: (email, source = 'demo') => {
     const routerStudentSession = source === 'router' ? ++lastRouterStudentSession : null
-    set({ ...emptySession, profile: 'student', email, routerStudentSession })
+    set((state) => ({
+      ...emptySession,
+      profile: 'student',
+      email,
+      routerStudentSession,
+      sessionVersion: state.sessionVersion + 1
+    }))
   },
-  startTeacherSession: (email, name) => {
-    set({ ...emptySession, profile: 'teacher', email, name })
+  startTeacherSession: (email, name, canOpenAdministration = false) => {
+    set((state) => ({
+      ...emptySession,
+      profile: 'teacher',
+      email,
+      name,
+      canOpenAdministration,
+      sessionVersion: state.sessionVersion + 1
+    }))
+  },
+  revokeAdministration: () => {
+    if (get().profile === 'admin') get().endSession()
+    else set({ canOpenAdministration: false })
   },
   endSession: () => {
     pendingLogout = pendingLogout
@@ -68,9 +96,9 @@ export const useSessionStore = create<SessionState>((set) => ({
       .catch(() => {
         console.error('AUTH_LOGOUT_BRIDGE_ERROR')
       })
-    set(emptySession)
+    get().clearSession()
   },
   clearSession: () => {
-    set(emptySession)
+    set((state) => ({ ...emptySession, sessionVersion: state.sessionVersion + 1 }))
   }
 }))

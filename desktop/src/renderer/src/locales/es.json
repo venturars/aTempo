@@ -88,6 +88,12 @@
         "summary": "Resumen de asistencia"
       }
     },
+    "nextClass": {
+      "empty": "No tienes próximas clases programadas.",
+      "loading": "Buscando tu próxima clase…",
+      "error": "No se pudo cargar tu próxima clase.",
+      "retry": "Reintentar"
+    },
     "history": {
       "title": "Historial",
       "empty": "Todavía no tienes clases.",
@@ -219,6 +225,8 @@
     },
     "account": {
       "role": "Profesor",
+      "administration": "Administración",
+      "backToToday": "Volver a Hoy",
       "changePassword": "Cambiar contraseña"
     },
     "password": {

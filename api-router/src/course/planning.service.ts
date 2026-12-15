@@ -65,7 +65,10 @@ export class PlanningService {
           organizationId,
           actorEmail,
           idempotencyKey,
-          ...courseFields(body),
+          name: body.name,
+          teacherId: body.teacher_id,
+          teacherIds: body.teacher_ids,
+          studentIds: body.student_ids,
         }),
       ),
     )
@@ -85,7 +88,10 @@ export class PlanningService {
           courseId,
           actorEmail,
           version: body.version,
-          ...courseFields(body),
+          name: body.name,
+          teacherId: body.teacher_id,
+          teacherIds: body.teacher_ids,
+          studentIds: body.student_ids,
         }),
       ),
     )
@@ -212,14 +218,6 @@ export class PlanningService {
   }
 }
 
-function courseFields(body: PlanningCourseDto) {
-  return {
-    name: body.name,
-    teacherId: body.teacher_id,
-    studentIds: body.student_ids,
-  }
-}
-
 function sessionFields(
   body: Pick<ScheduledSessionDto, 'starts_at' | 'ends_at' | 'room'>,
 ) {
@@ -232,6 +230,7 @@ function toCourseJson(course: PlanningCourse): PlanningCourseResponseDto {
     organization_id: course.organizationId,
     name: course.name,
     teacher_id: course.teacherId,
+    ...(course.teacherIds ? { teacher_ids: [...course.teacherIds] } : {}),
     student_ids: [...course.studentIds],
     version: course.version,
   }

@@ -1,9 +1,10 @@
-export type RouterMethod = 'GET' | 'POST' | 'PUT'
+export type RouterMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
 export type RouterRequest = {
   method: RouterMethod
   path: string
   body?: unknown
+  idempotencyKey?: string
 }
 
 export type RouterResponse =

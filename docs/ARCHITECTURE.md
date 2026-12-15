@@ -8,13 +8,15 @@ El router traduce HTTP y delega las reglas de negocio en la [SDK de dominio](#sd
 
 | Recorrido | Camino | Almacén o servicio |
 | --- | --- | --- |
-| Directorio de administración | web → [`api-router`](#api-router) → [SDK](#sdk-de-dominio) → [`api-postgresql`](#api-postgresql) → [`data-access/postgres`](#data-accesspostgres) | PostgreSQL |
+| Directorio de administración | web o Electron → [`api-router`](#api-router) → [SDK](#sdk-de-dominio) → [`api-postgresql`](#api-postgresql) → [`data-access/postgres`](#data-accesspostgres) | PostgreSQL |
+| Próxima clase del alumno | Electron → `api-router` → SDK → `api-postgresql` → `data-access/postgres` | PostgreSQL |
 | Sesiones del panel, fichaje e historial del alumno | Electron o web → `api-router` → SDK → [`api-sqlite`](#api-sqlite) → [`data-access/sqlite`](#data-accesssqlite) | SQLite del servicio |
-| Justificantes, previsto | frontend → [`api-rustfs`](#api-rustfs) → [`data-access/rustfs`](#data-accessrustfs) | RustFS |
+| API operativa de sesiones y fichajes | servidor autorizado → `api-sqlite` → `data-access/sqlite` | SQLite del servicio |
+| Justificantes, previsto | servidor autorizado → [`api-rustfs`](#api-rustfs) → [`data-access/rustfs`](#data-accessrustfs) | RustFS |
 | [Identidad](#identidad) | frontend → `api-router` | Auth0 |
 | [Tendencias de asistencia](#tendencias-de-asistencia) | Electron → `api-router` → SDK | Groq |
 
-Compose publica `api-router` en el puerto **3000**, `api-postgresql` en el **3001**, `api-sqlite` en el **3002** y `api-rustfs` en el **3003**. Cada API sirve su documentación OpenAPI y Swagger UI en **`/docs`**.
+Compose publica las APIs solo en `127.0.0.1`: `api-router` en el puerto **3000**, `api-postgresql` en el **3001**, `api-sqlite` en el **3002** y `api-rustfs` en el **3003**. Cada API sirve su documentación OpenAPI y Swagger UI en **`/docs`**.
 
 ```mermaid
 flowchart LR
@@ -28,31 +30,33 @@ flowchart LR
   sqliteApi[api_sqlite_Flask]
   sqliteDataAccess[data_access_sqlite]
   serviceSqlite[(SQLite_del_servicio)]
+  authorizedServer[Servidor autorizado]
   objectApi[api_rustfs_Express]
   rustfsDataAccess[data_access_rustfs]
   rustfs[(RustFS)]
   electron -->|login y API| router
   web -->|login, administración y fichaje| router
   router --> sdk
-  sdk -->|directorio de administración| apiPg
+  sdk -->|directorio de administración y planificación| apiPg
   sdk -->|sesiones del panel y asistencias| sqliteApi
   sqliteApi --> sqliteDataAccess
   sqliteDataAccess --> serviceSqlite
   apiPg --> postgresDataAccess
   postgresDataAccess --> postgres
-  electron -.->|justificantes| objectApi
-  web -.->|justificantes| objectApi
+  authorizedServer -.->|justificantes con Bearer| objectApi
   objectApi --> rustfsDataAccess
   rustfsDataAccess --> rustfs
 ```
 
-Las flechas discontinuas son flujos previstos: los justificantes irán del frontend a `api-rustfs`. Para lo demás, los frontends usarán una SDK frontend distinta que llama al router público; no consumirán directamente la SDK de dominio, `api-postgresql` ni `api-sqlite`.
+Las flechas discontinuas son flujos previstos. La integración de los justificantes con el flujo de avisos queda pendiente. Los frontends usarán una SDK frontend distinta que llama al router público. La SDK de dominio, `api-postgresql` y `api-sqlite` quedan detrás del router.
 
 ## api-router
 
 Carpeta: `api-router/`. Servicio NestJS que comparten Electron y la web. Las rutas, los cuerpos y los códigos de respuesta están en su [README](../api-router/README.md).
 
-`organization/`, `person/`, `course/`, `trends/` y `attendance/` traducen las solicitudes HTTP y llaman a casos de uso de la SDK. En la [administración HTTP](../api-router/README.md#administración-http), el router verifica la identidad de Auth0 y la pertenencia administrativa al resolver el acceso. El alta inicial acepta la identidad autenticada para el mismo correo.
+`organization/`, `person/`, `course/`, `trends/` y `attendance/` traducen las solicitudes HTTP y llaman a casos de uso de la SDK. `mock-api/` solo aporta el roster de ejemplo cuando `API_MOCK=true` fuera de producción. En la [administración HTTP](../api-router/README.md#administración-http), el router verifica la identidad de Auth0, el rol administrativo activo en la organización y la pertenencia administrativa al resolver el acceso. El alta inicial acepta la identidad autenticada para el mismo correo. Las rutas de cursos admiten `?view=planning` y la programación de sesiones anidada por curso.
+
+`course/` sirve `GET /students/me/next-scheduled-session` para Electron también con `API_MOCK=false`. Antes de pasar el correo a la SDK, el router exige que el JWT firmado de Auth0 acredite su titularidad con `email_verified: true`. La SDK comprueba el rol de alumno, filtra los cursos de su organización por matrícula y lee su planificación en la misma revisión del directorio. [Consulta de próxima clase](../api-router/README.md#próxima-clase-del-alumno).
 
 `AtempoSdkModule` crea la SDK con el adaptador HTTP del directorio (`API_POSTGRESQL_URL` y `ATEMPO_ADMIN_STATE_TOKEN`) y la configuración de Groq. La SDK localiza `api-sqlite` con `API_SQLITE_URL`. En Compose, `api-router` depende de `api-sqlite` y recibe esas variables.
 
@@ -78,7 +82,7 @@ Decisiones pendientes para el despliegue real:
 
 Los ocho endpoints del panel (`sessions.controller.ts` y `courses.controller.ts`) pasan por `BearerGuard`, que comprueba que llegue la credencial sin validar el token. Las otras tres rutas verifican el token de Auth0 y la SDK identifica al alumno por el correo verificado. El contrato está en [Mock del contrato API v1](../api-router/README.md#mock-del-contrato-api-v1).
 
-La pestaña Hoy llama al router solo con `--api-transport=http`; sin ese flag usa el transporte mock descrito en [Renderer](#renderer).
+Hoy y Administración llaman al router desde el proceso principal solo con `--api-transport=http`; sin ese flag usan los clientes locales descritos en [Renderer](#renderer).
 
 ## SDK de dominio
 
@@ -130,25 +134,27 @@ Carpeta: `api-sqlite/`. Servicio Flask que usa modelos Pydantic para validar el 
 
 `GET /health` llama a `check()` de `data-access/sqlite`. Las rutas internas de `teacher_sessions.py` llaman al módulo público `data_access_sqlite.teacher_sessions` para leer y guardar el estado del panel. La lectura interna `GET /teacher-sessions/attendances/by-student` proyecta la marca del identificador resuelto por la SDK sobre esas mismas sesiones. Un fallo de configuración o de acceso a la base devuelve `503`. Las rutas internas están en [Sesiones del panel](../api-sqlite/README.md#sesiones-del-panel).
 
-Swagger UI está en `/docs` y OpenAPI en `/docs-json`. La SDK alcanza el servicio por la red interna. `SQLITE_DATABASE_URL` apunta en Compose a `sqlite:////var/lib/atempo/api-sqlite.sqlite`; el archivo persiste en el volumen `api-sqlite-data` y el entorno virtual Linux está en `api-sqlite-venv`, independiente de `.venv`.
+El blueprint `operational_sessions.py` expone las rutas internas de `/sessions` y `/attendances`. Valida el Bearer de servicio configurado en `ATEMPO_SQLITE_SERVICE_TOKEN` y delega en la raíz pública `data_access_sqlite`. El servidor llamante conserva la credencial y autoriza a cada usuario para el recurso y la operación. La consulta de una sesión y sus fichajes usa una sola transacción de lectura. [API operativa](../api-sqlite/README.md#api-operativa).
+
+Swagger UI está en `/docs` y OpenAPI en `/docs-json`. La SDK alcanza el servicio por la red interna. `SQLITE_DATABASE_URL` apunta en Compose a `sqlite:////var/lib/atempo/api-sqlite.sqlite`; el archivo persiste en el volumen `api-sqlite-data` y el entorno virtual Linux está en `api-sqlite-venv`, independiente de `.venv`. Antes de arrancar Flask, `api-sqlite-init` aplica `sqlite/schema.sql` con los mismos volúmenes y URL. La inicialización conserva las tablas y filas del panel.
 
 ## data-access/sqlite
 
 Carpeta: `data-access/sqlite/`. Paquete Python que abre la base de `SQLITE_DATABASE_URL`. Cubre `session` y `attendance` (instantes en ISO UTC, UUID en minúsculas, fichaje coherente con el estado) y guarda las sesiones del panel en la tabla `teacher_sessions` y los recibos de fichaje en `check_in_receipts`.
 
-Las pruebas usan SQLite en memoria para el modelo operativo y en disco para la persistencia del panel. El detalle está en su [README](../data-access/sqlite/README.md).
+Las pruebas usan SQLite en memoria para el modelo operativo y en disco para la inicialización, la lectura compuesta y la persistencia del panel. El detalle está en su [README](../data-access/sqlite/README.md).
 
 ## api-rustfs
 
-Carpeta: `api-rustfs/`. Servicio Express y TypeScript. El flujo de producto es Frontend → `api-rustfs` → `data-access/rustfs` → RustFS; la SDK de dominio aún no lo usa para objetos.
+Carpeta: `api-rustfs/`. Servicio Express y TypeScript. Usa `data-access/rustfs` para acceder a RustFS. Todavía ningún servidor del proyecto llama a sus rutas de justificantes. El que se integre tendrá que autenticar a la persona, validar su acceso al aviso asociado y autorizar la acción para la ficha vinculada al UUID.
 
-Hoy solo expone `GET /health`, que llama a `check()` de `data-access/rustfs`: responde 200 `{"status":"ok"}` si RustFS y el bucket responden, y 503 `{"status":"error"}` si `check()` falla. `create-app.ts` es el único fichero que importa el paquete; el router recibe la comprobación como parámetro. OpenAPI está en `/docs-json`.
+`api-rustfs` comprueba el Bearer de servicio en `PUT /justifications/{document_id}` y `GET /justifications/{document_id}` antes de leer el cuerpo o consultar el almacén. Compose pasa `ATEMPO_RUSTFS_SERVICE_TOKEN` solo a `api-rustfs`. La credencial no tiene valor predeterminado: si falta o queda vacía, esas rutas responden 503. `create-app.ts` es el único fichero que importa `data-access/rustfs` e inyecta la comprobación de salud y las operaciones de escritura y lectura. `GET /health` llama a `check()` y responde 200 `{"status":"ok"}` si RustFS y el bucket responden, o 503 `{"status":"error"}` si falla. OpenAPI está en `/docs-json`. [Contrato HTTP y configuración](../api-rustfs/README.md).
 
-Compose conecta el servicio a `rustfs:9000` y lo arranca después de que `create-bucket` cree el bucket `justifications`. `create-bucket` no tiene perfil, así que `docker compose up` sin nombres de servicio también arranca `rustfs` y `create-bucket`. RustFS publica el puerto S3 `9000` y la consola `9001` en el ordenador, y el volumen `rustfs-data` conserva los objetos.
+Compose conecta el servicio a `rustfs:9000` y lo arranca después de que `create-bucket` cree el bucket `justifications`. `create-bucket` no tiene perfil, así que `docker compose up` sin nombres de servicio también arranca `rustfs` y `create-bucket`. RustFS publica el puerto S3 `9000` y la consola `9001` solo en `127.0.0.1`. El volumen `rustfs-data` conserva los objetos.
 
 ## data-access/rustfs
 
-Carpeta: `data-access/rustfs/`. Nombre npm: `@atempo/data-access-rustfs`. Paquete librería TypeScript que guarda y lee justificantes en RustFS con `@aws-sdk/client-s3` 3.943.0; el paquete npm `minio` no entra. `api-rustfs` lo importa para su health.
+Carpeta: `data-access/rustfs/`. Nombre npm: `@atempo/data-access-rustfs`. Paquete librería TypeScript que guarda y lee justificantes en RustFS con `@aws-sdk/client-s3` 3.943.0; el paquete npm `minio` no entra. `api-rustfs` lo usa para el diagnóstico y las operaciones de objetos.
 
 Su API pública es `check()`, `submitJustification`, `retrieveJustification` y `checkDocumentIdTaken`. La conexión, la escritura sin sobrescritura y las pruebas están en su [README](../data-access/rustfs/README.md).
 
@@ -162,13 +168,21 @@ El paquete `web/` contiene el portal del alumno y el panel de administración ba
 
 **Crear cuenta** (`admin/SignUpForm.tsx` y `signUpStore.ts`) llama a `/api/auth/register`, que abre la sesión con perfil admin, y después a `POST /api/organizations`, que crea la organización y a esa persona como su admin. Si falla la organización, el reintento no vuelve a registrar el correo. `shared/identity.ts` tiene el patrón de correo y la normalización del documento que usan el login, el alta e **Invitar persona**.
 
-`web/src/admin/adminStore.ts` toma la organización de la persona de `GET /auth/me` y carga su directorio, cursos y sesiones a través de `adminApi.ts`. Mantiene en memoria los datos de presentación y los actualiza al recibir una respuesta confirmada. Una caducidad de sesión, una salida o un cambio de cuenta invalidan las respuestas pendientes de la sesión anterior. Las invitaciones preparan personas pendientes; su activación aún no está disponible y no llama a las APIs. Cada sesión muestra el alumnado del curso como pendiente. **Mis clases** reutiliza los detalles en modo lectura.
+`web/src/admin/adminStore.ts` toma la organización de la persona de `GET /auth/me` y carga su directorio, cursos y sesiones a través del cliente `AdminApi` de cada aplicación: `adminApi.ts` en la web y `desktop/src/renderer/src/admin/routerAdminApi.ts` en Electron con HTTP. Mantiene en memoria los datos de presentación y los actualiza al recibir una respuesta confirmada. Una caducidad confirmada, una salida o un cambio de cuenta invalidan las respuestas pendientes de la sesión anterior. Las invitaciones preparan personas pendientes; su activación aún no está disponible y no llama a las APIs. Cada sesión muestra el alumnado del curso como pendiente. **Mis clases** reutiliza los detalles en modo lectura para los cursos donde la persona figura como docente principal o adicional.
+
+Ante un 403, el store oculta el directorio, suspende las escrituras e invalida las lecturas pendientes mientras comprueba de nuevo la persona activa, su rol y su organización. En Electron con HTTP, `AdminDesktopLayout` pide la misma comprobación (`recheckAccess`) en cada entrada en Administración, antes de pintar las fichas guardadas; esa reentrada conserva las escrituras pendientes de la misma identidad. La pérdida confirmada vacía el directorio. Un fallo temporal permite reintentar. Si en la primera carga la persona no es administradora activa, el store termina en `permission-lost` cuando el cliente declara `accessGrantedAtSignIn`, como `routerAdminApi`, y en `without-organization` en los demás casos.
+
+Las peticiones web que reciben 401 con la misma credencial comparten una renovación y cada una se repite una vez. Un rechazo confirmado de la renovación o un segundo 401 cierran la sesión. Si la renovación falla temporalmente, se conservan la planificación y el formulario.
 
 Los textos de la administración viven en `web/src/admin/locales/es.json` y `en.json`, una sola copia para la web y Electron. `web/src/admin/adminText.tsx` no importa el módulo de idioma de ninguna aplicación: `AdminLocaleProvider` recibe `{ lang, region }` de la aplicación que enseña la administración, la web con su `useLanguageStore` (`atempo-student-lang`) y Electron con el suyo (`atempo-lang`). Sin proveedor, español con `es-ES`. `useAdminText()` rellena los huecos y elige el plural con `Intl.PluralRules`, con el español de reserva; `useAdminDate()` escribe las fechas en UTC con la región, y `SessionForm` saca los días de la semana de `Intl`. El store devuelve en `error` una clave `AdminTextKey`, y la pantalla la traduce al pintarla. Las dos cabeceras tienen el `LanguagePicker` de su aplicación; en un móvil baja a su propia línea.
 
 El CRUD usa `PersonForm`, `CourseForm` y `SessionForm` tanto al crear como al editar. `DeleteConfirmation` muestra el efecto del borrado y exige confirmación. Las actualizaciones conservan los identificadores. Eliminar un alumno limpia sus matrículas y eliminar un curso borra sus sesiones programadas en la misma operación. Reasigna los cursos de un profesor antes de eliminarlo. La cuenta administradora se conserva. Los formularios muestran los errores de guardado y permiten reintentar.
 
-Las pestañas del mismo origen reciben un aviso al cambiar la sesión, por `BroadcastChannel` y por el evento `storage`. Cada pestaña invalida los datos y las respuestas pendientes de la cuenta anterior antes de consultar la identidad por cookie. Al recuperar el foco, una pestaña conserva la vista si la comprobación confirma la misma identidad; si la comprobación falla, oculta las rutas privadas y ofrece reintentar. Los pasos de comprobación están en [web/README.md](../web/README.md#probar-administración).
+`CourseForm` envía solo los campos editados con la versión de la ficha abierta. Si editar solo el nombre devuelve 409, el store vuelve a leer el curso y reintenta una vez si el nombre sigue siendo el original. Si una baja de curso o sesión queda incierta, el siguiente intento consulta el estado autorizado antes de retirar la ficha o volver a enviar la baja. Una baja confirmada de curso retira también sus sesiones. Un lote con fechas omitidas vuelve a consultar el calendario. El store descarta listados de otra sesión o anteriores a una mutación confirmada del mismo curso.
+
+Si la respuesta de un lote llega después de otra mutación confirmada del mismo curso, el store no aplica sus sesiones y consulta un listado nuevo; los recuentos siguen siendo los de la respuesta. El store recuerda en memoria los envíos de una sesión única sin confirmar (sin respuesta, 5xx, 408 o 429), identificados por organización, curso, fecha, inicio, fin y aula; un 403 tampoco los descarta. Si al reintentar uno recibe 409, lee las sesiones del curso: la que coincide en esos datos se da por guardada y, sin coincidencia, devuelve el conflicto.
+
+Las pestañas del mismo origen reciben un aviso al cambiar la sesión, por `BroadcastChannel` y por el evento `storage`. Cada pestaña invalida los datos y las respuestas pendientes de la cuenta anterior antes de consultar la identidad por cookie. Al recuperar el foco, una pestaña conserva la vista si la comprobación confirma la misma identidad; si la comprobación falla, oculta las rutas privadas y ofrece reintentar; una sesión de administración conserva la vista si solo falla temporalmente la renovación. Los pasos de comprobación están en [web/README.md](../web/README.md#probar-administración).
 
 ## UI compartida
 
@@ -219,9 +233,9 @@ Sin ninguno de esos flags, carga el renderer sin hash y muestra el login. En des
 
 `--api-fixture=<nombre>` elige los datos del mock de la API y `--api-transport=http` cambia el mock por el transporte HTTP. main los pasa en la dirección como `?apiFixture=<nombre>` y `?apiTransport=http`: en desarrollo, detrás de `ELECTRON_RENDERER_URL`; en la app empaquetada, en la opción `query` de `loadFile`.
 
-El handler `api:request` hace las peticiones del cliente de la API al router de `ATEMPO_API_ROUTER_URL`, con las mismas reglas de URL que el login. `routerRequest.ts` admite las rutas del contrato que usa la pestaña Hoy, `POST /trends` y `GET /students/me/attendances` sin parámetros. Añade `Authorization: Bearer` con el Access Token guardado y responde en menos de 9,5 segundos, antes de que el renderer deje de esperar. Devuelve el estado y el cuerpo, o que no hubo respuesta. Ante un `401`, pide un token nuevo con el refresh token y repite la petición una vez. Si la renovación falla o el reintento devuelve `401`, borra la sesión. Comprueba la ruta tal como la normaliza `URL.parse`, la misma que usará `fetch`, y rechaza los segmentos que, decodificados, son `.` o `..` o llevan `/` o `\`. Si la URL falta o no es segura, responde como si no hubiera respuesta.
+El handler `api:request` hace las peticiones del cliente de la API al router de `ATEMPO_API_ROUTER_URL`, con las mismas reglas de URL que el login. `routerRequest.ts` admite las rutas de Hoy, `POST /trends`, `GET /students/me/attendances` sin parámetros, `GET /students/me/next-scheduled-session` con un único `time_zone` codificado y las rutas de directorio y planificación administrativa. El proceso principal limita el acceso administrativo a la persona y la organización verificadas. Añade `Authorization: Bearer` con el Access Token guardado y responde en menos de 9,5 segundos, antes de que el renderer deje de esperar. Devuelve el estado y el cuerpo, o que no hubo respuesta. Ante `401`, las solicitudes de la misma sesión comparten la renovación y cada una se repite una vez. Solo un rechazo confirmado de la renovación o un segundo `401` cierran la sesión vigente. Un error temporal permite reintentar. Ante `403` administrativo, el proceso principal suspende el permiso y descarta las respuestas anteriores hasta comprobarlo de nuevo. Comprueba la ruta tal como la normaliza `URL.parse`, la misma que usará `fetch`, y rechaza los segmentos que, decodificados, son `.` o `..` o llevan `/` o `\`. Si la URL falta o no es segura, responde como si no hubiera respuesta.
 
-Tras el arranque normal, el login valida la cuenta del profesor o del alumno y TanStack Router abre el dashboard de su perfil al pulsar «Entrar». `--organization-dashboard` abre el Resumen de la organización.
+Tras el arranque normal, el login valida la cuenta y TanStack Router abre el panel del perfil admitido al pulsar «Entrar». `--organization-dashboard` abre el Resumen de la organización.
 
 Desde `desktop/`, `pnpm dev -- --organization-dashboard` abre directamente el Resumen de la organización sin credenciales.
 
@@ -237,12 +251,13 @@ Es el puente entre el proceso principal y la pantalla.
 
 Carpeta: `desktop/src/renderer/`.
 
-Es React. Pinta las pantallas de la app (login y activación de invitaciones, dashboards, escaneo e historial del alumno, el panel del profesor y la administración) y guarda su estado en Zustand.
+Es React. Pinta las pantallas de la app (login y activación de invitaciones, dashboards, escaneo, historial y próxima clase del alumno, el panel del profesor y la administración) y guarda su estado en Zustand.
 
 El enrutado es TanStack Router con hash history. `main.tsx` crea el router con `createHashHistory` y `caseSensitive: true`, y pinta `RouterProvider`. Con `caseSensitive: true` las rutas distinguen mayúsculas: `#/Student/Dashboard` no es `/student/dashboard` y muestra el login. Cada pantalla tiene su archivo en `routes/`:
 
 - `routes/index.tsx` → `/`: el login.
 - `routes/student/dashboard.tsx` → `/student/dashboard`: el dashboard del alumno (`DashboardScreen`).
+- `routes/student/next-class.tsx` → `/student/next-class`: la próxima clase del alumno (`NextClassScreen`).
 - `routes/student/scan.tsx` → `/student/scan`: el registro de asistencia del alumno (`ScanScreen`).
 - `routes/student/history.tsx` → `/student/history`: el historial del alumno (`HistoryScreen`).
 - `routes/organization/dashboard.tsx` → `/organization/dashboard`: el Resumen de la organización (`OrganizationDashboardScreen`).
@@ -252,7 +267,7 @@ El enrutado es TanStack Router con hash history. `main.tsx` crea el router con `
 
 Los textos de la interfaz están en `locales/es.json` y `locales/en.json`, sin librería de traducción. El español es el texto original: sus claves dan el tipo de `TextKey` y es la reserva si al inglés le falta un texto. `lang/languageStore.ts` guarda la elección (`es` o `en`) en `localStorage` con la clave `atempo-lang`, saca el idioma y la región de `navigator.language` y pone `<html lang>`. Sin elección guardada (`device`) sigue el sistema, y un sistema que no está en español ni en inglés sale en español. `lang/useText.ts` da `text(clave, valores)` y el hook `useText()`, que vuelve a pintar el componente al cambiar el idioma; rellena los huecos `{nombre}` y elige la forma de un plural (`one` / `other`) con `Intl.PluralRules`. `lang/format.ts` escribe fechas, horas y números con `Intl` en la región elegida, y da al calendario su `locale`. Los stores guardan la clave del texto, no el texto, para que siga al idioma. `LanguagePicker` es el grupo «Español», «English»: está en la tarjeta Idioma de Ajustes y en la tarjeta del login y de la invitación. Marca el idioma en uso, así que sin elección guardada marca el del sistema, o Español si el sistema no está en español ni en inglés. La web usa el mismo grupo.
 
-La administración es la de la web, no una copia. Las pantallas y el store se importan de `web/src/admin/` con el alias `@web` de `electron.vite.config.ts`, que además deja una sola copia de React, Zustand y TanStack Router. `tsconfig.web.json` compila `web/src/admin` con los tipos del escritorio, así que TypeScript comprueba que cada enlace de esas pantallas existe en las rutas de Electron. `admin/adminPages.tsx` lee los parámetros de cada ruta y pinta la página de la web. `AdminDesktopLayout` repite la cabecera de la web con la sesión de Electron, porque la de la web depende de las cookies. Electron todavía no llama a `api-router` desde la administración: `AdminDesktopLayout` da al store, con `setAdminApi`, la API en memoria de `admin/demoAdminApi.ts`, con Neoland y sus cuatro personas. En la demo de Electron los datos duran lo que la app y los cursos y las sesiones empiezan vacíos. Lo que cambie en `web/src/admin/` llega a la web y a Electron a la vez.
+Electron comparte las pantallas y el store de `web/src/admin/` con el alias `@web` de `electron.vite.config.ts`, que deja una sola copia de React, Zustand y TanStack Router. `tsconfig.web.json` compila `web/src/admin` con los tipos del escritorio. `admin/adminPages.tsx` lee los parámetros de cada ruta y pinta la página compartida. `AdminDesktopLayout` usa la sesión de Electron en su cabecera. En modo HTTP el store usa `admin/routerAdminApi.ts` a través del proceso principal. La persona y organización verificadas en `/auth/me` delimitan el directorio. Si se confirma la pérdida del permiso, una cuenta con perfil docente vuelve a Hoy y una cuenta exclusivamente administrativa vuelve al login. En modo demo, `admin/demoAdminApi.ts` mantiene en memoria Neoland y sus cuatro personas, con los cursos y las sesiones inicialmente vacíos.
 
 `UnderConstructionScreen` (`underConstruction/UnderConstructionScreen.tsx`) sigue disponible como componente provisional; ninguna de las rutas actuales lo usa. Recibe la prop `title` y pinta un `h1` con ese título y el texto «En construcción».
 
@@ -260,13 +275,13 @@ El plugin de TanStack Router lee `routes/` y genera `routeTree.gen.ts` al lanzar
 
 Los paneles del login y de la invitación se pintan en el renderer y no salen de la base. El del login (`ClaimPanel`) lleva «aTempo», el `h1` «Pasar lista ya no es parte de la clase.», el `h2` «Trimestre de ejemplo» y la figura `trimesterDays` de `trimesterExample.ts`. El de la invitación (`InvitePanel`) explica qué hace aTempo sin datos de la persona: «aTempo», el `h2` «Pasar lista ya no es parte de la clase.», «Los alumnos se registran con el QR.», el `h3` «Semana de ejemplo», `weekPresence` («94 % presentes») y la figura `weekDays`, las dos de `login/weekExample.ts`. Los dos pintan su figura con `MarkChart`: una fila de puntos por día y la leyenda debajo.
 
-El login guarda el formulario en Zustand (`loginStore.ts`). Con `ATEMPO_API_ROUTER_URL` configurada, el renderer pide la autenticación al proceso principal de Electron. Este llama al router, cifra el Access Token y el Refresh Token con `safeStorage` y mantiene los bytes cifrados solo en memoria. El renderer no recibe los tokens. El proceso principal usa Bearer para `/auth/me`; si recibe `401`, intenta un refresh y reintenta `/auth/me` una vez. Descarta la sesión al fallar ese reintento, al pulsar «Cerrar sesión» (llama a `POST /auth/logout`) o al cerrar la aplicación. La URL del router debe ser HTTPS, salvo HTTP sobre loopback de desarrollo; en Linux se rechaza el backend `basic_text` de `safeStorage`. Los dos correos de prueba seleccionan paneles de demo; en Electron, la autorización por recurso se implementará vinculando el correo normalizado del JWT (`GET /auth/me` devuelve `{ "email", "person" }`) con la persona del directorio. Si el correo del formulario y el del token no coinciden tras normalizar, la sesión se descarta y el login falla. Sin URL del router, se usa el modo mock descrito a continuación. `validateLogin.ts` comprueba el formato del correo y los campos obligatorios. Después, `submit()` normaliza el correo con `normalizeEmail` (`trim().toLowerCase()`). La cuenta pública `admin@atempo.test` / `admin-demo` (`adminDemoAccount.ts`) abre la administración con `startSession('admin', correo)`. Si no es esa, busca primero una cuenta de profesor en `useTeacherAccountsStore` (`teacherAccounts.ts`): la pública de `teacherDemoAccount.ts`, `profesor@atempo.test` / `Profesor123!`, o una invitación activada durante ese arranque. La contraseña debe coincidir exactamente. Si coincide, abre la sesión con `startTeacherSession(correo, nombre)`, vacía el formulario (correo y contraseña) y devuelve `true`. El correo y el nombre siguen guardados en la sesión. Con Auth0, la cuenta de ejemplo del profesor abre la sesión con su nombre de `teacherDemoAccount.ts`.
+El login guarda el formulario en Zustand (`loginStore.ts`). Con `ATEMPO_API_ROUTER_URL` configurada, el renderer pide la autenticación al proceso principal de Electron. Este llama al router, cifra el Access Token y el Refresh Token con `safeStorage` y mantiene los bytes cifrados solo en memoria. El renderer no recibe los tokens; recibe la identidad verificada. El proceso principal usa Bearer para `/auth/me` y compara el correo autenticado con el correo normalizado del formulario; si difieren, descarta la sesión y el login falla. Si recibe `401`, intenta un refresh y reintenta `/auth/me` una vez. Descarta la sesión si la renovación se rechaza o el reintento vuelve a dar `401`, al pulsar «Cerrar sesión» (llama a `POST /auth/logout`) o al cerrar la aplicación. La URL del router debe ser HTTPS, salvo HTTP sobre loopback de desarrollo; en Linux se rechaza el backend `basic_text` de `safeStorage`. En modo HTTP, Administración requiere una persona activa con el rol `organization_admin`. Las cuentas Auth0 de ejemplo de profesor y alumno abren sus paneles. Una cuenta sin perfil admitido cierra la sesión abierta (`login/authenticatedSession.ts`). Sin URL del router, se usa el modo mock descrito a continuación. `validateLogin.ts` comprueba el formato del correo y los campos obligatorios. Después, `submit()` normaliza el correo con `normalizeEmail` (`trim().toLowerCase()`). La cuenta pública `admin@atempo.test` / `admin-demo` (`adminDemoAccount.ts`) abre la administración con `startSession('admin', correo)`. Si no es esa, busca primero una cuenta de profesor en `useTeacherAccountsStore` (`teacherAccounts.ts`): la pública de `teacherDemoAccount.ts`, `profesor@atempo.test` / `Profesor123!`, o una invitación activada durante ese arranque. La contraseña debe coincidir exactamente. Si coincide, abre la sesión con `startTeacherSession(correo, nombre)`, vacía el formulario (correo y contraseña) y devuelve `true`. El correo y el nombre siguen guardados en la sesión. Con Auth0, la cuenta de ejemplo del profesor abre la sesión con su nombre de `teacherDemoAccount.ts`.
 
 No hay registro abierto: la organización invita. El correo de invitación lleva un enlace al login con `?invitation=<código>`; `routes/index.tsx` valida ese parámetro de búsqueda y `LoginScreen` lo lee con `useSearch`. Sin parámetro, `LoginScreen` pinta `ClaimPanel` y `LoginForm`, sin aviso. Con el código de una invitación pendiente (`invitations.ts`), `LoginScreen` pinta `InvitePanel` y `ActivateForm` (`activateStore.ts`), en la misma disposición que `ClaimPanel` y `LoginForm`. `ActivateForm` lleva el `h1` «Hola, `<nombre de pila>`», el texto «Te han invitado a aTempo. Elige una contraseña para entrar con `<correo>`.» y el campo «Contraseña», con la pista «Al menos 8 caracteres.» debajo. Si hay error, el error sustituye a la pista. `validateActivation.ts` exige 8 caracteres o más. «Entrar» comprueba antes si hay router: con Auth0 la cuenta se crea en el servidor, así que el formulario muestra «Las invitaciones todavía no están disponibles con tu organización. Entra con tu cuenta.» y no crea nada. Sin router, crea la cuenta de profesor o de alumno, abre la sesión, vacía el formulario y navega al dashboard de su perfil. Una invitación está usada si ya hay una cuenta con su correo (`isInvitationUsed`). Con un código usado o desconocido, `LoginScreen` pinta también `ClaimPanel` y `LoginForm`, y la tarjeta lleva encima de «Correo» un aviso con `role="status"`. Las casillas de `Field`, en el login y en la invitación, son `input w-full`: el sistema les da fondo `base-100` y un anillo de 1 px, así se ven sobre la tarjeta en los dos temas.
 
 Para otros correos, busca una cuenta en `useStudentAccountsStore`: la demo `ada.lopez@clase.test` / `clase-2026` o un alumno que activó su invitación durante ese arranque, como Bruno Sanz. Si la contraseña coincide, abre su sesión con `startStudentSession(account.email)`, vacía el formulario y devuelve `true`. Cualquier fallo (correo desconocido o contraseña incorrecta, de profesor o de alumno) muestra el mismo alert de error, para no revelar qué correos tienen cuenta. Los fallos devuelven `false`, sin crear sesión, navegar ni repetir las credenciales en el aviso. En modo mock, el login no llama a la red. Al salir de la pantalla, `LoginForm` llama a `reset()` y el formulario se vacía, también tras un intento fallido.
 
-La sesión está en `session/sessionStore.ts`. Define los tipos `Profile` (`'student'`, `'teacher'`, `'organization'` o `'admin'`) y `DashboardPath`, la función `dashboardPathForProfile(profile)` y el store de Zustand `useSessionStore`, con `profile`, `email` y `name` a `null` al arrancar. `startStudentSession(email, source)` pone el perfil de alumno y su correo; la usan el login y la activación de una invitación de alumno, y con `source: 'router'` marca la sesión de Auth0. `startTeacherSession(email, name)` pone el perfil de profesor, su correo y su nombre, que el panel enseña y que firma las correcciones. `startSession(profile, email)` la usa la cuenta de demo del admin. Con Auth0, el arranque recupera al alumno o al profesor con `/auth/me` mediante esas mismas dos funciones. `endSession()` vacía los tres y pide al proceso principal que borre el token de Auth0: «Salir», en el menú de la cuenta del panel y en el inicio del alumno, la llama y vuelve al login. `clearSession()` vacía la sesión sin llamar al puente, cuando Auth0 ya la dio por caducada. Las cuentas mock viven en memoria: al reiniciar la app se pierden las cuentas activadas con una invitación y se restablecen los datos de ejemplo. En modo mock, la sesión se vacía al recargar el renderer. En modo Auth0, el proceso principal conserva el token cifrado mientras vive y el renderer puede recuperar la sesión con `/auth/me` tras recargar; al cerrar la aplicación se exige un login nuevo.
+La sesión está en `session/sessionStore.ts`. Define los tipos `Profile` (`'student'`, `'teacher'`, `'organization'` o `'admin'`) y `DashboardPath`, la función `dashboardPathForProfile(profile)` y el store de Zustand `useSessionStore`, con `profile`, `email` y `name` a `null` al arrancar. `startStudentSession(email, source)` pone el perfil de alumno y su correo; la usan el login y la activación de una invitación de alumno, y con `source: 'router'` marca la sesión de Auth0. `startTeacherSession(email, name, canOpenAdministration)` pone el perfil de profesor, su correo y su nombre, que el panel enseña y que firma las correcciones, y guarda si la cuenta puede entrar en Administración. `startSession(profile, email)` abre el perfil administrativo, con la cuenta de demo o con Auth0. Con Auth0, el login y la recuperación con `/auth/me` al arrancar eligen entre esas tres funciones en `login/authenticatedSession.ts`. `revokeAdministration()` retira el acceso administrativo y cierra la sesión de una cuenta solo administrativa. `sessionVersion` avanza al cambiar de cuenta o salir e invalida las lecturas pendientes. `endSession()` vacía los tres y pide al proceso principal que borre el token de Auth0: «Salir», en el menú de la cuenta del panel y en el inicio del alumno, la llama y vuelve al login. `clearSession()` vacía la sesión sin llamar al puente, cuando Auth0 ya la dio por caducada: Hoy la llama antes de volver al login y `main.tsx` vacía entonces el store de administración. Las cuentas mock viven en memoria: al reiniciar la app se pierden las cuentas activadas con una invitación y se restablecen los datos de ejemplo. En modo mock, la sesión se vacía al recargar el renderer. En modo Auth0, el proceso principal conserva el token cifrado mientras vive y el renderer puede recuperar la sesión con `/auth/me` tras recargar; al cerrar la aplicación se exige un login nuevo.
 
 `dashboardPathForProfile` da la ruta de cada perfil:
 
@@ -317,20 +332,21 @@ La única métrica global es el número de estudiantes distintos con al menos 3 
 
 Las cuentas de alumno de la demo aislada viven en `student/studentAccounts.ts`, en el store de Zustand `useStudentAccountsStore`. Al arrancar tiene la cuenta de ejemplo de `student/studentExample.ts`, Ada López, con su historial de clases. `findByEmail` y `recordEntry` comparan el correo sin espacios a los lados y sin distinguir mayúsculas (`normalizeEmail`). `addAccount` crea una cuenta sin clases. `recordEntry` pone una clase la primera del historial y no repite una clase que ya está. Nada de esto sale de la base.
 
-`useCurrentStudent()`, en `student/studentAccounts.ts`, busca en el store la cuenta asociada al correo de la sesión con `normalizeEmail`. En la demo aislada (`authConfigured === false`), `#/student/dashboard`, `#/student/scan` y `#/student/history` muestran la cuenta de ejemplo de Ada López si se abren sin sesión. Con Auth0 configurado, la restauración vuelve al login si falta una sesión. Si el perfil activo es de profesor o el correo carece de cuenta de alumno, el selector da `null` y esas pantallas muestran `NoStudentSession` («No hay una sesión de alumno»).
+`useCurrentStudent()`, en `student/studentAccounts.ts`, busca en el store la cuenta asociada al correo de la sesión con `normalizeEmail`. En la demo aislada (`authConfigured === false`), `#/student/dashboard`, `#/student/next-class`, `#/student/scan` y `#/student/history` permiten entrar con la cuenta de ejemplo de Ada López si se abren sin sesión. Con Auth0 configurado, la restauración vuelve al login si falta una sesión. Si el perfil activo es de profesor o el correo carece de cuenta de alumno, el selector da `null` y esas pantallas muestran `NoStudentSession` («No hay una sesión de alumno»).
 
 `student/studentExample.ts` también tiene la clase de hoy (Mié 11 nov, 09:00), el margen de tarde (`lateMinutes`, 10 minutos) y las lecturas de ejemplo del QR. `student/attendanceStatus.ts` define el tipo `AttendanceStatus` (`'presente'`, `'tarde'`, `'ausente'` o `'justificado'`), sus textos en `statusLabelKey` y `statusForArrival(arrival, start, lateMinutes)`, que da `'presente'` si la llegada es como mucho `start` más el margen y `'tarde'` si es después.
 
 Las pantallas del alumno viven en `student/` y usan `useCurrentStudent()`:
 
-- `student/dashboard/DashboardScreen.tsx` saluda con «Bienvenido» y el nombre de la cuenta. «Salir» cierra la sesión y vuelve al login. «Registrar asistencia» navega a `/student/scan` y «Resumen de asistencia» a `/student/history`, con `navigate()` de `useNavigate()`. «Próxima clase» y «Avisar de retrasos o ausencias» no hacen nada.
+- `student/dashboard/DashboardScreen.tsx` saluda con «Bienvenido» y el nombre de la cuenta. «Salir» cierra la sesión y vuelve al login. «Registrar asistencia» navega a `/student/scan`, «Resumen de asistencia» a `/student/history` y «Próxima clase» a `/student/next-class`, con `navigate()` de `useNavigate()`. «Avisar de retrasos o ausencias» es un botón provisional.
+- `student/next-class/NextClassScreen.tsx` consulta la planificación mediante `api:request` al abrirse y muestra el curso, el día y la hora de inicio. Anuncia la carga, ofrece un reintento si falla la lectura y descarta las respuestas pendientes al salir, cambiar de sesión o volver a consultar. En la demo aislada muestra el estado vacío.
 - `student/scan/ScanScreen.tsx` ofrece al alumno autenticado un enlace al portal web para registrar su asistencia. En la demo aislada muestra la clase de hoy y el botón «Escanear», que abre el lector en un `dialog` de daisyUI. El lector no usa la cámara: ofrece las lecturas de ejemplo y «Cerrar»; «Cerrar» o el fondo lo cierran sin cambiar nada. Al elegir una lectura se cierra el lector y la pantalla muestra el resultado en un `alert` con `role="status"`:
   - Código de otra clase: «Este código no es de esta clase.» El historial no cambia.
   - La clase de hoy ya está en el historial: «Ya registraste tu entrada a las HH:MM.», con la hora de la primera lectura.
   - Si no: calcula el estado con `statusForArrival`, guarda la clase con `recordEntry` y muestra el estado y la hora, por ejemplo «Presente · 08:58».
 - `student/history/HistoryScreen.tsx` consulta el historial autenticado a través de `api:request` al abrirse y al recuperar el foco. Descarta las respuestas de una sesión anterior y vuelve al login si el router termina con `401`. En la demo aislada toma las clases de ejemplo del store. La vista muestra una lista con la fecha de cada clase, la hora de entrada («—» cuando falta) y el estado con un indicador de color. Si la lista está vacía, muestra «Todavía no tienes clases.»
 
-Escaneo e historial tienen un enlace «Volver» a `/student/dashboard`.
+Próxima clase, escaneo e historial tienen un enlace «Volver» a `/student/dashboard`.
 
 ## Pruebas de escritorio
 
@@ -348,6 +364,8 @@ Docker instala lo que el proyecto necesita con versiones comunes para el equipo:
 - `setup` ejecuta `apm install`, instala con lockfiles los paquetes Node de `ui/`, escritorio, Storybook, `sdk/`, las APIs (con `api-postgresql/` también las de `data-access/postgres/` y `errors/node/`, y con `api-rustfs/` las de `data-access/rustfs/` y `errors/node/`), `blockend/` y `postgres/` (volumen `sdk-node-modules` para `sdk/` y `ui-node-modules` para `ui/`, que se instala antes que las apps), compila `sdk/` y prepara el venv de `api-sqlite/`, donde instala en una orden `errors/python/` y `data-access/sqlite/` como editables y `api-sqlite/`.
 - Las skills y agentes de delivery-workflow quedan en la carpeta del proyecto para OpenCode, Codex y Claude Code.
 - Los `node_modules` y el venv Python viven en volúmenes Docker separados por paquete; pnpm comparte su caché. Compose los crea vacíos y de root. `docker/entrypoint.sh` los deja del usuario `node` en cada arranque y el comando sigue con ese usuario. Las dependencias Linux no se mezclan con las del ordenador.
+- [docker/dependency-folders.txt](../docker/dependency-folders.txt) es la lista de esas carpetas y de la caché de pnpm. El `Dockerfile` las crea a partir de ella y la copia a la imagen; el entrypoint lee esa copia. La carpeta `/var/lib/atempo` guarda datos, no dependencias, y queda fuera de la lista: el `Dockerfile` y el entrypoint la nombran por separado.
+- El servicio `setup` y el Dev Container declaran un montaje por cada carpeta de la lista; los demás servicios de Compose montan las que usan. [Un test](../tests/docker-dependency-folders/dependency-folders.test.mjs) comprueba que `setup` y el Dev Container montan toda la lista y que ningún servicio monta dependencias fuera de ella. En las pull requests a `staging`, el workflow `workstation-test` ejecuta este test antes de instalar y, después, comprueba con la lista que sus carpetas bajo `/work` no tengan contenido en el checkout. El test también se lanza en el ordenador desde la raíz, con Node y Docker Compose: `node --test tests/docker-dependency-folders/dependency-folders.test.mjs`.
 - Compose sirve Storybook en 6006 y [las APIs](#api-sdk-y-persistencia). Cada API monta su paquete y los que enlaza: `api-router`, `sdk/`; `api-postgresql`, `data-access/postgres/` y `errors/node/`; `api-rustfs`, `data-access/rustfs/` y `errors/node/`; `api-sqlite`, `data-access/sqlite/` y `errors/python/`.
 - Compose también ofrece perfiles para PostgreSQL operativo, SQLite operativo y blockend, documentados en el README. `desktop` ejecuta las comprobaciones de su paquete y `blockend` las de Hardhat.
 - El workflow `.github/workflows/workstation-test.yml` valida la instalación limpia y repetida, las APIs y sus datos persistentes en Ubuntu.
@@ -366,7 +384,7 @@ Se descartó trabajar dentro de un Dev Container:
 | Lo que necesita cada ordenador | Docker, git, `gh`, Node y bash                          | Docker y git                                           |
 | Windows                        | WSL o Git Bash para el flujo                            | Resuelto: el contenedor es Linux                       |
 
-`.devcontainer/devcontainer.json` usa la misma imagen para quien pueda abrir un Dev Container. Es opcional.
+`.devcontainer/devcontainer.json` usa la etapa `devcontainer` del `Dockerfile` para quien pueda abrir un Dev Container. Es opcional. Arranca con `init`: el proceso 1 es el `init` de Docker, que reenvía las señales al comando del contenedor y recoge los procesos huérfanos. La etapa añade a la imagen base `CMD ["sleep", "infinity"]`: el entrypoint necesita un comando y este deja el contenedor en marcha. Va aparte para que los servicios de Compose que usan `base` sigan sin comando propio.
 
 ## Mapa de capas
 
@@ -420,11 +438,11 @@ La SDK decide el [perfil web](#sdk-de-dominio) y normaliza el correo; el router 
 
 | Rol | Ruta o glob | Notas |
 | --- | --- | --- |
-| Presentación | `api-sqlite/api_sqlite/{health,teacher_sessions}.py`, `api-rustfs/src/health/` | Flask valida las peticiones y usa las interfaces públicas del paquete de datos (R-PRE-04). El health de RustFS recibe un `StorageCheck` |
+| Presentación | `api-sqlite/api_sqlite/{health,teacher_sessions,operational_sessions}.py`, `api-rustfs/src/{health,justifications,openapi}/` | Flask valida las peticiones y usa las interfaces públicas del paquete de datos (R-PRE-04). Express recibe los puertos `StorageCheck` y `JustificationStorage`, valida el Bearer de servicio y traduce las respuestas HTTP |
 | Infraestructura | `data-access/sqlite/`, `data-access/rustfs/` | Los paquetes abren SQLite y RustFS, respectivamente |
 | Shared | `api-rustfs/src/shared/` | Descripción de un fallo para el log |
-| Raíz de composición | `api-sqlite/api_sqlite/{app,__main__}.py`, `api-rustfs/src/{main,create-app}.ts` | Flask registra los blueprints de health y de sesiones del panel. En RustFS, `create-app.ts` importa el paquete de datos e inyecta la comprobación en el router |
-| Pruebas | `api-sqlite/tests/`, `api-rustfs/test/` | Health y persistencia de sesiones del panel en SQLite; en `api-sqlite`, también la estructura del paquete (`test_structure.py`); en `api-rustfs`, también `describeFailure` y que no vuelva un cliente S3 propio |
+| Raíz de composición | `api-sqlite/api_sqlite/{app,__main__}.py`, `api-rustfs/src/{main,create-app}.ts` | Flask registra los blueprints de health, de sesiones del panel y de la API operativa. En RustFS, `main.ts` lee la credencial y `create-app.ts` importa el paquete de datos e inyecta el diagnóstico, la escritura y la lectura |
+| Pruebas | `api-sqlite/tests/`, `api-rustfs/test/` | Health y persistencia de sesiones del panel y de la API operativa en SQLite. En `api-sqlite`, también la estructura del paquete (`test_structure.py`). En `api-rustfs`, health, justificantes por HTTP, OpenAPI, `describeFailure` y la frontera con el cliente S3 |
 
 ### Escritorio y web
 
@@ -455,7 +473,7 @@ La sección «aTempo de escritorio» fija proceso principal (`desktop/src/main/`
   - `sdk` sesión y asistencia: completa. Abrir y cerrar la sesión, el código del QR, la llegada y la corrección son funciones puras de `sdk/src/domain/` (`class-session.ts`, `check-in-code.ts`, `arrival.ts`, `attendance-correction.ts` y `attendance-record.ts`). La aplicación las llama con el estado que lee de `TeacherSessionRepository`. El adaptador HTTP persiste el resultado mediante `api-sqlite`.
   - `api-router`: ligera en negocio. Traduce HTTP y llama a la SDK. `src/attendance/` sirve el contrato del panel y del alumno y delega en la SDK tanto las reglas como el acceso al estado; el roster sale del directorio con `sdk.listRosterStudents`. `src/mock-api/` solo aporta el roster de ejemplo con `API_MOCK=true` fuera de producción.
   - `api-postgresql`: ligera. Persistencia de filas; las reglas de negocio quedan en la SDK.
-  - `api-sqlite` y `api-rustfs`: ligera. Flask sirve el health y las operaciones de persistencia del panel. Express sirve el health de RustFS.
+  - `api-sqlite` y `api-rustfs`: ligera. Flask sirve el health, la persistencia del panel y la API operativa. Express sirve el health y el contrato interno de objetos.
   - `desktop` y `web`: la guía de cuatro capas no se aplica encima del mapa que este documento ya tiene.
 - Organización: en `sdk`, por capa. En los Nest, por módulo de carpeta y, dentro, controller, service y dto.
 - Nombres de archivo: los que ya usa cada paquete (`create-course.ts`, `organization-courses.controller.ts`, `course.service.ts`).
@@ -479,7 +497,7 @@ Verbos del negocio con los que se nombran casos de uso, métodos, rutas y client
 | Autenticación | `exchangeCredentials` | Cambiar correo y contraseña por tokens en el proveedor de identidad | `IdentityProvider.exchangeCredentials` |
 | Autenticación | `refresh` | Renovar el access token con el refresh token | `AuthService.refreshToken`, `POST /auth/refresh`; en el proveedor, `IdentityProvider.renewTokens` |
 | Autenticación | `logout` | Cerrar la sesión revocando el refresh token | `AuthService.logout`, `POST /auth/logout`; en el proveedor, `IdentityProvider.revokeRefreshToken` |
-| Autenticación | `verifyAccessToken` | Comprobar que el access token es de Auth0 y sigue vigente, y sacar su correo | `AuthService.verifyAccessToken`, `IdentityProvider.verifyAccessToken` |
+| Autenticación | `verifyAccessToken` | Comprobar que el access token es de Auth0 y sigue vigente, y sacar su correo y si Auth0 lo ha verificado | `AuthService.verifyAccessToken`, `IdentityProvider.verifyAccessToken` |
 | Autenticación | `findSigningKey` | Buscar la clave pública con la que Auth0 firmó un token | `Auth0SigningKeys.findSigningKey` |
 | Autenticación | `me` | Decir quién es la cuenta del token y qué persona le corresponde | `AuthService.getAuthenticatedUser`, `GET /auth/me` |
 | Autenticación | `afterAuth` | Buscar la persona de un correo autenticado | `afterAuth` de `atempo-sdk` |
@@ -491,6 +509,7 @@ Verbos del negocio con los que se nombran casos de uso, métodos, rutas y client
 | Persona | `invite`, `get`, `list`, `patch`, `delete` | Invitar, leer, listar, cambiar y borrar personas | `invitePerson`, `getPerson`, `listPeople`, `patchPerson`, `deletePerson`; `/organizations/:organizationId/people` y `/people/:personId` |
 | Curso | `create`, `get`, `list`, `modify`, `remove` | Crear, leer, listar, cambiar y borrar cursos | `createCourse`, `getCourse`, `listCourses`, `modifyCourse`, `removeCourse`; `/organizations/:organizationId/courses` |
 | Matrícula | `enroll`, `unenroll`, `list` | Apuntar y quitar a una persona de un curso, y listar las personas o el alumnado de un curso | `enrollPersonInCourse`, `unenrollPersonFromCourse`, `listCoursePeople`, `listCourseStudents`; `…/courses/:courseId/people` y `…/courses/:courseId/students` |
+| Sesión programada | `getNextScheduledSession` | Dar la próxima clase de los cursos en los que está matriculado un alumno | `getNextScheduledSession` de `atempo-sdk`, `GET /students/me/next-scheduled-session` |
 
 ## Errores de dominio
 
@@ -500,15 +519,16 @@ Verbos del negocio con los que se nombran casos de uso, métodos, rutas y client
 - `AppError` lleva un cuarto campo opcional, `reason`: el código estable de la regla que falla. Lo traen los errores de sesión y asistencia y el conflicto de versión de una sesión programada.
 - En el router, `api-router/src/contract/map-app-error.ts` traduce `VALIDATION` a 400, `FORBIDDEN` a 403, `CONFLICT` a 409, `NOT_FOUND` a 404, `AI_UNAVAILABLE` a 502 y `CONFIGURATION` o `PERSISTENCE` a 503 `POSTGRES_API_UNAVAILABLE`.
 - En las rutas del panel, `api-router/src/attendance/map-attendance-error.ts` usa el `reason` como código del contrato y devuelve `ABSENT_WITH_CHECK_IN_TIME` como `VALIDATION_FAILED` del campo `checkedInAt`. Los fallos de configuración o persistencia de SQLite devuelven 503 `SERVICE_UNAVAILABLE`. Los demás errores sin `reason` pasan a `mapAppError`.
-- `api-postgresql/src/domain-error.filter.ts` traduce los errores de `data-access/postgres` a 400, 404, 409 o 503. Los blueprints de health y sesiones de `api-sqlite` traducen `ConfigurationError` y `PersistenceError` de `data-access/sqlite` a 503.
+- `api-postgresql/src/domain-error.filter.ts` traduce los errores de `data-access/postgres` a 400, 404, 409 o 503. Los blueprints de `api-sqlite` traducen `ConfigurationError` y `PersistenceError` de `data-access/sqlite` a 503. La API operativa traduce los errores de validación, recurso ausente y conflicto a 400, 404 y 409 con el código del paquete.
+- El router de justificantes de `api-rustfs` traduce `ValidationError` a 400, `ConflictError` de escritura a 409 y `ConfigurationError` o `PersistenceError` a 503. Una lectura sin objeto devuelve 404. Un fallo inesperado devuelve 500. Los errores de objetos llevan un código público fijo.
 
 ## Registro de fallos
 
-`data-access/postgres`, `api-postgresql`, `api-router` y `api-rustfs` registran la causa de un fallo con datos fijos: nunca el objeto del error, su mensaje libre ni datos de conexión (usuario, contraseña, servidor, base, cadena de conexión, endpoint o credenciales de RustFS). En el paquete y en `api-postgresql` el fallo es de la base; en `api-router`, un 503 `POSTGRES_API_UNAVAILABLE` o un 500 `INTERNAL_ERROR`; en `api-rustfs`, un 503 del health.
+`data-access/postgres`, `api-postgresql`, `api-router` y `api-rustfs` registran la causa de un fallo con datos fijos: nunca el objeto del error, su mensaje libre ni datos de conexión (usuario, contraseña, servidor, base, cadena de conexión, endpoint o credenciales de RustFS). En el paquete y en `api-postgresql` el fallo es de la base; en `api-router`, un 503 `POSTGRES_API_UNAVAILABLE` o un 500 `INTERNAL_ERROR`. `api-rustfs` registra los fallos de health y los fallos internos de las rutas de objetos.
 
 Se aplica la primera fila que encaja. Una celda con «—» indica que esa columna no distingue el caso: cae en la fila de abajo que le corresponda.
 
-| Caso | `data-access/postgres`, al romperse una conexión | `api-postgresql`, como causa de un fallo | `api-router`, como causa de un 503 o de un 500 | `api-rustfs`, como causa de un 503 del health |
+| Caso | `data-access/postgres`, al romperse una conexión | `api-postgresql`, como causa de un fallo | `api-router`, como causa de un 503 o de un 500 | `api-rustfs`, como causa de un fallo registrado |
 | --- | --- | --- | --- | --- |
 | La causa es un número: el estado HTTP que guarda la SDK cuando `/health` no responde ok | — | — | `código 503` | — |
 | La causa es un error con nombre `TimeoutError` (el tiempo agotado de `AbortSignal.timeout`) | — | — | `tiempo agotado` | — |
@@ -524,7 +544,7 @@ El paquete escribe con `console.error` la línea `postgres: se ha roto una conex
 
 `api-router` escribe con el `Logger` de NestJS, y la función que describe la causa está en `api-router/src/contract/describe-failure.ts`.
 
-`api-rustfs` escribe con `console.error` la línea `health: RustFS no responde (…)`, con el `id` del error y la causa, sin la traza. Si el fallo no es un `AtempoError`, escribe solo la causa. Cuando la causa es un `Error`, conserva su nombre si lo reconoce y usa `Error` para los demás nombres. La función que la describe es `describeFailure`, en `api-rustfs/src/shared/describe-error.ts`.
+`api-rustfs` escribe con `console.error` la línea `health: RustFS no responde (…)` para el health. En las rutas de objetos usa `submitJustification` o `retrieveJustification` como prefijo. Registra el `id` del error y la causa, sin la traza. Si el fallo no es un `AtempoError`, escribe solo la causa. Cuando la causa es un `Error`, conserva su nombre si lo reconoce y usa `Error` para los demás nombres. La función que la describe es `describeFailure`, en `api-rustfs/src/shared/describe-error.ts`.
 
 En cada 503 `POSTGRES_API_UNAVAILABLE`, `api-router` escribe el código del `AppError` (`CONFIGURATION` o `PERSISTENCE`), el servicio `api-postgresql` y la causa. En administración lo escribe `mapAppError` (`src/contract/map-app-error.ts`). `AuthService` usa su `Logger` al traducir los fallos de sesión y fichaje en `src/auth/after-auth-result.ts`. En las rutas del panel, un 503 `SERVICE_UNAVAILABLE` lo escribe `mapAttendanceError` con el código del `AppError`, `api-sqlite` y su `reason` o `sin código`.
 
@@ -541,7 +561,7 @@ En un 500 `INTERNAL_ERROR`, `ContractExceptionFilter` escribe el tipo de la exce
 
 Los 400, 404 y 409 que vienen de la SDK no dejan línea.
 
-`api-sqlite` escribe en cada 503 del health y de las rutas de sesiones del panel una línea `ERROR` con el logger de Flask: un texto fijo y `código <id>`, con el `id` del error de `data-access/sqlite` (por ejemplo `código sqlite.SQLITE_DATABASE_URL.missing_env`). No escribe el mensaje del error, su causa ni la URL de la base. La escriben `log_unavailable` en `api-sqlite/api_sqlite/health.py` y `database_unavailable` en `api-sqlite/api_sqlite/teacher_sessions.py`.
+`api-sqlite` escribe en cada 503 del health y de las rutas de sesiones del panel una línea `ERROR` con el logger de Flask: un texto fijo y `código <id>`, con el `id` del error de `data-access/sqlite` (por ejemplo `código sqlite.SQLITE_DATABASE_URL.missing_env`). No escribe el mensaje del error, su causa ni la URL de la base. La escriben `log_unavailable` en `api-sqlite/api_sqlite/health.py` y `database_unavailable` en `api-sqlite/api_sqlite/teacher_sessions.py`. En la API operativa, Flask registra el código estable del fallo y responde con un 503 genérico. El filtro de Werkzeug registra la colección y el estado de respuesta y omite identificadores y parámetros de la petición operativa.
 
 En el cierre de sesión de escritorio, cada diagnóstico pasa a `console.error` el código fijo de su caso como único argumento.
 
@@ -579,13 +599,13 @@ En el cierre de sesión de escritorio, cada diagnóstico pasa a `console.error` 
 
 - **Herramienta** dependency-cruiser `18.7.2`.
 - **Comando** `docker compose run --rm --no-deps api-rustfs pnpm exec depcruise --config .dependency-cruiser.cjs src`
-- **Contrato** `src/create-app.ts` es el único módulo que puede importar `@atempo/data-access-rustfs`. `src/health/` recibe `StorageCheck` y tiene prohibido importar la raíz de composición. `src/` tiene prohibido importar `@aws-sdk/client-s3` y `minio`. Dentro de `src/`, `shared/` solo depende de sus propios módulos. El control incluye ciclos e imports de tipos.
+- **Contrato** `src/create-app.ts` es el único módulo que puede importar `@atempo/data-access-rustfs`. `src/health/` recibe `StorageCheck` y `src/justifications/` recibe `JustificationStorage`. `src/health/`, `src/justifications/` y `src/openapi/` tienen prohibido importar `src/create-app.ts` y `src/main.ts`. `src/` tiene prohibido importar `@aws-sdk/client-s3` y `minio`. Dentro de `src/`, `shared/` solo depende de sus propios módulos. El control incluye ciclos e imports de tipos.
 
 ### `api-sqlite/`
 
 - **Herramienta** Import Linter `2.17`, instalado con el extra `dev`.
 - **Comando** `docker compose run --rm --no-deps api-sqlite .venv/bin/lint-imports --no-cache`
-- **Contratos** Import Linter detecta ciclos entre módulos hermanos de `api_sqlite`. El contrato de imports prohíbe que la API importe `sqlite3`, `sqlalchemy` y `data_access_sqlite`. El grafo incluye `api_sqlite` y `data_access_sqlite` como raíces y distingue el módulo público de cada submódulo del paquete de datos. Los imports permitidos son de `api_sqlite.health` y `api_sqlite.teacher_sessions` al módulo público `data_access_sqlite`, y de `api_sqlite.teacher_sessions` a `data_access_sqlite.teacher_sessions` (R-PRE-04).
+- **Contratos** Import Linter detecta ciclos entre módulos hermanos de `api_sqlite`. El contrato de imports prohíbe que la API importe `sqlite3`, `sqlalchemy` y `data_access_sqlite`. El grafo incluye `api_sqlite` y `data_access_sqlite` como raíces y distingue el módulo público de cada submódulo del paquete de datos. Los imports permitidos son de `api_sqlite.health`, `api_sqlite.teacher_sessions` y `api_sqlite.operational_sessions` a la raíz pública `data_access_sqlite`, y de `api_sqlite.teacher_sessions` al módulo público `data_access_sqlite.teacher_sessions` (R-PRE-04).
 
 `Code: check` ejecuta los controles del SDK, RustFS y SQLite según los archivos que cambian en las pull requests a `staging` que están listas para revisión (R-EST-06). Los comandos locales de RustFS y SQLite se ejecutan sin iniciar sus almacenes.
 
@@ -598,4 +618,4 @@ En el cierre de sesión de escritorio, cada diagnóstico pasa a `console.error` 
 | 2026-12-04 | R-ERR-01, R-INF-03 | Las piezas `auth0-*`, `auth.service.ts`, `web-session.service.ts` y `after-auth-result.ts` de `api-router` lanzan excepciones de NestJS con los códigos del contrato (`AUTH_PROVIDER_UNAVAILABLE`, `INVALID_TOKEN`…), no errores del catálogo de dominio | Es la forma de entregar errores que el router declara en «Errores de dominio», y Auth0 no forma parte del dominio de la SDK |
 | 2026-12-04 | R-GEN-06 | `WebSessionService` llama a `AuthService`, dos unidades de la aplicación; en la infraestructura, `Auth0IdentityProvider` llama a `Auth0TokenVerifier` y este a `Auth0SigningKeys` | La sesión web se construye sobre los casos de uso de autenticación; la verificación del token y la caché de claves son piezas separadas del cliente de Auth0 para que cada fichero haga una cosa |
 | 2026-12-04 | R-FLU-02 | `auth.service.ts` devuelve los DTOs de respuesta de `/auth` y usa `toPersonJson` de `person/person-response.dto.ts`; `web-session.service.ts` devuelve `WebSessionDto`; `after-auth-result.ts` importa `describeUnavailable` de `contract/describe-failure.ts` para su línea de log | `AuthService` conserva sus métodos públicos y sus firmas, que devuelven esos DTOs |
-| 2026-12-11 | R-PRE-04 | Los blueprints de health y de sesiones de `api-sqlite` usan las interfaces públicas de `data-access/sqlite` | Import Linter admite esos imports para validar peticiones y traducir errores en la presentación, con el SQL y el driver en el paquete de datos |
+| 2026-12-11 | R-PRE-04 | Los blueprints de health, del panel y de la API operativa de `api-sqlite` usan las interfaces públicas de `data-access/sqlite` | Import Linter admite esos imports para validar peticiones y traducir errores en la presentación, con el SQL y el driver en el paquete de datos |

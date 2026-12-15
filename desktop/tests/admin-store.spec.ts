@@ -11,7 +11,17 @@ import {
   type InvitePersonInput,
   type MutationResult
 } from '../../web/src/admin/adminStore'
-import { httpAdminApi } from '../../web/src/admin/adminApi'
+import {
+  adminResponse,
+  connectionFailure,
+  createPlanningApi,
+  httpAdminApi,
+  type AdminRequest,
+  type AdminSessionPerson,
+  type ApiCourse,
+  type ApiResult,
+  type ApiSession
+} from '../../web/src/admin/adminApi'
 import { demoAdminApi } from '../src/renderer/src/admin/demoAdminApi'
 import { FakeAdminServer, fakeAdminApi, localSeed } from './adminApiFake'
 
@@ -88,6 +98,15 @@ async function openAdmin(): Promise<void> {
 }
 
 test.beforeEach(openAdmin)
+
+const planningCourse = '/organizations/org-neoland/courses/course-web'
+const planningSessions = `${planningCourse}/sessions`
+
+function installPlanningApi(request: AdminRequest): void {
+  const loaded = useAdminStore.getState()
+  setAdminApi({ ...fakeAdminApi(api), planning: createPlanningApi(request) })
+  useAdminStore.setState(loaded)
+}
 
 test('the Electron demo adapter supports course and session changes in the store', async () => {
   setAdminApi(demoAdminApi)
@@ -384,6 +403,79 @@ test('a save finished after clear does not write into the closed administration'
   expect(result.ok).toBe(false)
   expect(useAdminStore.getState().people).toEqual([])
 })
+
+for (const loss of ['role', 'organization'] as const) {
+  test(`403 invalidates a pending directory read after a change of ${loss}`, async () => {
+    const loaded = useAdminStore.getState()
+    const activePerson = api.sessionPerson('profesor@atempo.test')!
+    const identity = Promise.withResolvers<ApiResult<AdminSessionPerson | null>>()
+    const oldCourses = Promise.withResolvers<ApiResult<ApiCourse[]>>()
+    const readStarted = Promise.withResolvers<void>()
+    let identityReads = 0
+    setAdminApi({
+      ...fakeAdminApi(api),
+      readSessionPerson: () => {
+        identityReads += 1
+        return identity.promise
+      },
+      patchPerson: async () => ({
+        ok: false,
+        status: 403,
+        error: 'errors.connection',
+        unauthenticated: false
+      }),
+      planning: {
+        ...createPlanningApi(async () => ({
+          ok: false,
+          error: 'errors.connection',
+          unauthenticated: false
+        })),
+        listCourses: () => {
+          readStarted.resolve()
+          return oldCourses.promise
+        }
+      }
+    })
+    useAdminStore.setState(loaded)
+    const oldRead = useAdminStore.getState().deletePerson('person-student-luis')
+    await readStarted.promise
+    const person = useAdminStore.getState().people.find(({ id }) => id === 'person-student-ana')!
+    const denied = await useAdminStore
+      .getState()
+      .updatePerson(person.id, { ...person, role: 'student' })
+    expect(denied.ok).toBe(false)
+    expect(identityReads).toBe(1)
+    expect(useAdminStore.getState()).toMatchObject({
+      loadState: 'checking-access',
+      currentPersonId: null
+    })
+    const requestsAfterDenial = api.requests.length
+    await expect(useAdminStore.getState().deletePerson(person.id)).resolves.toMatchObject({
+      ok: false
+    })
+    expect(api.requests).toHaveLength(requestsAfterDenial)
+
+    identity.resolve({
+      ok: true,
+      value:
+        loss === 'role'
+          ? { ...activePerson, roles: ['teacher'] }
+          : { ...activePerson, organization_id: 'org-other' }
+    })
+    await expect.poll(() => useAdminStore.getState().loadState).toBe('permission-lost')
+    const cleared = useAdminStore.getState()
+    expect(cleared).toMatchObject({
+      organization: { id: '' },
+      currentPersonId: null,
+      people: [],
+      courses: [],
+      sessions: []
+    })
+    oldCourses.resolve({ ok: true, value: api.courses })
+    await expect(oldRead).resolves.toMatchObject({ ok: false })
+    expect(useAdminStore.getState()).toBe(cleared)
+  })
+}
 
 test('a student cannot become a teacher, as in the SDK', async () => {
   const ana = useAdminStore.getState().people.find((person) => person.id === 'person-student-ana')!
@@ -705,6 +797,68 @@ test('deleting a course atomically removes only its own sessions and no people',
   }
 })
 
+for (const resource of ['course', 'session'] as const) {
+  for (const committed of [true, false]) {
+    test(`reconciles an uncertain ${resource} deletion when the resource ${committed ? 'is missing' : 'still exists'}`, async () => {
+      const deletePath =
+        resource === 'course'
+          ? `${planningCourse}?view=planning`
+          : `${planningSessions}/session-web`
+      const readPath = resource === 'course' ? deletePath : planningSessions
+      let firstDelete = true
+      let firstRead = true
+      installPlanningApi(async <T>(...args: Parameters<AdminRequest>) => {
+        const [path, method, body] = args
+        if (method === 'DELETE' && firstDelete) {
+          firstDelete = false
+          if (!committed) api.nextFailure = { status: 504, message: 'Servicio no disponible' }
+          api.handle(method, path, body)
+          return connectionFailure
+        }
+        if (method === 'GET' && firstRead) {
+          firstRead = false
+          api.nextFailure = { status: 503, message: 'Servicio no disponible' }
+        }
+        const response = api.handle(method, path, body)
+        return adminResponse<T>(response.status, response.json ?? null)
+      })
+      const state = useAdminStore.getState()
+      const remove = (): Promise<MutationResult<null>> =>
+        resource === 'course'
+          ? state.deleteCourse('course-web')
+          : state.deleteSession('session-web')
+      const requestsBefore = api.requests.length
+
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        expect(await remove()).toEqual({ ok: false, error: 'errors.deletionPending' })
+        expect(useAdminStore.getState().courses).toBe(state.courses)
+        expect(useAdminStore.getState().sessions).toBe(state.sessions)
+      }
+      if (committed) {
+        await valueOf(remove())
+      } else {
+        expect(await remove()).toEqual({ ok: false, error: 'errors.deletionUnconfirmed' })
+        expect(useAdminStore.getState().courses).toBe(state.courses)
+        expect(useAdminStore.getState().sessions).toBe(state.sessions)
+        await valueOf(remove())
+      }
+
+      const { courses, people, sessions } = useAdminStore.getState()
+      expect(courses.map(({ id }) => id)).toEqual(
+        resource === 'course' ? ['course-design'] : ['course-web', 'course-design']
+      )
+      expect(sessions.map(({ id }) => id)).toEqual(['session-design'])
+      expect(people).toBe(state.people)
+      expect(api.requests.slice(requestsBefore).map(({ method, path }) => [method, path])).toEqual([
+        ['DELETE', deletePath],
+        ['GET', readPath],
+        ['GET', readPath],
+        ...(committed ? [] : [['DELETE', deletePath]])
+      ])
+    })
+  }
+}
+
 test('session edits keep their course and deleting one leaves courses and other sessions intact', async () => {
   const before = useAdminStore.getState()
   const edited = await valueOf(
@@ -895,6 +1049,72 @@ const weeklyInput: RecurringSessionInput = {
   room: ' Aula semanal '
 }
 const weeklyDates = ['2026-11-02', '2026-11-04', '2026-11-09', '2026-11-11']
+
+for (const mutation of ['creation', 'edit', 'session deletion', 'course deletion'] as const) {
+  test(`a late post-batch list cannot undo a confirmed ${mutation}`, async () => {
+    expect(
+      api.handle('POST', planningSessions, {
+        date: weeklyDates[0],
+        starts_at: weeklyInput.startsAt,
+        ends_at: weeklyInput.endsAt,
+        room: 'Fecha ya programada'
+      }).status
+    ).toBe(201)
+    const listingStarted = Promise.withResolvers<void>()
+    const releaseListing = Promise.withResolvers<void>()
+    let listReads = 0
+    installPlanningApi(async <T>(...args: Parameters<AdminRequest>) => {
+      const [path, method, body] = args
+      const response = api.handle(method, path, body)
+      if (method === 'GET' && path === planningSessions && ++listReads === 1) {
+        listingStarted.resolve()
+        await releaseListing.promise
+      }
+      return adminResponse<T>(response.status, response.json ?? null)
+    })
+    const store = useAdminStore.getState()
+    const batch = store.createRecurringSessions(weeklyInput)
+    let unsubscribe: (() => void) | undefined
+    try {
+      await listingStarted.promise
+      if (mutation === 'creation') await valueOf(store.createSession(validSession))
+      if (mutation === 'edit') {
+        await valueOf(
+          store.updateSession('session-web', { ...validSession, version: 1, room: 'Aula editada' })
+        )
+      }
+      if (mutation === 'session deletion') await valueOf(store.deleteSession('session-web'))
+      if (mutation === 'course deletion') await valueOf(store.deleteCourse('course-web'))
+
+      const confirmed = useAdminStore.getState()
+      const observed: ClassSession[][] = []
+      unsubscribe = useAdminStore.subscribe(({ sessions }) => observed.push(sessions))
+      releaseListing.resolve()
+      if (mutation === 'course deletion') {
+        expect(await batch).toEqual({ ok: false, error: 'errors.courseMissing' })
+        expect(listReads).toBe(1)
+        expect(useAdminStore.getState().courses.map(({ id }) => id)).toEqual(['course-design'])
+        expect(useAdminStore.getState().sessions).toEqual(confirmed.sessions)
+        expect(observed).toEqual([])
+      } else {
+        expect(await valueOf(batch)).toMatchObject({ candidateCount: 4, skippedCount: 1 })
+        expect(listReads).toBe(2)
+        const sessions = useAdminStore.getState().sessions
+        expect(observed).toEqual([sessions])
+        expect(sessions).toHaveLength(api.sessions.length)
+        for (const saved of api.sessions)
+          expect(sessions.find(({ id }) => id === saved.id)).toMatchObject({
+            date: saved.date,
+            room: saved.room,
+            version: saved.version
+          })
+      }
+    } finally {
+      unsubscribe?.()
+      releaseListing.resolve()
+    }
+  })
+}
 
 test('weekly preview is read-only and one atomic batch creates independent occurrences', async () => {
   const before = useAdminStore.getState()
@@ -1203,4 +1423,837 @@ test('366 candidates are accepted; 367 and huge year ranges reject before dedupl
     await expectRejectedWithoutWrite(() => useAdminStore.getState().createRecurringSessions(range))
     expect(performance.now() - start).toBeLessThan(1000)
   }
+})
+
+// setAdminApi limpia la caché, así que la identidad se cambia después de cargar con el adaptador.
+async function loadWithIdentity(
+  identity: () => Promise<ApiResult<AdminSessionPerson | null>>,
+  accessGrantedAtSignIn?: boolean
+): Promise<void> {
+  setAdminApi({ ...fakeAdminApi(api), accessGrantedAtSignIn, readSessionPerson: identity })
+  await useAdminStore.getState().load()
+}
+
+test('a reentry hides the cached directory until the same administrator is confirmed', async () => {
+  const activePerson = api.sessionPerson('profesor@atempo.test')!
+  let identity: () => Promise<ApiResult<AdminSessionPerson | null>> = async () => ({
+    ok: true,
+    value: activePerson
+  })
+  await loadWithIdentity(() => identity())
+  expect(useAdminStore.getState().loadState).toBe('ready')
+  const identityStarted = Promise.withResolvers<void>()
+  const confirmation = Promise.withResolvers<ApiResult<AdminSessionPerson | null>>()
+  identity = () => {
+    identityStarted.resolve()
+    return confirmation.promise
+  }
+  const reentry = useAdminStore.getState().recheckAccess()
+  await identityStarted.promise
+  expect(useAdminStore.getState().loadState).toBe('checking-access')
+  confirmation.resolve({ ok: true, value: activePerson })
+  await reentry
+  expect(useAdminStore.getState()).toMatchObject({
+    loadState: 'ready',
+    currentPersonId: 'person-admin'
+  })
+  expect(useAdminStore.getState().people.length).toBeGreaterThan(0)
+})
+
+for (const loss of ['role', 'organization', 'person'] as const) {
+  test(`a reentry after a change of ${loss} empties the directory with permission-lost`, async () => {
+    const activePerson = api.sessionPerson('profesor@atempo.test')!
+    const changed: AdminSessionPerson =
+      loss === 'role'
+        ? { ...activePerson, roles: ['teacher'] }
+        : loss === 'organization'
+          ? { ...activePerson, organization_id: 'org-other' }
+          : { ...activePerson, id: 'person-other-admin' }
+    let identity: () => Promise<ApiResult<AdminSessionPerson | null>> = async () => ({
+      ok: true,
+      value: activePerson
+    })
+    await loadWithIdentity(() => identity())
+    identity = async () => ({ ok: true, value: changed })
+    await useAdminStore.getState().recheckAccess()
+    expect(useAdminStore.getState()).toMatchObject({
+      loadState: 'permission-lost',
+      currentPersonId: null,
+      people: [],
+      courses: [],
+      sessions: []
+    })
+  })
+}
+
+test('a reentry with a temporary identity failure keeps the session and retries after recovery', async () => {
+  const activePerson = api.sessionPerson('profesor@atempo.test')!
+  let identity: () => Promise<ApiResult<AdminSessionPerson | null>> = async () => ({
+    ok: true,
+    value: activePerson
+  })
+  await loadWithIdentity(() => identity())
+  identity = async () => ({ ok: false, error: 'errors.connection', unauthenticated: false })
+  await useAdminStore.getState().recheckAccess()
+  expect(useAdminStore.getState().loadState).toBe('unavailable')
+  identity = async () => ({ ok: true, value: activePerson })
+  await useAdminStore.getState().recheckAccess()
+  expect(useAdminStore.getState()).toMatchObject({
+    loadState: 'ready',
+    currentPersonId: 'person-admin'
+  })
+  expect(useAdminStore.getState().people.length).toBeGreaterThan(0)
+})
+
+test('a reentry with a confirmed expired session empties the cached directory', async () => {
+  const activePerson = api.sessionPerson('profesor@atempo.test')!
+  let identity: () => Promise<ApiResult<AdminSessionPerson | null>> = async () => ({
+    ok: true,
+    value: activePerson
+  })
+  await loadWithIdentity(() => identity())
+  identity = async () => ({ ok: false, error: 'errors.session', unauthenticated: true })
+  await useAdminStore.getState().recheckAccess()
+  expect(useAdminStore.getState()).toMatchObject({
+    loadState: 'signed-out',
+    people: [],
+    courses: []
+  })
+})
+
+test('a first load after losing the role at sign-in reports permission-lost only for sign-in grants', async () => {
+  const teacher = api.sessionPerson('lucia@neoland.example')!
+  await loadWithIdentity(async () => ({ ok: true, value: teacher }), true)
+  expect(useAdminStore.getState()).toMatchObject({
+    loadState: 'permission-lost',
+    people: [],
+    courses: []
+  })
+
+  await loadWithIdentity(async () => ({ ok: true, value: teacher }))
+  expect(useAdminStore.getState().loadState).toBe('without-organization')
+})
+
+const sameSchedule = {
+  courseId: 'course-web',
+  date: '2026-11-20',
+  startsAt: '09:00',
+  endsAt: '11:00'
+}
+const mySession: CreateSessionInput = { ...sameSchedule, room: 'Aula 4' }
+
+function toClassSession(session: ApiSession): ClassSession {
+  return {
+    id: session.id,
+    organizationId: session.organization_id,
+    courseId: session.course_id,
+    date: session.date,
+    startsAt: session.starts_at,
+    endsAt: session.ends_at,
+    room: session.room,
+    version: session.version,
+    state: 'scheduled'
+  }
+}
+
+type PlanningFaults = {
+  // 'saved': el servidor guarda el siguiente alta única y la respuesta se pierde; 'unsaved': no la guarda.
+  loseNextSession: 'saved' | 'unsaved' | null
+  failNextListing: boolean
+}
+
+// Un solo API instalado por prueba: instalarlo otra vez vacía el store y los envíos pendientes.
+function installPlanningFaults(): PlanningFaults {
+  const faults: PlanningFaults = { loseNextSession: null, failNextListing: false }
+  installPlanningApi(async <T>(...args: Parameters<AdminRequest>) => {
+    const [path, method, body] = args
+    if (faults.failNextListing && method === 'GET' && path === planningSessions) {
+      faults.failNextListing = false
+      return adminResponse<T>(503, { statusCode: 503, message: 'Unavailable' })
+    }
+    if (faults.loseNextSession !== null && method === 'POST' && path === planningSessions) {
+      const saves = faults.loseNextSession === 'saved'
+      faults.loseNextSession = null
+      if (saves) api.handle(method, path, body)
+      return connectionFailure
+    }
+    const response = api.handle(method, path, body)
+    return adminResponse<T>(response.status, response.json ?? null)
+  })
+  return faults
+}
+
+function savedSessionsAt(schedule: typeof sameSchedule): ApiSession[] {
+  return api.sessions.filter(
+    (session) =>
+      session.course_id === schedule.courseId &&
+      session.date === schedule.date &&
+      session.starts_at === schedule.startsAt &&
+      session.ends_at === schedule.endsAt
+  )
+}
+
+test('a lost single-session response is recovered by resubmitting with the saved session and its ID', async () => {
+  installPlanningFaults().loseNextSession = 'saved'
+  const lost = await useAdminStore.getState().createSession(mySession)
+  expect(lost.ok).toBe(false)
+  const [saved] = savedSessionsAt(sameSchedule)
+  expect(saved.room).toBe('Aula 4')
+
+  const retry = await valueOf(useAdminStore.getState().createSession(mySession))
+  expect(retry).toEqual(toClassSession(saved))
+  expect(savedSessionsAt(sameSchedule)).toHaveLength(1)
+  expect(useAdminStore.getState().sessions.filter(({ id }) => id === saved.id)).toHaveLength(1)
+})
+
+test('a lost submission whose schedule now holds other data is a conflict and is not claimed as saved', async () => {
+  installPlanningFaults().loseNextSession = 'unsaved'
+  expect((await useAdminStore.getState().createSession(mySession)).ok).toBe(false)
+  expect(savedSessionsAt(sameSchedule)).toHaveLength(0)
+  // Otra persona ocupa el horario con otro aula: el reintento no puede tomarla como propia.
+  expect(
+    api.handle('POST', planningSessions, {
+      date: sameSchedule.date,
+      starts_at: sameSchedule.startsAt,
+      ends_at: sameSchedule.endsAt,
+      room: 'Aula 9'
+    }).status
+  ).toBe(201)
+
+  const retry = await useAdminStore.getState().createSession(mySession)
+  expect(retry).toEqual({
+    ok: false,
+    error: { server: 'El horario ya está ocupado en este curso.' }
+  })
+  const sessions = useAdminStore.getState().sessions
+  expect(sessions.some(({ room }) => room === 'Aula 4')).toBe(false)
+  expect(sessions.filter(({ room }) => room === 'Aula 9')).toHaveLength(1)
+})
+
+test('a competing submission with other data gets a conflict and the pending submission still recovers', async () => {
+  const faults = installPlanningFaults()
+  faults.loseNextSession = 'saved'
+  expect((await useAdminStore.getState().createSession(mySession)).ok).toBe(false)
+  const [saved] = savedSessionsAt(sameSchedule)
+
+  const competitor = await useAdminStore.getState().createSession({ ...mySession, room: 'Aula 5' })
+  expect(competitor.ok).toBe(false)
+  expect(useAdminStore.getState().sessions.some(({ room }) => room === 'Aula 5')).toBe(false)
+  expect(savedSessionsAt(sameSchedule)).toHaveLength(1)
+
+  const retry = await valueOf(useAdminStore.getState().createSession(mySession))
+  expect(retry.id).toBe(saved.id)
+  expect(savedSessionsAt(sameSchedule)).toHaveLength(1)
+})
+
+test('a failed listing keeps a lost submission pending and a later retry recovers it', async () => {
+  const faults = installPlanningFaults()
+  faults.loseNextSession = 'saved'
+  expect((await useAdminStore.getState().createSession(mySession)).ok).toBe(false)
+  const [saved] = savedSessionsAt(sameSchedule)
+
+  faults.failNextListing = true
+  expect((await useAdminStore.getState().createSession(mySession)).ok).toBe(false)
+  expect(useAdminStore.getState().sessions.some(({ id }) => id === saved.id)).toBe(false)
+
+  const retry = await valueOf(useAdminStore.getState().createSession(mySession))
+  expect(retry.id).toBe(saved.id)
+  expect(savedSessionsAt(sameSchedule)).toHaveLength(1)
+})
+
+test('a lost submission edited on the server before the retry is a new submission that conflicts', async () => {
+  installPlanningFaults().loseNextSession = 'saved'
+  expect((await useAdminStore.getState().createSession(mySession)).ok).toBe(false)
+  const [saved] = savedSessionsAt(sameSchedule)
+  expect(
+    api.handle('PATCH', `${planningSessions}/${saved.id}`, { version: 1, room: 'Aula 8' }).status
+  ).toBe(200)
+
+  expect(await useAdminStore.getState().createSession(mySession)).toEqual({
+    ok: false,
+    error: { server: 'El horario ya está ocupado en este curso.' }
+  })
+  // El listado del reintento muestra la sesión tal como quedó en el servidor, con su aula nueva.
+  expect(useAdminStore.getState().sessions.find(({ id }) => id === saved.id)?.room).toBe('Aula 8')
+  expect(savedSessionsAt(sameSchedule)).toHaveLength(1)
+})
+
+test('a lost submission deleted on the server before the retry is saved as a new session', async () => {
+  installPlanningFaults().loseNextSession = 'saved'
+  expect((await useAdminStore.getState().createSession(mySession)).ok).toBe(false)
+  const [saved] = savedSessionsAt(sameSchedule)
+  expect(api.handle('DELETE', `${planningSessions}/${saved.id}`).status).toBe(204)
+
+  const retry = await valueOf(useAdminStore.getState().createSession(mySession))
+  expect(retry.id).not.toBe(saved.id)
+  expect(savedSessionsAt(sameSchedule)).toEqual([expect.objectContaining({ id: retry.id })])
+})
+
+test('a late batch response cannot restore a session deleted after the server saved the batch', async () => {
+  const batchSaved = Promise.withResolvers<void>()
+  const releaseBatch = Promise.withResolvers<void>()
+  installPlanningApi(async <T>(...args: Parameters<AdminRequest>) => {
+    const [path, method, body] = args
+    const response = api.handle(method, path, body)
+    if (method === 'POST' && path === `${planningSessions}/batch`) {
+      batchSaved.resolve()
+      await releaseBatch.promise
+    }
+    return adminResponse<T>(response.status, response.json ?? null)
+  })
+  const batch = useAdminStore.getState().createRecurringSessions(weeklyInput)
+  await batchSaved.promise
+  // La vista ya conoce las sesiones del lote, como tras leer el curso con el servidor.
+  const created = api.sessions.filter(
+    (session) => session.course_id === 'course-web' && weeklyDates.includes(session.date)
+  )
+  expect(created).toHaveLength(weeklyDates.length)
+  useAdminStore.setState({
+    sessions: [...useAdminStore.getState().sessions, ...created.map(toClassSession)]
+  })
+  const deletedId = created[0].id
+  await valueOf(useAdminStore.getState().deleteSession(deletedId))
+
+  const observed: string[][] = []
+  const unsubscribe = useAdminStore.subscribe(({ sessions }) =>
+    observed.push(sessions.map(({ id }) => id))
+  )
+  try {
+    releaseBatch.resolve()
+    expect(await valueOf(batch)).toMatchObject({ candidateCount: 4, skippedCount: 0 })
+    const ids = useAdminStore.getState().sessions.map(({ id }) => id)
+    expect(ids).not.toContain(deletedId)
+    expect(ids).toEqual(expect.arrayContaining(created.slice(1).map(({ id }) => id)))
+    expect(observed.some((snapshot) => snapshot.includes(deletedId))).toBe(false)
+  } finally {
+    unsubscribe()
+    releaseBatch.resolve()
+  }
+})
+
+test('a late batch whose new listing fails leaves its sessions unapplied and a retry recovers them', async () => {
+  const batchSaved = Promise.withResolvers<void>()
+  const releaseBatch = Promise.withResolvers<void>()
+  let failListing = false
+  installPlanningApi(async <T>(...args: Parameters<AdminRequest>) => {
+    const [path, method, body] = args
+    if (failListing && method === 'GET' && path === planningSessions) {
+      failListing = false
+      return adminResponse<T>(503, { statusCode: 503, message: 'Unavailable' })
+    }
+    const response = api.handle(method, path, body)
+    if (method === 'POST' && path === `${planningSessions}/batch`) {
+      batchSaved.resolve()
+      await releaseBatch.promise
+    }
+    return adminResponse<T>(response.status, response.json ?? null)
+  })
+  const batch = useAdminStore.getState().createRecurringSessions(weeklyInput)
+  await batchSaved.promise
+  // Un alta posterior cambia el curso mientras el lote espera su respuesta.
+  await valueOf(useAdminStore.getState().createSession(mySession))
+  failListing = true
+  releaseBatch.resolve()
+
+  const late = await batch
+  expect(late.ok).toBe(false)
+  expect(useAdminStore.getState().sessions.some(({ date }) => weeklyDates.includes(date))).toBe(
+    false
+  )
+
+  const retry = await valueOf(useAdminStore.getState().createRecurringSessions(weeklyInput))
+  expect(retry).toMatchObject({ candidateCount: 4, skippedCount: 4 })
+  expect(
+    useAdminStore
+      .getState()
+      .sessions.filter(({ date }) => weeklyDates.includes(date))
+      .map(({ id }) => id)
+      .sort()
+  ).toEqual(
+    api.sessions
+      .filter((session) => weeklyDates.includes(session.date))
+      .map(({ id }) => id)
+      .sort()
+  )
+})
+
+// Conflictos de curso y de sesión, y reentradas con respuestas retenidas (Escenarios 2 y 5, CB-01 a CB-06).
+
+type ServerFaults = {
+  // Se ejecuta antes de la siguiente lectura de la ficha del curso: otra persona lo cambia o lo retira.
+  beforeCourseRead: (() => void) | null
+  // Retiene la respuesta de la siguiente lectura de la ficha hasta que el test la libera.
+  holdCourseRead: (() => Promise<void>) | null
+  courseReadFailure: { status: number; message: string } | null
+  // Cada lectura de la ficha responde con este fallo hasta que el test lo quita.
+  courseReadsFailing: { status: number; message: string } | null
+  failNextPeopleRead: boolean
+  // Retiene la lectura de personas hasta que el test la libera.
+  holdPeopleRead: (() => Promise<void>) | null
+  // Lecturas de la identidad: un 403 tiene que volver a comprobar el acceso.
+  identityReads: number
+}
+
+// El fake responde a las escrituras; las fallas y las esperas se inyectan en las lecturas.
+function installServerApi(): ServerFaults {
+  const faults: ServerFaults = {
+    beforeCourseRead: null,
+    holdCourseRead: null,
+    courseReadFailure: null,
+    courseReadsFailing: null,
+    failNextPeopleRead: false,
+    holdPeopleRead: null,
+    identityReads: 0
+  }
+  const loaded = useAdminStore.getState()
+  const base = fakeAdminApi(api)
+  setAdminApi({
+    ...base,
+    readSessionPerson: async (signal) => {
+      faults.identityReads += 1
+      return base.readSessionPerson(signal)
+    },
+    listPeople: async (organizationId) => {
+      // La respuesta se toma antes de la espera: llega con los datos que tenía el servidor al responder.
+      const response = base.listPeople(organizationId)
+      const hold = faults.holdPeopleRead
+      faults.holdPeopleRead = null
+      if (hold) await hold()
+      if (!faults.failNextPeopleRead) return response
+      faults.failNextPeopleRead = false
+      return connectionFailure
+    },
+    planning: createPlanningApi(async <T>(...args: Parameters<AdminRequest>) => {
+      const [path, method, body] = args
+      const isCourseRead = method === 'GET' && path === `${planningCourse}?view=planning`
+      if (isCourseRead) {
+        const beforeRead = faults.beforeCourseRead
+        faults.beforeCourseRead = null
+        beforeRead?.()
+      }
+      if (isCourseRead && faults.courseReadFailure) {
+        const { status, message } = faults.courseReadFailure
+        faults.courseReadFailure = null
+        return adminResponse<T>(status, { statusCode: status, message })
+      }
+      if (isCourseRead && faults.courseReadsFailing) {
+        const { status, message } = faults.courseReadsFailing
+        return adminResponse<T>(status, { statusCode: status, message })
+      }
+      // La respuesta se toma del servidor antes de la espera: así llega con el estado de ese momento.
+      const response = api.handle(method, path, body)
+      if (isCourseRead && faults.holdCourseRead) {
+        const hold = faults.holdCourseRead
+        faults.holdCourseRead = null
+        await hold()
+      }
+      return adminResponse<T>(response.status, response.json ?? null)
+    })
+  })
+  useAdminStore.setState(loaded)
+  return faults
+}
+
+// Otra sesión cambia el curso en el servidor y da de alta a una persona que la vista no conoce.
+function changeCourseElsewhere(): string {
+  const invited = api.handle('POST', `/organizations/${api.organization.id}/people`, {
+    first_name: 'Luisa',
+    last_name: 'Externa',
+    identification_document: 'Z0000001',
+    email: 'luisa.externa@neoland.example',
+    role: 'student'
+  })
+  expect(invited.status).toBe(201)
+  const newId = (invited.json as { id: string }).id
+  const course = api.courses.find(({ id }) => id === 'course-web')!
+  const changed = api.handle('PATCH', `${planningCourse}?view=planning`, {
+    name: 'Curso cambiado en otro sitio',
+    student_ids: [...course.student_ids, newId],
+    version: course.version
+  })
+  expect(changed.status).toBe(200)
+  return newId
+}
+
+const staleCourseEdit = { ...validCourse, name: 'Curso local', version: 1 }
+
+test('a course changed elsewhere reports the conflict, shows its current roster and saves the next edit', async () => {
+  installServerApi()
+  const newId = changeCourseElsewhere()
+  expect(await useAdminStore.getState().updateCourse('course-web', staleCourseEdit)).toEqual({
+    ok: false,
+    error: 'errors.courseVersionConflict'
+  })
+  const reread = useAdminStore.getState()
+  const course = reread.courses.find(({ id }) => id === 'course-web')!
+  expect(course).toMatchObject({ name: 'Curso cambiado en otro sitio', version: 2 })
+  expect(course.studentIds).toEqual(['person-student-ana', 'person-student-luis', newId])
+  expect(reread.people.some(({ id }) => id === newId)).toBe(true)
+
+  const edited = await valueOf(
+    useAdminStore.getState().updateCourse('course-web', {
+      name: 'Curso local',
+      teacherId: course.teacherId,
+      studentIds: course.studentIds,
+      version: course.version
+    })
+  )
+  expect(edited).toMatchObject({
+    name: 'Curso local',
+    studentIds: ['person-student-ana', 'person-student-luis', newId],
+    version: 3
+  })
+})
+
+test('a session changed elsewhere reports the conflict and the next edit from the reread version is saved', async () => {
+  installServerApi()
+  const current = useAdminStore.getState().sessions.find(({ id }) => id === 'session-web')!
+  expect(
+    api.handle('PATCH', `${planningSessions}/session-web`, {
+      room: 'Aula del servidor',
+      version: current.version
+    }).status
+  ).toBe(200)
+  const schedule = {
+    courseId: current.courseId,
+    date: current.date,
+    startsAt: current.startsAt,
+    endsAt: current.endsAt
+  }
+  expect(
+    await useAdminStore.getState().updateSession('session-web', {
+      ...schedule,
+      room: 'Aula local',
+      version: current.version
+    })
+  ).toEqual({ ok: false, error: 'errors.sessionVersionConflict' })
+  expect(useAdminStore.getState().sessions.find(({ id }) => id === 'session-web')).toMatchObject({
+    room: 'Aula del servidor',
+    version: current.version + 1
+  })
+
+  const saved = await valueOf(
+    useAdminStore.getState().updateSession('session-web', {
+      ...schedule,
+      room: 'Aula local',
+      version: current.version + 1
+    })
+  )
+  expect(saved).toMatchObject({ room: 'Aula local', version: current.version + 2 })
+})
+
+test('a failed reread after a course conflict keeps the cached course and the conflict until a later save rereads', async () => {
+  const faults = installServerApi()
+  const newId = changeCourseElsewhere()
+  const before = useAdminStore.getState().courses.find(({ id }) => id === 'course-web')!
+  faults.failNextPeopleRead = true
+  expect(await useAdminStore.getState().updateCourse('course-web', staleCourseEdit)).toEqual({
+    ok: false,
+    error: 'errors.courseVersionConflict'
+  })
+  expect(useAdminStore.getState().courses.find(({ id }) => id === 'course-web')).toEqual(before)
+  expect(useAdminStore.getState().people.some(({ id }) => id === newId)).toBe(false)
+
+  expect(await useAdminStore.getState().updateCourse('course-web', staleCourseEdit)).toEqual({
+    ok: false,
+    error: 'errors.courseVersionConflict'
+  })
+  expect(useAdminStore.getState().courses.find(({ id }) => id === 'course-web')).toMatchObject({
+    name: 'Curso cambiado en otro sitio',
+    version: 2
+  })
+  expect(useAdminStore.getState().people.some(({ id }) => id === newId)).toBe(true)
+})
+
+test('a course removed before its reread leaves the view with its sessions and is reported as missing', async () => {
+  const faults = installServerApi()
+  changeCourseElsewhere()
+  faults.beforeCourseRead = () => {
+    api.handle('DELETE', `${planningCourse}?view=planning`)
+  }
+  expect(await useAdminStore.getState().updateCourse('course-web', staleCourseEdit)).toEqual({
+    ok: false,
+    error: 'errors.courseMissing'
+  })
+  expect(useAdminStore.getState().courses.some(({ id }) => id === 'course-web')).toBe(false)
+  expect(useAdminStore.getState().sessions.some(({ courseId }) => courseId === 'course-web')).toBe(
+    false
+  )
+})
+
+// Solo el nombre: el curso abierto se llamaba «AI Engineering» y la API lo sigue llamando así.
+const renameOnlyCourseEdit = { name: 'Curso local', version: 1, openingName: 'AI Engineering' }
+
+test('a rename-only edit of a course removed before its reread is reported as missing', async () => {
+  const faults = installServerApi()
+  changeCourseElsewhere()
+  faults.beforeCourseRead = () => {
+    api.handle('DELETE', `${planningCourse}?view=planning`)
+  }
+  expect(await useAdminStore.getState().updateCourse('course-web', renameOnlyCourseEdit)).toEqual({
+    ok: false,
+    error: 'errors.courseMissing'
+  })
+  expect(useAdminStore.getState().courses.some(({ id }) => id === 'course-web')).toBe(false)
+  expect(useAdminStore.getState().sessions.some(({ courseId }) => courseId === 'course-web')).toBe(
+    false
+  )
+})
+
+test('a rename-only edit whose course reread fails temporarily keeps the cached course and reports the conflict', async () => {
+  const faults = installServerApi()
+  changeCourseElsewhere()
+  const before = useAdminStore.getState().courses.find(({ id }) => id === 'course-web')!
+  faults.courseReadsFailing = { status: 503, message: 'Unavailable' }
+  expect(await useAdminStore.getState().updateCourse('course-web', renameOnlyCourseEdit)).toEqual({
+    ok: false,
+    error: 'errors.courseVersionConflict'
+  })
+  expect(useAdminStore.getState().courses.find(({ id }) => id === 'course-web')).toEqual(before)
+})
+
+for (const failure of [
+  { status: 401, message: 'Unauthorized' },
+  { status: 403, message: 'Forbidden' }
+]) {
+  test(`a course reread answered ${failure.status} follows the usual treatment of that answer`, async () => {
+    const faults = installServerApi()
+    changeCourseElsewhere()
+    faults.courseReadFailure = failure
+    expect((await useAdminStore.getState().updateCourse('course-web', staleCourseEdit)).ok).toBe(
+      false
+    )
+    if (failure.status === 401) {
+      expect(useAdminStore.getState()).toMatchObject({
+        loadState: 'signed-out',
+        courses: [],
+        people: []
+      })
+      return
+    }
+    // Un 403 vuelve a comprobar el acceso y, con la identidad confirmada, deja las fichas.
+    expect(faults.identityReads).toBeGreaterThan(0)
+    await expect.poll(() => useAdminStore.getState().loadState).toBe('ready')
+    expect(useAdminStore.getState().courses.length).toBeGreaterThan(0)
+  })
+}
+
+test('a course reread that finishes after clear changes nothing', async () => {
+  const faults = installServerApi()
+  changeCourseElsewhere()
+  const readStarted = Promise.withResolvers<void>()
+  const releaseRead = Promise.withResolvers<void>()
+  faults.holdCourseRead = async () => {
+    readStarted.resolve()
+    await releaseRead.promise
+  }
+  const pending = useAdminStore.getState().updateCourse('course-web', staleCourseEdit)
+  try {
+    await readStarted.promise
+    useAdminStore.getState().clear()
+  } finally {
+    releaseRead.resolve()
+  }
+  expect(await pending).toEqual({ ok: false, error: 'errors.closed' })
+  expect(useAdminStore.getState()).toMatchObject({
+    loadState: 'idle',
+    courses: [],
+    people: [],
+    sessions: []
+  })
+})
+
+test('a course reread that finishes after the course was retired does not return it to the view', async () => {
+  const faults = installServerApi()
+  changeCourseElsewhere()
+  const readStarted = Promise.withResolvers<void>()
+  const releaseRead = Promise.withResolvers<void>()
+  faults.holdCourseRead = async () => {
+    readStarted.resolve()
+    await releaseRead.promise
+  }
+  const pending = useAdminStore.getState().updateCourse('course-web', staleCourseEdit)
+  try {
+    await readStarted.promise
+    await valueOf(useAdminStore.getState().deleteCourse('course-web'))
+  } finally {
+    releaseRead.resolve()
+  }
+  expect(await pending).toEqual({ ok: false, error: 'errors.courseVersionConflict' })
+  expect(useAdminStore.getState().courses.some(({ id }) => id === 'course-web')).toBe(false)
+})
+
+test('an identity answer that arrives after clear changes nothing', async () => {
+  const activePerson = api.sessionPerson('profesor@atempo.test')!
+  let identity: () => Promise<ApiResult<AdminSessionPerson | null>> = async () => ({
+    ok: true,
+    value: activePerson
+  })
+  await loadWithIdentity(() => identity())
+  const identityStarted = Promise.withResolvers<void>()
+  const confirmation = Promise.withResolvers<ApiResult<AdminSessionPerson | null>>()
+  identity = () => {
+    identityStarted.resolve()
+    return confirmation.promise
+  }
+  const reentry = useAdminStore.getState().recheckAccess()
+  await identityStarted.promise
+  useAdminStore.getState().clear()
+  confirmation.resolve({ ok: true, value: activePerson })
+  await reentry
+  expect(useAdminStore.getState()).toMatchObject({
+    loadState: 'idle',
+    currentPersonId: null,
+    people: [],
+    courses: [],
+    sessions: []
+  })
+})
+
+test('a write pending at reentry is shown after reentry when the API confirms it for the same identity', async () => {
+  const activePerson = api.sessionPerson('profesor@atempo.test')!
+  let identity: () => Promise<ApiResult<AdminSessionPerson | null>> = async () => ({
+    ok: true,
+    value: activePerson
+  })
+  const base = fakeAdminApi(api)
+  const writeStarted = Promise.withResolvers<void>()
+  const releaseWrite = Promise.withResolvers<void>()
+  setAdminApi({
+    ...base,
+    readSessionPerson: () => identity(),
+    invitePerson: async (organizationId, fields) => {
+      writeStarted.resolve()
+      await releaseWrite.promise
+      return base.invitePerson(organizationId, fields)
+    }
+  })
+  await useAdminStore.getState().load()
+  expect(useAdminStore.getState().loadState).toBe('ready')
+
+  const invitee = personInput({
+    name: 'Persona Reentrada',
+    email: 'persona.reentrada@neoland.example',
+    role: 'student'
+  })
+  const write = useAdminStore.getState().invitePerson(invitee)
+  await writeStarted.promise
+  const identityStarted = Promise.withResolvers<void>()
+  const confirmation = Promise.withResolvers<ApiResult<AdminSessionPerson | null>>()
+  identity = () => {
+    identityStarted.resolve()
+    return confirmation.promise
+  }
+  const reentry = useAdminStore.getState().recheckAccess()
+  await identityStarted.promise
+  expect(useAdminStore.getState().loadState).toBe('checking-access')
+
+  releaseWrite.resolve()
+  expect((await write).ok).toBe(true)
+  confirmation.resolve({ ok: true, value: activePerson })
+  await reentry
+  expect(useAdminStore.getState()).toMatchObject({
+    loadState: 'ready',
+    currentPersonId: 'person-admin'
+  })
+  expect(useAdminStore.getState().people.some(({ email }) => email === invitee.email)).toBe(true)
+})
+
+test('a person added during the reread leaves the roster from the reread saveable', async () => {
+  const faults = installServerApi()
+  const newId = changeCourseElsewhere()
+  const readStarted = Promise.withResolvers<void>()
+  const releaseRead = Promise.withResolvers<void>()
+  faults.holdPeopleRead = async () => {
+    readStarted.resolve()
+    await releaseRead.promise
+  }
+  const pending = useAdminStore.getState().updateCourse('course-web', staleCourseEdit)
+  await readStarted.promise
+  const localInvitee = personInput({
+    name: 'Persona Local',
+    email: 'persona.local@neoland.example',
+    role: 'student'
+  })
+  await valueOf(useAdminStore.getState().invitePerson(localInvitee))
+  releaseRead.resolve()
+  expect(await pending).toEqual({ ok: false, error: 'errors.courseVersionConflict' })
+
+  const course = useAdminStore.getState().courses.find(({ id }) => id === 'course-web')!
+  expect(course.studentIds).toContain(newId)
+  expect(useAdminStore.getState().people.some(({ id }) => id === newId)).toBe(true)
+  await valueOf(
+    useAdminStore.getState().updateCourse('course-web', {
+      name: course.name,
+      teacherId: course.teacherId,
+      studentIds: course.studentIds,
+      version: course.version
+    })
+  )
+})
+
+test('a person edited during the reread keeps the edit over the older reread', async () => {
+  const faults = installServerApi()
+  changeCourseElsewhere()
+  const readStarted = Promise.withResolvers<void>()
+  const releaseRead = Promise.withResolvers<void>()
+  faults.holdPeopleRead = async () => {
+    readStarted.resolve()
+    await releaseRead.promise
+  }
+  const pending = useAdminStore.getState().updateCourse('course-web', staleCourseEdit)
+  await readStarted.promise
+  const ana = useAdminStore.getState().people.find(({ id }) => id === 'person-student-ana')!
+  await valueOf(
+    useAdminStore.getState().updatePerson(ana.id, {
+      ...ana,
+      role: 'student',
+      firstName: 'Ana Editada'
+    })
+  )
+  releaseRead.resolve()
+  expect(await pending).toEqual({ ok: false, error: 'errors.courseVersionConflict' })
+  expect(useAdminStore.getState().people.find(({ id }) => id === ana.id)).toMatchObject({
+    firstName: 'Ana Editada'
+  })
+
+  const course = useAdminStore.getState().courses.find(({ id }) => id === 'course-web')!
+  await valueOf(
+    useAdminStore.getState().updateCourse('course-web', {
+      name: course.name,
+      teacherId: course.teacherId,
+      studentIds: course.studentIds,
+      version: course.version
+    })
+  )
+})
+
+test('a person deleted during the reread does not come back from the reread', async () => {
+  const faults = installServerApi()
+  changeCourseElsewhere()
+  const readStarted = Promise.withResolvers<void>()
+  const releaseRead = Promise.withResolvers<void>()
+  faults.holdPeopleRead = async () => {
+    readStarted.resolve()
+    await releaseRead.promise
+  }
+  const pending = useAdminStore.getState().updateCourse('course-web', staleCourseEdit)
+  await readStarted.promise
+  await expect(useAdminStore.getState().deletePerson('person-student-luis')).resolves.toMatchObject(
+    { ok: true }
+  )
+  releaseRead.resolve()
+  expect(await pending).toEqual({ ok: false, error: 'errors.courseVersionConflict' })
+  expect(useAdminStore.getState().people.some(({ id }) => id === 'person-student-luis')).toBe(false)
+
+  const course = useAdminStore.getState().courses.find(({ id }) => id === 'course-web')!
+  expect(course.studentIds).not.toContain('person-student-luis')
+  await valueOf(
+    useAdminStore.getState().updateCourse('course-web', {
+      name: course.name,
+      teacherId: course.teacherId,
+      studentIds: course.studentIds,
+      version: course.version
+    })
+  )
 })

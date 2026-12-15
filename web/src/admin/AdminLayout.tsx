@@ -54,7 +54,10 @@ export function AdminLayout(): React.JSX.Element {
     void navigate({ to: '/admin' })
   }
 
-  if (profile === 'admin' && loadState === 'without-organization') {
+  if (
+    profile === 'admin' &&
+    (loadState === 'without-organization' || loadState === 'permission-lost')
+  ) {
     return (
       <AdminLocaleProvider value={locale}>
         <AdminNotice
@@ -83,7 +86,10 @@ export function AdminLayout(): React.JSX.Element {
 
   if (
     profile === 'admin' &&
-    (loadState === 'idle' || loadState === 'loading' || loadState === 'signed-out')
+    (loadState === 'idle' ||
+      loadState === 'loading' ||
+      loadState === 'checking-access' ||
+      loadState === 'signed-out')
   ) {
     return (
       <main className="flex min-h-screen items-center justify-center" role="status">

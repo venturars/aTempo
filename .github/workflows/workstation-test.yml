@@ -16,14 +16,19 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Prepare isolated PostgreSQL password
+      - name: Prepare isolated service credentials
         run: |
-          password="$(openssl rand -hex 24)"
-          echo "::add-mask::$password"
-          printf 'ATEMPO_POSTGRES_PASSWORD=%s\n' "$password" >> "$GITHUB_ENV"
+          for variable in ATEMPO_POSTGRES_PASSWORD ATEMPO_RUSTFS_SERVICE_TOKEN; do
+            credential="$(openssl rand -hex 24)"
+            echo "::add-mask::$credential"
+            printf '%s=%s\n' "$variable" "$credential" >> "$GITHUB_ENV"
+          done
 
       - name: Match container user to checkout ownership
         run: sudo chown -R 1000:1000 "$GITHUB_WORKSPACE"
+
+      - name: Check the dependency folder list
+        run: node --test tests/docker-dependency-folders/dependency-folders.test.mjs
 
       - name: Install from empty volumes
         run: |
@@ -36,14 +41,15 @@ jobs:
 
       - name: Verify Linux dependencies stay in Docker volumes
         run: |
-          for path in desktop/node_modules docs/storybook/node_modules sdk/node_modules ui/node_modules api-router/node_modules \
-            api-postgresql/node_modules api-rustfs/node_modules api-sqlite/.venv \
-            data-access/postgres/node_modules data-access/rustfs/node_modules errors/node/node_modules; do
+          while IFS= read -r folder; do
+            # El checkout está montado en /work: las rutas de fuera no dejan nada en él.
+            [[ "$folder" == /work/* ]] || continue
+            path="${folder#/work/}"
             if [[ -d "$path" ]]; then
               contents="$(find "$path" -mindepth 1 -print -quit)"
               [[ -z "$contents" ]] || { echo "Host dependency found under $path" >&2; exit 1; }
             fi
-          done
+          done < docker/dependency-folders.txt
 
       - name: Check Node APIs
         run: |
@@ -68,7 +74,11 @@ jobs:
           docker compose run --rm storybook pnpm guide:check
 
       - name: Start APIs and backing services
-        run: docker compose up --detach api-router api-postgresql api-sqlite api-rustfs
+        run: |
+          docker compose up --detach --wait api-router api-postgresql api-sqlite api-rustfs || {
+            docker compose logs
+            exit 1
+          }
 
       - name: Check health and Swagger over HTTP
         run: |
@@ -94,26 +104,30 @@ jobs:
           curl --fail --silent http://127.0.0.1:3002/health | jq -e '.status == "ok"' >/dev/null
           curl --fail --silent http://127.0.0.1:3003/health | jq -e '.status == "ok"' >/dev/null
 
-      - name: Check api-postgresql is only published on loopback
+      - name: Check internal API and RustFS ports are only published on loopback
         run: |
           set -euo pipefail
-          address=$(docker compose port api-postgresql 3001)
-          [[ "$address" == "127.0.0.1:3001" ]]
+          for binding in api-postgresql:3001 api-rustfs:3003 rustfs:9000 rustfs:9001; do
+            service=${binding%:*}
+            port=${binding##*:}
+            address=$(docker compose port "$service" "$port")
+            if [[ "$address" != "127.0.0.1:$port" ]]; then
+              echo "Expected $binding on 127.0.0.1:$port, got $address" >&2
+              exit 1
+            fi
+          done
 
-      # El health de api-rustfs (200) ya comprueba RustFS y el bucket con check() de data-access/rustfs.
-      - name: Check PostgreSQL and RustFS connections and write probe data
+      - name: Write PostgreSQL and SQLite probe data
         run: |
           docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U atempo -d atempo \
             -c "CREATE TABLE compose_persistence_probe (value text); INSERT INTO compose_persistence_probe VALUES ('persisted');"
           docker compose exec -T api-sqlite /work/api-sqlite/.venv/bin/python -c \
             "import sqlite3; db=sqlite3.connect('/var/lib/atempo/api-sqlite.sqlite'); db.execute('CREATE TABLE compose_persistence_probe (value text)'); db.execute(\"INSERT INTO compose_persistence_probe VALUES ('persisted')\"); db.commit()"
-          docker compose exec -T api-rustfs node -e \
-            "const {submitJustification}=require('@atempo/data-access-rustfs'); submitJustification({justification:{document_id:'5f0c2a3e-9b1d-4c7e-8a2f-3d6b9e1c0383',content_type:'text/plain',body:Buffer.from('persisted')}}).then(()=>console.log('RustFS probe written')).catch(error=>{console.error(error);process.exit(1)})"
 
-      - name: Recreate services and verify persistent data
+      - name: Recreate PostgreSQL and SQLite services and verify persistent data
         run: |
-          docker compose up --detach --force-recreate postgres rustfs api-postgresql api-sqlite api-rustfs
-          for port in 3001 3002 3003; do
+          docker compose up --detach --force-recreate postgres api-postgresql api-sqlite
+          for port in 3001 3002; do
             ready=false
             for attempt in {1..60}; do
               if curl --fail --silent "http://127.0.0.1:${port}/health" >/dev/null; then ready=true; break; fi
@@ -126,8 +140,119 @@ jobs:
           [[ "$postgres_value" == persisted ]]
           docker compose exec -T api-sqlite /work/api-sqlite/.venv/bin/python -c \
             "import sqlite3; assert sqlite3.connect('/var/lib/atempo/api-sqlite.sqlite').execute('SELECT value FROM compose_persistence_probe').fetchone() == ('persisted',)"
-          docker compose exec -T api-rustfs node -e \
-            "const {retrieveJustification}=require('@atempo/data-access-rustfs'); retrieveJustification({id:'5f0c2a3e-9b1d-4c7e-8a2f-3d6b9e1c0383'}).then(({justification})=>{if(Buffer.from(justification?.body??[]).toString('utf8')!=='persisted')process.exit(1);console.log('RustFS data persisted')}).catch(error=>{console.error(error);process.exit(1)})"
+
+      - name: Check RustFS persistence over authenticated HTTP
+        run: |
+          set -euo pipefail
+          probe_dir=$(mktemp -d "$RUNNER_TEMP/rustfs-http.XXXXXX")
+          trap 'rm -rf -- "$probe_dir"' EXIT
+          base_url=http://127.0.0.1:3003
+          mime=application/x-atempo-probe
+          other_mime='text/plain; charset=utf-8'
+          printf '\x00\xff\x80\x41\n\x00\r\n' > "$probe_dir/original"
+          printf 'other synthetic bytes\n' > "$probe_dir/other"
+          printf 'Authorization: Bearer %s\n' "${ATEMPO_RUSTFS_SERVICE_TOKEN:?}" > "$probe_dir/authorization"
+
+          request_justification() {
+            local request_name=$1
+            shift
+            curl --silent --show-error --max-time 30 --write-out '%{http_code}\n' \
+              --dump-header "$probe_dir/$request_name.headers" \
+              --output "$probe_dir/$request_name.body" "$@" > "$probe_dir/$request_name.status"
+          }
+
+          upload_justification() {
+            local request_name=$1 url=$2 file=$3 content_type=$4
+            request_justification "$request_name" --header "@$probe_dir/authorization" \
+              --request PUT --header "Content-Type: $content_type" --data-binary "@$probe_dir/$file" "$url"
+          }
+
+          expect_status() {
+            local request_name=$1 expected=$2 actual
+            actual=$(<"$probe_dir/$request_name.status")
+            if [[ "$actual" != "$expected" ]]; then
+              echo "$request_name returned HTTP $actual, expected $expected" >&2
+              return 1
+            fi
+          }
+
+          response_header() {
+            awk -v header="$2:" 'tolower($1) == tolower(header) {
+              sub(/^[^:]+:[ \t]*/, "")
+              sub(/\r$/, "")
+              print
+            }' "$probe_dir/$1.headers"
+          }
+
+          verify_download() {
+            local request_name=$1 url=$2 expected_file=$3 expected_mime=$4
+            request_justification "$request_name" --header "@$probe_dir/authorization" "$url"
+            expect_status "$request_name" 200
+            [[ "$(response_header "$request_name" Content-Type)" == "$expected_mime" ]] || {
+              echo "$request_name returned a different Content-Type" >&2
+              return 1
+            }
+            cmp "$probe_dir/$expected_file" "$probe_dir/$request_name.body"
+          }
+
+          document_id=$(node -p 'require("node:crypto").randomUUID()')
+          document_url="$base_url/justifications/$document_id"
+          upload_justification create "$document_url" original "$mime"
+          expect_status create 201
+          [[ "$(response_header create Location)" == "/justifications/$document_id" ]]
+
+          docker compose up --detach --force-recreate rustfs api-rustfs
+          curl --fail --silent --show-error --max-time 5 --retry 60 --retry-delay 2 \
+            --retry-all-errors --retry-max-time 120 "$base_url/health" >/dev/null
+          verify_download persisted "$document_url" original "$mime"
+          curl --fail --silent --show-error --max-time 10 "$base_url/docs-json" | \
+            jq -e '.paths["/justifications/{document_id}"] | has("put") and has("get")' >/dev/null
+
+          uppercase_id=$(printf '%s' "$document_id" | tr '[:lower:]' '[:upper:]')
+          upload_justification duplicate "$base_url/justifications/$uppercase_id" other "$other_mime"
+          expect_status duplicate 409
+          verify_download after_duplicate "$document_url" original "$mime"
+
+          request_justification unauthenticated "$document_url"
+          expect_status unauthenticated 401
+          missing_id=$(node -p 'require("node:crypto").randomUUID()')
+          missing_url="$base_url/justifications/$missing_id"
+          request_justification missing --header "@$probe_dir/authorization" "$missing_url"
+          expect_status missing 404
+
+          race_id=$(node -p 'require("node:crypto").randomUUID()')
+          race_url="$base_url/justifications/$race_id"
+          upper_race_id=$(printf '%s' "$race_id" | tr '[:lower:]' '[:upper:]')
+          upper_race_url="$base_url/justifications/$upper_race_id"
+          upload_justification race_first "$race_url" original "$mime" &
+          first_pid=$!
+          upload_justification race_second "$upper_race_url" other "$other_mime" &
+          second_pid=$!
+          race_failed=false
+          wait "$first_pid" || race_failed=true
+          wait "$second_pid" || race_failed=true
+          [[ "$race_failed" == false ]]
+          race_statuses="$(<"$probe_dir/race_first.status"):$(<"$probe_dir/race_second.status")"
+          case "$race_statuses" in
+            201:409|201:503)
+              upload_justification race_retry "$upper_race_url" other "$other_mime"
+              expect_status race_retry 409
+              verify_download race_winner "$race_url" original "$mime"
+              ;;
+            409:201|503:201)
+              upload_justification race_retry "$race_url" original "$mime"
+              expect_status race_retry 409
+              verify_download race_winner "$race_url" other "$other_mime"
+              ;;
+            *)
+              echo "Concurrent writes returned HTTP $race_statuses, expected one creation and one failure" >&2
+              exit 1
+              ;;
+          esac
+
+          docker compose stop rustfs
+          request_justification offline --header "@$probe_dir/authorization" "$missing_url"
+          expect_status offline 503
 
       - name: Show service logs after failure
         if: failure()

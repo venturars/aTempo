@@ -88,6 +88,12 @@
         "summary": "Attendance summary"
       }
     },
+    "nextClass": {
+      "empty": "You have no upcoming classes.",
+      "loading": "Looking for your next class…",
+      "error": "Your next class couldn't be loaded.",
+      "retry": "Try again"
+    },
     "history": {
       "title": "History",
       "empty": "You don't have any classes yet.",
@@ -219,6 +225,8 @@
     },
     "account": {
       "role": "Teacher",
+      "administration": "Administration",
+      "backToToday": "Back to Today",
       "changePassword": "Change password"
     },
     "password": {

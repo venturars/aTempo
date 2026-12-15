@@ -74,14 +74,25 @@ def _on_begin(connection: object) -> None:
     connection.exec_driver_sql(sql)  # type: ignore[attr-defined]
 
 
-def read_sqlite_url(url: str) -> URL:
-    """Una URL que no se puede leer o que no es de SQLite es un fallo de config."""
+def read_configured_sqlite_url() -> URL:
+    """Lee la URL de SQLite de SQLITE_DATABASE_URL.
+
+    Es un fallo de config que falte, que no se pueda leer, que no sea de SQLite
+    o que su esquema tenga más de un separador «+».
+    """
+    url = os.environ.get("SQLITE_DATABASE_URL")
+    if not url:
+        fail("sqlite.SQLITE_DATABASE_URL", "missing_env")
     try:
         parsed = make_url(url)
     except ArgumentError as error:
         fail("sqlite.SQLITE_DATABASE_URL", "invalid_url", cause=error)
     if parsed.get_backend_name() != "sqlite":
         fail("sqlite.SQLITE_DATABASE_URL", "not_sqlite")
+    # El esquema es «backend» o «backend+driver»: con dos «+», create_engine
+    # lanza ValueError.
+    if parsed.drivername.count("+") > 1:
+        fail("sqlite.SQLITE_DATABASE_URL", "invalid_url")
     return parsed
 
 
@@ -124,7 +135,7 @@ def _open_database() -> None:
     if is_turso_url(url):
         _open_remote(url)
         return
-    parsed = read_sqlite_url(url)
+    parsed = read_configured_sqlite_url()
 
     lock: AbstractContextManager[object]
     try:
@@ -237,13 +248,13 @@ def query(sql: str, params: SqliteParams | None = None) -> QueryResult:
         rethrow_sqlite(error)
 
 
-def with_transaction(fn: Callable[[SqliteQuery], T]) -> T:
+def with_transaction(fn: Callable[[SqliteQuery], T], *, immediate: bool = True) -> T:
     open_run = _transaction_run.get()
     if open_run is not None:
         # Ya hay una transacción abierta en este contexto: se suma a ella.
         return fn(open_run)
 
-    immediate_token = _begin_immediate.set(True)
+    immediate_token = _begin_immediate.set(immediate)
     try:
         remote = _get_remote()
         if remote is not None:

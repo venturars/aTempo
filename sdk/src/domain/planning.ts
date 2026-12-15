@@ -8,8 +8,15 @@ export type PlanningCourse = {
   readonly organizationId: Uuid
   readonly name: NonEmptyText
   readonly teacherId: Uuid
+  readonly teacherIds?: readonly Uuid[]
   readonly studentIds: readonly Uuid[]
   readonly version: number
+}
+
+export function planningTeacherIds(
+  course: Pick<PlanningCourse, 'teacherId' | 'teacherIds'>,
+): readonly Uuid[] {
+  return course.teacherIds ?? [course.teacherId]
 }
 
 export type PlanningCourseReceiptScope = {

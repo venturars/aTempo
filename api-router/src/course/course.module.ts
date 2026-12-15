@@ -6,6 +6,7 @@ import { PlanningService } from './planning.service'
 import { OrganizationCoursePeopleController } from './organization-course-people.controller'
 import { OrganizationCourseStudentsController } from './organization-course-students.controller'
 import { OrganizationCoursesController } from './organization-courses.controller'
+import { StudentScheduledSessionController } from './student-scheduled-session.controller'
 
 @Module({
   imports: [AuthModule],
@@ -14,6 +15,7 @@ import { OrganizationCoursesController } from './organization-courses.controller
     OrganizationCourseSessionsController,
     OrganizationCoursePeopleController,
     OrganizationCourseStudentsController,
+    StudentScheduledSessionController,
   ],
   providers: [CourseService, PlanningService],
 })

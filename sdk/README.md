@@ -6,6 +6,8 @@ El directorio modela `PersonRecord` con `organization_id` e `invitation_status` 
 
 El router inyecta el puerto `AdminDirectoryStore` en `createSdk`. Su adaptador HTTP recupera el directorio desde `api-postgresql` y confirma cada mutación mediante una revisión. La SDK reintenta los conflictos sobre el último estado. Las pruebas pueden instanciar `createSdk` con los repositorios en memoria.
 
+`getNextScheduledSession({ actorEmail, date, time })` lee en una misma revisión el perfil de alumno, sus matrículas y las sesiones programadas de sus cursos en la organización. `actorEmail` es el correo verificado por el servidor, `date` es la fecha civil (`YYYY-MM-DD`) y `time` es el minuto civil (`HH:mm`). Elige la primera sesión que empieza después de ese minuto y desempata por ID de curso y después por ID de sesión. Devuelve `{ date, startsAt, courseName }` o `null` si el alumno carece de matrícula o de sesiones futuras. Una identidad sin perfil de alumno recibe `FORBIDDEN`.
+
 La SDK decide el perfil web y normaliza el correo. `api-router/` llama a estas funciones y traduce el resultado a HTTP; Auth0, la verificación del token y las cookies se quedan en el router. `createSdk()` expone, además de los casos de uso, cuatro funciones puras sin dependencias:
 
 - `normalizeEmail(value)` recorta los espacios y pasa el correo a minúsculas, sin validar el formato. `parseEmail` la usa y después valida.

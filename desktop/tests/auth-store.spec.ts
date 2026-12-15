@@ -135,13 +135,13 @@ test.describe('Auth0 login store', () => {
     })
   })
 
-  test('does not send an unknown account to the auth bridge', async () => {
+  test('closes the Auth0 session for an account without a supported profile', async () => {
     useLoginStore.getState().setEmail('unknown@example.test')
     useLoginStore.getState().setPassword('auth0-test-password')
 
     await expect(useLoginStore.getState().submitWithAuth()).resolves.toBe(false)
 
-    expect(loginRequest).toBeNull()
+    expect(loginRequest?.email).toBe('unknown@example.test')
     expect(useSessionStore.getState()).toMatchObject({ profile: null, email: null })
     expect(useLoginStore.getState().loginError).not.toBe('')
   })

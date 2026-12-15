@@ -69,12 +69,15 @@ function byId(row: { id: string }): string {
 
 function makeSharedStorage() {
   let committed: AdminDirectoryRevision = { revision: 0, state: null }
+  let healthFailure = false
   let writeFailure = false
   let loseWriteResponse = false
   let beforeNextSave: (() => Promise<void>) | undefined
   const fetch: typeof globalThis.fetch = async (input, init) => {
     if (input === `${postgresApi}/health`)
-      return Response.json({ status: 'ok' })
+      return healthFailure
+        ? new Response(null, { status: 503 })
+        : Response.json({ status: 'ok' })
 
     const stateUrl = `${postgresApi}/internal/admin-directory-state`
     expect(new Headers(init?.headers).get('authorization')).toBe(
@@ -172,6 +175,7 @@ function makeSharedStorage() {
   }
   return {
     fetch,
+    failHealth: () => (healthFailure = true),
     failWrites: () => (writeFailure = true),
     loseNextResponse: () => (loseWriteResponse = true),
     useLegacySession: (id: string) => {
@@ -282,6 +286,108 @@ describe('Planificación de cursos y sesiones (HTTP)', () => {
 
   afterEach(async () => {
     while (apps.length > 0) await apps.pop()?.close()
+  })
+
+  it('conserva docentes y matrículas concurrentes con un PATCH parcial de planificación', async () => {
+    const api = request(app.getHttpServer())
+    const listPath = `${coursesPath}?view=planning`
+    const { body: additionalTeacher } = await api
+      .post(`/organizations/${organizationId}/people`)
+      .set(credentials())
+      .send({
+        first_name: 'Eva',
+        last_name: 'Castro',
+        identification_document: '33333333C',
+        email: 'additional-teacher@atempo.test',
+        role: 'teacher',
+      })
+      .expect(201)
+    const fields = {
+      name: 'Inglés B1',
+      teacher_id: teacherId,
+      teacher_ids: [teacherId, (additionalTeacher as { id: string }).id],
+      student_ids: [],
+    }
+    const { body } = await api
+      .post(listPath)
+      .set(credentials())
+      .send(fields)
+      .expect(201)
+    const { id } = body as { id: string }
+    const path = `${coursesPath}/${id}?view=planning`
+    const enrolled = {
+      ...fields,
+      id,
+      organization_id: organizationId,
+      student_ids: [studentId],
+      version: 2,
+    }
+    await api
+      .patch(path)
+      .set(credentials())
+      .send({ version: 1, student_ids: [studentId] })
+      .expect(200, enrolled)
+    await api
+      .patch(path)
+      .set(credentials())
+      .send({ version: 1, name: 'Inglés B2' })
+      .expect(409)
+    await api.get(path).set(credentials()).expect(200, enrolled)
+    const renamed = { ...enrolled, name: 'Inglés B2', version: 3 }
+    await api
+      .patch(path)
+      .set(credentials())
+      .send({ version: 2, name: renamed.name })
+      .expect(200, renamed)
+
+    const restarted = request((await startApp()).getHttpServer())
+    await restarted.get(listPath).set(credentials()).expect(200, [renamed])
+    const updated = { ...renamed, student_ids: [], version: 4 }
+    await restarted
+      .patch(path)
+      .set(credentials())
+      .send({ version: 3, student_ids: [] })
+      .expect(200, updated)
+    await restarted.get(path).set(credentials()).expect(200, updated)
+  })
+
+  it('conserva la identidad del administrador al editar su propia ficha', async () => {
+    const api = request(app.getHttpServer())
+    const { body: people } = await api
+      .get(`/organizations/${organizationId}/people`)
+      .set(credentials())
+      .expect(200)
+    const admin = (people as { id: string; email: string }[]).find(
+      (person) => person.email === adminEmail,
+    )!
+    const path = `/people/${admin.id}`
+    const bearer = { Authorization: `Bearer ${adminEmail}` }
+
+    await api
+      .patch(path)
+      .set(bearer)
+      .send({ email: foreignAdminEmail, first_name: 'Otra' })
+      .expect(403)
+    await api.get(path).set(bearer).expect(200, admin)
+    await api
+      .patch(path)
+      .set(bearer)
+      .send({ email: adminEmail.toUpperCase(), first_name: 'Elena' })
+      .expect(200, { ...admin, first_name: 'Elena' })
+  })
+
+  it('devuelve el contrato 503 si la autenticación no puede leer el directorio', async () => {
+    storage.failHealth()
+
+    await request(app.getHttpServer())
+      .get(`/organizations/${organizationId}`)
+      .set('Authorization', `Bearer ${adminEmail}`)
+      .expect(503, {
+        statusCode: 503,
+        error: 'Service Unavailable',
+        code: 'POSTGRES_API_UNAVAILABLE',
+        message: 'El directorio no está disponible en este momento.',
+      })
   })
 
   it('recupera directorio, cursos y calendario al crear una instancia nueva del router', async () => {

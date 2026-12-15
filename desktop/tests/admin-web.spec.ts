@@ -797,7 +797,7 @@ test('a stale course form sends its opening version and keeps the unsaved change
   const student = second.getByRole('checkbox', { name: 'Ana López', exact: true })
   await student.uncheck()
   await second.getByRole('button', { name: 'Guardar cambios', exact: true }).click()
-  await expect(second.getByRole('alert')).toContainText(/recarga.*versión actual/i)
+  await expect(second.getByRole('alert')).toContainText(/cierra el formulario.*versión actual/i)
   await expect(student).not.toBeChecked()
   await expect(second.getByLabel('Nombre del curso', { exact: true })).toHaveValue('AI Engineering')
   expect(
@@ -808,22 +808,12 @@ test('a stale course form sends its opening version and keeps the unsaved change
     {
       method: 'PATCH',
       path: planningCoursePath('course-web'),
-      body: {
-        name: 'Nombre confirmado',
-        teacher_id: 'person-admin',
-        student_ids: ['person-student-ana', 'person-student-luis'],
-        version: 1
-      }
+      body: { version: 1, name: 'Nombre confirmado' }
     },
     {
       method: 'PATCH',
       path: planningCoursePath('course-web'),
-      body: {
-        name: 'AI Engineering',
-        teacher_id: 'person-admin',
-        student_ids: ['person-student-luis'],
-        version: 1
-      }
+      body: { version: 1, student_ids: ['person-student-luis'] }
     }
   ])
   expect(api.courses.find(({ id }) => id === 'course-web')).toMatchObject({
@@ -996,8 +986,91 @@ test('a course editor can remove historical enrollments that are ineligible or m
   await page.getByRole('button', { name: 'Editar curso', exact: true }).click()
   await expect(eligible).toBeChecked()
   await expect(
-    page.getByRole('checkbox', { name: /Luis Martín|person-no-longer-in-directory/ })
+    page
+      .getByRole('group', { name: 'Alumnos', exact: true })
+      .getByRole('checkbox', { name: /Luis Martín|person-no-longer-in-directory/ })
   ).toHaveCount(0)
+})
+
+test('concurrent directory 401 responses share one renewal and each retry once', async ({
+  page
+}) => {
+  await page.goto('/admin')
+  await expect(adminEntry(page)).toBeVisible()
+  const paths = ['/api/organizations/org-neoland', '/api/organizations/org-neoland/people']
+  const attempts = new Map(paths.map((path) => [path, 0]))
+  await page.route(
+    (url) => attempts.has(url.pathname),
+    async (route) => {
+      const path = new URL(route.request().url()).pathname
+      const count = attempts.get(path)! + 1
+      attempts.set(path, count)
+      if (count === 1) return route.fulfill({ status: 401, json: { code: 'INVALID_TOKEN' } })
+      return route.fallback()
+    }
+  )
+  const release = Promise.withResolvers<void>()
+  const started = Promise.withResolvers<void>()
+  let renewals = 0
+  await page.route('**/api/auth/refresh', async (route) => {
+    renewals += 1
+    started.resolve()
+    await release.promise
+    await route.fulfill({ status: 200, json: {} })
+  })
+  const rejected = paths.map((path) =>
+    page.waitForResponse((response) => {
+      return new URL(response.url()).pathname === path && response.status() === 401
+    })
+  )
+  try {
+    await logInAdmin(page)
+    await Promise.all([...rejected, started.promise])
+    expect(renewals).toBe(1)
+    expect([...attempts.values()]).toEqual([1, 1])
+  } finally {
+    release.resolve()
+  }
+  await expect(page.getByText('Neoland', { exact: true })).toBeVisible()
+  await adminNav(page, 'Personas')
+  await expect(page.getByText('Ana López', { exact: true })).toBeVisible()
+  expect([...attempts.values()]).toEqual([2, 2])
+  expect(renewals).toBe(1)
+})
+
+test('temporary cookie renewal failure preserves the course and its open form', async ({
+  page
+}) => {
+  await enterAdmin(page)
+  await page.goto('/admin/courses/course-web')
+  await page.getByRole('button', { name: 'Editar curso', exact: true }).click()
+  const name = page.getByLabel('Nombre del curso', { exact: true })
+  const save = page.getByRole('button', { name: 'Guardar cambios', exact: true })
+  const path = planningCoursePath('course-web')
+  const edits = (): number =>
+    api.requests.filter((request) => request.method === 'PATCH' && request.path === path).length
+  let renewals = 0
+  await page.route('**/api/auth/refresh', async (route) => {
+    renewals += 1
+    if (renewals === 1) return route.fulfill({ status: 503, json: { code: 'UNAVAILABLE' } })
+    return route.fallback()
+  })
+  await name.fill('Curso con renovación temporal')
+  api.nextFailure = { status: 401, message: 'El acceso ha caducado.' }
+  await save.click()
+  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(name).toHaveValue('Curso con renovación temporal')
+  await expect(adminNavigation(page)).toBeVisible()
+  expect(api.courses.find((course) => course.id === 'course-web')?.name).toBe('AI Engineering')
+  expect(edits()).toBe(1)
+  expect(renewals).toBe(1)
+
+  api.nextFailure = { status: 401, message: 'El acceso ha caducado.' }
+  await save.click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Curso con renovación temporal')
+  await expect(page.getByRole('cell', { name: 'Aula 1', exact: true })).toBeVisible()
+  expect(edits()).toBe(3)
+  expect(renewals).toBe(2)
 })
 
 test('an expired session during a course write clears the admin view and opens login', async ({
@@ -1008,6 +1081,9 @@ test('an expired session during a course write clears the admin view and opens l
   await page.getByRole('link', { name: 'AI Engineering', exact: true }).click()
   await page.getByRole('button', { name: 'Editar curso', exact: true }).click()
   await page.getByLabel('Nombre del curso', { exact: true }).fill('Curso sin guardar')
+  await page.route('**/api/auth/refresh', (route) =>
+    route.fulfill({ status: 401, json: { code: 'INVALID_REFRESH_TOKEN' } })
+  )
   api.nextFailure = { status: 401, message: 'La sesión no es válida o ha caducado.' }
   await page.getByRole('button', { name: 'Guardar cambios', exact: true }).click()
   await expect(adminEntry(page)).toBeVisible()
@@ -1167,10 +1243,10 @@ test('student deletion cleans enrolments and an assigned teacher requires course
   await page.getByLabel('Profesor', { exact: true }).selectOption('person-admin')
   await page.getByRole('button', { name: 'Guardar cambios', exact: true }).click()
   await expect(page.getByRole('form', { name: 'Editar curso' })).toHaveCount(0)
-  expect(api.requests.at(-1)).toMatchObject({
+  expect(api.requests.at(-1)).toEqual({
     method: 'PATCH',
     path: planningCoursePath('course-design'),
-    body: { student_ids: [], version: 2 }
+    body: { version: 2, teacher_id: 'person-admin' }
   })
   await adminNav(page, 'Personas')
   await page.getByRole('button', { name: 'Eliminar Lucía García', exact: true }).click()
@@ -1360,7 +1436,7 @@ test('a stale scheduled session sends its original version and keeps the unsaved
   const response = await conflicted
   expect(response.status()).toBe(409)
   expect(await response.json()).toMatchObject({ code: 'SCHEDULED_SESSION_VERSION_CONFLICT' })
-  await expect(second.getByRole('alert')).toContainText(/recarga.*versión actual/i)
+  await expect(second.getByRole('alert')).toContainText(/cierra el formulario.*versión actual/i)
   await expect(start).toHaveValue('10:30')
   await expect(second.getByLabel('Aula', { exact: true })).toHaveValue('Aula 1')
   expect(
@@ -2115,9 +2191,14 @@ test.describe('people through api-router', () => {
     await enterAdmin(page)
     await adminNav(page, 'Personas')
     await page.getByRole('button', { name: 'Editar Luis Martín', exact: true }).click()
-    api.nextFailure = { status: 401, message: 'La sesión no es válida o ha caducado.' }
+    let attempts = 0
+    await page.route('**/api/people/person-student-luis', (route) => {
+      attempts += 1
+      return route.fulfill({ status: 401, json: { code: 'INVALID_TOKEN' } })
+    })
     await page.getByRole('button', { name: 'Guardar cambios', exact: true }).click()
     await expect(adminEntry(page)).toBeVisible()
+    expect(attempts).toBe(2)
   })
 
   test('pages through people and keeps the page after editing someone', async ({ page }) => {

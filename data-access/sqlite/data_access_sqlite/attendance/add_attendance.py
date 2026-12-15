@@ -8,7 +8,7 @@ from data_access_sqlite.shared.errors import fail
 from data_access_sqlite.shared.types.attendance import Attendance
 from data_access_sqlite.shared.validation.assert_values import read_input_field
 from data_access_sqlite.shared.validation.attendance import (
-    assert_checked_in_at_in_session,
+    assert_check_in_in_stored_session,
 )
 from data_access_sqlite.shared.validation.model import validate_model
 from data_access_sqlite.sqlite.executors.attendance import (
@@ -34,7 +34,7 @@ def add_attendance(input: AddAttendanceInput) -> AddAttendanceOutput:
 
     def run(tx: SqliteQuery) -> Attendance:
         session = find_session_exists({"id": body.session_id}, tx)
-        assert_checked_in_at_in_session(
+        assert_check_in_in_stored_session(
             body.checked_in_at,
             session["start_at"],
             session["end_at"],

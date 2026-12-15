@@ -69,6 +69,11 @@ export type {
 } from './application/get-organization'
 export { createGetPerson } from './application/get-person'
 export type { GetPersonDeps, GetPersonInput } from './application/get-person'
+export { createGetNextScheduledSession } from './application/get-next-scheduled-session'
+export type {
+  GetNextScheduledSessionDeps,
+  GetNextScheduledSessionInput,
+} from './application/get-next-scheduled-session'
 export { createInvitePerson } from './application/invite-person'
 export type {
   InvitePersonDeps,
@@ -205,5 +210,6 @@ export type {
   AdminDirectoryStore,
 } from './domain/admin-directory-state'
 export type { PlanningCourse, ScheduledSession } from './domain/planning'
+export type { NextScheduledSession } from './domain/next-scheduled-session'
 export type { SessionBatch } from './application/manage-scheduled-sessions'
 export { createPostgresAdminDirectoryStore } from './infrastructure/postgres-admin-directory-store'
