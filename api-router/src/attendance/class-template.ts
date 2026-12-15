@@ -6,6 +6,9 @@ export const sampleTimeZone = '+01:00'
 
 export const sampleTeacherId = 'teacher-ventura-rodriguez'
 
+// Cuenta de Auth0 del profesor de la clase de ejemplo: la única que ve todos sus avisos.
+export const sampleTeacherEmail = 'profesor@atempo.test'
+
 export const sampleCourse = {
   id: 'course-ai-engineering',
   name: 'AI Engineering',

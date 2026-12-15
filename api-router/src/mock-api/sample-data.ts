@@ -6,6 +6,7 @@ export {
   sampleCourse,
   sampleDay,
   sampleSession,
+  sampleTeacherEmail,
   sampleTeacherId,
   sampleTimeZone,
 } from '../attendance/class-template'

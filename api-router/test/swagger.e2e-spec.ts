@@ -43,6 +43,23 @@ describe('Swagger (e2e)', () => {
     expect(response.body.paths).not.toHaveProperty('/auth/web/login')
     expect(response.body.paths).not.toHaveProperty('/auth/web/session')
     expect(response.body.paths).not.toHaveProperty('/auth/web/logout')
-    expect(response.body.paths).not.toHaveProperty('/organization/dashboard')
+    expect(response.body.paths).toHaveProperty('/organization/dashboard')
+  })
+
+  it('GET /docs-json documents the organization dashboard responses', async () => {
+    const response = await request(app.getHttpServer())
+      .get('/docs-json')
+      .expect(200)
+
+    const responses =
+      response.body.paths['/organization/dashboard'].get.responses
+    expect(Object.keys(responses).sort()).toEqual([
+      '200',
+      '400',
+      '401',
+      '403',
+      '503',
+    ])
+    expect(responses['200'].headers).toHaveProperty('Cache-Control')
   })
 })

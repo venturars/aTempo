@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -249,4 +249,84 @@ test('la comprobación de carpetas de la CI falla si la lista no existe', () => 
   const result = runFolderCheck(undefined, { withList: false });
 
   assert.notEqual(result.status, 0, 'La comprobación pasa sin la lista.');
+});
+
+// Ejecuta el entrypoint con id, stat, chown, chmod y setpriv simulados; la lista apunta a una carpeta temporal.
+function runEntrypoint({ owner }) {
+  const dir = mkdtempSync(join(tmpdir(), 'entrypoint-'));
+  try {
+    const bin = join(dir, 'bin');
+    const folder = join(dir, 'volume');
+    const list = join(dir, 'dependency-folders.txt');
+    const log = join(dir, 'calls.log');
+    const fakes = {
+      id: '#!/bin/sh\necho 0\n',
+      stat: '#!/bin/sh\necho "$FAKE_OWNER"\n',
+      chown: '#!/bin/sh\necho "chown $*" >> "$LOG"\n',
+      chmod: '#!/bin/sh\necho "chmod $*" >> "$LOG"\n',
+      setpriv: '#!/bin/sh\necho "setpriv $*" >> "$LOG"\necho "env HOME=$HOME USER=$USER LOGNAME=$LOGNAME" >> "$LOG"\n',
+    };
+    mkdirSync(bin);
+    mkdirSync(folder);
+    writeFileSync(list, `${folder}\n`);
+    for (const [name, body] of Object.entries(fakes)) {
+      writeFileSync(join(bin, name), body);
+      chmodSync(join(bin, name), 0o755);
+    }
+    const script = join(dir, 'entrypoint.sh');
+    const source = readFileSync(ENTRYPOINT_PATH, 'utf8').replace(
+      `dependency_folders=${LIST_IN_IMAGE}`,
+      `dependency_folders=${list}`,
+    );
+    writeFileSync(script, source);
+    const result = spawnSync('sh', [script, 'echo', 'hola'], {
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE_OWNER: owner, LOG: log },
+    });
+    const calls = existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter((line) => line !== '') : [];
+    return { result, calls, folder };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('el entrypoint comprueba el dueño con stat -c %U antes del chown -R', () => {
+  const entrypoint = codeLines(readFileSync(ENTRYPOINT_PATH, 'utf8')).join('\n');
+  const check = entrypoint.indexOf('stat -c %U');
+  const change = entrypoint.indexOf('chown -R node:node');
+
+  assert.ok(check >= 0, 'El entrypoint no comprueba el dueño con stat -c %U.');
+  assert.ok(change > check, 'El chown -R no va después de la comprobación del dueño.');
+});
+
+test('una carpeta ya de node no se recorre con chown -R y el comando corre como node', () => {
+  const { result, calls, folder } = runEntrypoint({ owner: 'node' });
+
+  assert.equal(result.status, 0, `El entrypoint falla: ${result.stderr}`);
+  assert.ok(
+    !calls.some((call) => call.startsWith('chown') && call.includes(folder)),
+    `El entrypoint recorre una carpeta ya de node: ${calls.join(' | ')}`,
+  );
+  assert.ok(
+    calls.includes('env HOME=/home/node USER=node LOGNAME=node'),
+    `El comando no corre con HOME, USER y LOGNAME de node: ${calls.join(' | ')}`,
+  );
+  assert.ok(
+    calls.some((call) => call.startsWith('setpriv ') && call.includes('--reuid=node --regid=node') && call.endsWith('-- echo hola')),
+    `El comando no se lanza como node: ${calls.join(' | ')}`,
+  );
+});
+
+test('una carpeta de root se pasa a node con chown -R y el comando corre como node', () => {
+  const { result, calls, folder } = runEntrypoint({ owner: 'root' });
+
+  assert.equal(result.status, 0, `El entrypoint falla: ${result.stderr}`);
+  assert.ok(
+    calls.includes(`chown -R node:node ${folder}`),
+    `El entrypoint no pasa a node la carpeta de root: ${calls.join(' | ')}`,
+  );
+  assert.ok(
+    calls.includes('env HOME=/home/node USER=node LOGNAME=node'),
+    `El comando no corre con HOME, USER y LOGNAME de node: ${calls.join(' | ')}`,
+  );
 });

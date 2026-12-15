@@ -79,7 +79,17 @@ Si una comprobación necesaria para abrir las rutas privadas falla, esas rutas q
 
 Con Vite y el router en marcha, abre <http://localhost:5191/> e inicia sesión con Auth0 como `ada.lopez@clase.test`. El registro abierto y la activación de invitaciones están deshabilitados. Las invitaciones pendientes son datos de demostración y no habilitan una cuenta ni envían correo.
 
-Los avisos de la cuenta de ejemplo se guardan en el navegador. `/?reiniciar` limpia los datos locales y el idioma elegido y abre el inicio del alumno. Usa **Cerrar sesión** para terminar la sesión de Auth0.
+`/?reiniciar` limpia los datos locales y el idioma elegido y abre el inicio del alumno. Los avisos están en el servidor y se conservan. Usa **Cerrar sesión** para terminar la sesión de Auth0.
+
+### Avisar de un retraso o una ausencia
+
+En **Avisar**, elige **Llego tarde** o **No puedo ir**, el día y, en un retraso, la hora de llegada. El motivo es opcional y admite hasta 500 caracteres. Se avisa de hoy o de un día posterior, de lunes a viernes, y la hora va después de las 09:00 y antes de las 18:00 (`+01:00`), el mismo horario que aplica el servidor.
+
+La web envía el aviso al router (`POST /api/students/me/notices`) con el correo verificado de la sesión. Confirma y vuelve a **Inicio** solo cuando el servidor responde que lo tiene guardado. Si el envío falla, conserva lo escrito; reenviar los mismos datos deja un solo aviso. Si la cuenta cambió en otra pestaña, el servidor rechaza el envío.
+
+**Resumen** e **Inicio** leen los avisos propios del servidor, así que se ven al recargar y desde otro navegador con la misma cuenta. En **Inicio** vale el último aviso recibido para hoy. Si la lectura falla, se muestra el error con **Reintentar**. La web guarda los avisos en memoria, los descarta al cerrar o cambiar de sesión y, al abrirse, borra los que hubiera en el `localStorage` del navegador sin enviarlos ni mostrarlos.
+
+La cuenta `ada.lopez@clase.test` tiene que estar marcada como verificada en Auth0 y su token de acceso, llevar `email_verified: true`. El dominio `.test` no recibe correo, así que la marca la pone un administrador del tenant. El profesor lee los avisos en [Electron](../desktop/README.md#probar-los-avisos).
 
 ### Registrar la asistencia
 
@@ -141,7 +151,7 @@ pnpm exec wrangler deploy --config deploy/wrangler.toml
 
 La web del alumno sale en el idioma del navegador, o en español si el navegador no está en español ni en inglés. Se cambia en **Idioma**, en el menú de la cuenta, y en la cabecera del login; la elección se guarda en `localStorage` como `atempo-student-lang`. Los textos viven en `src/locales/es.json` y `src/locales/en.json`, sin librería de traducción: el español es el original y la reserva. `src/lang/` tiene el mismo módulo que el escritorio: `useText()` para los textos y `format.ts` para fechas, horas y números con `Intl`. La administración (`/admin`) sigue el mismo idioma: tiene el control en su cabecera y en su entrada, y sus textos viven en `src/admin/locales/es.json` y `en.json`.
 
-El portal sigue consultando la asistencia guardada en el router cuando falla el almacenamiento local. Los perfiles de presentación que se hayan leído se conservan en memoria si no puede guardarse su migración. Los avisos de retraso y ausencia siguen guardándose en el navegador. Si la lista de avisos guardada no puede leerse por completo, el formulario muestra el error y conserva lo que ya estaba guardado.
+El portal sigue consultando la asistencia guardada en el router cuando falla el almacenamiento local. Los perfiles de presentación que se hayan leído se conservan en memoria si no puede guardarse su migración.
 
 ## Comprobar los cambios
 

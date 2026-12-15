@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { checkedInByStudent } from '../api/attendanceRules'
 import { getDemoControls } from '../api/client'
 import { clockTime } from '../api/isoTime'
+import { usesHttpTransport } from '../api/transportMode'
 import { formatTime } from '../lang/format'
 import type { TextKey } from '../lang/messages'
 import { text, useText } from '../lang/useText'
@@ -26,11 +27,13 @@ import { AttendanceRefreshNotice, CorrectionReasonDialog } from './CorrectionRea
 import { JustificationAccess } from './JustificationAccess'
 import { MarkControl } from './markControl'
 import { CorrectionDialog, type CorrectionDraft } from './markCorrection'
+import { CourseNotices } from './CourseNotices'
 import { SettingsView } from './SettingsView'
 import { SessionQr } from './sessionQr'
 import { SessionsListView } from './SessionsListView'
 import { StatsView } from './StatsView'
 import { StudentHistory } from './StudentHistory'
+import { StudentJustifications } from './StudentJustifications'
 import { RiskHint } from './riskHint'
 import {
   compareByName,
@@ -42,6 +45,7 @@ import {
   sessionsListDemo,
   sessionTitle,
   studentHistory,
+  studentJustifications,
   studentSummary,
   timeRangeLabel,
   type Attendance,
@@ -102,15 +106,18 @@ export function PanelScreen(): React.JSX.Element {
   // El reinicio de Hoy puede llegar a la vista antes de que el router la desmonte.
   const leavingPanelRef = useRef(false)
 
+  const leaveSignedOutPanel = useCallback(() => {
+    if (leavingPanelRef.current) return
+    leavingPanelRef.current = true
+    usePanelStore.getState().resetToday()
+    useSessionStore.getState().clearSession()
+    setTab(0)
+    void navigate({ to: '/' })
+  }, [navigate, setTab])
+
   useEffect(() => {
-    if (todayLoad === 'signedOut' && !leavingPanelRef.current) {
-      leavingPanelRef.current = true
-      usePanelStore.getState().resetToday()
-      useSessionStore.getState().clearSession()
-      setTab(0)
-      void navigate({ to: '/' })
-    }
-  }, [todayLoad, navigate, setTab])
+    if (todayLoad === 'signedOut') leaveSignedOutPanel()
+  }, [todayLoad, leaveSignedOutPanel])
 
   function logOut(): void {
     leavingPanelRef.current = true
@@ -205,7 +212,10 @@ export function PanelScreen(): React.JSX.Element {
         {studentName !== null ? (
           <StudentFile name={studentName} />
         ) : tab === 0 ? (
-          <TodayView leavingPanelRef={leavingPanelRef} />
+          <>
+            <TodayView leavingPanelRef={leavingPanelRef} />
+            {usesHttpTransport() ? <CourseNotices onSignedOut={leaveSignedOutPanel} /> : null}
+          </>
         ) : tab === 1 ? (
           <ClassesView selected={selected} />
         ) : tab === 2 ? (
@@ -672,6 +682,7 @@ function StudentFile({ name }: { name: string }): React.JSX.Element {
   const sessionMarks = usePanelStore((state) => state.sessionMarks)
   const summary = studentSummary(name, sessionMarks)
   const history = studentHistory(name, sessionMarks)
+  const justifications = studentJustifications(name, sessionMarks)
 
   return (
     <section className="card overflow-hidden bg-base-100 shadow-sm">
@@ -688,6 +699,9 @@ function StudentFile({ name }: { name: string }): React.JSX.Element {
       </div>
       <div className="border-t border-base-content/4 px-5 py-2">
         <StudentHistory entries={history} />
+      </div>
+      <div className="border-t border-base-content/4 px-5 py-2">
+        <StudentJustifications entries={justifications} />
       </div>
     </section>
   )

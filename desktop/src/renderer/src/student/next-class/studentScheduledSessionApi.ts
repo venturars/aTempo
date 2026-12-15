@@ -1,4 +1,4 @@
-import { isClockTime } from '../../api/isoTime'
+import { isCalendarDate, isClockTime } from '../../api/isoTime'
 
 export type StudentScheduledSession = {
   date: string
@@ -10,12 +10,6 @@ type NextScheduledSessionResult =
   | { kind: 'ready'; session: StudentScheduledSession | null }
   | { kind: 'signed-out' }
   | { kind: 'error' }
-
-function isCalendarDate(value: unknown): value is string {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
-  const date = new Date(`${value}T00:00:00Z`)
-  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value
-}
 
 function readScheduledSession(value: unknown): StudentScheduledSession | null {
   if (typeof value !== 'object' || value === null || Object.keys(value).length !== 3) return null

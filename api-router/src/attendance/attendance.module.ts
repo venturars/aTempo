@@ -3,9 +3,11 @@ import { AuthModule } from '../auth/auth.module'
 import { AtempoSdkModule } from '../shared/atempo-sdk.module'
 import { AttendanceService } from './attendance.service'
 import { CheckInsController } from './check-ins.controller'
+import { CourseNoticesController } from './course-notices.controller'
 import { CoursesController } from './courses.controller'
 import { SessionsController } from './sessions.controller'
 import { StudentAttendancesController } from './student-attendances.controller'
+import { StudentNoticesController } from './student-notices.controller'
 
 // Rutas de la pestaña Hoy, el fichaje y el historial del alumno. Se montan siempre: en producción
 // leen y escriben la SDK persistente, y el roster sale del directorio de Neon.
@@ -16,6 +18,8 @@ import { StudentAttendancesController } from './student-attendances.controller'
     CoursesController,
     CheckInsController,
     StudentAttendancesController,
+    StudentNoticesController,
+    CourseNoticesController,
   ],
   providers: [AttendanceService],
 })

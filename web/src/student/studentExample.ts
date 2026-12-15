@@ -39,6 +39,9 @@ export const todayClass: TodayClass = {
   id: 'ATEMPO-CLASE-1109'
 }
 
+// Horario de la clase en el servidor, para los avisos. El fichaje de la demo usa todayClass.end.
+export const noticeHours = { start: '09:00', end: '18:00' }
+
 export const lateMinutes = 10
 
 export function normalizeEmail(email: string): string {

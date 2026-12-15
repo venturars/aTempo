@@ -21,6 +21,7 @@ import { organizationExample } from '../src/renderer/src/organization/organizati
 import { JustificationList } from '../src/renderer/src/panel/JustificationAccess'
 import { SessionsTable } from '../src/renderer/src/panel/SessionsTable'
 import { StudentHistory } from '../src/renderer/src/panel/StudentHistory'
+import { StudentJustifications } from '../src/renderer/src/panel/StudentJustifications'
 import {
   classSessions,
   sessionDateLabel,
@@ -28,6 +29,7 @@ import {
   type HistoryEntry,
   type RosterRow
 } from '../src/renderer/src/panel/roster'
+import { studentJustificationRows } from './helpers/studentJustificationRows'
 import { FakeAdminServer, localSeed } from './adminApiFake'
 
 // Las listas paginadas con 25 elementos, para las pruebas de marcado y las capturas.
@@ -130,12 +132,12 @@ export const classes = ids.map((date) => ({
 }))
 
 const notices = ids.map((date) => ({
-  email: 'ada.lopez@clase.test',
-  kind: 'retraso' as const,
+  id: `aviso-${date}`,
+  kind: 'late' as const,
   date,
-  arrival: '09:20',
-  reason: '',
-  attachmentName: ''
+  arrivalTime: '09:20',
+  reason: null,
+  createdAt: `${date}T09:00:00.000Z`
 }))
 
 function withRouter(element: ReactElement): ReactElement {
@@ -145,6 +147,7 @@ function withRouter(element: ReactElement): ReactElement {
 
 export type PagedList = {
   name: string
+  snapshotName?: string
   app: 'desktop' | 'web'
   render: () => ReactElement
   range: string
@@ -168,6 +171,15 @@ export const lists: PagedList[] = [
     range: '1–10 de 25 sesiones',
     navigation: 'Páginas del historial',
     item: (index) => sessionDateLabel(ids[index])
+  },
+  {
+    name: 'student-justifications',
+    snapshotName: 'student-justifications-reference',
+    app: 'desktop',
+    render: () => createElement(StudentJustifications, { entries: studentJustificationRows }),
+    range: '1–10 de 25 justificantes',
+    navigation: 'Páginas de justificantes del alumno',
+    item: (index) => `Motivo ${index + 1}`
   },
   {
     name: 'justifications',

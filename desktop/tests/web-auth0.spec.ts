@@ -6,6 +6,7 @@ import { exampleStudent } from '../../web/src/student/studentExample'
 import { test } from './browserCheckInRouter'
 import { FakeAdminServer, routeAdminApi } from './adminApiFake'
 import { mockStudentAttendances } from './studentHistoryTestData'
+import { mockStudentNotices } from './studentNoticeTestData'
 
 const apiPath = /\/api\/auth\/(login|me|check-in-session|refresh|logout)$/
 const attemptId = expect.stringMatching(
@@ -35,6 +36,7 @@ async function mockWebSession(context: BrowserContext): Promise<MockSessionState
     logoutRequests: 0
   }
   mockSessions.set(context, state)
+  await mockStudentNotices(context)
   const adminApi = new FakeAdminServer()
   await routeAdminApi(context, adminApi)
   const withPerson = (session: WebSession): WebSession & { person: unknown } => ({

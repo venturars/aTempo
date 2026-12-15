@@ -41,6 +41,11 @@ export function AdminDesktopLayout(): React.JSX.Element {
         {desktopText('panel.account.backToToday')}
       </Link>
     ) : null
+  const overviewLink = usesHttpTransport() ? (
+    <Link to="/organization/dashboard" className="btn btn-ghost btn-sm">
+      {desktopText('organization.summary')}
+    </Link>
+  ) : null
 
   useEffect(() => {
     if (canOpenAdministration && loadState === 'idle') {
@@ -122,6 +127,7 @@ export function AdminDesktopLayout(): React.JSX.Element {
               <LanguagePicker size="xs" />
             </div>
             <div className="ml-auto flex items-center gap-4 sm:ml-0">
+              {overviewLink}
               {backToToday}
               <ThemeToggle
                 dark={theme === 'atempo-oscuro'}

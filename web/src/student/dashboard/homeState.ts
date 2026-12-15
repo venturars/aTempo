@@ -39,11 +39,11 @@ export function homeStateFor(
 
   // Los avisos llegan del más reciente al más antiguo: vale el último que mandó.
   const notice = notices.find((item) => item.date === today)
-  if (notice?.kind === 'ausencia') return { kind: 'absent-notice' }
+  if (notice?.kind === 'absence') return { kind: 'absent-notice' }
 
   return {
     kind: 'upcoming',
-    noticeArrival: notice?.kind === 'retraso' ? notice.arrival : null
+    noticeArrival: notice?.kind === 'late' ? notice.arrivalTime : null
   }
 }
 

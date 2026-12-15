@@ -7,8 +7,10 @@ import type {
   AttendanceRecordDto,
   CheckInCodeDto,
   CourseStudentDto,
+  NoticeDto,
   SessionDto,
   StudentAttendanceDto,
+  SubmitNoticeRequestDto,
 } from './dto'
 import { mapAttendanceError } from './map-attendance-error'
 import { MOCK_ROSTER } from './mock-roster.token'
@@ -16,6 +18,7 @@ import {
   sampleCourse,
   sampleDay,
   sampleSession,
+  sampleTeacherEmail,
   sampleTeacherId,
 } from './class-template'
 
@@ -24,6 +27,14 @@ function unwrapAttendance<T>(result: Result<T>): T {
     return result.value
   }
   throw mapAttendanceError(result.error)
+}
+
+const sampleNoticeClass = {
+  id: sampleCourse.id,
+  courseName: sampleCourse.name,
+  startsAt: sampleCourse.startsAt,
+  endsAt: sampleCourse.endsAt,
+  teacherEmail: sampleTeacherEmail,
 }
 
 @Injectable()
@@ -190,9 +201,54 @@ export class AttendanceService {
   }
 
   async listCourseStudents(courseId: string): Promise<CourseStudentDto[]> {
+    this.requireSampleCourse(courseId)
+    return this.roster()
+  }
+
+  async submitNotice(
+    email: string,
+    submission: SubmitNoticeRequestDto,
+  ): Promise<{ notice: NoticeDto; created: boolean }> {
+    const now = Date.now()
+    return unwrapAttendance(
+      await this.sdk.submitNotice({
+        email,
+        students: await this.roster(),
+        course: sampleNoticeClass,
+        submission,
+        today: sampleDay(now),
+        createdAt: new Date(now).toISOString(),
+      }),
+    )
+  }
+
+  async listStudentNotices(email: string): Promise<NoticeDto[]> {
+    return unwrapAttendance(
+      await this.sdk.listStudentNotices({
+        email,
+        students: await this.roster(),
+        course: sampleNoticeClass,
+      }),
+    )
+  }
+
+  async listCourseNotices(
+    email: string,
+    courseId: string,
+  ): Promise<NoticeDto[]> {
+    this.requireSampleCourse(courseId)
+    return unwrapAttendance(
+      await this.sdk.listCourseNotices({
+        email,
+        students: await this.roster(),
+        course: sampleNoticeClass,
+      }),
+    )
+  }
+
+  private requireSampleCourse(courseId: string): void {
     if (courseId !== sampleCourse.id) {
       throw notFound('COURSE_NOT_FOUND', 'El curso no existe.')
     }
-    return this.roster()
   }
 }

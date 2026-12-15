@@ -38,6 +38,8 @@ forbidden_modules = ["data_access_sqlite", "sqlalchemy", "sqlite3"]
 ignore_imports = [
     "api_sqlite.health -> data_access_sqlite",
     "api_sqlite.operational_sessions -> data_access_sqlite",
+    "api_sqlite.student_notices -> data_access_sqlite",
+    "api_sqlite.student_notices -> data_access_sqlite.student_notices",
     "api_sqlite.teacher_sessions -> data_access_sqlite",
     "api_sqlite.teacher_sessions -> data_access_sqlite.teacher_sessions",
 ]

@@ -9,6 +9,13 @@ export type AttendanceErrorReason =
   | 'CHECK_IN_CODE_INVALID'
   | 'STUDENT_NOT_ENROLLED'
   | 'ABSENT_WITH_CHECK_IN_TIME'
+  | 'NOTICE_DATE_PAST'
+  | 'NOTICE_NO_CLASS_THAT_DAY'
+  | 'NOTICE_ARRIVAL_REQUIRED'
+  | 'NOTICE_ARRIVAL_OUT_OF_CLASS'
+  | 'NOTICE_ARRIVAL_NOT_ALLOWED'
+  | 'NOTICE_REASON_TOO_LONG'
+  | 'NOTICE_ID_TAKEN'
 
 type AttendanceErrorDefinition = {
   readonly category: AppErrorCode
@@ -51,6 +58,34 @@ const attendanceErrors: Record<
   ABSENT_WITH_CHECK_IN_TIME: {
     category: 'VALIDATION',
     message: 'Un alumno ausente no tiene hora de entrada.',
+  },
+  NOTICE_DATE_PAST: {
+    category: 'VALIDATION',
+    message: 'La fecha del aviso no puede ser anterior a hoy.',
+  },
+  NOTICE_NO_CLASS_THAT_DAY: {
+    category: 'VALIDATION',
+    message: 'Ese día no hay clase.',
+  },
+  NOTICE_ARRIVAL_REQUIRED: {
+    category: 'VALIDATION',
+    message: 'Un retraso necesita la hora prevista de llegada.',
+  },
+  NOTICE_ARRIVAL_OUT_OF_CLASS: {
+    category: 'VALIDATION',
+    message: 'La hora prevista tiene que estar dentro del horario de la clase.',
+  },
+  NOTICE_ARRIVAL_NOT_ALLOWED: {
+    category: 'VALIDATION',
+    message: 'Una ausencia no tiene hora de llegada.',
+  },
+  NOTICE_REASON_TOO_LONG: {
+    category: 'VALIDATION',
+    message: 'El motivo admite hasta 500 caracteres.',
+  },
+  NOTICE_ID_TAKEN: {
+    category: 'CONFLICT',
+    message: 'Ese identificador de aviso ya se usó con otros datos.',
   },
 }
 

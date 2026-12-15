@@ -1,9 +1,13 @@
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
-import type { AddressInfo } from 'node:net'
-import { resolve } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { launchHiddenElectron } from './helpers/electron'
 import { registerBuiltMain } from './helpers/main-process'
+import {
+  openBuiltRenderer,
+  startStub,
+  type Request,
+  type Stub,
+  type StubReply
+} from './helpers/routerStub'
 import { FakeAdminServer } from './adminApiFake'
 import {
   belongsToAdminOrganization,
@@ -16,66 +20,14 @@ import type { RouterRequest } from '../src/preload/router'
 import { createHttpTransport, type SendToRouter } from '../src/renderer/src/api/httpTransport'
 import { localDay } from '../src/renderer/src/api/isoTime'
 import { sampleSession, sampleStudents } from '../src/renderer/src/api/fixtures'
+import { organizationExample } from '../src/renderer/src/organization/organizationExample'
 import { exampleStudent } from '../src/renderer/src/student/studentExample'
 import { teacherDemoAccount } from '../src/renderer/src/login/teacherDemoAccount'
 import en from '../src/renderer/src/locales/en.json'
 import es from '../src/renderer/src/locales/es.json'
 import { invalidAttendanceTimestamps, mixedTimestampHistory } from './studentHistoryTestData'
 
-type Request = { method: string; url: string; authorization: string | null; body: unknown }
-type StubReply = {
-  status: number
-  body: unknown
-  delay?: number
-  waitFor?: Promise<void>
-}
-type Handler = (request: Request) => StubReply | null
-
-type Stub = { url: string; requests: Request[]; close: () => Promise<void> }
 const nextClassPath = '/students/me/next-scheduled-session'
-
-async function startStub(handle: Handler): Promise<Stub> {
-  const requests: Request[] = []
-  const server: Server = createServer((incoming: IncomingMessage, outgoing: ServerResponse) => {
-    let raw = ''
-    incoming.on('data', (chunk) => {
-      raw += chunk
-    })
-    incoming.on('end', () => {
-      const request = {
-        method: incoming.method ?? '',
-        url: incoming.url ?? '',
-        authorization: incoming.headers.authorization ?? null,
-        body: raw === '' ? undefined : JSON.parse(raw)
-      }
-      requests.push(request)
-      const reply = handle(request)
-      if (reply === null) {
-        outgoing.destroy()
-        return
-      }
-      const { status, body, delay = 0, waitFor } = reply
-      const send = (): void => {
-        if (outgoing.destroyed) return
-        outgoing.writeHead(status, { 'Content-Type': 'application/json' })
-        outgoing.end(JSON.stringify(body))
-      }
-      if (waitFor) void waitFor.then(send)
-      else setTimeout(send, delay)
-    })
-  })
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-  const { port } = server.address() as AddressInfo
-  return {
-    url: `http://127.0.0.1:${port}`,
-    requests,
-    close: () =>
-      new Promise((resolve) => {
-        server.closeAllConnections()
-        server.close(() => resolve())
-      })
-  }
-}
 
 function throughMain(url: string, token: string | null = null, timeout = 10_000): SendToRouter {
   return (request) => sendRouterRequest(url, token, request, timeout)
@@ -180,6 +132,28 @@ test('main only forwards the contract routes', () => {
     isContractRequest({ method: 'GET', path: '/students/ada/next-scheduled-session?time_zone=UTC' })
   ).toBe(false)
   expect(isContractRequest({ method: 'POST', path: `${nextClassPath}?time_zone=UTC` })).toBe(false)
+
+  const dashboardPath = '/organization/dashboard'
+  expect(
+    isContractRequest({ method: 'GET', path: `${dashboardPath}?time_zone=Europe%2FMadrid` })
+  ).toBe(true)
+  expect(
+    isContractRequest({
+      method: 'GET',
+      path: `${dashboardPath}?time_zone=America%2FArgentina%2FBuenos_Aires`
+    })
+  ).toBe(true)
+  for (const path of [
+    dashboardPath,
+    `${dashboardPath}?time_zone=`,
+    `${dashboardPath}?time_zone=Europe/Madrid`,
+    `${dashboardPath}?time_zone=UTC&time_zone=Europe%2FMadrid`,
+    `${dashboardPath}?time_zone=UTC&organizationId=org`,
+    `${dashboardPath}/members?time_zone=UTC`
+  ]) {
+    expect(isContractRequest({ method: 'GET', path })).toBe(false)
+  }
+  expect(isContractRequest({ method: 'POST', path: `${dashboardPath}?time_zone=UTC` })).toBe(false)
 })
 
 const studentHistoryPath = '/students/me/attendances'
@@ -287,24 +261,6 @@ test('loads student history through the Electron main session, refreshes on focu
     await stub.close()
   }
 })
-
-async function openBuiltRenderer(
-  page: Page,
-  language: 'es' | 'en' = 'es',
-  search = ''
-): Promise<void> {
-  await page.addInitScript((lang) => localStorage.setItem('atempo-lang', lang), language)
-  await page.route('http://desktop.test/**', (route) => {
-    const path = new URL(route.request().url()).pathname
-    if (path === '/')
-      return route.fulfill({ path: resolve(__dirname, '../out/renderer/index.html') })
-    if (/^\/assets\/[^/]+$/.test(path)) {
-      return route.fulfill({ path: resolve(__dirname, '../out/renderer', `.${path}`) })
-    }
-    return route.abort()
-  })
-  await page.goto(`http://desktop.test/${search}#/`)
-}
 
 test('HTTP login checks identity and refresh failures preserve the admin form until rejection is confirmed', async ({
   page
@@ -481,6 +437,69 @@ test('opens the next scheduled class through main and preload in hidden Electron
         method: 'GET',
         url: `${nextClassPath}?time_zone=Europe%2FMadrid`,
         authorization: `Bearer ${studentToken}`,
+        body: undefined
+      })
+    } finally {
+      await app.close()
+    }
+  } finally {
+    if (originalUrl === undefined) delete process.env.ATEMPO_API_ROUTER_URL
+    else process.env.ATEMPO_API_ROUTER_URL = originalUrl
+    await stub.close()
+  }
+})
+
+test('opens the organization dashboard through main and preload in hidden Electron', async () => {
+  test.skip(
+    process.platform !== 'darwin',
+    'The hidden Electron harness is available on macOS only.'
+  )
+  const adminEmail = 'admin-a@example.test'
+  const adminToken = 'test-admin-access'
+  const dashboardHttpUrl = '/organization/dashboard?time_zone=Europe%2FMadrid'
+  const stub = await startStub(({ url, authorization }) => {
+    if (url === '/auth/login') return { status: 200, body: { accessToken: adminToken } }
+    if (authorization !== `Bearer ${adminToken}`) return { status: 401, body: {} }
+    if (url === '/auth/me') {
+      return {
+        status: 200,
+        body: {
+          email: adminEmail,
+          person: {
+            id: 'person-org-neoland',
+            organization_id: 'org-neoland',
+            roles: ['organization_admin'],
+            invitation_status: 'active'
+          }
+        }
+      }
+    }
+    if (url === dashboardHttpUrl) return { status: 200, body: organizationExample }
+    return { status: 404, body: {} }
+  })
+  const originalUrl = process.env.ATEMPO_API_ROUTER_URL
+  process.env.ATEMPO_API_ROUTER_URL = stub.url
+  try {
+    const app = await launchHiddenElectron(['--api-transport=http'])
+    try {
+      const window = await app.firstWindow()
+      await window.getByLabel(es.login.form.email, { exact: true }).fill(adminEmail)
+      await window.getByLabel(es.login.form.password, { exact: true }).fill('auth0-test-password')
+      await window.getByRole('button', { name: es.login.form.submit, exact: true }).click()
+      await expect(window).toHaveURL(/#\/admin$/)
+      await window.evaluate(() => {
+        location.hash = '#/organization/dashboard'
+      })
+      await expect(
+        window.getByRole('heading', { level: 1, name: es.organization.summary, exact: true })
+      ).toBeVisible()
+      await expect(
+        window.getByRole('banner').getByText(organizationExample.organization)
+      ).toBeVisible()
+      expect(stub.requests).toContainEqual({
+        method: 'GET',
+        url: dashboardHttpUrl,
+        authorization: `Bearer ${adminToken}`,
         body: undefined
       })
     } finally {
@@ -792,7 +811,7 @@ test('the compiled student renderer keeps the isolated reader and history', asyn
   await expect(page.locator('ul.list li').first()).toContainText(/11 nov.*08:58.*Presente/)
 })
 
-test('the compiled student renderer opens the standalone next class and keeps the notice action on the dashboard', async ({
+test('the compiled student renderer opens the standalone next class and the notice form without calling the router', async ({
   page
 }) => {
   let routerRequests = 0
@@ -818,7 +837,8 @@ test('the compiled student renderer opens the standalone next class and keeps th
   await page.getByRole('link', { name: es.common.back, exact: true }).click()
   await expect(page).toHaveURL(/#\/student\/dashboard$/)
   await page.getByRole('button', { name: /Avisar de retrasos/ }).click()
-  await expect(page).toHaveURL(/#\/student\/dashboard$/)
+  await expect(page).toHaveURL(/#\/student\/notice$/)
+  await expect(page.getByRole('heading', { level: 1, name: es.student.notice.title })).toBeVisible()
   expect(routerRequests).toBe(0)
 })
 
@@ -919,6 +939,7 @@ test('runs the Today tab through main with --api-transport=http', async () => {
     if (path === `/sessions/${session.id}`) return { status: 200, body: session }
     if (path === `/sessions/${session.id}/attendances`) return { status: 200, body: pending }
     if (path === `/courses/${session.courseId}/students`) return { status: 200, body: students }
+    if (path === '/courses/course-ai-engineering/notices') return { status: 200, body: [] }
     return {
       status: 503,
       body: {
@@ -987,6 +1008,7 @@ test('the open list shows a student arrival registered on the router without rel
       }
     }
     if (path === `/courses/${session.courseId}/students`) return { status: 200, body: students }
+    if (path === '/courses/course-ai-engineering/notices') return { status: 200, body: [] }
     return { status: 404, body: { statusCode: 404, code: 'NOT_FOUND', message: path } }
   })
   const originalUrl = process.env.ATEMPO_API_ROUTER_URL

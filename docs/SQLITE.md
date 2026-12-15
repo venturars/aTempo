@@ -23,7 +23,7 @@ El esquema está en `sqlite/schema.sql`. Fechas y UUID van como `TEXT`. El esque
 
 Compose aplica `sqlite/schema.sql` al crear `sqlite/data/operational.sqlite`. El inicializador `api-sqlite-init` usa el mismo esquema para preparar el fichero en el volumen `api-sqlite-data` antes del arranque de Flask. Volver a aplicar el esquema conserva las filas y definiciones que ya existen. Los cambios en restricciones `CHECK` requieren una migración.
 
-En la base de Flask, `session` y `attendance` conviven con las tablas del panel HTTP. `data-access/sqlite` crea `teacher_sessions` al primer acceso a las sesiones del panel y `check_in_receipts` al guardar el primer recibo. [Contrato HTTP de las tablas operativas](../api-sqlite/README.md#api-operativa).
+En la base de Flask, `session` y `attendance` conviven con las tablas del panel HTTP. `data-access/sqlite` crea `teacher_sessions` al primer acceso a las sesiones del panel y `check_in_receipts` al guardar el primer recibo. Crea `student_notices` al primer acceso a los avisos de los alumnos. [Contrato HTTP de las tablas operativas](../api-sqlite/README.md#api-operativa).
 
 La API operativa lee y escribe sesiones y fichajes en SQLite. El diseño de Blockend contempla guardar el fichaje y el estado en SQLite durante la ventana, escribir esos estados en el contrato al cerrar y copiar después el estado de `changeStatus` a SQLite.
 

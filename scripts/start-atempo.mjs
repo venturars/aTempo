@@ -58,20 +58,20 @@ function findEnvFile() {
   return envFile
 }
 
-function loadAdminStateToken(envFile) {
-  const key = 'ATEMPO_ADMIN_STATE_TOKEN'
+// El entorno o el .env mandan; si no, se genera una vez y se guarda junto al .env, fuera de Git.
+function loadLocalCredential(envFile, { key, fileName, purpose }) {
   const configured = process.env[key]?.trim() || parseEnv(readFileSync(envFile, 'utf8'))[key]?.trim()
   if (configured) return configured
 
-  const tokenFile = join(dirname(envFile), '.env.admin-state')
+  const credentialFile = join(dirname(envFile), fileName)
   try {
-    writeFileSync(tokenFile, randomBytes(32).toString('base64url'), { flag: 'wx', mode: 0o600 })
+    writeFileSync(credentialFile, randomBytes(32).toString('base64url'), { flag: 'wx', mode: 0o600 })
   } catch (error) {
     if (error.code !== 'EEXIST') throw error
   }
-  const token = readFileSync(tokenFile, 'utf8').trim()
-  if (!token) throw new Error('Falta la credencial local de persistencia de la administración.')
-  return token
+  const credential = readFileSync(credentialFile, 'utf8').trim()
+  if (!credential) throw new Error(`Falta la credencial local de ${purpose}.`)
+  return credential
 }
 
 function dockerIsReady() {
@@ -163,9 +163,15 @@ export function stopProcess(child) {
   if (child && child.exitCode === null && child.signalCode === null) child.kill('SIGTERM')
 }
 
+// La credencial del servicio SQLite no llega a la web ni a Electron.
+function frontendEnvironment(environment) {
+  const { ATEMPO_SQLITE_SERVICE_TOKEN, ...rest } = environment
+  return rest
+}
+
 export function webProcessOptions(port, environment = process.env) {
   // El proxy web sigue el puerto publicado por Compose, incluso con --port.
-  return { cwd: webRoot, env: { ...environment, ATEMPO_API_ROUTER_PORT: String(port) } }
+  return { cwd: webRoot, env: { ...frontendEnvironment(environment), ATEMPO_API_ROUTER_PORT: String(port) } }
 }
 
 export async function superviseFrontends(webProcess, electronProcess) {
@@ -252,7 +258,17 @@ export async function main() {
   const composeEnvironment = {
     ...process.env,
     ATEMPO_API_ROUTER_PORT: String(port),
-    ATEMPO_ADMIN_STATE_TOKEN: loadAdminStateToken(envFile)
+    ATEMPO_ADMIN_STATE_TOKEN: loadLocalCredential(envFile, {
+      key: 'ATEMPO_ADMIN_STATE_TOKEN',
+      fileName: '.env.admin-state',
+      purpose: 'persistencia de la administración'
+    }),
+    // api-router y api-sqlite reciben la misma credencial de servicio.
+    ATEMPO_SQLITE_SERVICE_TOKEN: loadLocalCredential(envFile, {
+      key: 'ATEMPO_SQLITE_SERVICE_TOKEN',
+      fileName: '.env.sqlite-service',
+      purpose: 'acceso a la API de asistencia'
+    })
   }
   startBackend(composeArgs, composeEnvironment, routerOnly)
   await waitForRouter(port)
@@ -268,7 +284,7 @@ export async function main() {
     // La pestaña Hoy usa el mismo router que la web: las llegadas del QR (POST /check-ins) salen en la lista.
     electronProcess = startProcess(process.execPath, [electronVite, 'dev', '--', '--api-transport=http'], {
       cwd: desktopRoot,
-      env: { ...process.env, ATEMPO_API_ROUTER_URL: `http://localhost:${port}` }
+      env: { ...frontendEnvironment(process.env), ATEMPO_API_ROUTER_URL: `http://localhost:${port}` }
     })
     await superviseFrontends(webProcess, electronProcess)
   } finally {

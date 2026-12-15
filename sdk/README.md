@@ -8,6 +8,18 @@ El router inyecta el puerto `AdminDirectoryStore` en `createSdk`. Su adaptador H
 
 `getNextScheduledSession({ actorEmail, date, time })` lee en una misma revisión el perfil de alumno, sus matrículas y las sesiones programadas de sus cursos en la organización. `actorEmail` es el correo verificado por el servidor, `date` es la fecha civil (`YYYY-MM-DD`) y `time` es el minuto civil (`HH:mm`). Elige la primera sesión que empieza después de ese minuto y desempata por ID de curso y después por ID de sesión. Devuelve `{ date, startsAt, courseName }` o `null` si el alumno carece de matrícula o de sesiones futuras. Una identidad sin perfil de alumno recibe `FORBIDDEN`.
 
+`getOrganizationDashboard({ actorEmail, today, timeZone })` devuelve el `OrganizationDashboard` del mes de `today` para la organización de quien pide, sin escribir nada. `actorEmail` es el correo verificado por el servidor y `timeZone`, la zona IANA que da la fecha de cada sesión. Exige una persona `organization_admin` con la invitación activa; si no, devuelve `FORBIDDEN`. Lee la organización, las personas y los cursos de planificación del directorio, y las sesiones del puerto `OperationalSessionRepository` (`src/domain/operational-session-repository.ts`): `listSessionsByCourse(courseId)` y `findSessionWithAttendances(sessionId)`, este solo para las sesiones cerradas del mes. El cálculo está en `src/domain/organization-dashboard.ts` y sus reglas, en el [Resumen de la organización](../api-router/README.md#resumen-de-la-organización).
+
+El adaptador `src/infrastructure/sqlite-operational-session-client.ts` consulta `GET /sessions?course_id=…` y `GET /sessions/{id}` de la [API operativa](../api-sqlite/README.md#api-operativa) con la credencial de servicio y 5 segundos de espera. `createSdk` admite `operationalSessions` para sustituirlo y `readSqliteServiceToken`, que por defecto lee `ATEMPO_SQLITE_SERVICE_TOKEN`; la URL y `fetch` son los de `readSqliteApiUrl` (`API_SQLITE_URL`) y `sqliteFetch`. Sus errores llevan un `reason`:
+
+| Código | `reason` | Causa |
+| --- | --- | --- |
+| `CONFIGURATION` | `SQLITE_API_URL_INVALID` | La URL falta o no es válida. |
+| `CONFIGURATION` | `SQLITE_SERVICE_TOKEN_MISSING` | La credencial falta o no tiene forma de token Bearer. |
+| `PERSISTENCE` | `SQLITE_API_REQUEST_FAILED` | La petición falla, se agota el tiempo o el cuerpo no es JSON. |
+| `PERSISTENCE` | `SQLITE_API_RESPONSE_FAILED` | La API responde con un estado inesperado. |
+| `PERSISTENCE` | `SQLITE_API_INVALID_RESPONSE` | El cuerpo tiene otra forma. |
+
 La SDK decide el perfil web y normaliza el correo. `api-router/` llama a estas funciones y traduce el resultado a HTTP; Auth0, la verificación del token y las cookies se quedan en el router. `createSdk()` expone, además de los casos de uso, cuatro funciones puras sin dependencias:
 
 - `normalizeEmail(value)` recorta los espacios y pasa el correo a minúsculas, sin validar el formato. `parseEmail` la usa y después valida.
@@ -36,6 +48,30 @@ En `teacherSessions.checkIn`, el campo opcional `attemptId` asocia el intento al
 ### Modo de persistencia
 
 `createSdk()` acepta la opción `persistence`. Si no la recibe, la lee de `ATEMPO_PERSISTENCE` con `readPersistenceMode`. Sin variable, o con `development`, la SDK conserva los dobles en memoria de las pruebas. Con `production`, exige la persistencia de directorio (`API_POSTGRESQL_URL` y `ATEMPO_ADMIN_STATE_TOKEN`) y la de sesiones y asistencias (`API_SQLITE_URL`). Si falta alguna, falla al arrancar y nombra la clave, sin mostrar su valor. Cualquier otro valor de `ATEMPO_PERSISTENCE` lanza un error.
+
+## Avisos de retraso y ausencia
+
+`createSdk()` expone tres casos de uso. Reciben la clase (`id`, `courseName`, `startsAt`, `endsAt`, `teacherEmail`), los alumnos y el correo verificado de quien llama.
+
+- `submitNotice` identifica al alumno por ese correo, aplica las reglas y guarda el aviso. Recibe además `today` y `createdAt`, y devuelve `{ notice, created }`.
+- `listStudentNotices` devuelve solo los avisos del alumno de ese correo.
+- `listCourseNotices` devuelve los avisos de la clase solo si el correo es `teacherEmail`; con otro, `FORBIDDEN`.
+
+Sin matrícula, los dos primeros devuelven `STUDENT_NOT_ENROLLED`. Las respuestas añaden `courseName` y `studentName` a cada aviso.
+
+Las reglas están en `src/domain/class-notice.ts`. La fecha es de hoy o posterior, de lunes a viernes. Un retraso lleva una hora estrictamente entre `startsAt` y `endsAt`; una ausencia va sin hora. El motivo se recorta, admite hasta 500 caracteres y, vacío, queda en `null`. Reenviar el mismo `id` con el mismo contenido devuelve el aviso guardado, mientras los datos sigan cumpliendo las reglas.
+
+| `reason` | Categoría | Caso |
+| --- | --- | --- |
+| `NOTICE_DATE_PAST` | `VALIDATION` | Fecha anterior a hoy |
+| `NOTICE_NO_CLASS_THAT_DAY` | `VALIDATION` | Sábado o domingo |
+| `NOTICE_ARRIVAL_REQUIRED` | `VALIDATION` | Retraso sin hora |
+| `NOTICE_ARRIVAL_OUT_OF_CLASS` | `VALIDATION` | Hora fuera del horario de la clase |
+| `NOTICE_ARRIVAL_NOT_ALLOWED` | `VALIDATION` | Ausencia con hora |
+| `NOTICE_REASON_TOO_LONG` | `VALIDATION` | Motivo de más de 500 caracteres |
+| `NOTICE_ID_TAKEN` | `CONFLICT` | El `id` ya se usó con otros datos |
+
+El puerto es `ClassNoticeRepository` (`add`, `listByCourse`, `listByStudent`), que `createSdk` permite sustituir con `classNoticeRepository`. Su adaptador, `src/infrastructure/sqlite-notice-client.ts`, llama a `api-sqlite` con `API_SQLITE_URL` y envía como Bearer la credencial de servicio `ATEMPO_SQLITE_SERVICE_TOKEN`, que se lee con `readSqliteServiceToken`. Sin URL válida o sin credencial no hace la petición y devuelve `CONFIGURATION`. Un `401`, otro fallo del servicio o una respuesta inválida devuelven `PERSISTENCE`.
 
 ## Comprobaciones locales
 
