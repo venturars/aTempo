@@ -14,8 +14,6 @@ const sizeClass: Record<SpinnerSize, string> = {
   lg: 'loading-lg'
 }
 
-// El nombre va como texto oculto, no como aria-label: un <span> sin rol no tiene nombre
-// para el lector de pantalla, y el texto sí se lee dentro de un role="status".
 export function Spinner({
   size = 'md',
   label,
@@ -25,7 +23,7 @@ export function Spinner({
   const classes = classNames('loading loading-spinner', sizeClass[size], className)
   if (label === undefined) return <span {...props} className={classes} aria-hidden="true" />
   return (
-    <span {...props} className={classes}>
+    <span {...props} className={classes} role="img" aria-label={label}>
       <span className="sr-only">{label}</span>
     </span>
   )

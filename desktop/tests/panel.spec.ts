@@ -356,6 +356,42 @@ test('keeps the risk hints from Mar 10, Lun 9, Vie 6 and Jue 5', async () => {
   })
 })
 
+test('opens the risk explanation with keyboard and pointer without opening the student', async () => {
+  await withPanel(async (window) => {
+    await window.mouse.move(0, 0)
+    const row = window.getByRole('row', { name: /Meghan Martin/ })
+    const student = row.getByRole('button', { name: 'Meghan Martin', exact: true })
+    const hint = row.getByRole('button', { name: 'Puede faltar', exact: true })
+    const tooltip = window.getByRole('tooltip')
+
+    await student.focus()
+    await window.keyboard.press('Tab')
+    await expect(hint).toBeFocused()
+    await expect(tooltip).toContainText('Ha faltado 2 veces en las últimas 4 clases.')
+    await expect(hint).toHaveAttribute('aria-describedby', (await tooltip.getAttribute('id'))!)
+    await window.keyboard.press('Enter')
+    await expect(window.getByRole('heading', { level: 1, name: 'Hoy' })).toBeVisible()
+    await window.keyboard.press('Escape')
+    await expect(tooltip).toHaveCount(0)
+
+    await window.keyboard.press('Tab')
+    await expect(tooltip).toHaveCount(0)
+    await hint.hover()
+    await expect(tooltip).toBeVisible()
+    await hint.focus()
+    await window.mouse.move(0, 0)
+    await expect(tooltip).toBeVisible()
+    await student.focus()
+    await expect(tooltip).toHaveCount(0)
+    await hint.hover()
+    await hint.click()
+    await expect(window.getByRole('heading', { level: 1, name: 'Hoy' })).toBeVisible()
+    await student.focus()
+    await window.mouse.move(0, 0)
+    await expect(tooltip).toHaveCount(0)
+  })
+})
+
 test('scrolls the fifteen students inside the card and keeps the header visible', async () => {
   await withPanel(async (window) => {
     // 1024 px sigue en escritorio y deja las sesiones más anchas que la tarjeta.

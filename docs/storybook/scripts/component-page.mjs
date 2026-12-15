@@ -15,17 +15,24 @@ export function readComponentStory(file, source) {
   const title = meta.get('title')
   if (!title || !ts.isStringLiteral(title)) fail('La historia no tiene título')
 
+  const importedComponents = atempoUiImports(story)
+  const usedImports = new Set([componentName])
   const sharedArgs = readArgs(meta.get('args'), 'meta') ?? []
   const examples = findStories(story, storyFilter(meta)).map((entry) => {
     const name = entry.fields.get('name')
     if (!name || !ts.isStringLiteral(name)) fail(`La historia ${entry.exportName} no tiene name`)
     const ownArgs = readArgs(entry.fields.get('args'), entry.exportName)
     if (!ownArgs) fail(`La historia ${entry.exportName} no tiene args`)
-    return { name: name.text, jsx: printJsx(componentName, mergeArgs(ownArgs, sharedArgs)) }
+    const args = mergeArgs(ownArgs, sharedArgs)
+    const children = args.find((arg) => arg.name === 'children')
+    if (children && childrenText(unwrap(children.value)) !== null) {
+      addChildImports(unwrap(children.value), importedComponents, usedImports)
+    }
+    return { name: name.text, jsx: printJsx(componentName, args) }
   })
   if (examples.length === 0) fail('La historia de componente no exporta ninguna historia')
 
-  return { title: title.text, component: componentName, description: readDescription(meta), examples }
+  return { title: title.text, component: componentName, imports: [...usedImports], description: readDescription(meta), examples }
 }
 
 function readDescription(meta) {
@@ -119,6 +126,41 @@ function atempoUiName(story, localName) {
     if (element) return (element.propertyName ?? element.name).text
   }
   return null
+}
+
+function atempoUiImports(story) {
+  const imports = new Map()
+  for (const statement of story.statements) {
+    if (!ts.isImportDeclaration(statement)) continue
+    if (!ts.isStringLiteral(statement.moduleSpecifier) || statement.moduleSpecifier.text !== 'atempo-ui') continue
+    if (statement.importClause?.isTypeOnly) continue
+    const bindings = statement.importClause?.namedBindings
+    if (!bindings || !ts.isNamedImports(bindings)) continue
+    for (const item of bindings.elements) {
+      if (item.isTypeOnly) continue
+      const local = item.name.text
+      const original = (item.propertyName ?? item.name).text
+      imports.set(local, local === original ? original : `${original} as ${local}`)
+    }
+  }
+  return imports
+}
+
+function addChildImports(node, imports, used) {
+  if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+    const tag = node.tagName
+    if (ts.isIdentifier(tag) && imports.has(tag.text)) used.add(imports.get(tag.text))
+  }
+  if (ts.isJsxExpression(node) && node.expression) addExpressionImports(node.expression, imports, used)
+  ts.forEachChild(node, (child) => addChildImports(child, imports, used))
+}
+
+function addExpressionImports(node, imports, used) {
+  if (ts.isIdentifier(node) && imports.has(node.text)) {
+    const isPropertyName = ts.isPropertyAccessExpression(node.parent) && node.parent.name === node
+    if (!isPropertyName) used.add(imports.get(node.text))
+  }
+  ts.forEachChild(node, (child) => addExpressionImports(child, imports, used))
 }
 
 function storyFilter(meta) {
@@ -216,7 +258,12 @@ function printJsx(component, args) {
 
 // Un texto o JSX en `children` se escribe dentro de la etiqueta: <Button>Guardar</Button>.
 function childrenText(value) {
-  if (ts.isStringLiteral(value) || ts.isNoSubstitutionTemplateLiteral(value)) return value.text
+  if (ts.isStringLiteral(value) || ts.isNoSubstitutionTemplateLiteral(value)) {
+    const text = value.text
+    return text === '' || /[{}<>&\r\n\t]/.test(text) || text.trim() !== text
+      ? `{${JSON.stringify(text)}}`
+      : text
+  }
   if (ts.isJsxFragment(value)) {
     const text = dedent(value.children.map((child) => child.getFullText()).join(''))
     return text === '' ? null : text

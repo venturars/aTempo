@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { describe, it } from 'node:test'
+import React from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import ts from 'typescript'
 import { readComponentProps, readComponentStory, readUiSource } from './component-page.mjs'
 
 function story(body, imports = "import { Pagination } from 'atempo-ui'") {
@@ -17,6 +21,27 @@ function uiSource(files) {
     return file
   })
   return readUiSource(paths)
+}
+
+function assertCompiles(source) {
+  const virtualFile = path.resolve('guide-example.test.tsx')
+  const options = {
+    jsx: ts.JsxEmit.ReactJSX,
+    module: ts.ModuleKind.ESNext,
+    moduleResolution: ts.ModuleResolutionKind.Bundler,
+    target: ts.ScriptTarget.ES2022,
+    noEmit: true,
+    skipLibCheck: true,
+    strict: true
+  }
+  const host = ts.createCompilerHost(options)
+  const originalRead = host.readFile.bind(host)
+  const originalExists = host.fileExists.bind(host)
+  host.readFile = (name) => name === virtualFile ? source : originalRead(name)
+  host.fileExists = (name) => name === virtualFile || originalExists(name)
+  const program = ts.createProgram([virtualFile], options, host)
+  const errors = ts.getPreEmitDiagnostics(program).map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'))
+  assert.deepEqual(errors, [])
 }
 
 describe('readComponentStory', () => {
@@ -129,6 +154,61 @@ export const A = { name: 'Uno', args: { page: 1 } }`)
 })
 
 describe('children', () => {
+  it('preserves special text when the generated JSX is rendered', () => {
+    const texts = ['Guardar {nombre}', 'a < b', '&amp;', '  con espacios  ', 'una\ndos', '"comillas"']
+    for (const text of texts) {
+      const source = `const meta = { title: 'A/B', component: Pagination } satisfies Meta\nexport const A = { name: 'Uno', args: { children: ${JSON.stringify(text)} } }`
+      const { jsx } = story(source).examples[0]
+      const compiled = ts.transpileModule(`const element = ${jsx}`, {
+        compilerOptions: { jsx: ts.JsxEmit.React, target: ts.ScriptTarget.ES2022 }
+      }).outputText
+      const Pagination = ({ children }) => React.createElement('span', null, children)
+      const element = Function('React', 'Pagination', `${compiled}\nreturn element`)(React, Pagination)
+      const expected = React.createElement('span', null, text)
+      assert.equal(renderToStaticMarkup(element), renderToStaticMarkup(expected), text)
+    }
+  })
+
+  it('includes the imports used by all examples, including aliased child components', () => {
+    const result = story(`
+const meta = { title: 'A/Group', component: Group } satisfies Meta
+export const First = { name: 'Uno', args: { children: <Button>Uno</Button> } }
+export const Second = { name: 'Dos', args: { children: <Item><Button>Dos</Button></Item> } }
+`, "import { ButtonGroup as Group, Button, ButtonGroupItem as Item, Badge } from 'atempo-ui'")
+    assert.deepEqual(result.imports, ['ButtonGroup', 'Button', 'ButtonGroupItem as Item'])
+    assert.ok(result.examples[1].jsx.includes('<Item>'))
+    assert.ok(!result.imports.includes('Badge'))
+  })
+
+  it('typechecks the generated ButtonGroup examples with their imports', () => {
+    const file = path.resolve('src/components/ButtonGroup.stories.tsx')
+    const result = readComponentStory(file, fs.readFileSync(file, 'utf8'))
+    const source = `import { ${result.imports.join(', ')} } from 'atempo-ui'\n${result.examples.map((item, index) => `const example${index} = (${item.jsx})`).join('\n')}`
+    assertCompiles(source)
+  })
+
+  it('writes a ButtonGroup page whose import and examples compile together', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'guide-output-'))
+    try {
+      const fixture = path.join(root, 'docs/storybook')
+      fs.mkdirSync(fixture, { recursive: true })
+      for (const entry of ['scripts', 'src', '.storybook']) {
+        fs.cpSync(path.resolve(entry), path.join(fixture, entry), { recursive: true })
+      }
+      fs.copyFileSync(path.resolve('package.json'), path.join(fixture, 'package.json'))
+      fs.symlinkSync(path.resolve('node_modules'), path.join(fixture, 'node_modules'), 'dir')
+      fs.mkdirSync(path.join(root, 'ui'), { recursive: true })
+      fs.cpSync(path.resolve('../../ui/src'), path.join(root, 'ui/src'), { recursive: true })
+      execFileSync(process.execPath, [path.join(fixture, 'scripts/write-guide.mjs')])
+      const markdown = fs.readFileSync(path.join(root, 'docs/guia/acciones/buttongroup.md'), 'utf8')
+      const blocks = [...markdown.matchAll(/```tsx\n([\s\S]*?)\n```/g)].map((match) => match[1])
+      assert.equal(blocks.length, 3)
+      assertCompiles(`${blocks[0]}\n${blocks.slice(1).map((jsx, index) => `const example${index} = (${jsx})`).join('\n')}`)
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it('prints text children inside the tag', () => {
     const result = story(
       "const meta = { title: 'A/B', component: Pagination } satisfies Meta\nexport const A = { name: 'Uno', args: { children: 'Guardar', size: 'sm' } }"

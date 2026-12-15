@@ -5,6 +5,9 @@ import { EventEmitter } from 'node:events'
 import fs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { createServer } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import {
   apiSqliteInstallScript,
   ensureWebPortAvailable,
@@ -15,6 +18,7 @@ import {
   startProcess,
   superviseFrontends,
   stopProcess,
+  uiPackageIsCurrent,
   webProcessOptions,
   waitForWeb,
   waitForDocker
@@ -54,7 +58,8 @@ test('prepara solo los paquetes sin ejecutable de desarrollo', () => {
   try {
     prepareDependencies({
       exists: (path) => path.includes('web'),
-      install: (path) => installed.push(path)
+      install: (path) => installed.push(path),
+      uiIsCurrent: () => true
     })
   } finally {
     console.log = originalLog
@@ -71,7 +76,7 @@ test('instala dependencias de web y desktop cuando faltan ambos ejecutables', ()
   console.log = () => {}
 
   try {
-    prepareDependencies({ exists: () => false, install: (path) => installed.push(path) })
+    prepareDependencies({ exists: () => false, install: (path) => installed.push(path), uiIsCurrent: () => true })
   } finally {
     console.log = originalLog
   }
@@ -79,6 +84,122 @@ test('instala dependencias de web y desktop cuando faltan ambos ejecutables', ()
   assert.equal(installed.length, 2)
   assert.match(installed[0], /web$/)
   assert.match(installed[1], /desktop$/)
+})
+
+const uiSource = fileURLToPath(new URL('../ui/', import.meta.url))
+
+function makeInstalledUi(root) {
+  const installed = join(root, 'node_modules', 'atempo-ui')
+  fs.mkdirSync(installed, { recursive: true })
+  fs.copyFileSync(join(uiSource, 'package.json'), join(installed, 'package.json'))
+  fs.cpSync(join(uiSource, 'src'), join(installed, 'src'), { recursive: true })
+}
+
+function temporaryApplications(t) {
+  const directory = fs.mkdtempSync(join(tmpdir(), 'atempo-ui-test-'))
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }))
+  return { web: join(directory, 'web'), desktop: join(directory, 'desktop') }
+}
+
+test('detecta cambios de contenido, archivos añadidos y borrados en la copia de UI', (t) => {
+  const roots = temporaryApplications(t)
+  assert.equal(uiPackageIsCurrent(roots.web), false)
+  makeInstalledUi(roots.web)
+  assert.equal(uiPackageIsCurrent(roots.web), true)
+
+  const installed = join(roots.web, 'node_modules', 'atempo-ui')
+  fs.writeFileSync(join(installed, 'package.json'), '{}')
+  assert.equal(uiPackageIsCurrent(roots.web), false)
+  fs.copyFileSync(join(uiSource, 'package.json'), join(installed, 'package.json'))
+  const file = join(installed, 'src', 'classNames.ts')
+  fs.appendFileSync(file, '\n// copia anterior\n')
+  assert.equal(uiPackageIsCurrent(roots.web), false)
+  fs.copyFileSync(join(uiSource, 'src', 'classNames.ts'), file)
+  fs.writeFileSync(join(installed, 'src', 'sobrante.ts'), '')
+  assert.equal(uiPackageIsCurrent(roots.web), false)
+  fs.rmSync(join(installed, 'src', 'sobrante.ts'))
+  fs.rmSync(file)
+  assert.equal(uiPackageIsCurrent(roots.web), false)
+})
+
+test('actualiza solo la copia desfasada y reutiliza ambas instalaciones al repetir', (t) => {
+  const roots = temporaryApplications(t)
+  makeInstalledUi(roots.web)
+  makeInstalledUi(roots.desktop)
+  fs.appendFileSync(join(roots.web, 'node_modules', 'atempo-ui', 'src', 'classNames.ts'), '\n// anterior\n')
+  const installations = []
+  const uiIsCurrent = (root) => uiPackageIsCurrent(roots[root.endsWith('web') ? 'web' : 'desktop'])
+  const install = (root, options) => {
+    const name = root.endsWith('web') ? 'web' : 'desktop'
+    installations.push({ name, options })
+    fs.rmSync(join(roots[name], 'node_modules', 'atempo-ui'), { recursive: true, force: true })
+    makeInstalledUi(roots[name])
+  }
+  const originalLog = console.log
+  console.log = () => {}
+  try {
+    prepareDependencies({ exists: () => true, uiIsCurrent, install })
+    prepareDependencies({ exists: () => true, uiIsCurrent, install })
+  } finally {
+    console.log = originalLog
+  }
+  assert.deepEqual(installations, [{ name: 'web', options: { force: true } }])
+  assert.equal(uiPackageIsCurrent(roots.web), true)
+  assert.equal(uiPackageIsCurrent(roots.desktop), true)
+})
+
+test('una instalación fallida no se considera actualizada y se reintenta', (t) => {
+  const roots = temporaryApplications(t)
+  makeInstalledUi(roots.desktop)
+  let attempts = 0
+  const uiIsCurrent = (root) => uiPackageIsCurrent(roots[root.endsWith('web') ? 'web' : 'desktop'])
+  const install = (root, options) => {
+    assert.equal(root.endsWith('web'), true)
+    assert.deepEqual(options, { force: false })
+    attempts += 1
+    if (attempts === 1) throw new Error('instalación fallida')
+    makeInstalledUi(roots.web)
+  }
+  const originalLog = console.log
+  console.log = () => {}
+  try {
+    assert.throws(() => prepareDependencies({ exists: (path) => path.includes('desktop'), uiIsCurrent, install }), /instalación fallida/)
+    assert.equal(uiPackageIsCurrent(roots.web), false)
+    prepareDependencies({ exists: (path) => path.includes('desktop'), uiIsCurrent, install })
+  } finally {
+    console.log = originalLog
+  }
+  assert.equal(attempts, 2)
+  assert.equal(uiPackageIsCurrent(roots.web), true)
+})
+
+test('no acepta una instalación que termina sin actualizar la copia', (t) => {
+  const roots = temporaryApplications(t)
+  const originalLog = console.log
+  console.log = () => {}
+  try {
+    assert.throws(() => prepareDependencies({
+      exists: () => false,
+      uiIsCurrent: (root) => uiPackageIsCurrent(roots[root.endsWith('web') ? 'web' : 'desktop']),
+      install: () => {}
+    }), /no actualizó atempo-ui/)
+  } finally {
+    console.log = originalLog
+  }
+})
+
+test('fuerza la instalación con lockfile congelado solo cuando se solicita', () => {
+  const invocations = []
+  const run = (command, args) => {
+    invocations.push({ command, args })
+    return { status: 0 }
+  }
+  installDependencies('/proyecto/web', { run, platform: 'linux' })
+  installDependencies('/proyecto/web', { run, platform: 'linux', force: true })
+  installDependencies('C:/proyecto/web', { run, platform: 'win32', force: true })
+  assert.deepEqual(invocations[0].args, ['install', '--frozen-lockfile'])
+  assert.deepEqual(invocations[1].args, ['install', '--frozen-lockfile', '--force'])
+  assert.deepEqual(invocations[2].args, ['/d', '/s', '/c', 'pnpm install --frozen-lockfile --force'])
 })
 
 test('usa cmd.exe para ejecutar pnpm.cmd en Windows', () => {

@@ -268,6 +268,7 @@ for (const theme of themes) {
       expect(await touch.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true)
       for (const [id, selector] of [
         ['acciones-button--primary', '.btn:not(.btn-xs,.btn-lg,.btn-xl)'],
+        ['acciones-button--ghost', '.btn-sm'],
         ['entrada-input--gallery', '.input:not(.input-xs,.input-lg,.input-xl)'],
         ['entrada-select--gallery', '.select:not(.select-xs,.select-lg,.select-xl)'],
         ['entrada-passwordinput--with-value', '.input:not(.input-xs,.input-lg,.input-xl)']

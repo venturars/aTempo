@@ -50,7 +50,7 @@ function SessionList({ sessions }: { sessions: Session[] }) {
 }
 ```
 
-pnpm copia el paquete al instalar: tras cambiar `ui/`, vuelve a instalar la app que lo usa (`pnpm install` en `desktop/` o en `web/`, o `docker compose run --rm storybook pnpm install`) para que vea el cambio.
+pnpm copia el paquete al instalar. `pnpm run atempo` comprueba y actualiza las copias de `desktop/` y `web/` si no coinciden con `ui/`. Para otros flujos, tras cambiar `ui/`, actualiza la copia con `pnpm install --frozen-lockfile --force` en la app que lo usa, o con `docker compose run --rm storybook pnpm install --frozen-lockfile --force` para Storybook.
 
 ## Componentes
 
@@ -66,7 +66,7 @@ Los componentes no traen textos: `labels` es obligatoria y la app pasa los suyos
 - `ButtonGroup`: botones pegados (`join`). Cada `Button` de dentro se marca solo; `ButtonGroupItem` marca otra pieza, como un campo, y lo que lleva dentro ya no cuenta como parte del grupo.
 - `Badge`: `variant` (`solid`, `soft` o `ghost`), `tone` (`neutral`, `info`, `success`, `warning` o `error`; sin él, el gris) y `size` (`sm` o `md`).
 - `Alert`: `variant` (`solid` o `soft`) y `tone` (`info`, `success`, `warning` o `error`). El `role` lo pone quien lo usa.
-- `Spinner`: `size` (`md` o `lg`) y `label`, que va como texto oculto para el lector de pantalla. Sin `label`, el spinner es decorativo.
+- `Spinner`: `size` (`md` o `lg`) y `label`, que da nombre accesible a la raíz y aparece como texto oculto para el lector de pantalla. Sin `label`, el spinner es decorativo.
 - `TextLink` y `textLinkClassName(look, className)`: enlace dentro de un texto, con `tone="primary"` y `hover` (subrayado solo al pasar).
 
 `Button`, `Badge`, `Alert` y `TextLink` aceptan `as` para pintar otro elemento (`span`, `p`, `a`, `label`) y pasan sus atributos y su `ref`. `className` añade clases de colocación.
@@ -75,7 +75,7 @@ Los componentes no traen textos: `labels` es obligatoria y la app pasa los suyos
 
 `eslint/daisyClasses.mjs` es la regla que `desktop/` y `web/` añaden a su ESLint: prohíbe en sus pantallas las clases de daisyUI que ya tienen componente aquí. Cuando una familia nueva entra en el paquete, sus clases se suman a esa regla.
 
-La regla mira cadenas y no sigue variables. Las palabras solas `alert`, `loading`, `link` y `join` solo cuentan dentro de `className`, así que `const box = 'alert w-full'` usado luego en `className={box}` no falla. Y una cadena con `btn-…` o `badge-…` que no es una clase, como `data-testid="btn-save"`, sí falla: cámbiala por otro nombre.
+La regla mira cadenas y no sigue variables. Las palabras solas `alert`, `loading`, `link` y `join`, y las variantes `join-…`, solo cuentan dentro de `className`, así que `const box = 'alert w-full'` usado luego en `className={box}` no falla. Los valores literales directos de otros atributos JSX no cuentan como clases: por ejemplo, `data-testid="btn-save"` está permitido.
 
 ## Comprobaciones
 

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Badge, type BadgeLook } from 'atempo-ui'
 import { useText } from '../lang/useText'
@@ -16,6 +16,9 @@ export function RiskHint({ name }: { name: string }): React.JSX.Element | null {
   const sessionMarks = usePanelStore((state) => state.sessionMarks)
   const risk = studentRisk(name, sessionMarks)
   const anchorRef = useRef<HTMLSpanElement>(null)
+  const tooltipId = useId()
+  const hovered = useRef(false)
+  const focused = useRef(false)
   const [box, setBox] = useState<{
     top: number | null
     bottom: number | null
@@ -47,19 +50,41 @@ export function RiskHint({ name }: { name: string }): React.JSX.Element | null {
   return (
     <span
       ref={anchorRef}
-      onMouseEnter={place}
-      onMouseLeave={() => setBox(null)}
-      onClick={(event) => {
-        event.stopPropagation()
-        setBox(null)
+      onMouseEnter={() => {
+        hovered.current = true
+        place()
+      }}
+      onMouseLeave={() => {
+        hovered.current = false
+        if (!focused.current) setBox(null)
       }}
     >
-      <Badge {...riskBadge[risk.tone]} className="shrink-0 cursor-pointer whitespace-nowrap">
+      <Badge
+        as="button"
+        type="button"
+        {...riskBadge[risk.tone]}
+        className="shrink-0 cursor-pointer whitespace-nowrap"
+        aria-describedby={box === null ? undefined : tooltipId}
+        onFocus={() => {
+          focused.current = true
+          place()
+        }}
+        onBlur={() => {
+          focused.current = false
+          if (!hovered.current) setBox(null)
+        }}
+        onClick={(event) => event.stopPropagation()}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') setBox(null)
+        }}
+      >
         {risk.label}
       </Badge>
       {box !== null
         ? createPortal(
             <span
+              id={tooltipId}
+              role="tooltip"
               className="teacher-panel tip popover-in fixed z-50 flex w-64 flex-col gap-1 px-3.5 py-3 text-sm leading-snug"
               style={{
                 top: box.top ?? undefined,

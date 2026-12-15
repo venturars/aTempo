@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -89,12 +89,12 @@ function runDocker(args, environment = process.env) {
   if (result.status !== 0) throw new Error(`docker ${args.slice(0, 2).join(' ')} ha fallado.`)
 }
 
-export function installDependencies(packageRoot, { run = spawnSync, platform = process.platform } = {}) {
+export function installDependencies(packageRoot, { run = spawnSync, platform = process.platform, force = false } = {}) {
   // En Windows, pnpm.cmd se ejecuta desde cmd.exe con una orden fija.
   const command = platform === 'win32' ? (process.env.ComSpec ?? 'cmd.exe') : 'pnpm'
   const args = platform === 'win32'
-    ? ['/d', '/s', '/c', 'pnpm install --frozen-lockfile']
-    : ['install', '--frozen-lockfile']
+    ? ['/d', '/s', '/c', `pnpm install --frozen-lockfile${force ? ' --force' : ''}`]
+    : ['install', '--frozen-lockfile', ...(force ? ['--force'] : [])]
   const result = run(command, args, {
     cwd: packageRoot,
     stdio: 'inherit'
@@ -103,15 +103,43 @@ export function installDependencies(packageRoot, { run = spawnSync, platform = p
   if (result.status !== 0) throw new Error(`No se pudieron instalar las dependencias de ${packageRoot}.`)
 }
 
-export function prepareDependencies({ exists = existsSync, install = installDependencies } = {}) {
-  // Prepara solo los paquetes cuyo ejecutable de desarrollo aún no existe.
-  if (!exists(webVite)) {
-    console.log('Instalando dependencias de web/.')
-    install(webRoot)
+function sameDirectoryContents(source, installed) {
+  const sourceEntries = readdirSync(source, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))
+  const installedEntries = readdirSync(installed, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))
+  if (sourceEntries.length !== installedEntries.length) return false
+
+  return sourceEntries.every((entry, index) => {
+    const other = installedEntries[index]
+    if (entry.name !== other.name) return false
+    const sourcePath = join(source, entry.name)
+    const installedPath = join(installed, entry.name)
+    if (entry.isDirectory() && other.isDirectory()) return sameDirectoryContents(sourcePath, installedPath)
+    if (entry.isFile() && other.isFile()) return readFileSync(sourcePath).equals(readFileSync(installedPath))
+    return false
+  })
+}
+
+export function uiPackageIsCurrent(packageRoot) {
+  const source = join(projectRoot, 'ui')
+  const installed = join(packageRoot, 'node_modules', 'atempo-ui')
+  try {
+    return readFileSync(join(source, 'package.json')).equals(readFileSync(join(installed, 'package.json'))) &&
+      sameDirectoryContents(join(source, 'src'), join(installed, 'src'))
+  } catch (error) {
+    if (error.code === 'ENOENT') return false
+    throw error
   }
-  if (!exists(electronVite)) {
-    console.log('Instalando dependencias de desktop/.')
-    install(desktopRoot)
+}
+
+export function prepareDependencies({ exists = existsSync, install = installDependencies, uiIsCurrent = uiPackageIsCurrent } = {}) {
+  // Comprueba cada copia del paquete: pnpm no la actualiza solo porque cambie su fuente.
+  for (const [name, root, executable] of [['web', webRoot, webVite], ['desktop', desktopRoot, electronVite]]) {
+    const alreadyInstalled = exists(executable)
+    const current = alreadyInstalled && uiIsCurrent(root)
+    if (current) continue
+    console.log(`Instalando dependencias de ${name}/.`)
+    install(root, { force: alreadyInstalled })
+    if (!uiIsCurrent(root)) throw new Error(`La instalación de ${name}/ no actualizó atempo-ui.`)
   }
 }
 

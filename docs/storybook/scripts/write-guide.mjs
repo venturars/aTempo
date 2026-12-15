@@ -138,7 +138,7 @@ function pageFromComponentStory(file, story) {
     '',
     ...(story.description ? [story.description, ''] : []),
     '```tsx',
-    `import { ${story.component} } from 'atempo-ui'`,
+    `import { ${story.imports.join(', ')} } from 'atempo-ui'`,
     '```',
     ''
   ]
