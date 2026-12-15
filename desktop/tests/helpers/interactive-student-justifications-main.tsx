@@ -12,4 +12,8 @@ if (main === null) {
   throw new Error('Missing <main> mount point')
 }
 
-createRoot(main).render(createElement(StudentJustifications, { entries: studentJustificationRows }))
+const count = new URLSearchParams(location.search).get('count')
+const entries =
+  count === null ? studentJustificationRows : studentJustificationRows.slice(0, Number(count))
+
+createRoot(main).render(createElement(StudentJustifications, { entries }))

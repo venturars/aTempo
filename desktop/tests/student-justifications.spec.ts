@@ -77,6 +77,24 @@ test.describe('student justifications list', () => {
     await expect(main.getByText(list!.item(20))).toHaveCount(0)
   })
 
+  test('shows the last justification on page 2 when there are eleven', async ({ page }) => {
+    const url = new URL(await interactiveStudentJustificationsUrl())
+    url.searchParams.set('count', '11')
+    await page.goto(url.href)
+    const main = page.locator('main')
+
+    await expect(main.getByRole('listitem')).toHaveCount(10)
+    await expect(main.getByText('1–10 de 11 justificantes')).toBeVisible()
+    await expect(main.getByText('Motivo 10', { exact: true })).toBeVisible()
+    await expect(main.getByText('Motivo 11', { exact: true })).toHaveCount(0)
+
+    await main.getByRole('button', { name: 'Página 2' }).click()
+    await expect(main.getByRole('listitem')).toHaveCount(1)
+    await expect(main.getByText('Motivo 11', { exact: true })).toBeVisible()
+    await expect(main.getByText('11–11 de 11 justificantes')).toBeVisible()
+    await expect(main.getByRole('button', { name: 'Página siguiente' })).toBeDisabled()
+  })
+
   test('shows the empty message without page controls', () => {
     const html = renderToStaticMarkup(createElement(StudentJustifications, { entries: [] }))
     expect(html).toContain('Este alumno no tiene justificantes.')
