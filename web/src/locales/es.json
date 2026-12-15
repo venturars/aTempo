@@ -95,9 +95,6 @@
     "minuteColumn": "Min",
     "reason": "¿Quieres contar por qué?",
     "optional": "· opcional",
-    "document": "Justificante",
-    "addDocument": "Añadir PDF o imagen",
-    "removeDocument": "Quitar",
     "send": "Enviar",
     "sent": "Gracias por avisar. Tu profesor ya lo sabe.",
     "errors": {
@@ -105,7 +102,8 @@
       "arrivalMissing": "¿A qué hora llegarás? Escríbela o elígela.",
       "beforeStart": "La clase empieza a las {time}. Avisa solo si llegas después.",
       "afterEnd": "A esa hora la clase ya terminó. Si no vas a llegar, elige «No puedo ir».",
-      "saveFailed": "No se pudo guardar el aviso. Puedes volver a intentarlo."
+      "datePast": "Ese día ya pasó. Elige hoy o un día posterior.",
+      "sendFailed": "No se pudo enviar el aviso. Puedes volver a intentarlo."
     }
   },
   "scan": {
@@ -181,6 +179,8 @@
     "classes": "Tus clases",
     "empty": "Aún no tienes clases. Nos vemos en la primera.",
     "notices": "Tus avisos",
+    "noticesLoading": "Cargando tus avisos…",
+    "noticesLoadError": "No hemos podido cargar tus avisos.",
     "column": {
       "date": "Fecha",
       "arrival": "Llegada",

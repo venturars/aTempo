@@ -130,12 +130,12 @@ export const classes = ids.map((date) => ({
 }))
 
 const notices = ids.map((date) => ({
-  email: 'ada.lopez@clase.test',
-  kind: 'retraso' as const,
+  id: `aviso-${date}`,
+  kind: 'late' as const,
   date,
-  arrival: '09:20',
-  reason: '',
-  attachmentName: ''
+  arrivalTime: '09:20',
+  reason: null,
+  createdAt: `${date}T09:00:00.000Z`
 }))
 
 function withRouter(element: ReactElement): ReactElement {

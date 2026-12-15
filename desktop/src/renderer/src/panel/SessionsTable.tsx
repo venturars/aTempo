@@ -20,77 +20,88 @@ export function SessionsTable({ sessions }: { sessions: ClassSession[] }): React
 
   return (
     <section className="card w-full overflow-hidden bg-base-100 shadow-sm">
-      <table className="table table-spread">
-        <colgroup span={6} />
-        <thead>
-          <tr>
-            <th colSpan={6} scope="colgroup" className="text-center">
-              {t('panel.sessions.students')}
-            </th>
-          </tr>
-          <tr>
-            <th scope="col">{t('panel.sessions.date')}</th>
-            <th scope="col">{t('panel.sessions.course')}</th>
-            <th scope="col" className="text-center">
-              {t('panel.sessions.attendance')}
-            </th>
-            <th scope="col" className="text-center">
-              {t('panel.counts.present')}
-            </th>
-            <th scope="col" className="text-center">
-              {t('panel.counts.late')}
-            </th>
-            <th scope="col" className="text-center">
-              {t('panel.counts.absent')}
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {sessionsPage.items.map((session) => {
-            const rows = rowsWithMarks(session.rows, sessionMarks[session.id])
-            const counts = session.rows === null ? null : sessionCounts(rows)
-            const linked = !session.cancel && counts !== null
-            const attendance = session.cancel
-              ? t('panel.sessions.cancelled')
-              : counts === null
-                ? '—'
-                : attendanceShare(counts)
-            return (
-              <tr
-                key={session.id}
-                className={linked ? 'cursor-pointer hover-grey [&_*]:cursor-pointer' : undefined}
-                onClick={linked ? () => openClass(session.id) : undefined}
-              >
-                <td className="whitespace-nowrap">
-                  <button
-                    type="button"
-                    className="cursor-pointer text-left disabled:cursor-default disabled:opacity-50"
-                    disabled={!linked}
-                    onClick={() => openClass(session.id)}
-                  >
-                    <SessionDate id={session.id} strong />
-                  </button>
-                </td>
-                <td className="whitespace-nowrap text-base-content/80">{session.courseName}</td>
-                <td className="text-center tabular-nums text-base-content/50">{attendance}</td>
-                <td className="text-center">
-                  {counts === null ? (
-                    <span className="text-base-content/50">—</span>
-                  ) : (
-                    <SessionCount value={counts.p} tone="muted" />
-                  )}
-                </td>
-                <td className="text-center">
-                  {counts === null ? '—' : <SessionCount value={counts.r} tone="warning" />}
-                </td>
-                <td className="text-center">
-                  {counts === null ? '—' : <SessionCount value={counts.a} tone="error" />}
-                </td>
-              </tr>
-            )
-          })}
-        </tbody>
-      </table>
+      <div className="overflow-x-auto">
+        <table className="table table-spread min-w-[40rem]">
+          <colgroup>
+            <col className="w-[20%]" />
+            <col className="w-[28%]" />
+            <col className="w-[16%]" />
+            <col className="w-[12%]" />
+            <col className="w-[12%]" />
+            <col className="w-[12%]" />
+          </colgroup>
+          <thead>
+            <tr>
+              <th colSpan={6} scope="colgroup" className="text-center">
+                {t('panel.sessions.students')}
+              </th>
+            </tr>
+            <tr>
+              <th scope="col">{t('panel.sessions.date')}</th>
+              <th scope="col">{t('panel.sessions.course')}</th>
+              <th scope="col" className="text-center">
+                {t('panel.sessions.attendance')}
+              </th>
+              <th scope="col" className="text-center">
+                {t('panel.counts.present')}
+              </th>
+              <th scope="col" className="text-center">
+                {t('panel.counts.late')}
+              </th>
+              <th scope="col" className="text-center">
+                {t('panel.counts.absent')}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {sessionsPage.items.map((session) => {
+              const rows = rowsWithMarks(session.rows, sessionMarks[session.id])
+              const counts = session.rows === null ? null : sessionCounts(rows)
+              const linked = !session.cancel && counts !== null
+              const attendance = session.cancel
+                ? t('panel.sessions.cancelled')
+                : counts === null
+                  ? '—'
+                  : attendanceShare(counts)
+              return (
+                <tr
+                  key={session.id}
+                  className={linked ? 'cursor-pointer hover-grey [&_*]:cursor-pointer' : undefined}
+                  onClick={linked ? () => openClass(session.id) : undefined}
+                >
+                  <td className="whitespace-nowrap">
+                    <button
+                      type="button"
+                      className="cursor-pointer text-left disabled:cursor-default disabled:opacity-50"
+                      disabled={!linked}
+                      onClick={() => openClass(session.id)}
+                    >
+                      <SessionDate id={session.id} strong />
+                    </button>
+                  </td>
+                  <td className="truncate text-base-content/80" title={session.courseName}>
+                    {session.courseName}
+                  </td>
+                  <td className="text-center tabular-nums text-base-content/50">{attendance}</td>
+                  <td className="text-center">
+                    {counts === null ? (
+                      <span className="text-base-content/50">—</span>
+                    ) : (
+                      <SessionCount value={counts.p} tone="muted" />
+                    )}
+                  </td>
+                  <td className="text-center">
+                    {counts === null ? '—' : <SessionCount value={counts.r} tone="warning" />}
+                  </td>
+                  <td className="text-center">
+                    {counts === null ? '—' : <SessionCount value={counts.a} tone="error" />}
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
       <PagedListFooter
         pages={sessionsPage}
         range="panel.sessions.range"

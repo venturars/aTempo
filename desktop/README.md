@@ -121,6 +121,17 @@ La demo aislada muestra el estado vacío con su cuenta de ejemplo. Para consulta
 
 La demo aislada abre el Resumen con los datos de ejemplo y la insignia de prototipo, sin llamar al router. `pnpm dev -- --organization-dashboard` hace lo mismo sin credenciales de Auth0; con Auth0 configurado abre la misma ruta, pero la pantalla pide el Resumen al router y no pinta el ejemplo.
 
+## Probar los avisos
+
+Los avisos necesitan el router con Auth0. Arranca `pnpm run atempo` desde la raíz, que abre Electron con `--api-transport=http`. Un administrador del tenant tiene que marcar como verificados los correos de `profesor@atempo.test` y `ada.lopez@clase.test` en Auth0, y el token de acceso tiene que llevar `email_verified: true`.
+
+1. Entra como `ada.lopez@clase.test` y pulsa **Avisar de retrasos o ausencias** (`#/student/notice`).
+2. Elige **Llego tarde** o **No puedo ir**, el día y, en un retraso, la hora de llegada, después de las 09:00 y antes de las 18:00. El motivo es opcional. Pulsa **Enviar**.
+3. La confirmación aparece solo cuando el servidor tiene el aviso guardado. Si el envío falla, el formulario conserva lo escrito; reenviar los mismos datos deja un solo aviso. Si la sesión caduca y no se puede renovar, la app vuelve al login y descarta el borrador.
+4. Entra como `profesor@atempo.test`. En **Hoy**, **Avisos de la clase** muestra alumno, tipo, clase, fecha, hora prevista en un retraso, motivo y momento de recepción, con los de la fecha de clase más reciente primero. La lista se vuelve a leer al entrar en **Hoy** y al recuperar el foco de la ventana. Si falla, ofrece **Reintentar**.
+
+La demo aislada abre el formulario, pero el envío falla porque no tiene router. **Avisos de la clase** solo aparece con `--api-transport=http`. Los avisos viven en memoria en la app y persisten en la SQLite del servicio.
+
 ## Probar el QR, el historial y las correcciones
 
 1. Arranca `pnpm run atempo` desde la raíz. Como profesor en Electron, entra en **Hoy** y pulsa **Abrir lista**. El QR y el código de seis cifras cambian cada 30 segundos.

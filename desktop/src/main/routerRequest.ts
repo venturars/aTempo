@@ -34,13 +34,15 @@ const contractRoutes: Record<RouterRequest['method'], RegExp[]> = {
     RegExp(`^/sessions/${segment}/check-in-code$`),
     RegExp(`^/courses/${segment}/students$`),
     /^\/students\/me\/attendances$/,
+    RegExp(`^/courses/${segment}/notices$`),
     RegExp(`^/students/me/next-scheduled-session${timeZoneQuery}$`),
     RegExp(`^/organization/dashboard${timeZoneQuery}$`)
   ],
   POST: [
     RegExp(`^/sessions/${segment}/open$`),
     RegExp(`^/sessions/${segment}/close$`),
-    /^\/trends$/
+    /^\/trends$/,
+    /^\/students\/me\/notices$/
   ],
   PUT: [RegExp(`^/sessions/${segment}/attendances/${segment}$`)],
   PATCH: [],

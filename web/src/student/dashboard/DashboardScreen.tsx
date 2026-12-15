@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import type { TextKey } from '../../lang/messages'
 import { useText } from '../../lang/useText'
@@ -8,7 +8,8 @@ import {
 } from '../history/studentAttendancesStore'
 import { StudentLayout } from '../StudentLayout'
 import { Tempito } from '../mascot/Tempito'
-import { readNoticesFor } from '../notice/studentNotices'
+import { NoticesStatus } from '../notice/NoticesStatus'
+import { useStudentNoticesStore } from '../notice/studentNoticesStore'
 import { useCurrentStudent } from '../studentAccounts'
 import { dateKey, greetingKeyForHour } from '../studentDate'
 import { todayClass } from '../studentExample'
@@ -70,8 +71,12 @@ function DashboardContent(): React.JSX.Element {
     if (status === 'idle') void loadAttendances()
   }, [loadAttendances, status])
   const firstName = student.name.trim().split(/\s+/)[0] ?? ''
-  // Los avisos solo cambian desde Avisar, que vuelve a montar esta pantalla.
-  const notices = useMemo(() => readNoticesFor(student.email), [student.email])
+  const notices = useStudentNoticesStore((state) => state.notices)
+  const noticesStatus = useStudentNoticesStore((state) => state.status)
+  const loadNotices = useStudentNoticesStore((state) => state.loadNotices)
+  useEffect(() => {
+    if (noticesStatus === 'idle') void loadNotices()
+  }, [loadNotices, noticesStatus])
   const today = dateKey(now)
   const confirmedArrival =
     receipt?.classId === todayClass.id && receipt.date === today ? receipt.arrival : null
@@ -99,6 +104,8 @@ function DashboardContent(): React.JSX.Element {
         </h1>
         <p className="text-lg tabular-nums text-base-content/60 sm:text-xl">{subtitleFor(state)}</p>
       </div>
+      {/* Solo en este estado un aviso puede cambiar lo que se ve. */}
+      {state.kind === 'upcoming' ? <NoticesStatus /> : null}
       {canRegister(state) ? (
         <Link
           id="registrar-asistencia"

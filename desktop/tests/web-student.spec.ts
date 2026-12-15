@@ -1,7 +1,14 @@
-import { expect, test, type Locator, type Page, type Request } from '@playwright/test'
+import {
+  expect,
+  test,
+  type BrowserContext,
+  type Locator,
+  type Page,
+  type Request
+} from '@playwright/test'
 import { storageKeys } from '../../web/src/storageKeys'
 import type { StudentAttendance } from '../../web/src/student/history/studentAttendancesApi'
-import type { StudentNotice } from '../../web/src/student/notice/studentNotices'
+import type { NoticeKind } from '../../web/src/student/notice/studentNotices'
 import {
   invalidAttendanceTimestamps,
   mixedTimestampHistory,
@@ -9,6 +16,7 @@ import {
   studentHistoryHeaders
 } from './studentHistoryTestData'
 import { classMorning, mockStudentSession, signIn } from './studentSession'
+import type { NoticeServer } from './studentNoticeTestData'
 
 // Las pantallas del alumno en el móvil, en los dos temas.
 // Son la referencia: un cambio de estilos o de componentes no puede mover ninguna.
@@ -1203,220 +1211,220 @@ test.describe('server attendance when local storage is unavailable', () => {
   })
 })
 
-const previousNotice: StudentNotice = {
-  email: 'ada.lopez@clase.test',
-  kind: 'ausencia',
-  date: '2026-11-09',
-  arrival: '',
-  reason: 'Aviso anterior de prueba',
-  attachmentName: ''
-}
-
 const noticeReason = 'Motivo del aviso de prueba'
+const noticesUrl = /\/api\/students\/me\/notices$/
+const dashboardUrl = /\/student\/dashboard$/
+const noticeFormUrl = /\/student\/notice$/
 
-async function submitNotice(page: Page, kind: StudentNotice['kind']): Promise<void> {
+async function submitNotice(page: Page, kind: NoticeKind, reason = noticeReason): Promise<void> {
   await page.getByRole('link', { name: 'Avisar' }).click()
-  if (kind === 'ausencia') {
+  if (kind === 'absence') {
     await page.getByRole('button', { name: 'No puedo ir' }).click()
   } else {
     await page.locator('#hora-llegada').fill('09:30')
   }
-  await page.getByRole('textbox', { name: /Quieres contar por qué/ }).fill(noticeReason)
+  await page.getByRole('textbox', { name: /Quieres contar por qué/ }).fill(reason)
   await page.getByRole('button', { name: 'Enviar', exact: true }).click()
 }
 
-async function seedNotices(
-  page: Page,
-  previous: string,
-  failure?: 'read' | 'write'
-): Promise<void> {
-  await page.evaluate(
-    ({ key, previous, failure }) => {
-      localStorage.setItem(key, previous)
-      if (failure === 'read') {
-        const getItem = Storage.prototype.getItem
-        Storage.prototype.getItem = function (this: Storage, itemKey: string): string | null {
-          if (this === localStorage && itemKey === key) throw new DOMException('Fallo de lectura')
-          return getItem.call(this, itemKey)
-        }
-      }
-      if (failure === 'write') {
-        const setItem = Storage.prototype.setItem
-        Storage.prototype.setItem = function (this: Storage, itemKey: string, value: string): void {
-          if (this === localStorage && itemKey === key) throw new DOMException('Fallo de escritura')
-          setItem.call(this, itemKey, value)
-        }
-      }
-    },
-    { key: storageKeys.notices, previous, failure }
+function sendButton(page: Page): Locator {
+  return page.getByRole('button', { name: 'Enviar', exact: true })
+}
+
+async function failingPosts(context: BrowserContext, status: number): Promise<void> {
+  await context.route(noticesUrl, (route) =>
+    route.request().method() === 'POST'
+      ? route.fulfill({ status, json: { code: 'SERVICE_UNAVAILABLE' } })
+      : route.fallback()
   )
 }
 
-async function expectNoticeSaveFailure(
-  page: Page,
-  kind: StudentNotice['kind'],
-  previous: string
-): Promise<void> {
-  await expect(page.getByRole('alert')).toContainText(/no se pudo guardar el aviso/i)
-  await expect(page).toHaveURL(/\/student\/notice$/)
-  await expect(page.getByRole('textbox', { name: /Quieres contar por qué/ })).toHaveValue(
-    noticeReason
-  )
-  if (kind === 'ausencia') {
-    await expect(page.getByRole('button', { name: 'No puedo ir' })).toHaveAttribute(
-      'aria-pressed',
-      'true'
-    )
-  } else {
-    await expect(page.locator('#hora-llegada')).toHaveValue('09:30')
-  }
-  await expect(page.getByText(/Gracias por avisar/)).toBeHidden()
-  const saved = await page.evaluate((key) => localStorage[key], storageKeys.notices)
-  expect(saved).toBe(previous)
-}
+test.describe('student notices on the server', () => {
+  let server: NoticeServer
 
-test.describe('student notice storage', () => {
   test.beforeEach(async ({ context, page }) => {
-    await mockStudentSession(context)
+    server = await mockStudentSession(context)
     await pauseClassMorning(page)
     await page.goto('/')
     await signIn(page, 'Entrar')
     await expect(page.getByRole('link', { name: 'Avisar' })).toBeVisible()
   })
 
-  test('keeps the absence form and saved notices when reading fails', async ({ page }) => {
-    const previous = JSON.stringify([previousNotice])
-    await seedNotices(page, previous, 'read')
-    await submitNotice(page, 'ausencia')
-    await expectNoticeSaveFailure(page, 'ausencia', previous)
-  })
-
-  test('keeps the late notice form and malformed saved data', async ({ page }) => {
-    const previous = '[{"kind":"ausencia"'
-    await seedNotices(page, previous)
-    await submitNotice(page, 'retraso')
-    await expectNoticeSaveFailure(page, 'retraso', previous)
-  })
-
-  test('shows readable notices in order and preserves a partly unreadable list', async ({
+  test('sends a late notice and an absence, and shows them after reloading and in another browser', async ({
+    browser,
     page
   }) => {
-    const recent = { ...previousNotice, date: '2026-11-10', reason: 'Aviso reciente de prueba' }
-    const previous = JSON.stringify([previousNotice, { kind: 'ilegible' }, recent])
-    await seedNotices(page, previous)
+    await submitNotice(page, 'late')
+    await expect(page).toHaveURL(dashboardUrl)
+    await expect(page.getByRole('status')).toContainText('Gracias por avisar')
+    await submitNotice(page, 'absence')
+    await expect(page).toHaveURL(dashboardUrl)
+    await expect(page.getByRole('status')).toContainText('Gracias por avisar')
+
+    expect(
+      server.notices.map(({ kind, date, arrivalTime, reason }) => ({
+        kind,
+        date,
+        arrivalTime,
+        reason
+      }))
+    ).toEqual([
+      { kind: 'late', date: '2026-11-11', arrivalTime: '09:30', reason: noticeReason },
+      { kind: 'absence', date: '2026-11-11', arrivalTime: null, reason: noticeReason }
+    ])
+
+    await page.reload()
     await page.getByRole('link', { name: 'Resumen' }).click()
-    const reasons = page.getByRole('cell', { name: /Aviso (anterior|reciente) de prueba/ })
-    await expect(reasons).toHaveText([recent.reason, previousNotice.reason])
-    await submitNotice(page, 'ausencia')
-    await expectNoticeSaveFailure(page, 'ausencia', previous)
+    await expect(page.getByRole('cell', { name: noticeReason })).toHaveCount(2)
+
+    const otherContext = await browser.newContext({
+      locale: 'es-ES',
+      timezoneId: 'Europe/Madrid'
+    })
+    try {
+      await mockStudentSession(otherContext, server)
+      const otherPage = await otherContext.newPage()
+      await otherPage.goto('/')
+      await signIn(otherPage, 'Entrar')
+      await otherPage.getByRole('link', { name: 'Resumen' }).click()
+      await expect(otherPage.getByRole('cell', { name: noticeReason })).toHaveCount(2)
+    } finally {
+      await otherContext.close()
+    }
   })
 
-  const unreadableNotices: Record<
-    string,
-    Omit<StudentNotice, 'date'> & {
-      date?: string
-      day?: string
-    }
-  > = {
-    'an impossible date': {
-      ...previousNotice,
-      date: '2026-02-31',
-      reason: 'Aviso con fecha imposible'
-    },
-    'an impossible late arrival time': {
-      ...previousNotice,
-      kind: 'retraso',
-      arrival: '25:15',
-      reason: 'Aviso con hora imposible'
-    },
-    'an absence with an impossible time': {
-      ...previousNotice,
-      arrival: '25:15',
-      reason: 'Ausencia con hora imposible'
-    },
-    'an absence with a valid arrival time': {
-      ...previousNotice,
-      arrival: '09:30',
-      reason: 'Ausencia con hora de llegada'
-    },
-    'a legacy date followed by another day': {
-      ...previousNotice,
-      date: undefined,
-      day: 'Lun 9 nov - Mar 10 nov',
-      reason: 'Aviso con varios días en la etiqueta'
-    },
-    'a legacy date followed by a year': {
-      ...previousNotice,
-      date: undefined,
-      day: 'Lun 9 nov 2025',
-      reason: 'Aviso con año en la etiqueta'
-    }
-  }
+  test('keeps the form and does not confirm when sending fails', async ({ context, page }) => {
+    await failingPosts(context, 503)
+    await submitNotice(page, 'absence')
 
-  for (const [scenario, invalid] of Object.entries(unreadableNotices)) {
-    test(`shows valid notices without rewriting a list with ${scenario}`, async ({ page }) => {
-      const legacy = { ...previousNotice, date: undefined, day: 'Lun 9 nov' }
-      const recent: StudentNotice = {
-        ...previousNotice,
+    await expect(page.getByRole('alert')).toContainText('No se pudo enviar el aviso')
+    await expect(page).toHaveURL(noticeFormUrl)
+    await expect(page.getByRole('textbox', { name: /Quieres contar por qué/ })).toHaveValue(
+      noticeReason
+    )
+    await expect(page.getByRole('button', { name: 'No puedo ir' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    await expect(page.getByText('Gracias por avisar')).toHaveCount(0)
+    expect(server.notices).toEqual([])
+  })
+
+  test('sends the same notice again after a lost response without a duplicate', async ({
+    page
+  }) => {
+    server.loseNextResponse = true
+    await submitNotice(page, 'late')
+    await expect(page.getByRole('alert')).toContainText('No se pudo enviar el aviso')
+
+    await sendButton(page).click()
+    await expect(page).toHaveURL(dashboardUrl)
+    await expect(page.getByRole('status')).toContainText('Gracias por avisar')
+    expect(server.sent).toHaveLength(2)
+    expect(server.sent[1].id).toBe(server.sent[0].id)
+    expect(server.notices).toHaveLength(1)
+  })
+
+  test('a changed notice after a failure gets a new identifier', async ({ page }) => {
+    server.loseNextResponse = true
+    await submitNotice(page, 'absence')
+    await expect(page.getByRole('alert')).toContainText('No se pudo enviar el aviso')
+
+    await page.getByRole('textbox', { name: /Quieres contar por qué/ }).fill('Otro motivo')
+    await sendButton(page).click()
+    await expect(page).toHaveURL(dashboardUrl)
+    expect(server.sent).toHaveLength(2)
+    expect(server.sent[1].id).not.toBe(server.sent[0].id)
+    expect(server.notices).toHaveLength(2)
+  })
+
+  test('a blank reason is saved as no reason', async ({ page }) => {
+    await submitNotice(page, 'absence', '   ')
+    await expect(page).toHaveURL(dashboardUrl)
+    expect(server.notices).toHaveLength(1)
+    expect(server.notices[0].reason).toBeNull()
+  })
+
+  test('a late arrival outside the class hours is not sent', async ({ page }) => {
+    await page.getByRole('link', { name: 'Avisar' }).click()
+    await page.locator('#hora-llegada').fill('09:00')
+    await sendButton(page).click()
+    await expect(page.getByRole('alert')).toContainText('La clase empieza a las 09:00')
+
+    await page.locator('#hora-llegada').fill('18:00')
+    await sendButton(page).click()
+    await expect(page.getByRole('alert')).toContainText('A esa hora la clase ya terminó')
+
+    await expect(page).toHaveURL(noticeFormUrl)
+    expect(server.sent).toHaveLength(0)
+  })
+
+  test('the send button stays disabled until the server answers', async ({ context, page }) => {
+    const reached = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    await context.route(noticesUrl, async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback()
+      reached.resolve()
+      await release.promise
+      return route.fallback()
+    })
+    await submitNotice(page, 'absence')
+    await reached.promise
+    await expect(sendButton(page)).toBeDisabled()
+
+    release.resolve()
+    await expect(page).toHaveURL(dashboardUrl)
+    expect(server.notices).toHaveLength(1)
+  })
+
+  test('removes the notices saved in the browser without sending them', async ({ page }) => {
+    const legacy = [
+      {
+        email: 'ada.lopez@clase.test',
+        kind: 'ausencia',
         date: '2026-11-10',
-        kind: 'retraso',
-        arrival: '23:59',
-        reason: 'Aviso reciente de prueba'
+        arrival: '',
+        reason: 'Aviso antiguo de navegador',
+        attachmentName: ''
       }
-      const previous = JSON.stringify([legacy, invalid, recent])
-      await seedNotices(page, previous)
-      await page.getByRole('link', { name: 'Resumen' }).click()
-
-      const reasons = page.getByRole('cell', { name: /Aviso (anterior|reciente) de prueba/ })
-      await expect(reasons).toHaveCount(2)
-      await expect(reasons.nth(0)).toContainText(recent.reason)
-      await expect(reasons.nth(1)).toHaveText(previousNotice.reason)
-      await expect(page.getByRole('cell').filter({ hasText: invalid.reason })).toHaveCount(0)
-      await submitNotice(page, 'ausencia')
-      await expectNoticeSaveFailure(page, 'ausencia', previous)
+    ]
+    await page.evaluate(({ key, value }) => localStorage.setItem(key, value), {
+      key: storageKeys.notices,
+      value: JSON.stringify(legacy)
     })
-  }
+    await page.reload()
+    await expect(page.getByRole('link', { name: 'Avisar' })).toBeVisible()
+    await expect
+      .poll(() => page.evaluate((key) => localStorage.getItem(key), storageKeys.notices))
+      .toBeNull()
+    expect(server.sent).toHaveLength(0)
 
-  test('keeps the late notice form and saved notices when writing fails', async ({ page }) => {
-    const previous = JSON.stringify([previousNotice])
-    await seedNotices(page, previous, 'write')
-    await submitNotice(page, 'retraso')
-    await expectNoticeSaveFailure(page, 'retraso', previous)
+    await page.getByRole('link', { name: 'Resumen' }).click()
+    await expect(page.getByText('Aviso antiguo de navegador')).toHaveCount(0)
   })
 
-  const successfulCases = [
-    { kind: 'ausencia', original: [], arrival: '', name: 'creates the first notice' },
-    {
-      kind: 'retraso',
-      original: [previousNotice],
-      arrival: '09:30',
-      name: 'appends to existing notices'
-    }
-  ] as const
-
-  for (const { kind, original, arrival, name } of successfulCases) {
-    test(name, async ({ page }) => {
-      if (original.length > 0) await seedNotices(page, JSON.stringify(original))
-      await submitNotice(page, kind)
-      await expect(page).toHaveURL(/\/student\/dashboard$/)
-      await expect(page.getByRole('status')).toContainText(/Gracias por avisar/)
-      const saved = await page.evaluate((key) => {
-        const value = localStorage.getItem(key)
-        return value === null ? null : JSON.parse(value)
-      }, storageKeys.notices)
-      expect(saved).toEqual([
-        ...original,
-        {
-          email: previousNotice.email,
-          date: '2026-11-11',
-          kind,
-          reason: noticeReason,
-          arrival,
-          attachmentName: ''
-        }
-      ])
+  test('shows the read failure of the notices with a retry', async ({ context, page }) => {
+    server.notices.push({
+      id: 'aviso-previo',
+      kind: 'absence',
+      date: '2026-11-10',
+      arrivalTime: null,
+      reason: 'Aviso previo de prueba',
+      createdAt: '2026-11-10T09:00:00.000Z'
     })
-  }
+    let failing = true
+    await context.route(noticesUrl, (route) =>
+      route.request().method() === 'GET' && failing
+        ? route.fulfill({ status: 500, json: {} })
+        : route.fallback()
+    )
+    await page.getByRole('link', { name: 'Resumen' }).click()
+    await expect(page.getByRole('alert')).toContainText('No hemos podido cargar tus avisos.')
+
+    failing = false
+    await page.getByRole('button', { name: 'Reintentar', exact: true }).click()
+    await expect(page.getByRole('cell', { name: 'Aviso previo de prueba' })).toBeVisible()
+  })
 })
 
 type FrameAnswer = 'reject' | 'empty' | { rawValue: string }

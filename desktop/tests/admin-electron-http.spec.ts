@@ -68,6 +68,8 @@ class AdminRouter {
 
   handle({ method, path, body, idempotencyKey }: RouterRequest): RouterResponse {
     if (!this.signedIn) return response(401)
+    // La API conoce los avisos de la clase: sin ellos, el panel de Hoy mostraría un segundo «Reintentar».
+    if (method === 'GET' && /^\/courses\/[^/]+\/notices$/.test(path)) return response(200, [])
     if (method === 'GET' && path.startsWith('/sessions?date=')) {
       this.todayReads += 1
       if (this.todayEmpty) return response(200, [])

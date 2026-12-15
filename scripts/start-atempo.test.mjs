@@ -39,6 +39,12 @@ test('envía al proxy web el puerto del router elegido', () => {
   assert.match(options.cwd, /web$/)
 })
 
+test('la web no recibe la credencial del servicio SQLite', () => {
+  const options = webProcessOptions(3005, { ATEMPO_SQLITE_SERVICE_TOKEN: 'token-sqlite', NODE_ENV: 'development' })
+  assert.equal('ATEMPO_SQLITE_SERVICE_TOKEN' in options.env, false)
+  assert.equal(options.env.NODE_ENV, 'development')
+})
+
 test('prepara solo los paquetes sin ejecutable de desarrollo', () => {
   const installed = []
   const messages = []
@@ -288,7 +294,6 @@ test('el arranque completo mantiene las APIs y Datasette', () => {
 })
 
 test('prepara y arranca el router, PostgreSQL y SQLite con --router-only', async (t) => {
-  const originalArgs = process.argv
   const originalExists = fs.existsSync
   const originalToken = process.env.ATEMPO_ADMIN_STATE_TOKEN
   const originalServiceToken = process.env.ATEMPO_SQLITE_SERVICE_TOKEN
@@ -300,6 +305,7 @@ test('prepara y arranca el router, PostgreSQL y SQLite con --router-only', async
   }))
   t.mock.method(console, 'log', () => {})
   syncBuiltinESMExports()
+  const originalArgs = process.argv
   process.argv = [...originalArgs.slice(0, 2), '--router-only', '--port', '3005']
   process.env.ATEMPO_ADMIN_STATE_TOKEN = 'token-de-prueba'
   process.env.ATEMPO_SQLITE_SERVICE_TOKEN = 'token-de-servicio'

@@ -111,7 +111,36 @@ Un `200` devuelve el mismo array con cookie o Bearer. Cada objeto contiene `sess
 
 Los errores siguen la sección «Errores» del contrato: `statusCode`, `error`, `code`, `message` y, en validación, `details`. Lo hacen `src/contract/` y el `exceptionFactory` del `ValidationPipe`, que valen también para los endpoints reales.
 
-Compose arranca el router con `API_MOCK=true` y solo lo publica en `127.0.0.1`. Los ocho endpoints de la lista, `POST /check-ins`, `POST /check-ins/receipt` y `GET /students/me/attendances` requieren esa variable. Con `API_MOCK=false`, el router sirve `/health`, `/auth`, `/docs`, las rutas de organización, personas y cursos y la [consulta de próxima clase](#próxima-clase-del-alumno).
+Compose arranca el router con `API_MOCK=true` y solo lo publica en `127.0.0.1`. Los ocho endpoints de la lista, `POST /check-ins`, `POST /check-ins/receipt`, `GET /students/me/attendances` y las [tres rutas de avisos](#avisos-de-retraso-y-ausencia) requieren esa variable. Con `API_MOCK=false`, el router sirve `/health`, `/auth`, `/docs`, las rutas de organización, personas y cursos y la [consulta de próxima clase](#próxima-clase-del-alumno).
+
+## Avisos de retraso y ausencia
+
+Con `API_MOCK=true`, el router sirve tres rutas para los avisos de la clase de ejemplo (`course-ai-engineering`). La SDK decide las reglas y quién lee, y guarda los avisos en `api-sqlite`. Las tres necesitan `API_SQLITE_URL`, `ATEMPO_SQLITE_SERVICE_TOKEN` y un token de Auth0 con `email_verified: true`, y responden con `Cache-Control: no-store`.
+
+| Ruta | Quién | Credencial | Respuesta |
+| --- | --- | --- | --- |
+| `POST /students/me/notices` | Alumno matriculado | Bearer, o cookie `atempo_access` con `Origin` igual a `ATEMPO_WEB_ORIGIN` | `201` con un aviso nuevo; `200` si ese aviso ya estaba guardado |
+| `GET /students/me/notices` | Alumno matriculado | Bearer, o cookie `atempo_access` desde la web o sin `Origin` | `200` con sus avisos |
+| `GET /courses/:courseId/notices` | Profesor de la clase (`profesor@atempo.test`) | Solo Bearer | `200` con los avisos de la clase |
+
+El alumno sale del correo verificado del token. El `POST` recibe `{ id, kind, date, arrivalTime?, reason?, expected_email? }`: `id` es un UUID v4, `kind` es `late` o `absence`, `date` va en `YYYY-MM-DD` y `arrivalTime` en `HH:MM`. Con cookie, `expected_email` es obligatorio y tiene que coincidir con el correo verificado. Cada aviso de la respuesta lleva `id`, `courseId`, `courseName`, `studentId`, `studentName`, `kind`, `date`, `arrivalTime`, `reason` y `createdAt`. Las listas van por fecha de clase descendente y, dentro de cada día, por recepción descendente. En el `GET` del alumno con cookie, `X-Atempo-Student-Email` lleva el correo verificado, como en el historial.
+
+El aviso vale para hoy o una fecha posterior, de lunes a viernes. Un retraso lleva una hora posterior a las 09:00 y anterior a las 18:00, y una ausencia va sin hora. `reason` admite hasta 500 caracteres, se guarda recortado y, vacío, queda en `null`. Reenviar el mismo `id` con los mismos datos deja un solo aviso. Las reglas se aplican también al reenvío.
+
+| Estado | Código | Caso |
+| --- | --- | --- |
+| `400` | `VALIDATION_FAILED` | Cuerpo con forma no válida, o `expected_email` ausente con cookie |
+| `400` | `NOTICE_DATE_PAST`, `NOTICE_NO_CLASS_THAT_DAY` | Fecha anterior a hoy o sin clase |
+| `400` | `NOTICE_ARRIVAL_REQUIRED`, `NOTICE_ARRIVAL_OUT_OF_CLASS`, `NOTICE_ARRIVAL_NOT_ALLOWED` | Retraso sin hora o con hora fuera de la clase, o ausencia con hora |
+| `400` | `NOTICE_REASON_TOO_LONG` | Motivo de más de 500 caracteres |
+| `401` | `UNAUTHENTICATED` | Ruta del alumno sin Bearer ni cookie |
+| `401` | `INVALID_TOKEN` | Token inválido o caducado, o ruta de la clase sin Bearer |
+| `403` | `FORBIDDEN` | Correo sin verificar, o cuenta distinta de la del profesor en la ruta de la clase |
+| `403` | `WEB_ORIGIN_NOT_ALLOWED` | Cookie desde otro origen |
+| `404` | `STUDENT_NOT_ENROLLED`, `COURSE_NOT_FOUND` | Correo sin matrícula en la clase, o curso inexistente |
+| `409` | `WEB_SESSION_CHANGED` | `expected_email` distinto del correo verificado |
+| `409` | `NOTICE_ID_TAKEN` | El `id` ya se usó con otros datos; el aviso original se conserva |
+| `503` | `SERVICE_UNAVAILABLE` | `api-sqlite` no disponible, o falta la credencial de servicio o la rechaza |
 
 ## Arranque
 
@@ -122,7 +151,7 @@ pnpm install
 pnpm dev
 ```
 
-Por defecto escucha en el puerto `3000`. Puedes usar la variable `PORT`. Si activas `API_MOCK=true` fuera de Compose, configura `API_SQLITE_URL` con la URL del servicio de persistencia, por ejemplo `http://127.0.0.1:3002`.
+Por defecto escucha en el puerto `3000`. Puedes usar la variable `PORT`. Si activas `API_MOCK=true` fuera de Compose, configura `API_SQLITE_URL` con la URL del servicio de persistencia, por ejemplo `http://127.0.0.1:3002`, y para los avisos `ATEMPO_SQLITE_SERVICE_TOKEN` con la misma credencial que `api-sqlite`.
 
 Para repetir la prueba de reinicio con SQLite en disco, arranca una instancia desechable de `api-sqlite` y pasa su URL al proceso de Jest en `ATEMPO_TEST_SQLITE_URL`. Ejecuta `pnpm test --runInBand teacher-session-persistence`.
 
@@ -155,7 +184,7 @@ curl -X POST http://localhost:3000/organizations \
 
 Desde la raíz, `pnpm run atempo --router-only` prepara la SDK y arranca el router, `api-postgresql` con su base y `api-sqlite` en el proyecto Compose `atempo`. El router usa la configuración de Auth0 del `.env` local y escucha en <http://localhost:3000>. Usa `--port` para cambiar el puerto.
 
-Para arrancar con Compose directamente, configura `ATEMPO_ADMIN_STATE_TOKEN` en el `.env` local. El router y `api-postgresql` reciben la misma credencial de servicio. Para el [Resumen de la organización](#resumen-de-la-organización), configura también `ATEMPO_SQLITE_SERVICE_TOKEN`, que Compose entrega al router y a `api-sqlite`. `pnpm run atempo` resuelve las dos credenciales; Compose directo no lee las que el lanzador genera en `.env.admin-state` y `.env.sqlite-service`. Compose monta `./api-router` y `./sdk` en el contenedor del router, donde se instala la SDK mediante `file:../sdk`. Pasa `API_POSTGRESQL_URL=http://api-postgresql:3001` y `API_SQLITE_URL=http://api-sqlite:3002`. Compose inicia `api-sqlite` como dependencia del router. También pasa `GROQ_API_KEY` y `GROQ_MODEL` sin montar el `.env` de la raíz.
+Para arrancar con Compose directamente, configura `ATEMPO_ADMIN_STATE_TOKEN` en el `.env` local. El router y `api-postgresql` reciben la misma credencial de servicio. Para los avisos de los alumnos y el [Resumen de la organización](#resumen-de-la-organización), configura también `ATEMPO_SQLITE_SERVICE_TOKEN`, que Compose entrega al router y a `api-sqlite`. Sin ella, las rutas de avisos responden `503` y el resto de la asistencia funciona. `pnpm run atempo` resuelve las dos credenciales; Compose directo no lee las que el lanzador genera en `.env.admin-state` y `.env.sqlite-service`. Compose monta `./api-router` y `./sdk` en el contenedor del router, donde se instala la SDK mediante `file:../sdk`. Pasa `API_POSTGRESQL_URL=http://api-postgresql:3001` y `API_SQLITE_URL=http://api-sqlite:3002`. Compose inicia `api-sqlite` como dependencia del router. También pasa `GROQ_API_KEY` y `GROQ_MODEL` sin montar el `.env` de la raíz.
 
 Desde la raíz, instala y arranca el router con la API PostgreSQL. `setup` compila la SDK y prepara el entorno virtual de `api-sqlite`. La instalación con `--force` actualiza la copia de la SDK que usa el router si su volumen ya existía.
 
@@ -167,7 +196,7 @@ docker compose up api-router api-postgresql
 
 El router queda en <http://localhost:3000>. `GET /health` debe devolver `{ "status": "ok" }` y la documentación interactiva está en <http://localhost:3000/docs>. Para pararlo, `Ctrl+C` o `docker compose stop api-router`.
 
-Si ejecutas el router fuera de Compose, configura `API_POSTGRESQL_URL` con la dirección de la API PostgreSQL y usa el mismo token en ambos servicios. Para el Resumen de la organización o con `API_MOCK=true`, configura también `API_SQLITE_URL`; el Resumen necesita además `ATEMPO_SQLITE_SERVICE_TOKEN` en el router y en `api-sqlite`. Después de la instalación, `docker compose up api-router api-postgresql api-sqlite api-rustfs` arranca las cuatro APIs. Los almacenes PostgreSQL y RustFS arrancan como dependencias de sus servicios. Los datos de cada almacén persisten en su propio volumen.
+Si ejecutas el router fuera de Compose, configura `API_POSTGRESQL_URL` con la dirección de la API PostgreSQL y usa el mismo token en ambos servicios. Para el Resumen de la organización o con `API_MOCK=true`, configura también `API_SQLITE_URL`; las rutas de avisos y el Resumen necesitan además `ATEMPO_SQLITE_SERVICE_TOKEN` en el router y en `api-sqlite`. Después de la instalación, `docker compose up api-router api-postgresql api-sqlite api-rustfs` arranca las cuatro APIs. Los almacenes PostgreSQL y RustFS arrancan como dependencias de sus servicios. Los datos de cada almacén persisten en su propio volumen.
 
 Las pruebas y comprobaciones se ejecutan con el volumen Linux del paquete:
 

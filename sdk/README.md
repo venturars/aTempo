@@ -45,6 +45,30 @@ Los errores salen de `attendanceError` (`attendance-errors.ts`) con un `reason` 
 
 En `teacherSessions.checkIn`, el campo opcional `attemptId` asocia el intento al alumno y a la sesión donde se registra una llegada nueva. Una repetición devuelve el registro existente. `teacherSessions.getCheckInReceipt` identifica al alumno de la lista por su correo y consulta el intento en el repositorio. Acepta `sessionId` para exigir una clase concreta. Al encontrarlo devuelve el estado y las marcas de tiempo originales, incluso tras una corrección. Si falta el alumno o el recibo correspondiente, devuelve `ok(null)`.
 
+## Avisos de retraso y ausencia
+
+`createSdk()` expone tres casos de uso. Reciben la clase (`id`, `courseName`, `startsAt`, `endsAt`, `teacherEmail`), los alumnos y el correo verificado de quien llama.
+
+- `submitNotice` identifica al alumno por ese correo, aplica las reglas y guarda el aviso. Recibe además `today` y `createdAt`, y devuelve `{ notice, created }`.
+- `listStudentNotices` devuelve solo los avisos del alumno de ese correo.
+- `listCourseNotices` devuelve los avisos de la clase solo si el correo es `teacherEmail`; con otro, `FORBIDDEN`.
+
+Sin matrícula, los dos primeros devuelven `STUDENT_NOT_ENROLLED`. Las respuestas añaden `courseName` y `studentName` a cada aviso.
+
+Las reglas están en `src/domain/class-notice.ts`. La fecha es de hoy o posterior, de lunes a viernes. Un retraso lleva una hora estrictamente entre `startsAt` y `endsAt`; una ausencia va sin hora. El motivo se recorta, admite hasta 500 caracteres y, vacío, queda en `null`. Reenviar el mismo `id` con el mismo contenido devuelve el aviso guardado, mientras los datos sigan cumpliendo las reglas.
+
+| `reason` | Categoría | Caso |
+| --- | --- | --- |
+| `NOTICE_DATE_PAST` | `VALIDATION` | Fecha anterior a hoy |
+| `NOTICE_NO_CLASS_THAT_DAY` | `VALIDATION` | Sábado o domingo |
+| `NOTICE_ARRIVAL_REQUIRED` | `VALIDATION` | Retraso sin hora |
+| `NOTICE_ARRIVAL_OUT_OF_CLASS` | `VALIDATION` | Hora fuera del horario de la clase |
+| `NOTICE_ARRIVAL_NOT_ALLOWED` | `VALIDATION` | Ausencia con hora |
+| `NOTICE_REASON_TOO_LONG` | `VALIDATION` | Motivo de más de 500 caracteres |
+| `NOTICE_ID_TAKEN` | `CONFLICT` | El `id` ya se usó con otros datos |
+
+El puerto es `ClassNoticeRepository` (`add`, `listByCourse`, `listByStudent`), que `createSdk` permite sustituir con `classNoticeRepository`. Su adaptador, `src/infrastructure/sqlite-notice-client.ts`, llama a `api-sqlite` con `API_SQLITE_URL` y envía como Bearer la credencial de servicio `ATEMPO_SQLITE_SERVICE_TOKEN`, que se lee con `readSqliteServiceToken`. Sin URL válida o sin credencial no hace la petición y devuelve `CONFIGURATION`. Un `401`, otro fallo del servicio o una respuesta inválida devuelven `PERSISTENCE`.
+
 ## Comprobaciones locales
 
 Desde `sdk/`:

@@ -1,6 +1,6 @@
 # sqlite
 
-SDK Python de aTempo (`atempo-data-access-sqlite`, se importa como `data_access_sqlite`). Paquete librería dentro de `data-access/`. Tipos de `session` y `attendance`, lecturas, escrituras y reglas de SQLite operativo. Incluye la persistencia de las sesiones del panel HTTP. No es un servicio HTTP.
+SDK Python de aTempo (`atempo-data-access-sqlite`, se importa como `data_access_sqlite`). Paquete librería dentro de `data-access/`. Tipos de `session` y `attendance`, lecturas, escrituras y reglas de SQLite operativo. Incluye la persistencia de las sesiones del panel HTTP y de los avisos de los alumnos. No es un servicio HTTP.
 
 El flujo del panel pasa de `atempo-sdk` a `api-sqlite` y de ahí a este paquete, que abre el fichero SQLite.
 
@@ -21,6 +21,14 @@ Las funciones reciben un dict y devuelven modelos dentro del objeto RORO: `add_s
 `list_teacher_session_attendances({"student_id": …})` compara el identificador íntegro con el `studentId` de los registros guardados en `teacher_sessions`. Devuelve hasta una marca por sesión con `session_id`, `starts_at`, `checked_in_at` y `status`.
 
 El primer guardado con recibo crea `check_in_receipts`. La clave primaria combina `student_id` y `attempt_id`. Cada fila conserva el estado y las marcas de tiempo de la llegada. Su clave externa `session_id` referencia `teacher_sessions(id)` con `ON DELETE CASCADE`. La escritura confirma la revisión de la sesión y el recibo en la misma transacción. `find_check_in_receipt` consulta por alumno e intento y admite filtrar por sesión. Devuelve `None` si falta la fila o si una base anterior todavía carece de la tabla. La consulta es de solo lectura.
+
+## Avisos de los alumnos
+
+`data_access_sqlite.student_notices` expone `add_student_notice`, `list_student_notices_by_course` y `list_student_notices_by_student`. Usa el mismo pool y crea la tabla `student_notices` al primer acceso. `sqlite/schema.sql` describe solo el modelo operativo.
+
+La tabla tiene `id` (clave primaria), `course_id`, `student_id`, `kind`, `date`, `arrival_time`, `reason` y `created_at`. Sus `CHECK` admiten `late` o `absence` y exigen hora de llegada solo en un retraso. Guarda identificadores; los nombres del alumno y de la clase los resuelve la SDK al leer.
+
+`add_student_notice` inserta el aviso si el `id` es nuevo y devuelve el aviso guardado con `created`. Con un `id` repetido conserva el original y devuelve `created: False`. Las dos lecturas ordenan por `date` descendente y después por `created_at` descendente. Las reglas de negocio del aviso están en la SDK. El paquete no ofrece edición ni borrado de avisos.
 
 ## Instalar y probar
 
