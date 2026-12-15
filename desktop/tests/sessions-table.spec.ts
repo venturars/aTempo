@@ -26,6 +26,20 @@ function renderTable(sessions: ClassSession[]): string {
   return renderToStaticMarkup(createElement(SessionsTable, { sessions }))
 }
 
+test.describe('Sesiones table layout', () => {
+  test('keeps the date and course columns apart', () => {
+    const [session] = sessionsListDemo
+    const html = renderTable([session])
+
+    expect(html.match(/<colgroup>.*<\/colgroup>/s)?.[0].match(/<col /g)).toHaveLength(6)
+    expect(html).toMatch(
+      new RegExp(`<td class="[^"]*\\btruncate\\b[^"]*" title="${session.courseName}">`)
+    )
+    expect(html).toContain(`>${session.courseName}</td>`)
+    expect(html).toMatch(/<div class="overflow-x-auto"><table class="[^"]*min-w-\[40rem\]/)
+  })
+})
+
 test.describe('Sesiones pagination', () => {
   test.beforeEach(() => {
     useLanguageStore.setState({ choice: 'es', lang: 'es', region: 'es-ES' })
