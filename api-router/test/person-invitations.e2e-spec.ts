@@ -419,6 +419,82 @@ describe('Invitaciones de personas (HTTP)', () => {
     await redeem().expect(200)
   })
 
+  it('accepts mixed-case Bearer schemes for redemption', async () => {
+    await issue().expect(201)
+    const token = accessToken(student.email)
+    await api()
+      .get('/auth/me')
+      .set('Authorization', `bEaReR ${token}`)
+      .expect(200)
+    await api()
+      .post(redeemPath)
+      .set('Authorization', `bEaReR ${token}`)
+      .send({ token: invitationToken(1) })
+      .expect(200)
+  })
+
+  it('does not grant a persistent demo-address student a profile before redemption', async () => {
+    const email = 'ada.lopez@clase.test'
+    await issue({ ...student, email }).expect(201)
+    const cookie = `atempo_access=${accessToken(email)}`
+    await api().get('/auth/me').set('Cookie', cookie).expect(401)
+    await api()
+      .post('/auth/check-in-session')
+      .set('Cookie', cookie)
+      .set('Origin', configuredWebOrigin())
+      .expect(403)
+    await redeem(email).expect(200)
+    await api()
+      .get('/auth/me')
+      .set('Cookie', cookie)
+      .expect(200)
+      .expect(({ body }) => expect(body.profile).toBe('student'))
+    await api()
+      .post('/auth/check-in-session')
+      .set('Cookie', cookie)
+      .set('Origin', configuredWebOrigin())
+      .expect(200)
+  })
+
+  it('rejects refresh for a pending demo address and restores it after redemption', async () => {
+    const email = 'ada.lopez@clase.test'
+    const renewedAccess = accessToken(email)
+    fetchMock.mockImplementation(async (input) => {
+      if (input === auth0JwksUrl) return auth0JwksResponse(kid)
+      if (String(input).endsWith('/oauth/token')) {
+        return new Response(
+          JSON.stringify({
+            access_token: renewedAccess,
+            refresh_token: 'rotated',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
+      throw new Error('Petición inesperada al proveedor de identidad.')
+    })
+    await issue({ ...student, email }).expect(201)
+    const refresh = () =>
+      api()
+        .post('/auth/refresh')
+        .set('Origin', configuredWebOrigin())
+        .set('Cookie', 'atempo_refresh=valid-refresh')
+        .send({})
+
+    const pending = await refresh().expect(401)
+    expect(String(pending.headers['set-cookie'])).not.toContain(
+      'profile%22%3A%22student',
+    )
+    await redeem(email).expect(200)
+    const active = await refresh().expect(200)
+    const identityCookie = (
+      active.headers['set-cookie'] as unknown as string[]
+    ).find((cookie) => cookie.startsWith('atempo_identity='))
+    expect(identityCookie).toBeDefined()
+    expect(decodeURIComponent(identityCookie ?? '')).toContain(
+      '"profile":"student"',
+    )
+  })
+
   it('rechaza un formulario y conserva la invitación para un canje en JSON', async () => {
     const { body: pending } = await issue().expect(201)
     await api()

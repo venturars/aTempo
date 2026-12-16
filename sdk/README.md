@@ -20,11 +20,11 @@ El adaptador `src/infrastructure/sqlite-operational-session-client.ts` consulta 
 | `PERSISTENCE` | `SQLITE_API_RESPONSE_FAILED` | La API responde con un estado inesperado. |
 | `PERSISTENCE` | `SQLITE_API_INVALID_RESPONSE` | El cuerpo tiene otra forma. |
 
-La SDK decide el perfil web y normaliza el correo. `api-router/` llama a estas funciones y traduce el resultado a HTTP; Auth0, la verificación del token y las cookies se quedan en el router. `createSdk()` expone, además de los casos de uso, cuatro funciones puras sin dependencias:
+La SDK decide el perfil web y normaliza el correo. `api-router/` llama a estas funciones y traduce el resultado a HTTP; Auth0, la verificación del token y las cookies se quedan en el router. `createSdk()` expone, además de los casos de uso, estas funciones:
 
 - `normalizeEmail(value)` recorta los espacios y pasa el correo a minúsculas, sin validar el formato. `parseEmail` la usa y después valida.
-- `findDemoWebProfile(email)` da el perfil de una cuenta de la demo, o `undefined` si el correo no es de la demo.
-- `findWebProfile({ email, person })` da el perfil de la demo y, fuera de ella, `admin` si `person` tiene el rol `organization_admin`; si no, `undefined`.
+- `findDemoWebProfile(email)` da el perfil de una cuenta de la demo cuando el directorio está en memoria. Con un directorio persistente, o si el correo no es de la demo, devuelve `undefined`.
+- `findWebProfile({ email, person })` da el perfil de la demo cuando el directorio está en memoria y el correo pertenece a una cuenta de la demo. En los demás casos devuelve `admin` si `person` tiene el rol `organization_admin`; con un directorio persistente, devuelve también `student` para el rol `student`. Si no corresponde ningún perfil, devuelve `undefined`. Para una sesión persistente, el router obtiene `person` mediante `afterAuth`, que solo devuelve fichas activas.
 - `getNewAccountWebProfile()` da el perfil de quien se da de alta desde la web: `admin`.
 
 Las dos funciones `find` normalizan el correo que reciben. `src/index.ts` exporta el tipo `WebProfile` (`'admin' | 'student'`).
@@ -59,7 +59,7 @@ Las operaciones de invitación requieren el directorio persistente. Reciben `act
 
 La emisión y la reemisión devuelven `{ person, token, expiresAt }` al servicio emisor. El token dura 48 horas y el directorio guarda su huella SHA‑256 en los metadatos internos. El canje devuelve la ficha activa. `invitePerson` prepara fichas solo en el modo demo; en el directorio persistente devuelve `CONFIGURATION` sin escribir. Para invitar con persistencia, usa `issuePersonInvitation`.
 
-`afterAuth({ email })` devuelve la ficha del correo autenticado cuando está activa. Para una ficha pendiente, devuelve `person: null`. La consulta de próxima clase y la lista de alumnos para asistencia también exigen fichas activas. Administración conserva las fichas pendientes en sus listados.
+`afterAuth({ email })` devuelve la ficha del correo autenticado cuando está activa. Para una ficha pendiente, devuelve `person: null`. La consulta de próxima clase y el acceso del alumno a su propia asistencia exigen fichas activas. Administración y los listados de asistencia del profesor conservan las fichas pendientes.
 
 ## Avisos de retraso y ausencia
 

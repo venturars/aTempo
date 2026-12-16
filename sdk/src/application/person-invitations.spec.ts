@@ -256,7 +256,9 @@ describe('invitaciones de personas', () => {
     expect(
       takeValue(await sdk.afterAuth({ email: teacher.email })).person,
     ).toBeNull()
-    expect(takeValue(await sdk.listRosterStudents(undefined))).toEqual([])
+    expect(takeValue(await sdk.listRosterStudents(undefined))).toEqual([
+      invitedStudent.person,
+    ])
     expect(await sdk.getNextScheduledSession(schedule)).toMatchObject({
       ok: false,
       error: { code: 'FORBIDDEN' },
