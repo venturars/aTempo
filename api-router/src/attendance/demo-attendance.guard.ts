@@ -70,11 +70,12 @@ export class DemoAttendanceAccess {
   async assertAllowed(
     authorization: string | undefined,
     role: 'student' | 'teacher',
+    allowPersistent = false,
   ): Promise<void> {
     const email = this.sdk.normalizeEmail(
       await this.auth.requireEmailOwnership(authorization),
     )
-    if (this.sdk.usesPersistentDirectory === true) {
+    if (this.sdk.usesPersistentDirectory === true && allowPersistent) {
       // Resolve the active role before the controller accepts any request.
       // Each operation also resolves the requested resource membership.
       if (role === 'teacher') {
@@ -115,7 +116,26 @@ export class DemoAttendanceGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<Request>()
-    await this.access.assertAllowed(directoryAuthorization(request), 'teacher')
+    await this.access.assertAllowed(
+      directoryAuthorization(request),
+      'teacher',
+      true,
+    )
+    return true
+  }
+}
+
+@Injectable()
+export class ScopedTeacherAttendanceGuard implements CanActivate {
+  constructor(private readonly access: DemoAttendanceAccess) {}
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const request = context.switchToHttp().getRequest<Request>()
+    await this.access.assertAllowed(
+      directoryAuthorization(request),
+      'teacher',
+      true,
+    )
     return true
   }
 }
@@ -126,7 +146,11 @@ export class DemoStudentAttendanceGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<Request>()
-    await this.access.assertAllowed(directoryAuthorization(request), 'student')
+    await this.access.assertAllowed(
+      directoryAuthorization(request),
+      'student',
+      true,
+    )
     return true
   }
 }
@@ -142,7 +166,7 @@ export class DemoCheckInGuard implements CanActivate {
       request.body?.expected_email === undefined
         ? directoryAuthorization(request)
         : checkInCookieBearer(request.headers.cookie, request.headers.origin)
-    await this.access.assertAllowed(authorization, 'student')
+    await this.access.assertAllowed(authorization, 'student', true)
     return true
   }
 }

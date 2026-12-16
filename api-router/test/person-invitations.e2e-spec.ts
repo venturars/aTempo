@@ -281,9 +281,9 @@ describe('Invitaciones de personas (HTTP)', () => {
         .post('/students/me/notices')
         .set('Authorization', authorization(student.email))
         .send({
-          id: '497f515e-7359-423a-bacb-d06037b8c2c1',
+          id: '497f515e-7359-423a-bacb-d06037b8c2bd',
           kind: 'absence',
-          date: '2026-12-16',
+          date: '2026-12-17',
         })
         .expect(403)
     }

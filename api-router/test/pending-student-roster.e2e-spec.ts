@@ -235,6 +235,15 @@ describe('Example course roster isolation (HTTP)', () => {
   })
 })
 
+it('fails closed without isolated demo storage', async () => {
+  const service = new AttendanceService(createSdk())
+  await expect(
+    service.listStudentAttendances('student@example.test'),
+  ).rejects.toMatchObject({
+    status: 403,
+  })
+})
+
 it('does not expose a pending student through the mock roster when the directory is persistent', async () => {
   const pending = {
     id: 'student-id',

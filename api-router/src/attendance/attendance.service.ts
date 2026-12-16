@@ -318,6 +318,14 @@ export class AttendanceService {
           'CHECK_IN_RECEIPT_NOT_FOUND',
           'No hay recibo para este intento.',
         )
+      if (
+        sessionId !== undefined &&
+        !contexts.some(({ session }) => session.id === sessionId)
+      )
+        throw notFound(
+          'CHECK_IN_RECEIPT_NOT_FOUND',
+          'No hay recibo para este intento.',
+        )
       const found = unwrapAttendance(
         await this.sdk.teacherSessions.getCheckInReceipt({
           email,

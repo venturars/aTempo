@@ -48,19 +48,8 @@ describe('Mock API v1 (e2e)', () => {
       )
       .overrideProvider(AuthService)
       .useValue({
-        requireEmailOwnership: async (authorization?: string) => {
-          const email = emailsByToken[authorization ?? '']
-          if (email === undefined)
-            throw new UnauthorizedException({ code: 'INVALID_TOKEN' })
-          return email
-        },
-        getCheckInEmail: async (authorization?: string) => {
-          const email = emailsByToken[authorization ?? '']
-          if (email === undefined) {
-            throw new UnauthorizedException({ code: 'INVALID_TOKEN' })
-          }
-          return email
-        },
+        requireEmailOwnership: getEmail,
+        getCheckInEmail: getEmail,
         getCheckInStudentEmail: getEmail,
         getDirectoryEmail: getEmail,
       })
@@ -197,6 +186,34 @@ describe('Mock API v1 (e2e)', () => {
       await first.close()
       await second.close()
     }
+  })
+
+  it('denies demo attendance when the directory mode is unknown', async () => {
+    const sdk = app.get<ReturnType<typeof createSdk>>(ATEMPO_SDK)
+    Object.defineProperty(sdk, 'usesPersistentDirectory', {
+      value: undefined,
+      configurable: true,
+    })
+    const lookup = jest.spyOn(sdk, 'hasDirectoryPerson')
+    await request(app.getHttpServer())
+      .get(`/sessions?date=${today}`)
+      .set(auth)
+      .expect(403)
+    await request(app.getHttpServer())
+      .get('/students/me/attendances')
+      .set('Authorization', 'Bearer ada-token')
+      .expect(403)
+    await request(app.getHttpServer())
+      .get(`/sessions?date=${today}`)
+      .set('Cookie', 'atempo_access=teacher-token')
+      .set('Origin', 'http://localhost:5191')
+      .expect(403)
+    await request(app.getHttpServer())
+      .get('/students/me/attendances')
+      .set('Cookie', 'atempo_access=ada-token')
+      .set('Origin', 'http://localhost:5191')
+      .expect(403)
+    expect(lookup).not.toHaveBeenCalled()
   })
 
   it('denies demo access to directory accounts and when directory lookup fails', async () => {

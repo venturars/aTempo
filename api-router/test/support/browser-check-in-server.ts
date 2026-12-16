@@ -40,6 +40,9 @@ async function start() {
       async requireEmailOwnership(bearer: string) {
         return testActorEmail(bearer)
       },
+      async getDirectoryEmail(bearer: string) {
+        return testActorEmail(bearer)
+      },
     })
     .compile()
   const app = moduleRef.createNestApplication()

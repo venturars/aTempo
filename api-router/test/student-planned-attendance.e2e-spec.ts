@@ -161,3 +161,74 @@ it('uses the Madrid calendar day for persistent attendance just after summer mid
     clock.mockRestore()
   }
 })
+
+it('filters historic attendance and receipts to the currently enrolled sessions', async () => {
+  const listStudentPlannedSessions = jest
+    .fn()
+    .mockResolvedValue({ ok: true, value: [candidate] })
+  const listStudentAttendances = jest.fn().mockResolvedValue({
+    ok: true,
+    value: [
+      { sessionId: 'session', date: '2026-12-16', status: 'present' },
+      { sessionId: 'foreign-session', date: '2026-12-16', status: 'present' },
+    ],
+  })
+  const getCheckInReceipt = jest.fn().mockResolvedValue({
+    ok: true,
+    value: {
+      sessionId: 'foreign-session',
+      sessionDate: '2026-12-16',
+      receipt: { status: 'present' },
+    },
+  })
+  const sdk = {
+    usesPersistentDirectory: true,
+    listStudentPlannedSessions,
+    teacherSessions: { listStudentAttendances, getCheckInReceipt },
+  } as unknown as Sdk
+  const service = new AttendanceService(sdk)
+  const rows = await service.listStudentAttendances(student.email)
+  expect(rows.map((row) => row.sessionId)).toEqual(['session'])
+  await expect(
+    service.getCheckInReceipt(student.email, 'attempt'),
+  ).rejects.toMatchObject({ status: 404 })
+  getCheckInReceipt.mockResolvedValue({
+    ok: true,
+    value: {
+      sessionId: 'session',
+      sessionDate: '2026-12-16',
+      receipt: { status: 'present' },
+    },
+  })
+  await expect(
+    service.getCheckInReceipt(student.email, 'attempt'),
+  ).resolves.toMatchObject({ sessionId: 'session' })
+  listStudentPlannedSessions.mockResolvedValue({ ok: true, value: [] })
+  await expect(service.listStudentAttendances(student.email)).resolves.toEqual(
+    [],
+  )
+  await expect(
+    service.getCheckInReceipt(student.email, 'attempt'),
+  ).rejects.toMatchObject({ status: 404 })
+})
+
+it('filters personal notices to courses the student can still access', async () => {
+  const listStudentPlannedSessions = jest
+    .fn()
+    .mockResolvedValue({ ok: true, value: [candidate] })
+  const listStudentNotices = jest.fn().mockResolvedValue({
+    ok: true,
+    value: [
+      { courseId: 'course', reason: 'Own course' },
+      { courseId: 'foreign-course', reason: 'Foreign history' },
+    ],
+  })
+  const sdk = {
+    usesPersistentDirectory: true,
+    listStudentPlannedSessions,
+    listStudentNotices,
+  } as unknown as Sdk
+  const service = new AttendanceService(sdk)
+  const notices = await service.listStudentNotices(student.email)
+  expect(notices).toEqual([{ courseId: 'course', reason: 'Own course' }])
+})
