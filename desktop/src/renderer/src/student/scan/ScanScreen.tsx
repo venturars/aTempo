@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { Link } from '@tanstack/react-router'
+import { Alert, Button, textLinkClassName } from 'atempo-ui'
 import { formatTime } from '../../lang/format'
 import { useText } from '../../lang/useText'
 import { studentSiteUrl } from '../../panel/studentSite'
@@ -39,14 +40,14 @@ function PortalScan(): React.JSX.Element {
   return (
     <main className="flex min-h-screen items-center justify-center p-4 md:p-8">
       <section className="flex w-full max-w-md flex-col gap-6 rounded-box bg-base-100 p-4 md:p-8">
-        <Link to="/student/dashboard" className="link w-fit">
+        <Link to="/student/dashboard" className={textLinkClassName({}, 'w-fit')}>
           {t('common.back')}
         </Link>
         <h1 className="text-3xl font-semibold text-base-content">{t('student.scan.title')}</h1>
         <p>{t('student.scan.webInstructions')}</p>
-        <a className="btn btn-primary" href={scanUrl} target="_blank" rel="noreferrer">
+        <Button as="a" tone="primary" href={scanUrl} target="_blank" rel="noreferrer">
           {t('student.scan.openWeb')}
-        </a>
+        </Button>
       </section>
     </main>
   )
@@ -88,7 +89,7 @@ function StudentScan({ student }: { student: StudentAccount }): React.JSX.Elemen
   return (
     <main className="flex min-h-screen items-center justify-center p-4 md:p-8">
       <section className="flex w-full max-w-md flex-col gap-6 rounded-box bg-base-100 p-4 md:p-8">
-        <Link to="/student/dashboard" className="link w-fit">
+        <Link to="/student/dashboard" className={textLinkClassName({}, 'w-fit')}>
           {t('common.back')}
         </Link>
         <h1 className="text-3xl font-semibold text-base-content">{t('student.scan.title')}</h1>
@@ -98,18 +99,10 @@ function StudentScan({ student }: { student: StudentAccount }): React.JSX.Elemen
             start: formatTime(todayClass.start)
           })}
         </p>
-        <button
-          className="btn btn-primary"
-          type="button"
-          onClick={() => dialogRef.current?.showModal()}
-        >
+        <Button tone="primary" type="button" onClick={() => dialogRef.current?.showModal()}>
           {t('student.scan.scan')}
-        </button>
-        {result && (
-          <div role="status" className="alert">
-            {resultText(result)}
-          </div>
-        )}
+        </Button>
+        {result && <Alert role="status">{resultText(result)}</Alert>}
       </section>
       <dialog ref={dialogRef} className="modal" aria-labelledby="reader-title">
         <div className="modal-box w-full max-w-sm">
@@ -118,19 +111,19 @@ function StudentScan({ student }: { student: StudentAccount }): React.JSX.Elemen
           </h2>
           <div className="mt-4 flex flex-col gap-2">
             {sampleReadings.map((reading) => (
-              <button
+              <Button
                 key={`${reading.labelKey}-${reading.arrival}`}
-                className="btn w-full"
+                className="w-full"
                 type="button"
                 onClick={() => onReading(reading)}
               >
                 {t(reading.labelKey, { time: formatTime(reading.arrival) })}
-              </button>
+              </Button>
             ))}
           </div>
           <div className="modal-action">
             <form method="dialog">
-              <button className="btn">{t('common.close')}</button>
+              <Button>{t('common.close')}</Button>
             </form>
           </div>
         </div>

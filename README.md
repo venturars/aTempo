@@ -14,7 +14,9 @@ Necesitas Node 24, pnpm 10.33.0, Docker disponible y un `.env` local con la [con
 pnpm run atempo
 ```
 
-El comando instala las dependencias de `web/` y `desktop/` si faltan, compila la SDK y prepara los volúmenes Docker de las APIs. En el proyecto Compose `atempo` arranca el router, `api-postgresql`, `api-sqlite`, `api-rustfs` y Datasette con sus almacenes. `postgres-admin-migration` prepara el directorio de administración, `create-bucket` crea el bucket de justificantes e `init-db` prepara la base operativa que consulta Datasette. `api-sqlite-init` prepara las tablas operativas en la base de Flask.
+El comando instala las dependencias de `web/` y `desktop/` si faltan y actualiza la copia instalada de `atempo-ui` cuando no coincide con `ui/`. También compila la SDK y prepara los volúmenes Docker de las APIs. En el proyecto Compose `atempo` arranca el router, `api-postgresql`, `api-sqlite`, `api-rustfs` y Datasette con sus almacenes. `postgres-admin-migration` prepara el directorio de administración, `create-bucket` crea el bucket de justificantes e `init-db` prepara la base operativa que consulta Datasette. `api-sqlite-init` prepara las tablas operativas en la base de Flask.
+
+Si la preparación falla y el comando puede comprobar que el instalador no llegó a arrancar, libera el bloqueo. Corrige el error y vuelve a arrancar. Si la instalación falla o se interrumpe y el bloqueo sigue presente, el mensaje indica su ruta. Comprueba y detén todos los procesos de instalación asociados, incluidos los que sigan activos después de cerrar el arranque. Cuando hayan terminado, elimina el directorio de bloqueo indicado y vuelve a arrancar. La marca de instalación pendiente se conserva para que se reintente la instalación.
 
 El router escucha en el puerto 3000, la web en <http://localhost:5191> y Electron usa ese mismo router. Con `pnpm run atempo --port 3005` la web y Electron pasan a usar el puerto 3005. En un worktree dentro de `.worktrees/`, el script usa el `.env` de la copia principal si el worktree carece de uno. Los servicios Docker quedan arrancados al cerrar Electron. Para arrancar solo el router y sus servicios de persistencia, usa `pnpm run atempo --router-only`. Ese modo arranca `api-postgresql` con su base y `api-sqlite`. Usa las cuentas y contraseñas configuradas en Auth0.
 
@@ -141,7 +143,7 @@ Los dos scripts son idempotentes. Leen las variables del entorno y no imprimen s
 
 ### Despliegues posteriores y backups
 
-Desde el ordenador, `sh scripts/deploy.sh` hace el despliegue completo: en la VM, `git pull`, `docker compose -f docker-compose.production.yml build` y `up -d`; y en local, `pnpm --dir web build` y el `wrangler deploy` sin `--var`. Al final comprueba `/api/health` a través del Worker y muestra la URL pública. No imprime secretos.
+Desde el ordenador, `sh scripts/deploy.sh` prepara las dependencias de `web/`, actualiza la copia de `atempo-ui` si hace falta y compila la web. Si falla alguno de esos pasos, el despliegue se detiene antes de actualizar la VM. Una vez compilada la web, el script ejecuta `git pull`, `docker compose -f docker-compose.production.yml build` y `up -d` en la VM y publica el Worker con `wrangler deploy` sin `--var`. Al final comprueba `/api/health` a través del Worker y muestra la URL pública. No imprime secretos.
 
 Variables del script:
 
@@ -149,7 +151,7 @@ Variables del script:
 - `ATEMPO_SSH_KEY` (obligatoria): ruta a la clave privada SSH de la VM.
 - `ATEMPO_VM_USER` (opcional, por defecto `ubuntu`): usuario SSH.
 - `ATEMPO_VM_DIR` (opcional, por defecto `/home/ubuntu/aTempo`): carpeta del repositorio en la VM.
-- `ATEMPO_COPY_ENV=1` (opcional): copia `.env.production` local a la VM con `scp` antes de desplegar. Así el entorno de la VM se actualiza desde el ordenador.
+- `ATEMPO_COPY_ENV=1` (opcional): copia `.env.production` local a la VM con `scp` después de compilar la web y antes de actualizar las APIs.
 
 Para una copia de seguridad, `sh scripts/backup-deploy.sh` crea `backups/<fecha-hora>/` (ignorado por Git) con:
 

@@ -2,6 +2,7 @@ import './styles/app.css'
 
 import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import { Button } from 'atempo-ui'
 import {
   createHashHistory,
   createRouter,
@@ -9,6 +10,7 @@ import {
   useRouterState
 } from '@tanstack/react-router'
 import { useAdminStore } from '@web/admin/adminStore'
+import { configureApiBaseUrl } from '@web/shared/apiUrl'
 import { routeTree } from './routeTree.gen'
 import { useText } from './lang/useText'
 import { startAuthenticatedSession } from './login/authenticatedSession'
@@ -16,6 +18,7 @@ import { usePanelStore } from './panel/panelStore'
 import { dashboardPathForProfile, useSessionStore } from './session/sessionStore'
 import { applySavedTheme } from './theme'
 
+configureApiBaseUrl(import.meta.env.VITE_API_BASE_URL)
 applySavedTheme()
 
 const router = createRouter({ routeTree, history: createHashHistory(), caseSensitive: true })
@@ -121,9 +124,9 @@ export function AuthSessionBootstrap(): React.JSX.Element {
         <RouterProvider router={router} />
       )}
       {authConfigured && profile !== null && !isAdministration && !ownLogout.includes(pathname) ? (
-        <button className="btn btn-ghost fixed right-4 top-4 z-50" type="button" onClick={logOut}>
+        <Button variant="ghost" className="fixed right-4 top-4 z-50" type="button" onClick={logOut}>
           {t('common.logOut')}
-        </button>
+        </Button>
       ) : null}
     </>
   )

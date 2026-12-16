@@ -22,7 +22,10 @@ give_folder_to_node() {
 
 if [ "$(id -u)" -eq 0 ]; then
   while IFS= read -r folder; do
-    give_folder_to_node "$folder"
+    # Una carpeta de otro servicio puede existir en el checkout sin tener un volumen montado aquí.
+    if mountpoint -q "$folder"; then
+      give_folder_to_node "$folder"
+    fi
   done < "$dependency_folders"
   # Guarda datos, no dependencias: no está en la lista.
   give_folder_to_node /var/lib/atempo

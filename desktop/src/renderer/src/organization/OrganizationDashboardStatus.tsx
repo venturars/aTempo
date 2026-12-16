@@ -1,4 +1,5 @@
 import { Link } from '@tanstack/react-router'
+import { Alert, Button, buttonClassName } from 'atempo-ui'
 import { useText } from '../lang/useText'
 
 export function OrganizationDashboardLoading(): React.JSX.Element {
@@ -19,12 +20,12 @@ export function OrganizationDashboardFailure({
   return (
     <main className="flex min-h-screen items-center justify-center p-4 md:p-8">
       <section className="flex w-full max-w-md flex-col gap-3">
-        <p role="alert" className="alert alert-error">
+        <Alert as="p" tone="error" role="alert">
           {t('organization.status.error')}
-        </p>
-        <button type="button" className="btn btn-primary w-fit" onClick={onRetry}>
+        </Alert>
+        <Button tone="primary" className="w-fit" type="button" onClick={onRetry}>
           {t('organization.status.retry')}
-        </button>
+        </Button>
       </section>
     </main>
   )
@@ -40,7 +41,7 @@ export function OrganizationDashboardNoAccess(): React.JSX.Element {
           {t('organization.noAccess.title')}
         </h1>
         <p className="text-secondary">{t('organization.noAccess.body')}</p>
-        <Link to="/" className="btn btn-primary w-fit">
+        <Link to="/" className={buttonClassName({ tone: 'primary' }, 'w-fit')}>
           {t('organization.noAccess.goToLogin')}
         </Link>
       </section>

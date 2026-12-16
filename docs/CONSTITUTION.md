@@ -13,6 +13,7 @@ aTempo de escritorio es la aplicación del profesor. Sirve para registrar la asi
 - **Node** ejecuta el proceso principal de Electron.
 - **Tailwind** pone los estilos con clases.
 - **daisyUI** aporta los componentes (campo, botón, alert) encima de Tailwind.
+- **atempo-ui** (`ui/`) envuelve esos componentes en React. Las pantallas usan `Button`, `Badge`, `Alert` y el resto de componentes del paquete, no las clases de daisyUI que ya tienen componente. El lint lo comprueba.
 - **TanStack Router** elige la pantalla según la ruta del hash.
 - **Zustand** guarda el estado de la pantalla en el renderer.
 - **SQLite** es la base local. Se abre con `node:sqlite` y la clase `DatabaseSync` en el proceso principal.

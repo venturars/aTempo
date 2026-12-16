@@ -9,6 +9,7 @@ import {
 } from './adminStore'
 import { useAdminText, type AdminError } from './adminText'
 import { FormError } from './adminUi'
+import { Button } from 'atempo-ui'
 import { newCreationKey } from '../shared/newCreationKey'
 
 function sameAssignments(first: string[], second: string[]): boolean {
@@ -228,12 +229,12 @@ export function CourseForm({
       </fieldset>
       <FormError message={error} />
       <div className="flex flex-wrap gap-3">
-        <button className="btn btn-primary" type="submit" disabled={isSaving}>
+        <Button tone="primary" type="submit" disabled={isSaving}>
           {isSaving ? t('common.saving') : course ? t('common.saveChanges') : t('courseForm.save')}
-        </button>
-        <button className="btn btn-ghost" type="button" onClick={onCancel} disabled={isSaving}>
+        </Button>
+        <Button variant="ghost" type="button" onClick={onCancel} disabled={isSaving}>
           {t('common.cancel')}
-        </button>
+        </Button>
       </div>
     </form>
   )

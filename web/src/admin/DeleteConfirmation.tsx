@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import type { MutationResult } from './adminStore'
 import { useAdminText, type AdminError } from './adminText'
 import { FormError } from './adminUi'
+import { Button } from 'atempo-ui'
 
 export function DeleteConfirmation({
   title,
@@ -64,17 +65,12 @@ export function DeleteConfirmation({
         <p id={descriptionId}>{description}</p>
         <FormError message={error} />
         <div className="flex justify-end gap-3">
-          <button autoFocus type="button" className="btn" onClick={onCancel} disabled={isDeleting}>
+          <Button autoFocus type="button" onClick={onCancel} disabled={isDeleting}>
             {t('common.cancel')}
-          </button>
-          <button
-            type="button"
-            className="btn btn-error"
-            disabled={isDeleting}
-            onClick={() => void confirm()}
-          >
+          </Button>
+          <Button tone="error" type="button" disabled={isDeleting} onClick={() => void confirm()}>
             {isDeleting ? t('common.deleting') : t('common.delete')}
-          </button>
+          </Button>
         </div>
       </div>
     </dialog>

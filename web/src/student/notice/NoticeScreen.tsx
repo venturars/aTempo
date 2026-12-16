@@ -12,6 +12,7 @@ import { DayField } from './DayField'
 import { TimeField } from './TimeField'
 import { maxReasonLength, type NoticeKind, type NoticeSubmission } from './studentNotices'
 import { useStudentNoticesStore, type SubmitNoticeOutcome } from './studentNoticesStore'
+import { Alert, Button, Spinner } from 'atempo-ui'
 
 const kinds: { id: NoticeKind; labelKey: TextKey; icon: React.JSX.Element }[] = [
   {
@@ -165,16 +166,15 @@ export function NoticeScreen(): React.JSX.Element {
         <form className="flex flex-col gap-6" noValidate onSubmit={(event) => void onSubmit(event)}>
           <div className="segment" role="group" aria-label={t('notice.kindGroup')}>
             {kinds.map((option) => (
-              <button
+              <Button
                 key={option.id}
-                className="btn"
                 type="button"
                 aria-pressed={kind === option.id}
                 onClick={() => chooseKind(option.id)}
               >
                 {option.icon}
                 {t(option.labelKey)}
-              </button>
+              </Button>
             ))}
           </div>
           <div className="field">
@@ -202,19 +202,14 @@ export function NoticeScreen(): React.JSX.Element {
             />
           </div>
           {errorText !== '' && !isArrivalError ? (
-            <p className="alert alert-soft alert-error" role="alert">
+            <Alert as="p" variant="soft" tone="error" role="alert">
               {errorText}
-            </p>
+            </Alert>
           ) : null}
-          <button className="btn btn-primary mt-2 w-full" type="submit" disabled={isSending}>
-            {isSending ? (
-              <span
-                className="loading loading-spinner motion-reduce:animate-none"
-                aria-hidden="true"
-              />
-            ) : null}
+          <Button tone="primary" className="mt-2 w-full" type="submit" disabled={isSending}>
+            {isSending ? <Spinner className="motion-reduce:animate-none" /> : null}
             {t('notice.send')}
-          </button>
+          </Button>
         </form>
       </div>
     </StudentLayout>

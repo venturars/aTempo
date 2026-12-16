@@ -36,6 +36,50 @@ function codeLines(text) {
   });
 }
 
+// Incluye base y todas las etapas que heredan de ella, también de forma indirecta.
+function developmentStages(dockerfile) {
+  const stages = [];
+  let current;
+
+  for (const line of codeLines(dockerfile)) {
+    if (/^\s*FROM\b/i.test(line)) {
+      const declaration = line.match(/^\s*FROM\s+(?:--platform=\S+\s+)?(\S+)(?:\s+AS\s+(\S+))?(?:\s+#.*)?\s*$/i);
+      assert.ok(declaration, `No se puede identificar la etapa del Dockerfile: ${line}`);
+      const parent = declaration[1].toLowerCase();
+      const name = declaration[2]?.toLowerCase();
+      const source = stages.find((stage, index) => stage.name === parent || String(index) === parent);
+      current = { name, development: name === 'base' || Boolean(source?.development), lines: [] };
+      stages.push(current);
+    }
+    if (current) current.lines.push(line);
+  }
+
+  assert.equal(stages.filter((stage) => stage.name === 'base').length, 1, 'Falta la etapa base de desarrollo o está repetida.');
+  return stages.filter((stage) => stage.development);
+}
+
+function assertDevelopmentDependencies(dockerfile, entrypoint) {
+  const stages = developmentStages(dockerfile);
+  const base = stages.find((stage) => stage.name === 'base').lines.join('\n');
+  const entrypointCode = codeLines(entrypoint).join('\n');
+
+  assert.ok(
+    base.includes(`COPY docker/dependency-folders.txt ${LIST_IN_IMAGE}`),
+    'La etapa base no copia la lista a la ruta de la imagen.',
+  );
+  assert.match(base, /xargs mkdir -p \/var\/lib\/atempo < \/usr\/local\/share\/atempo\/dependency-folders\.txt/);
+  assert.ok(entrypointCode.includes(`dependency_folders=${LIST_IN_IMAGE}`), 'El entrypoint no lee la lista de la imagen.');
+  assert.match(entrypointCode, /done < "\$dependency_folders"/);
+
+  for (const [name, code] of [
+    ...stages.map((stage, index) => [`Etapa ${stage.name ?? index}`, stage.lines.join('\n')]),
+    ['entrypoint', entrypointCode],
+  ]) {
+    assert.doesNotMatch(code, /node_modules/, `${name} nombra una carpeta node_modules.`);
+    assert.doesNotMatch(code, /\.venv/, `${name} nombra el venv.`);
+  }
+}
+
 function devcontainerConfig() {
   return JSON.parse(codeLines(readFileSync(DEVCONTAINER_PATH, 'utf8')).join('\n'));
 }
@@ -144,6 +188,29 @@ test('setup monta todas las carpetas de la lista', () => {
   }
 });
 
+test('setup y los arranques de escritorio y Storybook comparten el estado de instalación', () => {
+  const { services } = composeConfig();
+  const setup = services.setup;
+  const stateRoot = setup.environment.ATEMPO_INSTALL_STATE_DIR;
+  const setupScript = readFileSync(new URL('docker/setup.sh', ROOT), 'utf8');
+  assert.ok(stateRoot.startsWith('/pnpm-store/'));
+
+  for (const [serviceName, consumer, dependencyPath] of [
+    ['desktop-gui', 'desktop', '/work/desktop/node_modules'],
+    ['storybook', 'storybook', '/work/docs/storybook/node_modules'],
+  ]) {
+    const service = services[serviceName];
+    assert.equal(service.environment.ATEMPO_INSTALL_STATE_DIR, stateRoot);
+    for (const target of ['/pnpm-store', dependencyPath]) {
+      const setupVolume = setup.volumes.find((volume) => volume.target === target);
+      const launchVolume = service.volumes.find((volume) => volume.target === target);
+      assert.equal(launchVolume.source, setupVolume.source);
+    }
+    assert.ok(service.command.join(' ').includes(`--prepare-dependencies ${consumer}`));
+    assert.ok(setupScript.includes(`--prepare-dependencies ${consumer} --full-install`));
+  }
+});
+
 test('ningun servicio monta dependencias fuera de la lista', () => {
   const entries = new Set(listEntries());
   const { services } = composeConfig();
@@ -164,21 +231,31 @@ test('el Dev Container monta las carpetas de la lista', () => {
 });
 
 test('Dockerfile y entrypoint preparan las carpetas desde la lista', () => {
-  const dockerfile = codeLines(readFileSync(DOCKERFILE_PATH, 'utf8')).join('\n');
-  const entrypoint = codeLines(readFileSync(ENTRYPOINT_PATH, 'utf8')).join('\n');
+  assertDevelopmentDependencies(readFileSync(DOCKERFILE_PATH, 'utf8'), readFileSync(ENTRYPOINT_PATH, 'utf8'));
+});
 
-  assert.ok(
-    dockerfile.includes(`COPY docker/dependency-folders.txt ${LIST_IN_IMAGE}`),
-    'El Dockerfile no copia la lista a la ruta de la imagen.',
-  );
-  assert.match(dockerfile, /xargs mkdir -p \/var\/lib\/atempo < \/usr\/local\/share\/atempo\/dependency-folders\.txt/);
-  assert.ok(entrypoint.includes(`dependency_folders=${LIST_IN_IMAGE}`), 'El entrypoint no lee la lista de la imagen.');
-  assert.match(entrypoint, /done < "\$dependency_folders"/);
+test('la validación distingue las dependencias de desarrollo y producción', () => {
+  const dockerfile = readFileSync(DOCKERFILE_PATH, 'utf8');
+  const entrypoint = readFileSync(ENTRYPOINT_PATH, 'utf8');
+  const base = 'FROM base AS devcontainer';
+  assert.ok(dockerfile.includes(base), 'Falta la etapa derivada de base para la prueba.');
 
-  for (const [name, code] of [['Dockerfile', dockerfile], ['entrypoint', entrypoint]]) {
-    assert.doesNotMatch(code, /node_modules/, `${name} nombra una carpeta node_modules.`);
-    assert.doesNotMatch(code, /\.venv/, `${name} nombra el venv.`);
-  }
+  assert.doesNotThrow(() => assertDevelopmentDependencies(
+    `${dockerfile}\nFROM node:24 AS extra-production\nRUN mkdir -p /srv/app/node_modules\n`, entrypoint,
+  ));
+  assert.throws(() => assertDevelopmentDependencies(
+    dockerfile.replace(/^(FROM\s+\S+\s+AS\s+base)$/im, '$1\nRUN mkdir -p /work/node_modules'), entrypoint,
+  ));
+  assert.throws(() => assertDevelopmentDependencies(
+    `${dockerfile}\nFROM base AS extra-development\nRUN mkdir -p /work/node_modules\n`, entrypoint,
+  ));
+  assert.throws(() => assertDevelopmentDependencies(
+    `${dockerfile}\nFROM base AS intermediate\nFROM intermediate AS descendant\nRUN mkdir -p /work/.venv\n`, entrypoint,
+  ));
+  assert.throws(() => assertDevelopmentDependencies(
+    dockerfile.replace(/^(FROM\s+\S+\s+AS\s+)base$/im, '$1missing-base'), entrypoint,
+  ));
+  assert.throws(() => assertDevelopmentDependencies(dockerfile, `${entrypoint}\nmkdir -p /work/node_modules\n`));
 });
 
 test('la lista entra en la imagen, con LF, y lanza setup al cambiar', () => {
@@ -251,16 +328,18 @@ test('la comprobación de carpetas de la CI falla si la lista no existe', () => 
   assert.notEqual(result.status, 0, 'La comprobación pasa sin la lista.');
 });
 
-// Ejecuta el entrypoint con id, stat, chown, chmod y setpriv simulados; la lista apunta a una carpeta temporal.
+// Ejecuta el entrypoint con un volumen simulado y otra carpeta presente en el checkout.
 function runEntrypoint({ owner }) {
   const dir = mkdtempSync(join(tmpdir(), 'entrypoint-'));
   try {
     const bin = join(dir, 'bin');
     const folder = join(dir, 'volume');
+    const checkoutFolder = join(dir, 'checkout-folder');
     const list = join(dir, 'dependency-folders.txt');
     const log = join(dir, 'calls.log');
     const fakes = {
       id: '#!/bin/sh\necho 0\n',
+      mountpoint: '#!/bin/sh\ntest "$2" = "$MOUNTED_FOLDER"\n',
       stat: '#!/bin/sh\necho "$FAKE_OWNER"\n',
       chown: '#!/bin/sh\necho "chown $*" >> "$LOG"\n',
       chmod: '#!/bin/sh\necho "chmod $*" >> "$LOG"\n',
@@ -268,7 +347,8 @@ function runEntrypoint({ owner }) {
     };
     mkdirSync(bin);
     mkdirSync(folder);
-    writeFileSync(list, `${folder}\n`);
+    mkdirSync(checkoutFolder);
+    writeFileSync(list, `${folder}\n${checkoutFolder}\n`);
     for (const [name, body] of Object.entries(fakes)) {
       writeFileSync(join(bin, name), body);
       chmodSync(join(bin, name), 0o755);
@@ -281,10 +361,10 @@ function runEntrypoint({ owner }) {
     writeFileSync(script, source);
     const result = spawnSync('sh', [script, 'echo', 'hola'], {
       encoding: 'utf8',
-      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE_OWNER: owner, LOG: log },
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE_OWNER: owner, MOUNTED_FOLDER: folder, LOG: log },
     });
     const calls = existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter((line) => line !== '') : [];
-    return { result, calls, folder };
+    return { result, calls, folder, checkoutFolder };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -329,4 +409,12 @@ test('una carpeta de root se pasa a node con chown -R y el comando corre como no
     calls.includes('env HOME=/home/node USER=node LOGNAME=node'),
     `El comando no corre con HOME, USER y LOGNAME de node: ${calls.join(' | ')}`,
   );
+});
+
+test('el entrypoint solo cambia permisos de las dependencias montadas', () => {
+  const { result, calls, folder, checkoutFolder } = runEntrypoint({ owner: 'root' });
+
+  assert.equal(result.status, 0, `El entrypoint falla: ${result.stderr}`);
+  assert.ok(calls.includes(`chmod 755 ${folder}`));
+  assert.ok(calls.every((call) => !call.includes(checkoutFolder)));
 });

@@ -12,12 +12,15 @@ Desde la raíz, con Docker:
 docker compose up storybook
 ```
 
-Storybook queda en <http://localhost:6006>. Para pararlo, `Ctrl+C` o `docker compose stop storybook`.
+El servicio comprueba la copia de `atempo-ui` en el volumen de dependencias y la actualiza si difiere de `ui/`. Guarda el bloqueo y la marca de instalación en el volumen de pnpm, así que puede servir Storybook con el checkout montado en solo lectura. Storybook queda en <http://localhost:6006>. Para pararlo, `Ctrl+C` o `docker compose stop storybook`.
 
-O en tu ordenador, desde esta carpeta y con sus dependencias instaladas (`pnpm install`):
+Para montar el checkout en solo lectura, prepara antes el directorio vacío `docs/storybook/node_modules` para que Docker pueda montar ahí el volumen.
+
+O en tu ordenador, desde la raíz:
 
 ```sh
-pnpm storybook
+node scripts/start-atempo.mjs --prepare-dependencies storybook
+pnpm --dir docs/storybook storybook
 ```
 
 Abre en el tema `atempo-oscuro`. La barra de Storybook cambia a `atempo-claro`.
@@ -50,9 +53,11 @@ export const ManyPages: Story = {
 }
 ```
 
-`pnpm guide` escribe un bloque `tsx` por historia, con los `args` de la historia y después los del `meta`. Los textos salen tal cual; las funciones y los objetos, como `{…}`. Debajo va la tabla de props, que sale del tipo `<Componente>Props` de `ui/src`, y la forma de los tipos de objeto que usa (por ejemplo, `PaginationLabels`).
+`pnpm guide` escribe un bloque `tsx` por historia, con los `args` de la historia y después los del `meta`. Los textos salen como texto o como expresión de cadena cuando hace falta para conservar su valor; en las demás props, las funciones y los objetos salen como `{…}`. Un texto o JSX en `children` sale dentro de la etiqueta: `<Button tone="primary">Guardar</Button>`. La guía conserva las condiciones, llamadas, plantillas y expresiones binarias representables de `children`, así como los espacios significativos de los fragmentos. Los hijos multilínea se conservan sin reindentarlos cuando cambiaría su contenido. Las importaciones incluyen los valores y tipos de `atempo-ui` usados en los ejemplos y sus hijos, con sus alias y espacios de nombres. Debajo va la tabla de props, que sale del tipo `<Componente>Props` de `ui/src`: sus campos propios, los de un tipo de objeto de `ui/src` que forme parte de él (como `ButtonLook` en `ButtonLook & AsProps<T, ButtonLook>`), y la forma de los tipos de objeto que usan (por ejemplo, `PaginationLabels`). Un parámetro de tipo se escribe con su valor por defecto: `AsProps<'button', ButtonLook>`.
 
 Si el `meta` trae `parameters.docs.description.component`, ese texto va en la página, antes de los ejemplos. Sirve para lo que la tabla de props no dice, como que `className` de `PasswordInput` va al contenedor.
+
+Si `children` usa una referencia local que no está disponible en el ejemplo, la guía muestra `children={…}`. Sustituye el marcador por un valor adecuado antes de usar el ejemplo.
 
 Solo cuenta como historia de componente la que importa `component` de `atempo-ui`. Las exportaciones que quita `excludeStories` (o que no recoge `includeStories`) no salen en la guía.
 

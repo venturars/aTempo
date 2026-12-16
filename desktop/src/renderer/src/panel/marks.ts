@@ -1,3 +1,4 @@
+import type { BadgeLook } from 'atempo-ui'
 import type { TextKey } from '../lang/messages'
 import { text } from '../lang/useText'
 import type { Attendance } from './roster'
@@ -17,11 +18,12 @@ export function markLabel(mark: MarkName): string {
   return text(markLabelKey[mark])
 }
 
-export const markBadge: Record<MarkName, string> = {
-  presente: 'badge badge-sm badge-soft badge-success',
-  retraso: 'badge badge-sm badge-soft badge-warning',
-  ausente: 'badge badge-sm badge-soft badge-error',
-  pendiente: 'badge badge-sm badge-soft badge-neutral',
-  cancelada: 'badge badge-sm badge-soft',
-  'sin-registro': 'badge badge-sm badge-soft'
+// Las props del Badge de cada marca: se pasan con `<Badge {...markBadge[mark]}>`.
+export const markBadge: Record<MarkName, BadgeLook> = {
+  presente: { variant: 'soft', size: 'sm', tone: 'success' },
+  retraso: { variant: 'soft', size: 'sm', tone: 'warning' },
+  ausente: { variant: 'soft', size: 'sm', tone: 'error' },
+  pendiente: { variant: 'soft', size: 'sm', tone: 'neutral' },
+  cancelada: { variant: 'soft', size: 'sm' },
+  'sin-registro': { variant: 'soft', size: 'sm' }
 }

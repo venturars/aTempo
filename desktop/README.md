@@ -38,6 +38,8 @@ Las cuentas, las invitaciones activadas, la sesión, la asistencia y los cambios
 
 La pestaña Hoy usa un cliente de la API con datos simulados. Para depurar otro escenario con Electron aislado, arranca desde la raíz con `pnpm run demo:desktop -- --api-fixture=<nombre>`: `empty` (sin clases hoy), `denied` (sin acceso), `unauthenticated` (sesión caducada: vuelve al login), `network` (las escrituras no llegan), `timeout` (las escrituras no responden en 10 segundos), `server-error` (las escrituras responden 500), `conflict` (la clase se abrió desde otro sitio), `expired-code` (el primer código del QR llega caducado) o `code-unavailable` (las dos primeras peticiones del código fallan).
 
+El comando prepara las dependencias de Electron y actualiza la copia local de `atempo-ui` antes de abrir la aplicación.
+
 ### Hoy y Administración contra `api-router`
 
 Para conectar Hoy y Administración con `api-router`, arráncalo desde la raíz con `pnpm run atempo --router-only` y abre la app desde `desktop/`:
@@ -211,7 +213,7 @@ $ pnpm run build:linux
 
 ## Ventana de Electron desde Docker (experimental)
 
-`desktop-gui` construye la app dentro de Docker y abre su ventana en tu pantalla, a través del servidor X11 de tu ordenador. Es más lenta que `pnpm dev` en el ordenador: no usa la GPU y no recarga al editar. Solo está probada en macOS.
+`desktop-gui` prepara la copia de `atempo-ui` en el volumen de dependencias antes de construir la app dentro de Docker y abrir su ventana a través del servidor X11 de tu ordenador. Es más lenta que `pnpm dev` en el ordenador: no usa la GPU y no recarga al editar. Solo está probada en macOS.
 
 En macOS, una sola vez:
 

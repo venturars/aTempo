@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from '@tanstack/react-router'
+import { buttonClassName } from 'atempo-ui'
 import type { TextKey } from '../../lang/messages'
 import { useText } from '../../lang/useText'
 import {
@@ -109,7 +110,7 @@ function DashboardContent(): React.JSX.Element {
       {canRegister(state) ? (
         <Link
           id="registrar-asistencia"
-          className="btn btn-primary btn-lg w-full max-w-xs"
+          className={buttonClassName({ tone: 'primary', size: 'lg' }, 'w-full max-w-xs')}
           to="/student/scan"
         >
           {t('dashboard.register')}

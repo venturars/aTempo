@@ -1,45 +1,51 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { Frame, Section } from '../gallery'
+import { Badge } from 'atempo-ui'
+import { framed } from '../gallery'
+
 const meta = {
-  title: 'Datos/Badge'
-} satisfies Meta
+  title: 'Datos/Badge',
+  component: Badge,
+  parameters: {
+    docs: {
+      description: {
+        component:
+          'Sin `tone` es la etiqueta gris del tema; `tone="neutral"` es otra, más oscura. Con `as` pinta otro elemento (`p`, `button`) y acepta sus atributos. Las marcas de asistencia usan `variant="soft"` y `size="sm"`.'
+      }
+    }
+  },
+  decorators: [framed]
+} satisfies Meta<typeof Badge>
 
 export default meta
 
 type Story = StoryObj<typeof meta>
 
-export const Gallery: Story = {
-  render: () => (
-    <Frame>
-      <Section title="Color">
-        <span className="badge">Neutro</span>
-        <span className="badge badge-primary">Guardar</span>
-        <span className="badge badge-secondary">Seguir</span>
-        <span className="badge badge-accent">Marcar</span>
-        <span className="badge badge-info">Aviso</span>
-        <span className="badge badge-success">Listo</span>
-        <span className="badge badge-warning">Revisar</span>
-        <span className="badge badge-error">Borrar</span>
-      </Section>
-      <Section title="Estilo">
-        <span className="badge badge-outline">Contorno</span>
-        <span className="badge badge-soft badge-primary">Suave</span>
-        <span className="badge badge-dash">Trazo</span>
-        <span className="badge badge-ghost">Ghost</span>
-      </Section>
-      <Section title="Tamaño">
-        <span className="badge badge-xs">xs</span>
-        <span className="badge badge-sm">sm</span>
-        <span className="badge">md</span>
-        <span className="badge badge-lg">lg</span>
-        <span className="badge badge-xl">xl</span>
-      </Section>
-      <Section title="Estado de asistencia">
-        <span className="badge badge-sm badge-soft badge-success">Presente</span>
-        <span className="badge badge-sm badge-soft badge-warning">Tarde</span>
-        <span className="badge badge-sm badge-soft badge-error">Ausente</span>
-        <span className="badge badge-sm badge-soft badge-neutral">Pendiente</span>
-      </Section>
-    </Frame>
-  )
+export const Present: Story = {
+  name: 'Presente',
+  args: { variant: 'soft', size: 'sm', tone: 'success', children: 'Presente' }
+}
+
+export const Late: Story = {
+  name: 'Tarde',
+  args: { variant: 'soft', size: 'sm', tone: 'warning', children: 'Tarde' }
+}
+
+export const Absent: Story = {
+  name: 'Ausente',
+  args: { variant: 'soft', size: 'sm', tone: 'error', children: 'Ausente' }
+}
+
+export const Pending: Story = {
+  name: 'Pendiente',
+  args: { variant: 'soft', size: 'sm', tone: 'neutral', children: 'Pendiente' }
+}
+
+export const Grey: Story = {
+  name: 'Gris',
+  args: { variant: 'soft', size: 'sm', children: 'Sin registro' }
+}
+
+export const Ghost: Story = {
+  name: 'Ghost',
+  args: { variant: 'ghost', children: 'Cancelada' }
 }

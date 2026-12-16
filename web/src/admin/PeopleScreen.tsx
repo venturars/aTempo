@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { usePagination } from 'atempo-ui'
+import { Button, usePagination } from 'atempo-ui'
 import { pageSize } from '../shared/pageSize'
 import { useAdminStore, type Person } from './adminStore'
 import { PersonForm } from './PersonForm'
@@ -34,8 +34,8 @@ export function PeopleScreen(): React.JSX.Element {
     <>
       <PageHeading title={t('people.title')} description={t('people.description')}>
         {!creating && !editing ? (
-          <button
-            className="btn btn-primary"
+          <Button
+            tone="primary"
             type="button"
             onClick={() => {
               setNotice([])
@@ -43,7 +43,7 @@ export function PeopleScreen(): React.JSX.Element {
             }}
           >
             {t('people.invite')}
-          </button>
+          </Button>
         ) : null}
       </PageHeading>
       {creating ? (
@@ -144,13 +144,14 @@ export function PeopleScreen(): React.JSX.Element {
             {members.length === 0 ? (
               <div className="flex flex-col items-start gap-3">
                 <p className="text-base-content/60">{t('people.filters.noMatch')}</p>
-                <button
+                <Button
+                  variant="ghost"
+                  size="sm"
                   type="button"
-                  className="btn btn-ghost btn-sm"
                   onClick={() => changeFilters(noPeopleFilters)}
                 >
                   {t('people.filters.clear')}
-                </button>
+                </Button>
               </div>
             ) : null}
           </>
@@ -228,23 +229,26 @@ export function PeopleTable({
                 </td>
                 <td>
                   <div className="flex gap-2">
-                    <button
+                    <Button
+                      variant="ghost"
+                      size="sm"
                       type="button"
-                      className="btn btn-ghost btn-sm"
                       aria-label={t('people.editPerson', { name: person.name })}
                       onClick={() => onEdit(person)}
                     >
                       {t('common.edit')}
-                    </button>
+                    </Button>
                     {person.id !== currentPersonId ? (
-                      <button
+                      <Button
+                        variant="ghost"
+                        size="sm"
                         type="button"
-                        className="btn btn-ghost btn-sm text-error"
+                        className="text-error"
                         aria-label={t('people.deletePerson', { name: person.name })}
                         onClick={() => onDelete(person)}
                       >
                         {t('common.delete')}
-                      </button>
+                      </Button>
                     ) : null}
                   </div>
                 </td>

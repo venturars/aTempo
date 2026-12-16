@@ -3,7 +3,7 @@
   "private": true,
   "scripts": {
     "atempo": "node scripts/start-atempo.mjs",
-    "demo:desktop": "pnpm --dir desktop dev"
+    "demo:desktop": "node scripts/start-atempo.mjs --prepare-dependencies desktop && pnpm --dir desktop dev"
   },
   "dependencies": {
     "@neon/config": "1.14.22",

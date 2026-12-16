@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import path from 'node:path'
 import ts from 'typescript'
 
 export function readComponentStory(file, source) {
@@ -15,17 +16,119 @@ export function readComponentStory(file, source) {
   const title = meta.get('title')
   if (!title || !ts.isStringLiteral(title)) fail('La historia no tiene título')
 
+  const importedComponents = atempoUiImports(story)
+  const usedImports = new Set([importedComponents.get(component.text)])
   const sharedArgs = readArgs(meta.get('args'), 'meta') ?? []
+  let program
   const examples = findStories(story, storyFilter(meta)).map((entry) => {
     const name = entry.fields.get('name')
     if (!name || !ts.isStringLiteral(name)) fail(`La historia ${entry.exportName} no tiene name`)
     const ownArgs = readArgs(entry.fields.get('args'), entry.exportName)
     if (!ownArgs) fail(`La historia ${entry.exportName} no tiene args`)
-    return { name: name.text, jsx: printJsx(componentName, mergeArgs(ownArgs, sharedArgs)) }
+    const args = mergeArgs(ownArgs, sharedArgs)
+    const children = args.find((arg) => arg.name === 'children')
+    const value = children && unwrap(children.value)
+    let content = value ? childrenText(value) : null
+    if (content !== null && !ts.isStringLiteral(value) && !ts.isNoSubstitutionTemplateLiteral(value)) {
+      program ??= createStoryProgram(story)
+      const references = expressionImports(value, program, importedComponents)
+      if (references) {
+        for (const [name, typePosition] of references) {
+          addUsedImport(importedComponents.get(name), usedImports, typePosition)
+        }
+      } else {
+        content = null
+      }
+    }
+    return { name: name.text, jsx: printJsx(component.text, args, content) }
   })
   if (examples.length === 0) fail('La historia de componente no exporta ninguna historia')
 
-  return { title: title.text, component: componentName, description: readDescription(meta), examples }
+  return {
+    title: title.text,
+    component: componentName,
+    imports: [...usedImports],
+    description: readDescription(meta),
+    examples
+  }
+}
+
+function createStoryProgram(story) {
+  const options = {
+    target: ts.ScriptTarget.ES2022,
+    jsx: ts.JsxEmit.Preserve,
+    lib: ['lib.es2022.d.ts', 'lib.dom.d.ts', 'lib.dom.iterable.d.ts'],
+    types: [],
+    noResolve: true
+  }
+  const host = ts.createCompilerHost(options)
+  const getSourceFile = host.getSourceFile
+  const storyPath = path.resolve(story.fileName)
+  host.getSourceFile = (file, ...args) => (path.resolve(file) === storyPath ? story : getSourceFile(file, ...args))
+  return ts.createProgram([storyPath], options, host)
+}
+
+function isReference(node) {
+  const parent = node.parent
+  if (
+    (ts.isPropertyAccessExpression(parent) && parent.name === node) ||
+    (ts.isQualifiedName(parent) && parent.right === node) ||
+    (ts.isJsxAttribute(parent) && parent.name === node) ||
+    (ts.isPropertyAssignment(parent) && parent.name === node) ||
+    (ts.isBindingElement(parent) && parent.propertyName === node) ||
+    (ts.isTypeReferenceNode(parent) && parent.typeName === node && node.text === 'const')
+  ) {
+    return false
+  }
+  const intrinsicTag =
+    (ts.isJsxOpeningElement(parent) || ts.isJsxClosingElement(parent) || ts.isJsxSelfClosingElement(parent)) &&
+    parent.tagName === node &&
+    /^[a-z]/.test(node.text)
+  return !intrinsicTag
+}
+
+function declaredWithin(declaration, expression) {
+  for (let node = declaration; node; node = node.parent) {
+    if (node === expression) return true
+  }
+  return false
+}
+
+function expressionImports(expression, program, imports) {
+  const checker = program.getTypeChecker()
+  const references = new Map()
+  let unavailable = false
+
+  function visit(node, inType = false) {
+    if (unavailable) return
+    const typePosition = inType || ts.isTypeNode(node)
+    if (ts.isIdentifier(node) && isReference(node)) {
+      const symbol = ts.isShorthandPropertyAssignment(node.parent)
+        ? checker.getShorthandAssignmentValueSymbol(node.parent)
+        : checker.getSymbolAtLocation(node)
+      const declarations = symbol?.declarations ?? []
+      // El comprobador resuelve las declaraciones locales antes que los globales de las bibliotecas estándar.
+      const available =
+        declarations.some((declaration) =>
+          declaredWithin(declaration, expression) || program.isSourceFileDefaultLibrary(declaration.getSourceFile())
+        ) || (declarations.length === 0 && ['arguments', 'globalThis', 'undefined'].includes(symbol?.name))
+      if (!available) {
+        if (
+          imports.has(node.text) &&
+          declarations.some((declaration) => ts.isImportSpecifier(declaration) || ts.isNamespaceImport(declaration))
+        ) {
+          // Si también aparece como valor, el import no puede ser solo de tipo.
+          references.set(node.text, (references.get(node.text) ?? true) && typePosition)
+        } else {
+          unavailable = true
+        }
+      }
+    }
+    ts.forEachChild(node, (child) => visit(child, typePosition))
+  }
+
+  visit(expression)
+  return unavailable ? null : references
 }
 
 function readDescription(meta) {
@@ -54,11 +157,13 @@ export function readComponentProps({ files, aliases }, componentName) {
   const propsType = aliasNamed(aliases, propsName)
   if (!propsType) fail(`ui/src no define el tipo ${propsName}`)
 
+  const typeDefaults = typeParameterDefaults(propsType)
   const ownMembers = []
   const otherParts = []
   for (const part of typeParts(propsType.type)) {
-    if (ts.isTypeLiteralNode(part)) ownMembers.push(...propertiesOf(part, propsName))
-    else otherParts.push(part.getText())
+    const own = ownObjectType(part, aliases, propsName)
+    if (own) ownMembers.push(...propertiesOf(own.literal, own.name))
+    else otherParts.push(replaceWords(part.getText(), typeDefaults))
   }
 
   const defaults = readDefaults(files, componentName)
@@ -119,6 +224,40 @@ function atempoUiName(story, localName) {
   return null
 }
 
+function atempoUiImports(story) {
+  const imports = new Map()
+  for (const statement of story.statements) {
+    if (!ts.isImportDeclaration(statement)) continue
+    if (!ts.isStringLiteral(statement.moduleSpecifier) || statement.moduleSpecifier.text !== 'atempo-ui') continue
+    const typeOnly = statement.importClause?.isTypeOnly
+    const bindings = statement.importClause?.namedBindings
+    if (!bindings) continue
+    if (ts.isNamespaceImport(bindings)) {
+      imports.set(bindings.name.text, `${typeOnly ? 'type ' : ''}* as ${bindings.name.text}`)
+      continue
+    }
+    if (!ts.isNamedImports(bindings)) continue
+    for (const item of bindings.elements) {
+      const local = item.name.text
+      const original = (item.propertyName ?? item.name).text
+      const named = local === original ? original : `${original} as ${local}`
+      imports.set(local, `${typeOnly || item.isTypeOnly ? 'type ' : ''}${named}`)
+    }
+  }
+  return imports
+}
+
+function addUsedImport(importText, used, typePosition) {
+  if (importText.startsWith('type ')) {
+    used.add(importText)
+  } else if (typePosition) {
+    if (!used.has(importText)) used.add(`type ${importText}`)
+  } else {
+    used.delete(`type ${importText}`)
+    used.add(importText)
+  }
+}
+
 function storyFilter(meta) {
   const include = readStoryNames(meta.get('includeStories'), 'includeStories')
   const exclude = readStoryNames(meta.get('excludeStories'), 'excludeStories')
@@ -154,7 +293,10 @@ function findStories(story, isStory) {
       if (!isStory(declaration.name.getText())) continue
       const object = declaration.initializer && unwrap(declaration.initializer)
       if (!object || !ts.isObjectLiteralExpression(object)) continue
-      stories.push({ exportName: declaration.name.getText(), fields: fieldsOf(object) })
+      stories.push({
+        exportName: declaration.name.getText(),
+        fields: fieldsOf(object)
+      })
     }
   }
   return stories
@@ -162,11 +304,7 @@ function findStories(story, isStory) {
 
 function unwrap(node) {
   let current = node
-  while (
-    ts.isSatisfiesExpression(current) ||
-    ts.isAsExpression(current) ||
-    ts.isParenthesizedExpression(current)
-  ) {
+  while (ts.isSatisfiesExpression(current) || ts.isAsExpression(current) || ts.isParenthesizedExpression(current)) {
     current = current.expression
   }
   return current
@@ -194,11 +332,85 @@ function mergeArgs(ownArgs, sharedArgs) {
   return [...ownArgs, ...sharedArgs.filter((arg) => !ownNames.has(arg.name))]
 }
 
-function printJsx(component, args) {
-  const props = args.map((arg) => printProp(arg.name, unwrap(arg.value)))
-  const oneLine = `<${component}${props.map((prop) => ` ${prop}`).join('')} />`
-  if (oneLine.length <= 100) return oneLine
-  return [`<${component}`, ...props.map((prop) => `  ${prop}`), '/>'].join('\n')
+function printJsx(component, args, content) {
+  const childrenArg = args.find((arg) => arg.name === 'children')
+  const childrenValue = childrenArg ? unwrap(childrenArg.value) : null
+  const propArgs = content === null ? args : args.filter((arg) => arg !== childrenArg)
+  const props = propArgs.map((arg) => printProp(arg.name, unwrap(arg.value)))
+  const oneLineProps = props.map((prop) => ` ${prop}`).join('')
+  // Sin children la etiqueta se cierra con ` />`; con children, con `>`.
+  const closing = content === null ? ' />' : '>'
+  const fitsOneLine = `<${component}${oneLineProps}${closing}`.length <= 100
+  const openTag = fitsOneLine
+    ? `<${component}${oneLineProps}`
+    : [`<${component}`, ...props.map((prop) => `  ${prop}`)].join('\n')
+
+  if (content === null) return fitsOneLine ? `${openTag} />` : `${openTag}\n/>`
+  const oneLine = `${openTag}>${content}</${component}>`
+  if (fitsOneLine && !content.includes('\n') && oneLine.length <= 100) return oneLine
+  // El espacio que se añade al indentar forma parte de los literales multilínea.
+  if (childrenValue && (!isJsx(childrenValue) || preserveChildrenSource(childrenValue)))
+    return `${openTag}>${content}</${component}>`
+  const body = content.split('\n').map((line) => `  ${line}`)
+  return [fitsOneLine ? `${openTag}>` : `${openTag}\n>`, ...body, `</${component}>`].join('\n')
+}
+
+// Un texto o JSX en `children` se escribe dentro de la etiqueta: <Button>Guardar</Button>.
+function childrenText(value) {
+  if (ts.isStringLiteral(value) || ts.isNoSubstitutionTemplateLiteral(value)) {
+    const text = value.text
+    return text === '' || /[{}<>&\r\n\t]/.test(text) || text.trim() !== text ? `{${JSON.stringify(text)}}` : text
+  }
+  if (ts.isJsxFragment(value)) {
+    if (preserveChildrenSource(value)) return value.getText()
+    const text = dedent(value.children.map((child) => child.getFullText()).join(''))
+    return text || value.getText()
+  }
+  if (ts.isJsxElement(value) || ts.isJsxSelfClosingElement(value)) return value.getText()
+  if (
+    ts.isConditionalExpression(value) ||
+    ts.isTemplateExpression(value) ||
+    ts.isCallExpression(value) ||
+    ts.isBinaryExpression(value)
+  ) {
+    return `{${value.getText()}}`
+  }
+  return null
+}
+
+function isJsx(node) {
+  return ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node) || ts.isJsxFragment(node)
+}
+
+function fragmentHasSignificantWhitespace(fragment) {
+  const first = fragment.children[0]
+  const last = fragment.children.at(-1)
+  return (
+    (first && ts.isJsxText(first) && /^[ \t]+(?:\S|$)/.test(first.text)) ||
+    (last && ts.isJsxText(last) && /(?:\S|^)[ \t]+$/.test(last.text))
+  )
+}
+
+// Los hijos con expresiones multilínea o líneas vacías se conservan sin reindentar.
+function preserveChildrenSource(node) {
+  if (!ts.isJsxElement(node) && !ts.isJsxSelfClosingElement(node) && !ts.isJsxFragment(node)) return false
+  let preserve = false
+  function visit(child) {
+    if (ts.isJsxFragment(child) && fragmentHasSignificantWhitespace(child)) preserve = true
+    if (ts.isJsxExpression(child) && /[\r\n]/.test(child.getText())) preserve = true
+    if (ts.isStringLiteral(child) && /[\r\n]/.test(child.getText())) preserve = true
+    if (ts.isJsxText(child) && /\r?\n[\t ]*\r?\n/.test(child.getFullText())) preserve = true
+    if (!preserve) ts.forEachChild(child, visit)
+  }
+  visit(node)
+  return preserve
+}
+
+function dedent(text) {
+  const lines = text.split('\n').filter((line) => line.trim() !== '')
+  if (lines.length === 0) return ''
+  const indent = Math.min(...lines.map((line) => line.match(/^ */)[0].length))
+  return lines.map((line) => line.slice(indent)).join('\n')
 }
 
 function printProp(name, value) {
@@ -231,6 +443,25 @@ function propertiesOf(typeLiteral, typeName) {
     }
     return member
   })
+}
+
+// Las props propias son un objeto escrito ahí mismo o un tipo de objeto de ui/src sin argumentos,
+// como ButtonLook en `ButtonLook & AsProps<T, ButtonLook>`.
+function ownObjectType(part, aliases, propsName) {
+  if (ts.isTypeLiteralNode(part)) return { literal: part, name: propsName }
+  if (!ts.isTypeReferenceNode(part) || part.typeArguments) return null
+  const alias = aliasNamed(aliases, part.typeName.getText())
+  if (!alias || !ts.isTypeLiteralNode(alias.type)) return null
+  return { literal: alias.type, name: alias.name.text }
+}
+
+// `ButtonProps<T extends ElementType = 'button'>`: T se escribe como 'button' en la guía.
+function typeParameterDefaults(alias) {
+  const defaults = new Map()
+  for (const parameter of alias.typeParameters ?? []) {
+    if (parameter.default) defaults.set(parameter.name.text, parameter.default.getText())
+  }
+  return defaults
 }
 
 function typeAliases(files) {

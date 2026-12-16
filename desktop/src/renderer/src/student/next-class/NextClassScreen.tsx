@@ -1,4 +1,5 @@
 import { Link, useNavigate } from '@tanstack/react-router'
+import { Alert, Button, textLinkClassName } from 'atempo-ui'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { formatDate, formatTime } from '../../lang/format'
 import { useText } from '../../lang/useText'
@@ -21,7 +22,7 @@ export function NextClassScreen(): React.JSX.Element {
   return (
     <main className="flex min-h-screen items-center justify-center p-4 md:p-8">
       <section className="flex w-full max-w-md flex-col gap-6 rounded-box bg-base-100 p-4 md:p-8">
-        <Link to="/student/dashboard" className="link w-fit">
+        <Link to="/student/dashboard" className={textLinkClassName({}, 'w-fit')}>
           {t('common.back')}
         </Link>
         <h1 className="text-3xl font-semibold text-base-content">
@@ -74,12 +75,12 @@ function RouterNextClass({ session }: { session: number }): React.JSX.Element {
   if (nextClass.kind === 'error') {
     return (
       <div className="flex flex-col gap-3">
-        <p role="alert" className="alert alert-error">
+        <Alert as="p" tone="error" role="alert">
           {t('student.nextClass.error')}
-        </p>
-        <button type="button" className="btn btn-primary w-fit" onClick={retry}>
+        </Alert>
+        <Button tone="primary" className="w-fit" type="button" onClick={retry}>
           {t('student.nextClass.retry')}
-        </button>
+        </Button>
       </div>
     )
   }

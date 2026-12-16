@@ -17,6 +17,7 @@ import {
 } from '../session/sessionStore'
 import { discardCheckInOutside, hasPendingCheckIn } from '../student/checkIn/pendingCheckIn'
 import { useStudentAttendancesStore } from '../student/history/studentAttendancesStore'
+import { Alert, Button, Spinner } from 'atempo-ui'
 
 export const Route = createRootRoute({
   component: RootLayout,
@@ -98,12 +99,12 @@ function RootLayout(): React.JSX.Element {
     if (verificationFailed) {
       return (
         <main className="flex min-h-screen flex-col items-center justify-center gap-4 px-4">
-          <p className="alert alert-soft alert-error max-w-sm" role="alert">
+          <Alert as="p" variant="soft" tone="error" className="max-w-sm" role="alert">
             {t('app.sessionRestoreFailed')}
-          </p>
-          <button
+          </Alert>
+          <Button
+            tone="primary"
             type="button"
-            className="btn btn-primary"
             onClick={() => {
               if (useSessionStore.getState().requiredVerification?.reason === 'identity-mismatch') {
                 void rehydrateWebSession()
@@ -111,16 +112,13 @@ function RootLayout(): React.JSX.Element {
             }}
           >
             {t('app.retrySession')}
-          </button>
+          </Button>
         </main>
       )
     }
     return (
       <main className="flex min-h-screen items-center justify-center" role="status">
-        <span
-          className="loading loading-spinner loading-lg"
-          aria-label={t('app.checkingSession')}
-        />
+        <Spinner size="lg" label={t('app.checkingSession')} />
       </main>
     )
   }

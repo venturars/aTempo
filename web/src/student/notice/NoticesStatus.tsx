@@ -1,3 +1,4 @@
+import { Alert, Button, Spinner } from 'atempo-ui'
 import { useText } from '../../lang/useText'
 import { useStudentNoticesStore } from './studentNoticesStore'
 
@@ -11,18 +12,18 @@ export function NoticesStatus(): React.JSX.Element | null {
   if (status === 'error') {
     return (
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="alert alert-soft alert-error min-w-0 flex-1" role="alert">
+        <Alert as="p" variant="soft" tone="error" className="min-w-0 flex-1" role="alert">
           {t('history.noticesLoadError')}
-        </p>
-        <button className="btn btn-ghost" type="button" onClick={() => void loadNotices()}>
+        </Alert>
+        <Button variant="ghost" type="button" onClick={() => void loadNotices()}>
           {t('history.retry')}
-        </button>
+        </Button>
       </div>
     )
   }
   return (
     <p className="flex items-center gap-3 text-sm text-base-content/60" role="status">
-      <span className="loading loading-spinner motion-reduce:animate-none" aria-hidden="true" />
+      <Spinner className="motion-reduce:animate-none" />
       {t('history.noticesLoading')}
     </p>
   )

@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useState } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
-import { PasswordInput } from 'atempo-ui'
+import { Alert, Button, PasswordInput } from 'atempo-ui'
 import { usesHttpTransport } from '../api/transportMode'
 import { dashboardPathForProfile, useSessionStore } from '../session/sessionStore'
 import { isInvitationUsed, useActivateStore } from './activateStore'
@@ -195,9 +195,9 @@ function LoginForm({ notice }: { notice: TextKey | '' }): React.JSX.Element {
         <LanguagePicker size="xs" />
       </div>
       {notice !== '' ? (
-        <div className="alert" role="status">
+        <Alert role="status">
           <span>{t(notice)}</span>
-        </div>
+        </Alert>
       ) : null}
       <form className="flex flex-col gap-5" noValidate onSubmit={onSubmit}>
         <Field
@@ -218,13 +218,13 @@ function LoginForm({ notice }: { notice: TextKey | '' }): React.JSX.Element {
           error={passwordError}
           onChange={setPassword}
         />
-        <button className="btn btn-primary" type="submit" disabled={isSubmitting}>
+        <Button tone="primary" type="submit" disabled={isSubmitting}>
           {isSubmitting ? t('login.form.submitting') : t('login.form.submit')}
-        </button>
+        </Button>
         {loginError !== '' ? (
-          <div className="alert alert-error" role="alert">
+          <Alert tone="error" role="alert">
             <span>{t(loginError)}</span>
-          </div>
+          </Alert>
         ) : null}
       </form>
     </section>
@@ -291,13 +291,13 @@ function ActivateForm({ invitation }: { invitation: Invitation }): React.JSX.Ele
           error={passwordError}
           onChange={setPassword}
         />
-        <button className="btn btn-primary" type="submit">
+        <Button tone="primary" type="submit">
           {t('login.form.submit')}
-        </button>
+        </Button>
         {authOnly ? (
-          <div className="alert alert-info" role="alert">
+          <Alert tone="info" role="alert">
             <span>{t('login.activate.authOnly')}</span>
-          </div>
+          </Alert>
         ) : null}
       </form>
     </section>

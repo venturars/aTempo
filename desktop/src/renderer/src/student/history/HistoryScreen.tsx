@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
+import { Alert, Button, textLinkClassName } from 'atempo-ui'
 import { clockTime } from '../../api/isoTime'
 import { formatTime } from '../../lang/format'
 import { useText } from '../../lang/useText'
@@ -80,12 +81,12 @@ function RouterHistory({ session }: { session: number }): React.JSX.Element {
   } else if (history.kind === 'error') {
     content = (
       <div className="flex flex-col gap-3">
-        <p role="alert" className="alert alert-error">
+        <Alert as="p" tone="error" role="alert">
           {t('student.history.error')}
-        </p>
-        <button type="button" className="btn btn-primary w-fit" onClick={reload}>
+        </Alert>
+        <Button tone="primary" className="w-fit" type="button" onClick={reload}>
           {t('student.history.retry')}
-        </button>
+        </Button>
       </div>
     )
   } else {
@@ -105,7 +106,7 @@ function HistoryLayout({ children }: { children: React.ReactNode }): React.JSX.E
   return (
     <main className="flex min-h-screen items-center justify-center p-4 md:p-8">
       <section className="flex w-full max-w-md flex-col gap-6 rounded-box bg-base-100 p-4 md:p-8">
-        <Link to="/student/dashboard" className="link w-fit">
+        <Link to="/student/dashboard" className={textLinkClassName({}, 'w-fit')}>
           {t('common.back')}
         </Link>
         <h1 className="text-3xl font-semibold text-base-content">{t('student.history.title')}</h1>

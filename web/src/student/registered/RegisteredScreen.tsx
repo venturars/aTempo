@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { Link, Navigate } from '@tanstack/react-router'
+import { Alert, Button, buttonClassName, Spinner } from 'atempo-ui'
 import { formatTime } from '../../lang/format'
 import { useText } from '../../lang/useText'
 import { RequireStudent } from '../../session/RequireStudent'
@@ -82,21 +83,24 @@ function RegisteredView(): React.JSX.Element | null {
       )}
       {!hasArrival && historyPending && (
         <p className="flex items-center gap-3" role="status">
-          <span className="loading loading-spinner motion-reduce:animate-none" aria-hidden="true" />
+          <Spinner className="motion-reduce:animate-none" />
           {t('history.loading')}
         </p>
       )}
       {historyNeedsRetry && (
         <>
-          <p className="alert alert-soft alert-error w-full max-w-xs" role="alert">
+          <Alert as="p" variant="soft" tone="error" className="w-full max-w-xs" role="alert">
             {t('history.loadError')}
-          </p>
-          <button className="btn btn-ghost" type="button" onClick={() => void loadAttendances()}>
+          </Alert>
+          <Button variant="ghost" type="button" onClick={() => void loadAttendances()}>
             {t('history.retry')}
-          </button>
+          </Button>
         </>
       )}
-      <Link className="btn btn-primary btn-lg mt-5 w-full max-w-xs" to="/student/dashboard">
+      <Link
+        className={buttonClassName({ tone: 'primary', size: 'lg' }, 'mt-5 w-full max-w-xs')}
+        to="/student/dashboard"
+      >
         {t('registered.backHome')}
       </Link>
     </main>

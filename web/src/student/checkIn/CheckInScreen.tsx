@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
+import { buttonClassName } from 'atempo-ui'
 import type { TextKey } from '../../lang/messages'
 import { useText } from '../../lang/useText'
 import { useSessionStore } from '../../session/sessionStore'
@@ -113,7 +114,7 @@ function CheckInView({ code }: { code: string }): React.JSX.Element | null {
         {t(problemText[visibleProblem].body)}
       </p>
       <Link
-        className="btn btn-primary btn-lg mt-5 w-full max-w-xs"
+        className={buttonClassName({ tone: 'primary', size: 'lg' }, 'mt-5 w-full max-w-xs')}
         to="/student/scan"
         search={{ escribir: true }}
         replace

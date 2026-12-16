@@ -1,3 +1,4 @@
+import { classNames } from '../classNames'
 import { Pagination, type PaginationLabels } from './Pagination'
 import type { PaginationState } from './usePagination'
 
@@ -17,9 +18,7 @@ export function ListPages({
   if (pages.pageCount <= 1) {
     return null
   }
-  const layout = ['flex flex-wrap items-center justify-between gap-3', className]
-    .filter(Boolean)
-    .join(' ')
+  const layout = classNames('flex flex-wrap items-center justify-between gap-3', className)
 
   return (
     <div className={layout}>
