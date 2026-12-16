@@ -117,6 +117,7 @@ describe('Planned attendance (HTTP)', () => {
   let app: INestApplication<App>
   let state: AdminDirectoryState
   let directoryAvailable: boolean
+  let directoryRevision: number
   let directory: ReturnType<typeof createPostgresAdminDirectoryStore>
   let repository: ReturnType<typeof createTestTeacherSessionRepository>
   let originalEnvironment: NodeJS.ProcessEnv
@@ -126,6 +127,7 @@ describe('Planned attendance (HTTP)', () => {
     Object.assign(process.env, auth0Config, {
       ATEMPO_WEB_ORIGIN: origin,
       API_MOCK: 'false',
+      ATEMPO_ATTENDANCE_TIME_ZONE: 'Europe/Madrid',
     })
     jest.spyOn(Date, 'now').mockReturnValue(start + 35_000)
     jest.spyOn(global, 'fetch').mockImplementation(async (input) => {
@@ -143,14 +145,32 @@ describe('Planned attendance (HTTP)', () => {
       planningCourseReceipts: [],
     })
     directoryAvailable = true
+    directoryRevision = 1
     repository = createTestTeacherSessionRepository()
     directory = createPostgresAdminDirectoryStore({
       readApiUrl: () => directoryUrl,
       readToken: () => 'directory-fixture',
-      fetch: async () =>
-        directoryAvailable
-          ? Response.json({ revision: 1, state })
-          : new Response(null, { status: 503 }),
+      fetch: async (_url, init) => {
+        if (!directoryAvailable) return new Response(null, { status: 503 })
+        if (init?.method === 'PATCH') {
+          const command = JSON.parse(String(init.body)) as {
+            revision: number
+            changes: {
+              upserts?: { sessions?: AdminDirectoryState['sessions'] }
+            }
+          }
+          if (command.revision !== directoryRevision)
+            return new Response(null, { status: 409 })
+          for (const updated of command.changes.upserts?.sessions ?? []) {
+            state.sessions = state.sessions.map((session) =>
+              session.id === updated.id ? updated : session,
+            )
+          }
+          directoryRevision++
+          return Response.json({ revision: directoryRevision })
+        }
+        return Response.json({ revision: directoryRevision, state })
+      },
     })
     const fixture = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(ATEMPO_SDK)
@@ -199,6 +219,7 @@ describe('Planned attendance (HTTP)', () => {
       expect.objectContaining({
         id: session.id,
         courseId: course.id,
+        timeZone: 'Europe/Madrid',
         startsAt: today + 'T00:00:00+01:00',
         state: 'scheduled',
       }),
@@ -228,10 +249,16 @@ describe('Planned attendance (HTTP)', () => {
   })
 
   it('persists one arrival in the exact session and retrieves its receipt after closing', async () => {
-    await api()
+    const opened = await api()
       .post(path + '/open')
       .set(identity(teacher).bearer)
       .expect(200)
+    expect(opened.body.timeZone).toBe('Europe/Madrid')
+    const detail = await api()
+      .get(path)
+      .set(identity(teacher).bearer)
+      .expect(200)
+    expect(detail.body.timeZone).toBe('Europe/Madrid')
     await api()
       .post(otherPath + '/open')
       .set(identity(otherTeacher).bearer)

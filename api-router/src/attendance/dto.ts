@@ -19,6 +19,9 @@ export type AttendanceStatus = 'pending' | 'present' | 'late' | 'absent'
 export type CorrectedStatus = 'present' | 'late' | 'absent'
 
 export class SessionDto {
+  @ApiPropertyOptional({ example: 'Europe/Madrid' })
+  timeZone?: string
+
   @ApiProperty({ example: 'session-2026-11-23' })
   id!: string
 

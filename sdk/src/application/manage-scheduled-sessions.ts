@@ -10,6 +10,7 @@ import {
   type SessionSchedule,
 } from '../domain/planning'
 import type { PlanningRepository } from '../domain/planning-repository'
+import type { TeacherSessionRepository } from '../domain/teacher-session-repository'
 import { asUuid, parseUuid } from '../domain/scalars'
 import { AppError } from '../shared/app-error'
 import { err, ok, type Result } from '../shared/result'
@@ -33,7 +34,11 @@ export type SessionBatch = {
   skippedCount: number
 }
 type SessionAccess = PlanningCourseAccess & { sessionId: string }
-type SessionDeps = { persons: PersonRepository; planning: PlanningRepository }
+type SessionDeps = {
+  persons: PersonRepository
+  planning: PlanningRepository
+  attendance: TeacherSessionRepository
+}
 
 function newSession(
   course: PlanningCourse,
@@ -61,8 +66,31 @@ function duplicateSession(): Result<never> {
   )
 }
 
-export function createScheduledSessions({ persons, planning }: SessionDeps) {
+export function createScheduledSessions({
+  persons,
+  planning,
+  attendance,
+}: SessionDeps) {
   const { requireCourse } = createPlanningAccess(persons, planning)
+
+  async function requireEditable(
+    session: ScheduledSession,
+  ): Promise<Result<void>> {
+    if (session.attendanceFrozen)
+      return err(
+        new AppError('CONFLICT', 'La sesión ya tiene una lista de asistencia.'),
+      )
+    const stored = await attendance.findById(session.id)
+    if (!stored.ok) return stored
+    return stored.value === null
+      ? ok(undefined)
+      : err(
+          new AppError(
+            'CONFLICT',
+            'La sesión ya tiene una lista de asistencia.',
+          ),
+        )
+  }
 
   async function requireSession(
     input: SessionAccess,
@@ -111,6 +139,8 @@ export function createScheduledSessions({ persons, planning }: SessionDeps) {
     ): Promise<Result<ScheduledSession>> {
       const current = await requireSession(input)
       if (!current.ok) return current
+      const editable = await requireEditable(current.value)
+      if (!editable.ok) return editable
       if (!Number.isSafeInteger(input.version) || input.version < 1) {
         return err(
           new AppError(
@@ -153,6 +183,8 @@ export function createScheduledSessions({ persons, planning }: SessionDeps) {
     async removeScheduledSession(input: SessionAccess): Promise<Result<void>> {
       const session = await requireSession(input)
       if (!session.ok) return session
+      const editable = await requireEditable(session.value)
+      if (!editable.ok) return editable
       planning.removeSession(session.value.id)
       return ok(undefined)
     },

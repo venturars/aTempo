@@ -30,16 +30,23 @@ import { AttendanceService } from './attendance.service'
 export class SessionsController {
   constructor(private readonly attendance: AttendanceService) {}
 
+  private withTimeZone(session: SessionDto): SessionDto {
+    if (this.attendance.usesMockRoster) return session
+    return {
+      ...session,
+      timeZone: process.env.ATEMPO_ATTENDANCE_TIME_ZONE?.trim() || 'UTC',
+    }
+  }
+
   @Get()
   @ApiOkResponse({ type: SessionDto, isArray: true })
   listSessions(
     @Query() query: SessionsQueryDto,
     @Req() request: Request,
   ): Promise<SessionDto[]> {
-    return this.attendance.listSessions(
-      query.date,
-      getVerifiedActorEmail(request),
-    )
+    return this.attendance
+      .listSessions(query.date, getVerifiedActorEmail(request))
+      .then((sessions) => sessions.map((session) => this.withTimeZone(session)))
   }
 
   @Get(':sessionId')
@@ -48,7 +55,9 @@ export class SessionsController {
     @Param('sessionId') sessionId: string,
     @Req() request: Request,
   ): Promise<SessionDto> {
-    return this.attendance.getSession(sessionId, getVerifiedActorEmail(request))
+    return this.attendance
+      .getSession(sessionId, getVerifiedActorEmail(request))
+      .then((session) => this.withTimeZone(session))
   }
 
   @Get(':sessionId/attendances')
@@ -70,10 +79,9 @@ export class SessionsController {
     @Param('sessionId') sessionId: string,
     @Req() request: Request,
   ): Promise<SessionDto> {
-    return this.attendance.openSession(
-      sessionId,
-      getVerifiedActorEmail(request),
-    )
+    return this.attendance
+      .openSession(sessionId, getVerifiedActorEmail(request))
+      .then((session) => this.withTimeZone(session))
   }
 
   @Post(':sessionId/close')
@@ -83,10 +91,9 @@ export class SessionsController {
     @Param('sessionId') sessionId: string,
     @Req() request: Request,
   ): Promise<SessionDto> {
-    return this.attendance.closeSession(
-      sessionId,
-      getVerifiedActorEmail(request),
-    )
+    return this.attendance
+      .closeSession(sessionId, getVerifiedActorEmail(request))
+      .then((session) => this.withTimeZone(session))
   }
 
   @Get(':sessionId/check-in-code')

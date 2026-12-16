@@ -10,6 +10,14 @@ const pendingCheckInKey = storageKeys.pendingCheckIn
 // Si tarda más que esto en entrar, el escaneo ya no cuenta.
 const maxWaitMilliseconds = 10 * 60 * 1000
 
+export function isCheckInExpired(scannedAt: number, now = Date.now()): boolean {
+  return now - scannedAt > maxWaitMilliseconds
+}
+
+function canRecoverReceipt(pending: PendingCheckIn): boolean {
+  return pending.submittedBy !== undefined && pending.attemptId !== undefined
+}
+
 type PendingCheckIn = CheckInTarget & {
   scannedAt: number
   attemptId?: string
@@ -247,7 +255,9 @@ function sameCheckIn(left: PendingCheckIn | null, right: PendingCheckIn | null):
 // Hay un escaneo guardado y todavía cuenta.
 export function hasPendingCheckIn(now = new Date()): boolean {
   const pending = availablePending()
-  return pending !== null && now.getTime() - pending.scannedAt <= maxWaitMilliseconds
+  return pending !== null && (
+    !isCheckInExpired(pending.scannedAt, now.getTime()) || canRecoverReceipt(pending)
+  )
 }
 
 // Recupera el escaneo con su hora original una sola vez. Si ya no cuenta, avisa antes de salir.
@@ -261,7 +271,7 @@ export function takePendingCheckIn(now = new Date()): PendingCheckIn | null {
   }
   pendingInTab = null
   consumedPending = pending
-  if (now.getTime() - pending.scannedAt > maxWaitMilliseconds) {
+  if (isCheckInExpired(pending.scannedAt, now.getTime()) && !canRecoverReceipt(pending)) {
     useFlashStore.getState().showFlash({ key: 'checkIn.errors.scanTooOld' })
     return null
   }

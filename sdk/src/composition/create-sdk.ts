@@ -97,18 +97,28 @@ export function createSdk(input: CreateSdkInput = {}) {
       readApiUrl: readSqliteApiUrl,
       readServiceToken,
     })
+  const teacherSessionRepository =
+    input.teacherSessionRepository ??
+    createSqliteTeacherSessionClient({
+      fetch: sqliteFetch,
+      readApiUrl: readSqliteApiUrl,
+      readServiceToken,
+    })
   const directory = input.adminState
     ? createPersistentDirectory(
-        { ...input, operationalSessions },
+        { ...input, operationalSessions, teacherSessionRepository },
         input.adminState,
       )
-    : createDirectory({
-        ...input,
-        operationalSessions,
-        persons,
-        courses: input.courses ?? new InMemoryCourseRepository(),
-        planning: new InMemoryPlanningRepository(),
-      })
+    : createSerializedDirectory(
+        createDirectory({
+          ...input,
+          operationalSessions,
+          teacherSessionRepository,
+          persons,
+          courses: input.courses ?? new InMemoryCourseRepository(),
+          planning: new InMemoryPlanningRepository(),
+        }),
+      )
   const detectAttendanceTrends = createDetectAttendanceTrends({
     detector: createGroqTrendsClient({
       fetch: input.groqFetch ?? globalThis.fetch.bind(globalThis),
@@ -118,17 +128,11 @@ export function createSdk(input: CreateSdkInput = {}) {
       timeoutMs: input.groqTimeoutMs,
     }),
   })
-  const teacherSessionRepository =
-    input.teacherSessionRepository ??
-    createSqliteTeacherSessionClient({
-      fetch: sqliteFetch,
-      readApiUrl: readSqliteApiUrl,
-      readServiceToken,
-    })
   const codeKey = input.attendanceCodeKey ?? randomBytes(32)
   const plannedAttendance = createPlannedAttendance({
     repository: teacherSessionRepository,
     getAttendanceScope: directory.getAttendanceScope,
+    freezeScheduledSession: directory.freezeScheduledSession,
     time: createAttendanceTime(input.attendanceTimeZone ?? 'UTC'),
     now: input.now ?? (() => Date.now()),
     codeForSession: (sessionId, period) =>
@@ -183,9 +187,42 @@ export function createSdk(input: CreateSdkInput = {}) {
 
 export type Sdk = ReturnType<typeof createSdk>
 
+export function createSerializedDirectory(
+  directory: ReturnType<typeof createDirectory>,
+) {
+  let tail = Promise.resolve()
+
+  function serialize<I, O>(
+    operation: (input: I) => Promise<O>,
+  ): (input: I) => Promise<O> {
+    return async (input) => {
+      const previous = tail
+      let release!: () => void
+      tail = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      await previous
+      try {
+        return await operation(input)
+      } finally {
+        release()
+      }
+    }
+  }
+
+  return {
+    ...directory,
+    freezeScheduledSession: serialize(directory.freezeScheduledSession),
+    modifyScheduledSession: serialize(directory.modifyScheduledSession),
+    removeScheduledSession: serialize(directory.removeScheduledSession),
+    removePlanningCourse: serialize(directory.removePlanningCourse),
+  }
+}
+
 function createPersistentDirectory(
   input: CreateSdkInput & {
     operationalSessions: OperationalSessionRepository
+    teacherSessionRepository: TeacherSessionRepository
   },
   store: AdminDirectoryStore,
 ) {
@@ -219,6 +256,9 @@ function createPersistentDirectory(
   return {
     afterAuth: read((directory) => directory.afterAuth),
     getAttendanceScope: read((directory) => directory.getAttendanceScope),
+    freezeScheduledSession: mutate(
+      (directory) => directory.freezeScheduledSession,
+    ),
     createOrganization: mutate((directory) => directory.createOrganization),
     getOrganization: read((directory) => directory.getOrganization),
     getOrganizationDashboard: read(

@@ -501,9 +501,7 @@ function flagValue(name: string): string | undefined {
 function apiQuery(): Record<string, string> {
   const query: Record<string, string> = {}
   const fixture = flagValue('api-fixture')
-  const transport =
-    flagValue('api-transport') ??
-    (fixture !== undefined ? 'mock' : apiRouterUrl ? 'http' : undefined)
+  const transport = flagValue('api-transport') ?? (fixture !== undefined ? 'mock' : 'http')
   if (fixture !== undefined) {
     query.apiFixture = fixture
   }

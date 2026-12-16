@@ -187,6 +187,22 @@ describe('Next scheduled student session (HTTP)', () => {
         return auth0JwksResponse(signingKeyId)
       })
     fetchDirectory.mockReset().mockImplementation(async (input, init) => {
+      if (init?.method === 'PATCH') {
+        expect(input).toBe(`${postgresApi}/internal/admin-directory-state`)
+        const command = JSON.parse(String(init.body)) as {
+          revision: number
+          changes: { upserts?: { sessions?: AdminDirectoryState['sessions'] } }
+        }
+        if (command.revision !== revision)
+          return new Response(null, { status: 409 })
+        for (const updated of command.changes.upserts?.sessions ?? []) {
+          state.sessions = state.sessions.map((session) =>
+            session.id === updated.id ? updated : session,
+          )
+        }
+        revision += 1
+        return Response.json({ revision })
+      }
       expect(input).toBe(
         `${postgresApi}/internal/admin-directory-state?format=2`,
       )

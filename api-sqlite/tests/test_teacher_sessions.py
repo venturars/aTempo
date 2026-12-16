@@ -17,6 +17,13 @@ SESSION_ID = "session-2026-12-11"
 SESSION_PATH = f"/teacher-sessions/{SESSION_ID}"
 OPEN_SESSION_PATH = "/teacher-sessions/open"
 STUDENT_ATTENDANCES_PATH = "/teacher-sessions/attendances/by-student"
+SERVICE_TOKEN = "test-service-token"
+
+
+def authorized_client(app):
+    client = app.test_client()
+    client.environ_base["HTTP_AUTHORIZATION"] = f"Bearer {SERVICE_TOKEN}"
+    return client
 
 
 def session_write(session_id: str = SESSION_ID) -> dict:
@@ -67,8 +74,23 @@ class TeacherSessionEndpointTests(unittest.TestCase):
         self.addCleanup(environment.stop)
         reset_pool()
         self.addCleanup(reset_pool)
-        self.app = create_app({"TESTING": True})
-        self.client = self.app.test_client()
+        self.app = create_app({"TESTING": True, "ATEMPO_SQLITE_SERVICE_TOKEN": SERVICE_TOKEN})
+        self.client = authorized_client(self.app)
+
+    def test_missing_service_token_refuses_all_teacher_session_operations(self) -> None:
+        self.app.config["ATEMPO_SQLITE_SERVICE_TOKEN"] = None
+        for method, path in [
+            ("get", SESSION_PATH),
+            ("put", SESSION_PATH),
+            ("get", OPEN_SESSION_PATH),
+            ("get", "/teacher-sessions/states"),
+            ("get", STUDENT_ATTENDANCES_PATH),
+            ("post", "/teacher-sessions/check-in-receipts/lookup"),
+        ]:
+            with self.subTest(method=method, path=path):
+                response = getattr(self.client, method)(path)
+                self.assertEqual(response.status_code, 503)
+                self.assertEqual(response.get_json(), {"error": "service_unavailable"})
 
     def test_missing_session_and_empty_open_session(self) -> None:
         missing = self.client.get(SESSION_PATH)
@@ -92,7 +114,7 @@ class TeacherSessionEndpointTests(unittest.TestCase):
         )
 
         states_path = "/teacher-sessions/states"
-        self.assertEqual(self.client.get(states_path).status_code, 401)
+        self.assertEqual(self.app.test_client().get(states_path).status_code, 401)
         self.assertEqual(
             self.client.get(f"{states_path}?state=open", headers=auth).get_json(),
             [{"sessionId": SESSION_ID, "state": "open", "openedAt": open_session["openedAt"]}],
@@ -107,7 +129,7 @@ class TeacherSessionEndpointTests(unittest.TestCase):
         self.assertEqual(created.get_json(), snapshot)
 
         reset_pool()
-        restarted_client = create_app({"TESTING": True}).test_client()
+        restarted_client = authorized_client(create_app({"TESTING": True, "ATEMPO_SQLITE_SERVICE_TOKEN": SERVICE_TOKEN}))
 
         by_id = restarted_client.get(SESSION_PATH)
         first_open = restarted_client.get(OPEN_SESSION_PATH)
@@ -126,7 +148,7 @@ class TeacherSessionEndpointTests(unittest.TestCase):
             self.assertEqual(self.client.put(path, json=body).status_code, 200)
 
         reset_pool()
-        client = create_app({"TESTING": True}).test_client()
+        client = authorized_client(create_app({"TESTING": True, "ATEMPO_SQLITE_SERVICE_TOKEN": SERVICE_TOKEN}))
 
         def history(student_id: str) -> dict:
             response = client.get(
@@ -208,7 +230,7 @@ class TeacherSessionEndpointTests(unittest.TestCase):
         self.assertEqual(self.client.put(SESSION_PATH, json=corrected).status_code, 200)
 
         reset_pool()
-        restarted = create_app({"TESTING": True}).test_client()
+        restarted = authorized_client(create_app({"TESTING": True, "ATEMPO_SQLITE_SERVICE_TOKEN": SERVICE_TOKEN}))
         self.assertEqual(
             restarted.post(lookup_path, json=lookup).get_json(), stored_receipt
         )
@@ -276,7 +298,7 @@ class TeacherSessionEndpointTests(unittest.TestCase):
         ready = Barrier(len(updates), timeout=5)
 
         def put(update: dict) -> int:
-            client = self.app.test_client()
+            client = authorized_client(self.app)
             ready.wait()
             return client.put(SESSION_PATH, json=update).status_code
 

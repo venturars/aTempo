@@ -1601,6 +1601,85 @@ test.describe('class QR check-in through the router', () => {
     expect(newPosts).toEqual([])
   })
 
+  for (const receiptExists of [true, false]) {
+    test(`after ten minutes, a submitted QR ${receiptExists ? 'recovers its receipt' : 'is not submitted again'}`, async ({
+      page,
+      context
+    }) => {
+      const sessionId = 'c33036e8-de50-4439-a408-8638f0bd39f9'
+      const savedAttemptId = 'ec7a3c22-fe8b-4279-a788-872125835ff4'
+      const attendance = checkInRecord('present', scannedAt, sessionId)
+      await mockStudentAttendances(context, receiptExists ? [attendance.savedAttendance!] : [])
+      await signOutStudent(page)
+      await page.clock.setFixedTime(new Date(scannedAt.getTime() + 11 * 60_000))
+      await page.evaluate(
+        ({ key, attempt }) => localStorage.setItem(key, JSON.stringify(attempt)),
+        {
+          key: storageKeys.pendingCheckIn,
+          attempt: {
+            code: '123456',
+            sessionId,
+            scannedAt: scannedAt.getTime(),
+            attemptId: savedAttemptId,
+            submittedBy: studentEmail
+          }
+        }
+      )
+      let receipts = 0
+      let posts = 0
+      await page.route('**/api/check-ins/receipt', async (route) => {
+        receipts += 1
+        expect(route.request().postDataJSON()).toEqual({
+          expected_email: studentEmail,
+          attempt_id: savedAttemptId,
+          session_id: sessionId
+        })
+        if (receiptExists) await fulfillCheckIn(route, { ...attendance, status: 200 })
+        else await route.fulfill(checkInError(404, 'CHECK_IN_RECEIPT_NOT_FOUND'))
+      })
+      await page.route('**/api/check-ins', async (route) => {
+        posts += 1
+        await route.abort()
+      })
+      await page.reload()
+      await signIn(page, studentEmail)
+      if (receiptExists) {
+        await expect(page).toHaveURL(new RegExp(`/student/registered\\?session_id=${sessionId}$`))
+        await expect(page.getByRole('heading', { name: 'Disfruta la clase' })).toBeVisible()
+      } else {
+        await expect(page).toHaveURL(/\/student\/dashboard/)
+        await expect(page.getByText(/pasaron más de 10 minutos/i)).toBeVisible()
+      }
+      expect(receipts).toBe(1)
+      expect(posts).toBe(0)
+    })
+  }
+
+  test('does not recover an old submitted QR for a different student', async ({ page }) => {
+    await signOutStudent(page)
+    await page.clock.setFixedTime(new Date(scannedAt.getTime() + 11 * 60_000))
+    await page.evaluate(({ key, attempt }) => localStorage.setItem(key, JSON.stringify(attempt)), {
+      key: storageKeys.pendingCheckIn,
+      attempt: {
+        code: '123456',
+        scannedAt: scannedAt.getTime(),
+        attemptId: 'ec7a3c22-fe8b-4279-a788-872125835ff4',
+        submittedBy: 'otra@clase.test'
+      }
+    })
+    let calls = 0
+    await page.route(/\/api\/check-ins(?:\/receipt)?$/, async (route) => {
+      calls += 1
+      await route.abort()
+    })
+    await page.reload()
+    await signIn(page, studentEmail)
+    await expect(
+      page.getByText('La cuenta cambió durante el fichaje.', { exact: false })
+    ).toBeVisible()
+    expect(calls).toBe(0)
+  })
+
   for (const mode of ['camera', 'manual code'] as const) {
     test(`the integrated scanner preserves a ${mode} attempt through session expiration`, async ({
       context,

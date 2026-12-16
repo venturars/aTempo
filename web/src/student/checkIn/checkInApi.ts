@@ -10,6 +10,7 @@ import type { StudentMessage } from '../studentMessage'
 import {
   forgetSubmittedCheckIn,
   isActiveCheckIn,
+  isCheckInExpired,
   rejectCheckIn,
   rememberSubmittedCheckIn,
   type CheckInAttempt
@@ -201,6 +202,11 @@ async function submitCheckIn(
   let recoveredReceipt = false
   if (resuming) reply = await lookup()
   if (reply.answer === 'no-receipt' && canRetry()) {
+    // Un recibo existente puede recuperarse tarde, pero un escaneo vencido no se reenvía.
+    if (isCheckInExpired(attempt.scannedAt)) {
+      forgetSubmittedCheckIn(attempt)
+      return { result: { registered: false, message: { key: 'checkIn.errors.scanTooOld' } } }
+    }
     reply = await requestCheckIn('/check-ins', { ...identity, code })
     // El primer envío puede haberse confirmado entre la consulta y este reintento.
     if (

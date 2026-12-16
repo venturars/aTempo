@@ -441,7 +441,12 @@ test('HTTP login checks identity and refresh failures preserve the admin form un
 })
 
 const nextClassUrl = `${nextClassPath}?time_zone=America%2FLos_Angeles`
-const nextClass = { course_name: 'Taller de datos', date: '2027-09-07', starts_at: '21:05' }
+const nextClass = {
+  session_id: 'a4d126f3-52e2-44d9-a876-8a2728886d22',
+  course_name: 'Taller de datos',
+  date: '2027-09-07',
+  starts_at: '21:05'
+}
 const refreshedStudentToken = 'test-student-access-refreshed'
 const secondStudentToken = 'test-student-access-after-login'
 
@@ -668,7 +673,10 @@ test.describe('next scheduled class in the compiled student renderer', () => {
   })
 
   test('returns to the dashboard from the authenticated empty state', async ({ page }) => {
-    const stub = await startStub(() => ({ status: 200, body: { session: null } }))
+    const stub = await startStub(() => ({
+      status: 200,
+      body: { session: null, open_sessions: [nextClass] }
+    }))
     try {
       await openScheduledClassRenderer(page, stub)
       await openNextClass(page)

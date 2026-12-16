@@ -144,6 +144,7 @@ Copia `.env.production.example` a `.env.production` en la VM. Ese fichero está 
 - `ATEMPO_WEB_ORIGIN`: origen HTTPS de la web en el Worker. El router lo usa en CORS con credenciales y en el origen de las cookies.
 - `ATEMPO_PERSISTENCE=production`: sin el mock del panel y con los almacenes reales. El router no arranca si falta alguna de sus claves obligatorias.
 - `ATEMPO_ADMIN_STATE_TOKEN`: el token que el router exige en producción para el estado de administración.
+- `ATEMPO_SQLITE_SERVICE_TOKEN`: la credencial compartida por el router y `api-sqlite` para las sesiones, los avisos y el Resumen de la organización. Es obligatoria para el router en producción.
 - `AUTH0_DOMAIN`, `AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET` y `AUTH0_AUDIENCE`: la configuración de Auth0.
 - `DATABASE_URL`: la cadena de conexión a Neon para `api-postgresql`.
 - `SQLITE_DATABASE_URL` y `TURSO_AUTH_TOKEN`: la URL de Turso en el esquema `libsql://` y su token. La URL de Turso va en `SQLITE_DATABASE_URL`; no existe una clave `TURSO_DATABASE_URL`.
@@ -162,6 +163,8 @@ Los dos scripts son idempotentes. Leen las variables del entorno y no imprimen s
 6. Despliega la web: desde `web/`, `pnpm install`, `pnpm build` y `pnpm exec wrangler deploy --config deploy/wrangler.toml`, sin `--var`. Como el origen ya es secreto, esa orden no necesita más datos.
 
 ### Despliegues posteriores y backups
+
+La reserva de planificación requiere que todas las instancias del router y los demás procesos que abren listas o modifican la planificación usen una versión que la respete. Antes de permitir escrituras de la nueva versión, detén todos los procesos antiguos y despliega la nueva versión en todos ellos; ningún despliegue mixto que acepte esas operaciones es seguro. Una versión antigua puede modificar sesiones reservadas, por lo que tampoco debe retomarse sin resolver antes la compatibilidad de los datos. Mantén disponible SQLite para comprobar las sesiones históricas al editar o eliminar. Si una lista histórica guardada no coincide con su planificación, la apertura queda bloqueada y requiere conciliar manualmente ambos registros antes de continuar; no hay una conciliación automática.
 
 Desde el ordenador, `sh scripts/deploy.sh` prepara las dependencias de `web/`, actualiza la copia de `atempo-ui` si hace falta y compila la web. Si falla alguno de esos pasos, el despliegue se detiene antes de actualizar la VM. Una vez compilada la web, el script ejecuta `git pull`, `docker compose -f docker-compose.production.yml build` y `up -d` en la VM y publica el Worker con `wrangler deploy` sin `--var`. Al final comprueba `/api/health` a través del Worker y muestra la URL pública. No imprime secretos.
 

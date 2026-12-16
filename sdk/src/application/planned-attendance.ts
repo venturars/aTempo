@@ -22,12 +22,18 @@ type CodeForSession = (sessionId: string, period: number) => string
 
 export function createPlannedAttendance({
   getAttendanceScope,
+  freezeScheduledSession,
   repository,
   time,
   now,
   codeForSession,
 }: {
   getAttendanceScope: GetAttendanceScope
+  freezeScheduledSession: (input: {
+    actorEmail: string
+    sessionId: string
+    today: string
+  }) => Promise<Result<void>>
   repository: TeacherSessionRepository
   time: AttendanceTime
   now: () => number
@@ -185,6 +191,11 @@ export function createPlannedAttendance({
 
     async openSession(input: TeacherSessionInput) {
       const instant = now()
+      const frozen = await freezeScheduledSession({
+        ...input,
+        today: time.civilTime(instant).date,
+      })
+      if (!frozen.ok) return frozen
       const session = await requireTeacherSession(input)
       if (!session.ok) return session
       return attendance.openSession({

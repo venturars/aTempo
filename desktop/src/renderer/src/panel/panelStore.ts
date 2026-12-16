@@ -12,6 +12,8 @@ import {
 import { arrivalStatus, checkedInByStudent } from '../api/attendanceRules'
 import {
   atSessionTime,
+  atSessionTimeInZone,
+  clockTimeInZone,
   clockTime,
   clockTimeAtSessionOffset,
   dayOf,
@@ -157,7 +159,9 @@ export function todayArrival(
   if (!checkedInAt) return '—'
   return session === null || !usesHttpTransport()
     ? clockTime(checkedInAt)
-    : clockTimeAtSessionOffset(checkedInAt, session.startsAt)
+    : session.timeZone
+      ? clockTimeInZone(checkedInAt, session.timeZone)
+      : clockTimeAtSessionOffset(checkedInAt, session.startsAt)
 }
 
 const errorMessages: Partial<Record<ErrorCode, TextKey>> = {
@@ -278,8 +282,23 @@ export const usePanelStore = create<PanelState>((set, get) => {
     }
   }
 
-  function handleAccessError(error: unknown): boolean {
+  function handleAccessError(error: unknown, retryMissing = true): boolean {
     const signedOut = hasCode(error, 'UNAUTHENTICATED')
+    if (hasCode(error, 'SESSION_NOT_FOUND')) {
+      invalidateTodayReads()
+      set({
+        ...emptySelectedSession,
+        sessions: [],
+        selectedSessionId: null,
+        todayLoad: retryMissing ? 'loading' : 'failed',
+        todayError: retryMissing ? null : errorMessage(error)
+      })
+      if (retryMissing) {
+        todayRequest = null
+        void loadSessionRequest(undefined, true)
+      }
+      return true
+    }
     if (!signedOut && !hasCode(error, 'FORBIDDEN')) return false
     invalidateTodayReads()
     set({
@@ -314,11 +333,15 @@ export const usePanelStore = create<PanelState>((set, get) => {
     }
     if (result.code !== null) {
       set({ checkInCode: result.code })
+    } else if (hasCode(result.error, 'SESSION_NOT_OPEN')) {
+      await reloadSession(session.id, () => !signal.aborted && get().session === session, signal)
+      return
     }
     if (
       !recovering ||
       hasCode(result.error, 'UNAUTHENTICATED') ||
-      hasCode(result.error, 'FORBIDDEN')
+      hasCode(result.error, 'FORBIDDEN') ||
+      hasCode(result.error, 'SESSION_NOT_FOUND')
     ) {
       showCodeError(result.error)
     }
@@ -423,7 +446,7 @@ export const usePanelStore = create<PanelState>((set, get) => {
     }
   }
 
-  async function loadSessions(selectedId?: string): Promise<void> {
+  async function loadSessions(selectedId?: string, retryingMissing = false): Promise<void> {
     const signal = invalidateTodayReads()
     const isCurrent = (): boolean => !signal.aborted
     set({ ...emptySelectedSession, todayLoad: 'loading', studentName: null })
@@ -459,13 +482,18 @@ export const usePanelStore = create<PanelState>((set, get) => {
       }
       await showSession(session, isCurrent, { signal })
     } catch (error) {
-      if (!isCurrent() || hasCode(error, 'REQUEST_CANCELLED') || handleAccessError(error)) return
+      if (
+        !isCurrent() ||
+        hasCode(error, 'REQUEST_CANCELLED') ||
+        handleAccessError(error, !retryingMissing)
+      )
+        return
       set({ todayLoad: 'failed', todayError: errorMessage(error) })
     }
   }
 
-  function loadSessionRequest(selectedId?: string): Promise<void> {
-    const request = loadSessions(selectedId).finally(() => {
+  function loadSessionRequest(selectedId?: string, retryingMissing = false): Promise<void> {
+    const request = loadSessions(selectedId, retryingMissing).finally(() => {
       if (todayRequest === request) todayRequest = null
     })
     todayRequest = request
@@ -605,6 +633,14 @@ export const usePanelStore = create<PanelState>((set, get) => {
           await reloadSession(session.id, isCurrent, request.signal)
           return
         }
+        const currentSession = await getApiClient().getSession(session.id, {
+          signal: request.signal
+        })
+        if (!isCurrent()) return
+        if (currentSession.state !== session.state) {
+          await showSession(currentSession, isCurrent, { signal: request.signal })
+          return
+        }
         const records = await getApiClient().listAttendances(session.id, { signal: request.signal })
         if (!isCurrent()) return
         set({ ...attendanceData(records), attendanceRefreshPending: null })
@@ -677,14 +713,26 @@ export const usePanelStore = create<PanelState>((set, get) => {
       if (record.status !== 'present' && record.status !== 'late') {
         return
       }
+      const checkedInAt = session.timeZone
+        ? atSessionTimeInZone(session.startsAt, time, session.timeZone, record.checkedInAt)
+        : atSessionTime(session.startsAt, time)
+      if (checkedInAt === null) {
+        set({ todayError: 'panel.errors.validationFailed' })
+        return
+      }
+      const status = session.timeZone
+        ? Date.parse(checkedInAt) <= Date.parse(session.startsAt) + session.lateMinutes * 60_000
+          ? 'present'
+          : 'late'
+        : arrivalStatus(session, time)
       set({
         correctionError: null,
         pendingCorrection: {
           studentId,
           name: record.name,
           correction: {
-            status: arrivalStatus(session, time),
-            checkedInAt: atSessionTime(session.startsAt, time)
+            status,
+            checkedInAt
           }
         }
       })

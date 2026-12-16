@@ -13,6 +13,7 @@ import { AppModule } from '../src/app.module'
 import { IdentityProvider } from '../src/auth/identity-provider'
 import { configureApp } from '../src/configure-app'
 import { ATEMPO_SDK } from '../src/shared/atempo-sdk.token'
+import { createTestTeacherSessionRepository } from './support/teacher-session-repository'
 
 const adminEmail = 'admin@atempo.test'
 const teacherEmail = 'teacher@atempo.test'
@@ -213,6 +214,7 @@ describe('Planificación de cursos y sesiones (HTTP)', () => {
     })
     const sdk = createSdk({
       adminState,
+      teacherSessionRepository: createTestTeacherSessionRepository(),
       readPostgresApiUrl: () => postgresApi,
       fetch: storage.fetch,
     })

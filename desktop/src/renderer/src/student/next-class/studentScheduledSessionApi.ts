@@ -12,7 +12,7 @@ type NextScheduledSessionResult =
   | { kind: 'error' }
 
 function readScheduledSession(value: unknown): StudentScheduledSession | null {
-  if (typeof value !== 'object' || value === null || Object.keys(value).length !== 3) return null
+  if (typeof value !== 'object' || value === null) return null
   const { date, starts_at, course_name } = value as Record<string, unknown>
   if (
     !isCalendarDate(date) ||
@@ -41,7 +41,6 @@ export async function getNextScheduledSession(): Promise<NextScheduledSessionRes
       response.status !== 200 ||
       typeof body !== 'object' ||
       body === null ||
-      Object.keys(body).length !== 1 ||
       !('session' in body)
     ) {
       return { kind: 'error' }

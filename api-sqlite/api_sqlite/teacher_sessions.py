@@ -87,9 +87,7 @@ def _session_response(stored: StoredTeacherSession):
 
 @teacher_sessions_blueprint.before_request
 def authorize_teacher_sessions():
-    if current_app.config.get("ATEMPO_SQLITE_SERVICE_TOKEN"):
-        return require_service_token()
-    return None
+    return require_service_token()
 
 
 @teacher_sessions_blueprint.errorhandler(ConfigurationError)

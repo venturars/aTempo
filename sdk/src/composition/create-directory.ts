@@ -28,12 +28,16 @@ import {
 import type { CourseRepository } from '../domain/course-repository'
 import type { EnrollmentRepository } from '../domain/enrollment-repository'
 import type { OperationalSessionRepository } from '../domain/operational-session-repository'
+import type { TeacherSessionRepository } from '../domain/teacher-session-repository'
+import { createAttendanceTime } from '../domain/attendance-time'
+import { parseUuid } from '../domain/scalars'
+import { AppError } from '../shared/app-error'
 import type { OrganizationRepository } from '../domain/organization-repository'
 import type { InMemoryPersonRepository } from '../infrastructure/in-memory-person-repository'
 import type { InMemoryPlanningRepository } from '../infrastructure/in-memory-planning-repository'
 import type { Person } from '../domain/person'
 import { isStudent } from '../domain/roles'
-import { ok, type Result } from '../shared/result'
+import { err, ok, type Result } from '../shared/result'
 import {
   createPostgresHealthClient,
   type FetchLike,
@@ -44,6 +48,8 @@ type DirectoryInput = {
   courses: CourseRepository & EnrollmentRepository
   planning: InMemoryPlanningRepository
   operationalSessions: OperationalSessionRepository
+  teacherSessionRepository: TeacherSessionRepository
+  attendanceTimeZone?: string
   assignedCourseCount?: AssignedCourseCount
   fetch?: FetchLike
   healthTimeoutMs?: number
@@ -78,14 +84,86 @@ export function createDirectory(input: DirectoryInput) {
     persons,
   })
   const directory = { organizations, persons, courses }
+  const getAttendanceScope = createAttendanceDirectory({
+    persons,
+    organizations,
+    planning,
+  })
+  const time = createAttendanceTime(input.attendanceTimeZone ?? 'UTC')
+
+  async function freezeScheduledSession(command: {
+    actorEmail: string
+    sessionId: string
+    today: string
+  }): Promise<Result<void>> {
+    const id = parseUuid(command.sessionId)
+    if (!id.ok) return id
+    const scope = await getAttendanceScope({
+      actorEmail: command.actorEmail,
+      role: 'teacher',
+    })
+    if (!scope.ok) return scope
+    const target = scope.value.sessions.find(
+      ({ session }) => session.id === id.value,
+    )
+    if (!target)
+      return err(
+        new AppError(
+          'NOT_FOUND',
+          'La sesión no existe.',
+          undefined,
+          'SESSION_NOT_FOUND',
+        ),
+      )
+    if (target.session.date !== command.today)
+      return err(
+        new AppError(
+          'CONFLICT',
+          'La sesión no corresponde al día de hoy.',
+          undefined,
+          'SESSION_NOT_TODAY',
+        ),
+      )
+    const stored = await input.teacherSessionRepository.findById(
+      target.session.id,
+    )
+    if (!stored.ok) return stored
+    if (stored.value !== null) {
+      const session = stored.value.session
+      if (
+        session.courseId !== target.course.id ||
+        Date.parse(session.startsAt) !==
+          Date.parse(
+            time.toDateTime(target.session.date, target.session.startsAt),
+          ) ||
+        Date.parse(session.endsAt) !==
+          Date.parse(
+            time.toDateTime(target.session.date, target.session.endsAt),
+          ) ||
+        session.room !== target.session.room
+      )
+        return err(
+          new AppError(
+            'CONFLICT',
+            'La lista guardada no coincide con la planificación.',
+          ),
+        )
+    }
+    if (!target.session.attendanceFrozen)
+      planning.saveSessions([
+        {
+          ...target.session,
+          version: target.session.version ?? 1,
+          attendanceFrozen: true,
+        },
+      ])
+    return ok(undefined)
+  }
 
   return {
     afterAuth,
-    getAttendanceScope: createAttendanceDirectory({
-      persons,
-      organizations,
-      planning,
-    }),
+    getAttendanceScope,
+    freezeScheduledSession,
     createOrganization: createCreateOrganization(directory),
     getOrganization: createGetOrganization({ organizations }),
     patchOrganization: createPatchOrganization({ organizations }),
@@ -133,8 +211,16 @@ export function createDirectory(input: DirectoryInput) {
       planning,
       operationalSessions,
     }),
-    ...createPlanningCourses({ persons, planning }),
-    ...createScheduledSessions({ persons, planning }),
+    ...createPlanningCourses({
+      persons,
+      planning,
+      attendance: input.teacherSessionRepository,
+    }),
+    ...createScheduledSessions({
+      persons,
+      planning,
+      attendance: input.teacherSessionRepository,
+    }),
     // Alumnado del directorio: el roster de la pestaña Hoy y del historial sale de aquí.
     listRosterStudents: async (): Promise<Result<Person[]>> =>
       ok(persons.snapshot().people.filter((person) => isStudent(person.roles))),

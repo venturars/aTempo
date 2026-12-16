@@ -55,7 +55,7 @@ export SQLITE_DATABASE_URL=sqlite:///./api-sqlite.sqlite
 python -m data_access_sqlite.sqlite.bootstrap ../sqlite/schema.sql && python -m api_sqlite
 ```
 
-Para habilitar la API operativa y las [rutas de avisos](#avisos-de-los-alumnos), define `ATEMPO_SQLITE_SERVICE_TOKEN` en el entorno que inicia Flask o Compose. La credencial se configura por despliegue y carece de valor predeterminado. `api-router` es un servidor llamante: con la misma credencial consulta `GET /sessions` y `GET /sessions/{id}` para el [Resumen de la organización](../api-router/README.md#resumen-de-la-organización), y guarda y lee los avisos de los alumnos. Si falta en el entorno y en el `.env`, `pnpm run atempo` genera una local y Compose la entrega a los dos servicios. Para probar en local, usa una credencial y datos de prueba.
+Para habilitar las sesiones del panel, la API operativa y las [rutas de avisos](#avisos-de-los-alumnos), define `ATEMPO_SQLITE_SERVICE_TOKEN` en el entorno que inicia Flask o Compose. La credencial se configura por despliegue y carece de valor predeterminado. `api-router` es un servidor llamante: con la misma credencial consulta `GET /sessions` y `GET /sessions/{id}` para el [Resumen de la organización](../api-router/README.md#resumen-de-la-organización), y guarda y lee los avisos de los alumnos. Si falta en el entorno y en el `.env`, `pnpm run atempo` genera una local y Compose la entrega a los dos servicios. Para probar en local, usa una credencial y datos de prueba.
 
 ## Pruebas
 
@@ -81,7 +81,7 @@ Para ejecutarlo con un entorno virtual local, instala `'.[dev]'` en lugar de `.`
 
 ## Sesiones del panel
 
-La SDK llama a estas rutas internas. Con `ATEMPO_SQLITE_SERVICE_TOKEN` configurado en el servicio, todas exigen `Authorization: Bearer <ATEMPO_SQLITE_SERVICE_TOKEN>`. El router conserva la credencial y la SDK autoriza a cada persona según el directorio. Las lecturas de sesión devuelven `{ revision, session, openedAt, records }` cuando encuentran una sesión. `openedAt` representa el instante de apertura en milisegundos desde epoch o `null`. En el recorrido conectado, `sessionId` es el UUID de la sesión programada en PostgreSQL.
+La SDK llama a estas rutas internas. Todas exigen `Authorization: Bearer <ATEMPO_SQLITE_SERVICE_TOKEN>`. Si la credencial del servicio falta o no es válida, responden `503`; si la petición no presenta la credencial correcta, responden `401`. El router conserva la credencial y la SDK autoriza a cada persona según el directorio. Las lecturas de sesión devuelven `{ revision, session, openedAt, records }` cuando encuentran una sesión. `openedAt` representa el instante de apertura en milisegundos desde epoch o `null`. En el recorrido conectado, `sessionId` es el UUID de la sesión programada en PostgreSQL.
 
 - `GET /teacher-sessions/:sessionId` devuelve la sesión o `404`.
 - `GET /teacher-sessions/states` devuelve `200` con un array de `{ sessionId, state, openedAt }`. Con `?state=open` lo limita a las sesiones abiertas. La SDK cruza estos identificadores con las sesiones autorizadas del directorio.
