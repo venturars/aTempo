@@ -284,6 +284,7 @@ function createPersistentDirectory(
     listCoursePeople: read((directory) => directory.listCoursePeople),
     listCourseStudents: read((directory) => directory.listCourseStudents),
     listRosterStudents: read((directory) => directory.listRosterStudents),
+    listStudentCourses: read((directory) => directory.listStudentCourses),
     listStudentPlannedSessions: read(
       (directory) => directory.listStudentPlannedSessions,
     ),

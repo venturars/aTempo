@@ -453,15 +453,14 @@ export class AttendanceService {
 
   async listStudentNotices(email: string): Promise<NoticeDto[]> {
     if (this.sdk.usesPersistentDirectory === true) {
-      const contexts = unwrapAttendance(
-        await this.sdk.listStudentPlannedSessions({ actorEmail: email }),
+      const { courses, student } = unwrapAttendance(
+        await this.sdk.listStudentCourses({ actorEmail: email }),
       )
-      if (contexts.length === 0) return []
-      const courses = contexts.map(({ course }) => course)
+      if (courses.length === 0) return []
       const notices = unwrapAttendance(
         await this.sdk.listStudentNotices({
           email,
-          students: [contexts[0].student],
+          students: [student],
           course: courses[0],
           courses,
         }),

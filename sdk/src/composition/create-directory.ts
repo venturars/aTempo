@@ -9,6 +9,7 @@ import {
   createGetTeacherAttendanceContexts,
   createGetTeacherCourseContext,
 } from '../application/get-teacher-attendance-contexts'
+import { createListStudentCourses } from '../application/list-student-courses'
 import { createListStudentPlannedSessions } from '../application/list-student-planned-sessions'
 import { createGetOrganization } from '../application/get-organization'
 import { createGetOrganizationDashboard } from '../application/get-organization-dashboard'
@@ -135,6 +136,7 @@ export function createDirectory(input: DirectoryInput) {
       persons,
       planning,
     }),
+    listStudentCourses: createListStudentCourses({ persons, planning }),
     listStudentPlannedSessions: createListStudentPlannedSessions({
       persons,
       planning,

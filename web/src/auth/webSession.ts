@@ -214,10 +214,40 @@ export async function registerWebSession(email: string, password: string): Promi
   })
 }
 
-function isWebSession(session: WebSession | null): session is WebSession {
+function isPerson(value: unknown): value is ApiPerson {
+  if (value === null || typeof value !== 'object') return false
+  const person = value as Record<string, unknown>
   return (
-    typeof session?.email === 'string' &&
-    (session.profile === 'admin' || session.profile === 'student' || session.profile === 'teacher')
+    typeof person.id === 'string' &&
+    typeof person.organization_id === 'string' &&
+    typeof person.first_name === 'string' &&
+    typeof person.last_name === 'string' &&
+    typeof person.identification_document === 'string' &&
+    typeof person.email === 'string' &&
+    (person.birth_date === null || typeof person.birth_date === 'string') &&
+    (person.phone === null || typeof person.phone === 'string') &&
+    Array.isArray(person.roles) &&
+    person.roles.every(
+      (role: unknown) => role === 'organization_admin' || role === 'teacher' || role === 'student'
+    ) &&
+    (person.invitation_status === 'pending' || person.invitation_status === 'active')
+  )
+}
+
+function hasEmail(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0
+}
+
+function isWebSession(value: unknown): value is WebSession {
+  if (value === null || typeof value !== 'object') return false
+  const session = value as Record<string, unknown>
+  return (
+    hasEmail(session.email) &&
+    (session.profile === 'admin' ||
+      session.profile === 'student' ||
+      session.profile === 'teacher') &&
+    (session.person === null || isPerson(session.person)) &&
+    (session.demoStudent === undefined || session.demoStudent === true)
   )
 }
 
@@ -316,7 +346,9 @@ export class WebSessionRenewalError extends Error {
 }
 
 async function errorCode(response: Response): Promise<unknown> {
-  const error = (await response.json().catch(() => null)) as { code?: unknown } | null
+  const error = (await response.json().catch(() => null)) as {
+    code?: unknown
+  } | null
   return error?.code
 }
 
@@ -410,8 +442,18 @@ export async function readWebSession({
     return null
   }
   if (!response.ok) throw sessionCheckError()
-  const session = (await response.json()) as WebSession | null
+  const session: unknown = await response.json()
   assertCurrentRevision(revision)
+  if (
+    session !== null &&
+    typeof session === 'object' &&
+    'email' in session &&
+    hasEmail(session.email) &&
+    'person' in session &&
+    session.person === null &&
+    !('profile' in session)
+  )
+    return null
   if (!isWebSession(session)) throw sessionCheckError()
   return session
 }

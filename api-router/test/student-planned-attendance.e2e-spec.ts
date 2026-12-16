@@ -22,6 +22,10 @@ it('limits historical attendance, notices and receipts to currently enrolled ses
   const sdk = {
     usesPersistentDirectory: true,
     listStudentPlannedSessions: async () => ({ ok: true, value: [candidate] }),
+    listStudentCourses: async () => ({
+      ok: true,
+      value: { courses: [candidate.course], student },
+    }),
     listStudentNotices: async () => ({
       ok: true,
       value: [
@@ -213,9 +217,10 @@ it('filters historic attendance and receipts to the currently enrolled sessions'
 })
 
 it('filters personal notices to courses the student can still access', async () => {
-  const listStudentPlannedSessions = jest
-    .fn()
-    .mockResolvedValue({ ok: true, value: [candidate] })
+  const listStudentCourses = jest.fn().mockResolvedValue({
+    ok: true,
+    value: { courses: [candidate.course], student },
+  })
   const listStudentNotices = jest.fn().mockResolvedValue({
     ok: true,
     value: [
@@ -225,7 +230,7 @@ it('filters personal notices to courses the student can still access', async () 
   })
   const sdk = {
     usesPersistentDirectory: true,
-    listStudentPlannedSessions,
+    listStudentCourses,
     listStudentNotices,
   } as unknown as Sdk
   const service = new AttendanceService(sdk)

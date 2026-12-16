@@ -31,9 +31,6 @@ it('labels each personal notice by its own course, including unknown courses', a
     course: {
       id: 'example',
       courseName: 'Example',
-      startsAt: '09:00',
-      endsAt: '10:00',
-      teacherEmail: 'teacher@example.test',
     },
     courses: [
       { id: 'course-a', courseName: 'Course A' },
