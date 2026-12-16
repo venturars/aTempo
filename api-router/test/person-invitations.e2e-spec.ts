@@ -331,6 +331,21 @@ describe('Invitaciones de personas (HTTP)', () => {
     expect(directory.revision()).toBe(2)
   })
 
+  it('normaliza el correo de la invitación antes de validar y comprobar duplicados', async () => {
+    await issue({ ...student, email: ` ${student.email.toUpperCase()} ` })
+      .expect(201)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({
+          email: student.email,
+          invitation_status: 'pending',
+        })
+      })
+    await issue({ ...teacher, email: student.email })
+      .expect(409)
+      .expect(({ body }) => expect(body.code).toBe('CONFLICT'))
+    expect(directory.revision()).toBe(1)
+  })
+
   it('rechaza una dirección de otra organización sin identificarla ni crear una ficha', async () => {
     const response = await issue({
       ...student,
@@ -402,6 +417,23 @@ describe('Invitaciones de personas (HTTP)', () => {
       person: null,
     })
     await redeem().expect(200)
+  })
+
+  it('rechaza un formulario y conserva la invitación para un canje en JSON', async () => {
+    const { body: pending } = await issue().expect(201)
+    await api()
+      .post(redeemPath)
+      .set('Authorization', authorization(student.email))
+      .type('form')
+      .send({ token: invitationToken(1) })
+      .expect(415)
+      .expect(({ body }) => expect(body.code).toBe('UNSUPPORTED_MEDIA_TYPE'))
+    expect(directory.revision()).toBe(1)
+
+    await redeem()
+      .set('Content-Type', 'application/json; charset=utf-8')
+      .expect(200, { ...pending, invitation_status: 'active' })
+    expect(directory.revision()).toBe(2)
   })
 
   it.each([
