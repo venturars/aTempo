@@ -3,6 +3,7 @@ import {
   Controller,
   ForbiddenException,
   Get,
+  Header,
   Headers,
   HttpCode,
   HttpStatus,
@@ -18,6 +19,7 @@ import {
   ApiCreatedResponse,
   ApiForbiddenResponse,
   ApiHeader,
+  ApiNoContentResponse,
   ApiOkResponse,
   ApiOperation,
   ApiResponse,
@@ -82,6 +84,52 @@ export class AuthController {
       return result.user
     }
     return this.authService.register(body.email, body.password)
+  }
+
+  @Post('invitations/register')
+  @HttpCode(HttpStatus.CREATED)
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'Crea la cuenta Auth0 del invitado' })
+  @ApiBody({ type: RegisterRequestDto })
+  @ApiCreatedResponse({
+    description: 'Cuenta creada. Requiere verificar el correo en Auth0.',
+  })
+  @ApiConflictResponse({ description: 'El email ya existe' })
+  @ApiResponse(apiDocs.auth0UnavailableResponse)
+  async registerInvitationAccount(
+    @Body() body: RegisterRequestDto,
+    @Headers('origin') origin: string | undefined,
+  ): Promise<void> {
+    rejectForeignOrigin(origin)
+    await this.authService.registerInvitationAccount(body.email, body.password)
+  }
+
+  @Post('invitations/login')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'Abre una sesión web para canjear una invitación' })
+  @ApiBody({ type: LoginRequestDto })
+  @ApiNoContentResponse({ description: 'Sesión Auth0 en cookies HttpOnly' })
+  @ApiForbiddenResponse({ description: 'Origen web no permitido' })
+  @ApiUnauthorizedResponse({ description: 'Credenciales no válidas' })
+  @ApiResponse(apiDocs.auth0UnavailableResponse)
+  async loginForInvitation(
+    @Body() body: LoginRequestDto,
+    @Headers('origin') origin: string | undefined,
+    @Headers('cookie') cookieHeader: string | undefined,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<void> {
+    if (!isWebOrigin(origin)) {
+      throw new ForbiddenException({ code: 'WEB_ORIGIN_NOT_ALLOWED' })
+    }
+    const previousRefresh = readCookie(cookieHeader, refreshCookieName)
+    await this.webSessionService.revoke(previousRefresh)
+    const cookies = await this.webSessionService.loginForInvitation(
+      body.email,
+      body.password,
+    )
+    setAuthCookies(response, request, cookies)
   }
 
   @Post('logout')

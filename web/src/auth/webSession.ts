@@ -2,7 +2,7 @@ import type { ApiPerson } from '../shared/apiPerson'
 import { apiUrl } from '../shared/apiUrl'
 import { withSessionCookieLock } from './sessionCookieLock'
 
-export type WebProfile = 'admin' | 'student'
+export type WebProfile = 'admin' | 'student' | 'teacher'
 
 export type WebSession = {
   email: string
@@ -95,6 +95,7 @@ function jsonRequest(
     method,
     credentials: 'include',
     cache: 'no-store',
+    redirect: path.startsWith('/auth/invitations/') ? 'error' : 'follow',
     keepalive: false,
     signal,
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
@@ -184,8 +185,7 @@ export async function loginWebSession(
       cookiesConfirmed = true
       onCookieChange(publishWebSessionChange())
       const session = (await response.json()) as WebSession | null
-      if (typeof session?.email !== 'string') return null
-      return session.profile === 'admin' || session.profile === 'student' ? session : null
+      return isWebSession(session) ? session : null
     })
   } catch (error) {
     // Las cookies ya cambiaron aunque se pierda el cuerpo. El llamador comprueba la identidad vigente.
@@ -210,6 +210,80 @@ export async function registerWebSession(email: string, password: string): Promi
     if (response.status === 409) throw new Error(registerErrorCodes.existingAccount)
     if (response.status === 400) throw new Error(registerErrorCodes.weakPassword)
     throw new Error(registerErrorCodes.failed)
+  })
+}
+
+function isWebSession(session: WebSession | null): session is WebSession {
+  return (
+    typeof session?.email === 'string' &&
+    (session.profile === 'admin' || session.profile === 'student' || session.profile === 'teacher')
+  )
+}
+
+type InvitationCredentials = { email: string; password: string }
+
+export class WebInvitationError extends Error {
+  constructor(readonly code: string) {
+    super(code)
+  }
+}
+
+export async function registerInvitedWebAccount(credentials: InvitationCredentials): Promise<void> {
+  const response = await jsonRequest('/auth/invitations/register', 'POST', {
+    ...credentials,
+    email: credentials.email.trim().toLowerCase()
+  })
+  if (response.status === 409) throw new WebInvitationError('INVITATION_ACCOUNT_EXISTS')
+  if (response.status === 400) throw new WebInvitationError('INVITATION_SIGNUP_INVALID')
+  if (!response.ok) throw new WebInvitationError('INVITATION_UNAVAILABLE')
+}
+
+export async function acceptWebInvitation(
+  token: string,
+  credentials: InvitationCredentials | undefined,
+  onCookieChange: () => void,
+  isInvitationCurrent: () => boolean
+): Promise<WebSession> {
+  await pendingLogout?.catch(() => undefined)
+  return withSessionCookieLock(async (signal) => {
+    if (!isInvitationCurrent()) throw sessionCheckError()
+    if (credentials !== undefined) {
+      const login = await jsonRequest('/auth/invitations/login', 'POST', {
+        ...credentials,
+        email: credentials.email.trim().toLowerCase()
+      }, signal)
+      if (login.status === 401) throw new WebInvitationError('INVALID_CREDENTIALS')
+      if (!login.ok) throw new WebInvitationError('INVITATION_UNAVAILABLE')
+      publishWebSessionChange()
+      onCookieChange()
+    }
+
+    if (!isInvitationCurrent()) throw sessionCheckError()
+    const redeem = await jsonRequest('/auth/invitations/redeem', 'POST', { token }, signal)
+    if (!redeem.ok) {
+      const code = await errorCode(redeem)
+      throw new WebInvitationError(typeof code === 'string' ? code : 'INVITATION_UNAVAILABLE')
+    }
+
+    // Las otras pestañas vuelven a verificar su sesión cuando se confirma el canje.
+    const revision = publishWebSessionChange()
+    const person = (await redeem.json()) as ApiPerson | null
+    const response = await jsonRequest('/auth/me', 'GET', undefined, signal)
+    if (!response.ok) throw sessionCheckError()
+    const session = (await response.json()) as WebSession | null
+    assertCurrentRevision(revision)
+    if (
+      !isWebSession(session) ||
+      (session.profile !== 'student' && session.profile !== 'teacher') ||
+      person?.invitation_status !== 'active' ||
+      session.person?.invitation_status !== 'active' ||
+      session.person.id !== person.id ||
+      session.person.organization_id !== person.organization_id ||
+      !session.person.roles.includes(session.profile)
+    ) {
+      throw sessionCheckError()
+    }
+    return session
   })
 }
 
@@ -320,12 +394,7 @@ export async function readWebSession({
   if (!response.ok) throw sessionCheckError()
   const session = (await response.json()) as WebSession | null
   assertCurrentRevision(revision)
-  if (
-    typeof session?.email !== 'string' ||
-    (session.profile !== 'admin' && session.profile !== 'student')
-  ) {
-    throw sessionCheckError()
-  }
+  if (!isWebSession(session)) throw sessionCheckError()
   return session
 }
 

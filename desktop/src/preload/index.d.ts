@@ -1,5 +1,5 @@
 import { ElectronAPI } from '@electron-toolkit/preload'
-import type { AuthUser } from './auth'
+import type { AuthCredentials, AuthUser, InvitationPrompt, InvitationResult } from './auth'
 import type { RouterRequest, RouterResponse } from './router'
 
 export type { AuthUser } from './auth'
@@ -14,6 +14,13 @@ declare global {
         register: (credentials: { email: string; password: string }) => Promise<AuthUser>
         me: () => Promise<AuthUser | null>
         logout: () => Promise<void>
+      }
+      invitation: {
+        current: () => Promise<InvitationPrompt | null>
+        dismiss: (id: number) => Promise<void>
+        register: (id: number, credentials: AuthCredentials) => Promise<InvitationResult>
+        accept: (id: number, credentials: AuthCredentials) => Promise<InvitationResult>
+        onOpen: (listener: (invitation: InvitationPrompt) => void) => () => void
       }
       router: {
         request: (request: RouterRequest) => Promise<RouterResponse>

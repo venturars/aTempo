@@ -31,13 +31,13 @@ describe('findWebProfile', () => {
     ).toBe('admin')
   })
 
-  it('gives no profile outside the demo without the admin role', () => {
+  it.each(['teacher', 'student'] as const)('gives %s to the corresponding person', (role) => {
     expect(
-      findWebProfile({
-        email: 'teacher@example.test',
-        person: person(['teacher']),
-      }),
-    ).toBeUndefined()
+      findWebProfile({ email: `${role}@example.test`, person: person([role]) }),
+    ).toBe(role)
+  })
+
+  it('gives no profile when the directory supplies no active person', () => {
     expect(
       findWebProfile({ email: 'nobody@example.test', person: null }),
     ).toBeUndefined()

@@ -1,4 +1,9 @@
-import { Inject, Injectable, UnauthorizedException } from '@nestjs/common'
+import {
+  Inject,
+  Injectable,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common'
 import type { Sdk } from 'atempo-sdk'
 import { ATEMPO_SDK } from '../shared/atempo-sdk.token'
 import { AuthService } from './auth.service'
@@ -36,6 +41,39 @@ export class WebSessionService {
     } catch (error) {
       await this.revoke(tokens.refreshToken)
       throw error
+    }
+  }
+
+  async loginForInvitation(
+    emailInput: string,
+    password: string,
+  ): Promise<WebCookies> {
+    const email = this.sdk.normalizeEmail(emailInput)
+    const { accessToken, refreshToken } = await this.authService.login(
+      email,
+      password,
+    )
+    if (refreshToken === undefined) {
+      throw new ServiceUnavailableException({
+        code: 'AUTH_PROVIDER_INVALID_RESPONSE',
+      })
+    }
+
+    try {
+      const verified = await this.authService.verifyAccessToken(
+        `Bearer ${accessToken}`,
+      )
+      if (this.sdk.normalizeEmail(verified.email) !== email)
+        throw this.invalidCredentials()
+    } catch (error) {
+      await this.revoke(refreshToken)
+      throw error
+    }
+
+    return {
+      accessToken,
+      refreshToken,
+      identity: JSON.stringify({ email, profile: null }),
     }
   }
 
@@ -81,7 +119,7 @@ export class WebSessionService {
     return { email: normalized, profile }
   }
 
-  // Al renovar, la demo no consulta postgres; un admin real necesita su persona para el perfil.
+  // Al renovar, el perfil de una cuenta real se resuelve con su ficha activa.
   private async sessionFromAccessToken(
     accessToken: string,
   ): Promise<WebIdentity> {

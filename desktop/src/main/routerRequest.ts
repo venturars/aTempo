@@ -114,7 +114,8 @@ export async function sendRouterRequest(
   baseUrl: string,
   accessToken: string | null,
   request: RouterRequest,
-  timeout: number
+  timeout: number,
+  redirect: RequestRedirect = 'follow'
 ): Promise<RouterResponse> {
   const headers: Record<string, string> = { Accept: 'application/json' }
   if (request.body !== undefined) headers['Content-Type'] = 'application/json'
@@ -125,6 +126,7 @@ export async function sendRouterRequest(
   try {
     response = await fetch(`${baseUrl}${request.path}`, {
       method: request.method,
+      redirect,
       headers,
       body: request.body === undefined ? undefined : JSON.stringify(request.body),
       signal: AbortSignal.timeout(timeout)

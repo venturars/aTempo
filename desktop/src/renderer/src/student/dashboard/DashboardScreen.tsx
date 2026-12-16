@@ -28,6 +28,10 @@ export function DashboardScreen(): React.JSX.Element {
   const t = useText()
   const navigate = useNavigate()
   const student = useCurrentStudent()
+  const routerStudentName = useSessionStore((state) =>
+    state.routerStudentSession === null ? null : (state.name ?? state.email)
+  )
+  const name = routerStudentName ?? student?.name
 
   function onDashboardAction(actionId: DashboardActionId): void {
     if (actionId === 'registrar-asistencia') void navigate({ to: '/student/scan' })
@@ -41,7 +45,7 @@ export function DashboardScreen(): React.JSX.Element {
     void navigate({ to: '/' })
   }
 
-  if (student === null) {
+  if (name === undefined) {
     return <NoStudentSession />
   }
 
@@ -53,9 +57,7 @@ export function DashboardScreen(): React.JSX.Element {
             <h1 className="text-2xl font-semibold text-base-content">
               {t('student.dashboard.title')}
             </h1>
-            <p className="mt-2 text-secondary">
-              {t('student.dashboard.welcome', { name: student.name })}
-            </p>
+            <p className="mt-2 text-secondary">{t('student.dashboard.welcome', { name })}</p>
           </div>
           <Button variant="ghost" size="sm" type="button" onClick={logOut}>
             {t('common.logOut')}

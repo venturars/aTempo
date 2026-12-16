@@ -54,7 +54,7 @@ Usa una cuenta de Auth0 con un perfil admitido en el [login](#login-con-auth0). 
 
 Con `ATEMPO_API_ROUTER_URL=http://localhost:3000` en el entorno del proceso Electron, el login y el registro llaman al router mediante el proceso principal de Electron. El Access Token y el Refresh Token se cifran con `safeStorage` y solo permanecen en memoria del proceso principal hasta salir o cerrar la aplicación. El renderer no recibe los tokens. Para otros hosts, la URL del router debe usar HTTPS; HTTP solo se admite en loopback para desarrollo. En Linux se rechaza el backend `basic_text` de `safeStorage`. Si la variable no está configurada, el login y el registro mantienen las cuentas de ejemplo para la demo y Playwright.
 
-Tras el login, el proceso principal verifica con `GET /auth/me` que el correo autenticado coincide con el correo normalizado del formulario. En modo HTTP, Administración requiere una persona activa con el rol `organization_admin`. Las cuentas Auth0 de ejemplo de profesor y alumno también abren sus paneles. Si la identidad carece de un perfil admitido, Electron cierra la sesión recién abierta y vuelve al login.
+Tras el login, el proceso principal verifica con `GET /auth/me` que el correo autenticado coincide con el correo normalizado del formulario. En modo HTTP, Administración requiere una persona activa con el rol `organization_admin`. Las fichas activas de profesor y alumno abren sus paneles. Las cuentas Auth0 de ejemplo también son compatibles. Si el login habitual no reconoce un perfil admitido, Electron cierra esa sesión y vuelve al login. Una ficha pendiente se activa desde su enlace de invitación.
 
 Ante `401`, el proceso principal comparte la renovación en curso (`POST /auth/refresh`) y repite cada petición una vez con el nuevo token. Si el servicio de renovación falla temporalmente, se conservan la sesión y el formulario de administración para reintentar. Si la renovación se rechaza o el nuevo token vuelve a recibir `401`, se cierra esa sesión. «Cerrar sesión» limpia los tokens locales y vuelve al login aunque falle la revocación en el servidor. Si puede leer el refresh token guardado, el proceso principal solicita su revocación con `POST /auth/logout`. Las contraseñas de las cuentas de Auth0 no se guardan en el repositorio. La [web](../web/README.md), en cambio, guarda los tokens en cookies `HttpOnly`.
 
@@ -80,7 +80,17 @@ Si se pierde la respuesta al programar una sesión única, envía otra vez los m
 
 Si la respuesta de un lote semanal llega después de otro cambio confirmado en el mismo curso, la app vuelve a leer las sesiones del curso en lugar de aplicar las de la respuesta. Así, una sesión borrada mientras tanto no reaparece. El aviso de sesiones creadas cuenta las que creó el lote, incluida esa. Si la lectura falla, se muestra el error; al repetir el envío, las fechas ya guardadas se omiten y el calendario se vuelve a leer.
 
-## Probar la invitación de profesor
+## Aceptar una invitación en Electron
+
+La aplicación instalada debe estar registrada para el esquema `atempo:` y tener configurada la URL del router como en [Login con Auth0](#login-con-auth0). Usa la aplicación empaquetada para probar el enlace del navegador en macOS y Linux. [Enlaces de protocolo en Electron](https://www.electronjs.org/docs/latest/tutorial/launch-app-from-url-in-another-app)
+
+1. Abre el enlace de correo en la web y elige abrir aTempo. El enlace de escritorio tiene la forma `atempo://invite#token=<token>`. Puede abrir la aplicación o traer al frente una instancia que ya esté abierta.
+2. Entra con la cuenta Auth0 del destinatario. Si necesitas crear la cuenta, hazlo en el formulario de invitación, verifica el correo en Auth0 y vuelve al enlace para entrar. La ficha y sus permisos se activan al confirmar el canje. [Verificación de correo en Auth0](https://auth0.com/docs/manage-users/user-accounts/verify-emails)
+3. Comprueba que se abre **Panel docente** para el profesor o el portal del alumno. La pestaña **Hoy** utiliza la sesión de ejemplo y queda reservada a la demo mientras se conecta la asistencia de cada organización. Cierra sesión y vuelve a entrar con la misma cuenta. Puedes reabrir el enlace tras abandonar el intento, mientras siga vigente. Si el enlace ya se usó, vuelve al login. Si caducó, pide otro a tu organización.
+
+Prueba con un enlace de captura local y un doble de Auth0. Usa un buzón de prueba dedicado para comprobar el correo de verificación con Auth0.
+
+## Probar la invitación en la demo aislada
 
 Con las dependencias de `desktop/` instaladas, detén el arranque normal y abre la demo con este comando desde `desktop/`:
 
@@ -92,7 +102,7 @@ pnpm dev -- --invitation=731905
 2. Pulsa tu nombre al pie de la barra lateral y selecciona **Cerrar sesión**. Vuelve a entrar con el correo de Lucía y la contraseña que elegiste.
 3. Si vuelves a abrir la misma invitación durante ese arranque, aparece el login con un aviso de que la cuenta ya está activada.
 
-El comando simula el enlace de invitación. El envío de correo y la apertura de Electron desde un enlace real están pendientes. Usa `--invitation=264018` para probar a Bruno Sanz como alumno o `--invitation=000000` para ver el aviso de enlace no válido.
+El comando simula una invitación de la demo con datos locales. Usa `--invitation=264018` para probar a Bruno Sanz como alumno o `--invitation=000000` para ver el aviso de enlace no válido.
 
 ## Cambiar la contraseña del profesor
 
@@ -100,11 +110,11 @@ El comando simula el enlace de invitación. El envío de correo y la apertura de
 2. Escribe la contraseña actual y una nueva de al menos 8 caracteres. Repite la nueva y pulsa **Guardar contraseña**.
 3. Usa **Cerrar sesión** para comprobar que la contraseña anterior se rechaza y que la nueva abre el panel.
 
-Las invitaciones activadas y los cambios de contraseña duran hasta que recargas el renderer o reinicias Electron.
+En la demo aislada, las invitaciones activadas y los cambios de contraseña duran hasta que recargas el renderer o reinicias Electron.
 
 ## Probar Próxima clase en Electron
 
-1. Arranca `pnpm run atempo` con la configuración de [Auth0 de prueba](../README.md#arranque-rápido-con-auth0) y usa cuentas de prueba autorizadas. La cuenta de alumno tiene que ser `ada.lopez@clase.test`, la única que admite Electron con Auth0. Un administrador del tenant debe marcar su correo como verificado, porque el dominio `.test` no puede recibir el mensaje de verificación. Auth0 debe emitir el token de acceso del alumno con su `sub`, su `email` y el indicador booleano `email_verified` en `true`. Entra en la [administración web](http://localhost:5191/admin) con la cuenta administradora de una organización de prueba.
+1. Arranca `pnpm run atempo` con la configuración de [Auth0 de prueba](../README.md#arranque-rápido-con-auth0) y usa cuentas de prueba autorizadas. Esta prueba usa la cuenta de ejemplo `ada.lopez@clase.test`. Un administrador del tenant debe marcar su correo como verificado, porque el dominio `.test` no puede recibir el mensaje de verificación. Auth0 debe emitir el token de acceso del alumno con su `sub`, su `email` y el indicador booleano `email_verified` en `true`. Entra en la [administración web](http://localhost:5191/admin) con la cuenta administradora de una organización de prueba.
 2. En **Personas**, da de alta a un profesor y registra al alumno como `ada.lopez@clase.test`. En **Cursos**, crea tres cursos con ese profesor y selecciona al alumno al guardar dos de ellos.
 3. En la ficha de cada curso, usa **Programar sesión**. Programa una sesión pasada y dos futuras entre los cursos con matrícula. En el curso sin matrícula, programa una sesión futura que empiece antes que las otras dos. Usa la fecha y hora locales del equipo que ejecuta Electron.
 4. En Electron, inicia sesión con la cuenta Auth0 `ada.lopez@clase.test` y abre **Próxima clase** desde `#/student/dashboard`. Comprueba que muestra el curso, la fecha y la hora de inicio de la primera sesión futura de sus cursos. Pulsa **Volver** para regresar al dashboard.

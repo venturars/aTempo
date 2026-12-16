@@ -74,6 +74,13 @@ test('exposes the Electron and application APIs when the isolated bridge works',
       me: expect.any(Function),
       logout: expect.any(Function)
     },
+    invitation: {
+      current: expect.any(Function),
+      dismiss: expect.any(Function),
+      register: expect.any(Function),
+      accept: expect.any(Function),
+      onOpen: expect.any(Function)
+    },
     router: { request: expect.any(Function) }
   })
   expect(errors).toEqual([])
