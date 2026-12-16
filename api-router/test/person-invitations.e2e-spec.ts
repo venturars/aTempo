@@ -433,6 +433,29 @@ describe('Invitaciones de personas (HTTP)', () => {
       .expect(200)
   })
 
+  it('returns a neutral identity for an unverified cookie without granting admin permissions', async () => {
+    const cookie = `atempo_access=${accessToken(adminEmail, false)}`
+    await api()
+      .get('/auth/me')
+      .set('Cookie', cookie)
+      .expect(200, { email: adminEmail, person: null })
+    await api()
+      .get('/auth/me')
+      .set('Authorization', authorization(adminEmail, false))
+      .expect(200, { email: adminEmail, person: null })
+    await api().get(peoplePath).set('Cookie', cookie).expect(403)
+    await api()
+      .post('/auth/check-in-session')
+      .set('Cookie', cookie)
+      .set('Origin', configuredWebOrigin())
+      .expect(403)
+    await api()
+      .get('/auth/me')
+      .set('Cookie', `atempo_access=${accessToken(adminEmail)}`)
+      .expect(200)
+      .expect(({ body }) => expect(body.profile).toBe('admin'))
+  })
+
   it('does not grant a persistent demo-address student a profile before redemption', async () => {
     const email = 'ada.lopez@clase.test'
     await issue({ ...student, email }).expect(201)

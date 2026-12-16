@@ -280,6 +280,15 @@ function createPersistentDirectory(
     listCoursePeople: read((directory) => directory.listCoursePeople),
     listCourseStudents: read((directory) => directory.listCourseStudents),
     listRosterStudents: read((directory) => directory.listRosterStudents),
+    listStudentPlannedSessions: read(
+      (directory) => directory.listStudentPlannedSessions,
+    ),
+    getTeacherAttendanceContexts: read(
+      (directory) => directory.getTeacherAttendanceContexts,
+    ),
+    getTeacherCourseContext: read(
+      (directory) => directory.getTeacherCourseContext,
+    ),
     getNextScheduledSession: read(
       (directory) => directory.getNextScheduledSession,
     ),

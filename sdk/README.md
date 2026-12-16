@@ -41,7 +41,9 @@ Los errores salen de `attendanceError` (`attendance-errors.ts`) con un `reason` 
 
 `createSdk().teacherSessions` aplica las reglas del dominio sobre el estado leído mediante `TeacherSessionRepository`. Su adaptador HTTP en `src/infrastructure/sqlite-teacher-session-client.ts` usa `API_SQLITE_URL`. La escritura reúne la sesión, la hora de apertura y los registros. Si cambia la revisión durante una escritura, la SDK vuelve a leer el estado y aplica de nuevo la operación con un máximo de tres intentos.
 
-`teacherSessions.listStudentAttendances({ email, students })` busca el correo verificado en la lista del curso con la misma normalización que el check-in. Si falta matrícula, devuelve `STUDENT_NOT_ENROLLED`. Para el alumno matriculado, llama a `TeacherSessionRepository.listAttendancesForStudent({ studentId })`. El adaptador HTTP consulta `GET /teacher-sessions/attendances/by-student?studentId=…` en `api-sqlite` y valida la lista. El caso de uso omite `pending`, ordena por el instante de inicio descendente y desempata por `sessionId`. Devuelve `{ sessionId, date, checkedInAt, status }` por sesión. `date` conserva la fecha `YYYY-MM-DD` del `startsAt` guardado y `checkedInAt` conserva la hora registrada o `null`.
+`getTeacherAttendanceContexts` resuelve las sesiones y los alumnos activos de los cursos asignados al profesor activo de la organización. `getTeacherCourseContext` aplica el mismo alcance al curso. `listStudentPlannedSessions` devuelve las sesiones de los cursos a los que está asignado el alumno activo, con la identidad persistente y los datos del curso. Estas lecturas de planificación sirven para autorizar el panel, el fichaje y los avisos en modo persistente. Al convertir las horas civiles de una sesión para el panel, `getTeacherAttendanceContexts` usa `Europe/Madrid` y su desfase en la fecha programada. Rechaza una hora inexistente por el cambio al horario de verano y elige la primera ocurrencia de una hora repetida al volver al horario de invierno.
+
+`teacherSessions.listStudentAttendances({ email, students })` busca el correo verificado en la lista recibida con la misma normalización que el check-in. Si no encuentra al alumno, devuelve `STUDENT_NOT_ENROLLED`. Para el alumno encontrado, llama a `TeacherSessionRepository.listAttendancesForStudent({ studentId })`. El adaptador HTTP consulta `GET /teacher-sessions/attendances/by-student?studentId=…` en `api-sqlite` y valida la lista. El caso de uso omite `pending`, ordena por el instante de inicio descendente y desempata por `sessionId`. Devuelve `{ sessionId, date, checkedInAt, status }` por sesión. `date` conserva la fecha `YYYY-MM-DD` del `startsAt` guardado y `checkedInAt` conserva la hora registrada o `null`.
 
 En `teacherSessions.checkIn`, el campo opcional `attemptId` asocia el intento al alumno y a la sesión donde se registra una llegada nueva. Una repetición devuelve el registro existente. `teacherSessions.getCheckInReceipt` identifica al alumno de la lista por su correo y consulta el intento en el repositorio. Acepta `sessionId` para exigir una clase concreta. Al encontrarlo devuelve el estado y las marcas de tiempo originales, incluso tras una corrección. Si falta el alumno o el recibo correspondiente, devuelve `ok(null)`.
 
@@ -59,14 +61,14 @@ Las operaciones de invitación requieren el directorio persistente. Reciben `act
 
 La emisión y la reemisión devuelven `{ person, token, expiresAt }` al servicio emisor. El token dura 48 horas y el directorio guarda su huella SHA‑256 en los metadatos internos. El canje devuelve la ficha activa. `invitePerson` prepara fichas solo en el modo demo; en el directorio persistente devuelve `CONFIGURATION` sin escribir. Para invitar con persistencia, usa `issuePersonInvitation`.
 
-`afterAuth({ email })` devuelve la ficha del correo autenticado cuando está activa. Para una ficha pendiente, devuelve `person: null`. La consulta de próxima clase y el acceso del alumno a su propia asistencia exigen fichas activas. Administración y los listados de asistencia del profesor conservan las fichas pendientes.
+`afterAuth({ email })` devuelve la ficha del correo autenticado cuando está activa. Para una ficha pendiente, devuelve `person: null`. La consulta de próxima clase y el acceso del alumno a su propia asistencia exigen fichas activas. Administración conserva las fichas pendientes; las listas de asistencia persistentes del profesor solo incluyen alumnos activos asignados al curso.
 
 ## Avisos de retraso y ausencia
 
 `createSdk()` expone tres casos de uso. Reciben la clase (`id`, `courseName`, `startsAt`, `endsAt`, `teacherEmail`), los alumnos y el correo verificado de quien llama.
 
 - `submitNotice` identifica al alumno por ese correo, aplica las reglas y guarda el aviso. Recibe además `today` y `createdAt`, y devuelve `{ notice, created }`.
-- `listStudentNotices` devuelve solo los avisos del alumno de ese correo.
+- `listStudentNotices` devuelve solo los avisos del alumno de ese correo. La opción `courses` permite asociar cada aviso con el nombre de su curso; cuando ya no está disponible, usa «Curso no disponible».
 - `listCourseNotices` devuelve los avisos de la clase solo si el correo es `teacherEmail`; con otro, `FORBIDDEN`.
 
 Sin matrícula, los dos primeros devuelven `STUDENT_NOT_ENROLLED`. Las respuestas añaden `courseName` y `studentName` a cada aviso.

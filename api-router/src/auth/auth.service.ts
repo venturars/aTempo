@@ -84,16 +84,26 @@ export class AuthService {
   }
 
   async getAuthenticatedUser(authorization?: string): Promise<MeResponseDto> {
-    const { email } = await this.verifyAccessToken(authorization)
+    const { email, emailVerified } = await this.verifyAccessToken(authorization)
+    if (this.sdk.usesPersistentDirectory && !emailVerified) {
+      return { email, person: null }
+    }
     const person = await this.findPersonAfterAuth(email)
     return { email, person: person === null ? null : toPersonJson(person) }
   }
 
   async getCheckInEmail(authorization?: string): Promise<string> {
-    const { email } = await this.verifyAccessToken(authorization)
+    const email = await this.getDirectoryEmail(authorization)
     const result = await this.sdk.getAuthenticatedEmail({ email })
     assertAfterAuthAvailable(result, this.logger)
     return email
+  }
+
+  async getDirectoryEmail(authorization?: string): Promise<string> {
+    if (this.sdk.usesPersistentDirectory) {
+      return this.requireEmailOwnership(authorization)
+    }
+    return (await this.verifyAccessToken(authorization)).email
   }
 
   async getCheckInStudentEmail(authorization: string): Promise<string> {

@@ -70,11 +70,14 @@ describe('Teacher session persistence (e2e)', () => {
       .overrideProvider(IdentityProvider)
       .useValue({
         verifyAccessToken: async (token: string) => {
+          if (token === 'test-teacher') {
+            return { email: 'profesor@atempo.test', emailVerified: true }
+          }
           const email = studentEmails.get(token)
           if (email === undefined) {
             throw new UnauthorizedException({ code: 'INVALID_TOKEN' })
           }
-          return { email }
+          return { email, emailVerified: true }
         },
       })
       .compile()
