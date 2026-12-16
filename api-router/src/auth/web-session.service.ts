@@ -11,6 +11,7 @@ type WebCookies = {
   accessToken: string
   refreshToken?: string
   identity: string
+  signupRecovery?: string
 }
 type OpenedWebSession = {
   cookies: WebCookies
@@ -30,19 +31,14 @@ export class WebSessionService {
     const email = this.sdk.normalizeEmail(emailInput)
     const tokens = await this.authService.login(email, password)
 
-    try {
-      const user = await this.getWebSession(tokens.accessToken)
-      if (user === null) throw this.invalidCredentials()
-      const cookies = {
-        accessToken: tokens.accessToken,
-        refreshToken: tokens.refreshToken,
-        identity: this.serializeIdentity(user),
-      }
-      return { cookies, user }
-    } catch (error) {
-      await this.revoke(tokens.refreshToken)
-      throw error
+    const user = await this.getWebSession(tokens.accessToken)
+    if (user === null) throw this.invalidCredentials()
+    const cookies = {
+      accessToken: tokens.accessToken,
+      refreshToken: tokens.refreshToken,
+      identity: this.serializeIdentity(user),
     }
+    return { cookies, user }
   }
 
   // Recover an interrupted organization signup with the account credentials.
@@ -59,32 +55,28 @@ export class WebSessionService {
       key,
     )
     const tokens = await this.authService.login(email, password)
-    try {
-      const authorization = `Bearer ${tokens.accessToken}`
-      const verified = await this.authService.verifyAccessToken(authorization)
-      const subject = await this.authService.verifyAccountId(authorization)
-      if (
-        subject !== originalSubject ||
-        this.sdk.normalizeEmail(verified.email) !== email ||
-        tokens.refreshToken === undefined
-      )
-        throw this.invalidCredentials()
-      const user: WebSessionDto = {
-        email,
-        profile: this.sdk.getNewAccountWebProfile(),
-        person: null,
-      }
-      return {
-        cookies: {
-          accessToken: tokens.accessToken,
-          refreshToken: tokens.refreshToken,
-          identity: this.serializeIdentity(user),
-        },
-        user,
-      }
-    } catch (error) {
-      await this.revoke(tokens.refreshToken)
-      throw error
+    const authorization = `Bearer ${tokens.accessToken}`
+    const verified = await this.authService.verifyAccessToken(authorization)
+    const subject = await this.authService.verifyAccountId(authorization)
+    if (
+      subject !== originalSubject ||
+      this.sdk.normalizeEmail(verified.email) !== email ||
+      tokens.refreshToken === undefined
+    )
+      throw this.invalidCredentials()
+    const user: WebSessionDto = {
+      email,
+      profile: this.sdk.getNewAccountWebProfile(),
+      person: null,
+    }
+    return {
+      cookies: {
+        accessToken: tokens.accessToken,
+        refreshToken: tokens.refreshToken,
+        identity: this.serializeIdentity(user),
+        signupRecovery: JSON.stringify({ proof, key }),
+      },
+      user,
     }
   }
 
@@ -105,13 +97,20 @@ export class WebSessionService {
   }
 
   // Renueva los tokens y vuelve a decidir el perfil de la cuenta.
-  async refresh(refreshToken: string): Promise<WebCookies> {
+  async refresh(
+    refreshToken: string,
+    signupRecovery?: string,
+  ): Promise<WebCookies> {
     const renewed = await this.authService.refreshToken(refreshToken)
-    const session = await this.sessionFromAccessToken(renewed.token)
+    const session = await this.sessionFromAccessToken(
+      renewed.token,
+      signupRecovery,
+    )
     return {
       accessToken: renewed.token,
       refreshToken: renewed.refreshToken,
       identity: this.serializeIdentity(session),
+      signupRecovery,
     }
   }
 
@@ -133,6 +132,7 @@ export class WebSessionService {
   // Al renovar, la demo no consulta postgres; un admin real necesita su persona para el perfil.
   private async sessionFromAccessToken(
     accessToken: string,
+    signupRecovery?: string,
   ): Promise<WebIdentity> {
     const authorization = `Bearer ${accessToken}`
     const { email } = await this.authService.verifyAccessToken(authorization)
@@ -140,6 +140,28 @@ export class WebSessionService {
       return this.sessionFromVerifiedEmail(email, null)
     }
     const verified = await this.authService.getAuthenticatedUser(authorization)
+    if (verified.person === null && signupRecovery) {
+      try {
+        const data = JSON.parse(signupRecovery) as {
+          proof?: string
+          key?: string
+        }
+        const normalized = this.sdk.normalizeEmail(verified.email)
+        const expected = this.authService.readSignupRecoveryProof(
+          data.proof,
+          normalized,
+          data.key,
+        )
+        const subject = await this.authService.verifyAccountId(authorization)
+        if (subject === expected)
+          return {
+            email: normalized,
+            profile: this.sdk.getNewAccountWebProfile(),
+          }
+      } catch {
+        throw this.invalidCredentials()
+      }
+    }
     return this.sessionFromVerifiedEmail(verified.email, verified.person)
   }
 
@@ -162,11 +184,6 @@ export class WebSessionService {
       profile: this.sdk.getNewAccountWebProfile(),
       person: null,
     }
-    const cookies = {
-      accessToken: registered.token,
-      refreshToken: registered.refreshToken,
-      identity: this.serializeIdentity(user),
-    }
     const recoveryProof =
       idempotencyKey === undefined
         ? undefined
@@ -175,6 +192,14 @@ export class WebSessionService {
             key: idempotencyKey,
             subject: registered.userId,
           })
+    const cookies = {
+      accessToken: registered.token,
+      refreshToken: registered.refreshToken,
+      identity: this.serializeIdentity(user),
+      signupRecovery: recoveryProof
+        ? JSON.stringify({ proof: recoveryProof, key: idempotencyKey })
+        : undefined,
+    }
     return { cookies, user, recoveryProof }
   }
 

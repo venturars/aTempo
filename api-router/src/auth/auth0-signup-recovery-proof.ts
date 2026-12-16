@@ -13,7 +13,9 @@ function sign(payload: string): Buffer {
 export function createSignupRecoveryProof(
   claims: SignupRecoveryClaims,
 ): string {
-  const payload = Buffer.from(JSON.stringify(claims)).toString('base64url')
+  const payload = Buffer.from(
+    JSON.stringify({ ...claims, expiresAt: Date.now() + 30 * 60 * 1000 }),
+  ).toString('base64url')
   return `${payload}.${sign(payload).toString('base64url')}`
 }
 
@@ -42,6 +44,9 @@ export function readSignupRecoveryProof(
       !('email' in claims) ||
       !('key' in claims) ||
       !('subject' in claims) ||
+      !('expiresAt' in claims) ||
+      typeof claims.expiresAt !== 'number' ||
+      claims.expiresAt <= Date.now() ||
       claims.email !== email ||
       claims.key !== key ||
       typeof claims.subject !== 'string' ||

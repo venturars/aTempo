@@ -19,6 +19,7 @@ import { Auth0TokenVerifier } from './auth0-token-verifier'
 import {
   Credentials,
   IdentityProvider,
+  SignupPasswordRejected,
   IssuedTokens,
   RenewedTokens,
   type VerifiedIdentity,
@@ -182,6 +183,7 @@ function signUpFailure(status: number, result: unknown): Error {
     result.code === 'invalid_password' ||
     result.name === 'PasswordStrengthError'
   ) {
+    if (status === 400) return new SignupPasswordRejected()
     return new BadRequestException({ code: 'SIGNUP_WEAK_PASSWORD' })
   }
   if (

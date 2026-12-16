@@ -15,6 +15,7 @@ import {
 } from './after-auth-result'
 import {
   IdentityProvider,
+  SignupPasswordRejected,
   type SignupRecoveryClaims,
   type VerifiedIdentity,
 } from './identity-provider'
@@ -41,10 +42,18 @@ export class AuthService {
     verifyIdentity = false,
   ): Promise<RegisterResponseDto> {
     const confirmedUserId = progress?.confirmedUserId
-    const userId =
-      confirmedUserId ??
-      (await this.identityProvider.signUp({ email, password })).userId
-    if (confirmedUserId === undefined) progress?.onAccountCreated(userId)
+    let userId = confirmedUserId
+    if (userId === undefined) {
+      try {
+        userId = (await this.identityProvider.signUp({ email, password }))
+          .userId
+      } catch (error) {
+        if (error instanceof SignupPasswordRejected)
+          await progress?.onPasswordRejected()
+        throw error
+      }
+    }
+    if (confirmedUserId === undefined) await progress?.onAccountCreated(userId)
 
     // afterAuth se ejecuta en login, tras el alta en Auth0.
     const { accessToken, refreshToken } = await this.login(email, password)
@@ -55,23 +64,15 @@ export class AuthService {
     }
 
     if (verifyIdentity || confirmedUserId !== undefined) {
-      try {
-        const accountId =
-          await this.identityProvider.verifyAccountId(accessToken)
-        const identity =
-          await this.identityProvider.verifyAccessToken(accessToken)
-        if (
-          accountId !== userId ||
-          this.sdk.normalizeEmail(identity.email) !==
-            this.sdk.normalizeEmail(email)
-        ) {
-          throw new UnauthorizedException({ code: 'INVALID_CREDENTIALS' })
-        }
-      } catch (error) {
-        await this.identityProvider
-          .revokeRefreshToken(refreshToken)
-          .catch(() => undefined)
-        throw error
+      const accountId = await this.identityProvider.verifyAccountId(accessToken)
+      const identity =
+        await this.identityProvider.verifyAccessToken(accessToken)
+      if (
+        accountId !== userId ||
+        this.sdk.normalizeEmail(identity.email) !==
+          this.sdk.normalizeEmail(email)
+      ) {
+        throw new UnauthorizedException({ code: 'INVALID_CREDENTIALS' })
       }
     }
 

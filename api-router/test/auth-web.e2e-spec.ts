@@ -5,6 +5,8 @@ import { AppError, err, type Sdk } from 'atempo-sdk'
 import request from 'supertest'
 import { App } from 'supertest/types'
 import { AppModule } from '../src/app.module'
+import { AuthService } from '../src/auth/auth.service'
+import { createSignupRecoveryProof } from '../src/auth/auth0-signup-recovery-proof'
 import { SignupRetry } from '../src/auth/signup-retry'
 import { configureApp } from '../src/configure-app'
 import { ATEMPO_SDK } from '../src/shared/atempo-sdk.token'
@@ -69,6 +71,73 @@ describe('Web authentication cookies (e2e)', () => {
     app = moduleFixture.createNestApplication()
     configureApp(app)
     await app.init()
+    const records = new Map<
+      string,
+      {
+        emailHash: string
+        lease: string
+        subject: string | null
+        busy: boolean
+        expires: number
+      }
+    >()
+    const retry = app.get(SignupRetry) as unknown as {
+      request: (...args: unknown[]) => Promise<object>
+    }
+    jest
+      .spyOn(retry, 'request')
+      .mockImplementation(async (operation, input, subject) => {
+        const { key, emailHash, lease } = input as {
+          key: string
+          emailHash: string
+          lease: string
+        }
+        let row = records.get(key)
+        if (row && row.expires <= Date.now()) {
+          records.delete(key)
+          row = undefined
+        }
+        if (operation === 'reserve') {
+          if (!row) {
+            records.set(key, {
+              emailHash,
+              lease,
+              subject: null,
+              busy: true,
+              expires: Date.now() + 30 * 60 * 1000,
+            })
+            return { reserved: true, subject: null }
+          }
+          if (row.busy || !row.subject || row.emailHash !== emailHash)
+            return { reserved: false }
+          row.lease = lease
+          row.busy = true
+          return { reserved: true, subject: row.subject }
+        }
+        if (operation === 'confirm') {
+          if (
+            !row ||
+            row.lease !== lease ||
+            row.subject ||
+            typeof subject !== 'string'
+          )
+            return { confirmed: false }
+          row.subject = subject
+          return { confirmed: true }
+        }
+        if (operation === 'discard') {
+          const discarded =
+            !!row &&
+            row.busy &&
+            row.lease === lease &&
+            row.emailHash === emailHash &&
+            !row.subject
+          if (discarded) records.delete(key)
+          return { discarded }
+        }
+        if (operation === 'release' && row?.lease === lease) row.busy = false
+        return {}
+      })
   })
 
   afterEach(async () => {
@@ -225,6 +294,19 @@ describe('Web authentication cookies (e2e)', () => {
           const url = String(input)
           if (url.endsWith('/dbconnections/signup'))
             return auth0Response({ _id: 'new-admin' })
+          if (
+            url.endsWith('/oauth/token') &&
+            JSON.parse(String(init?.body)).grant_type === 'refresh_token'
+          ) {
+            if (revoked.length)
+              return auth0Response({ error: 'invalid_grant' }, 401)
+            return auth0Response({
+              access_token: createAccessToken(
+                tokenClaims('auth0|existing', 'ada.lopez@clase.test'),
+              ),
+              refresh_token: 'rotated',
+            })
+          }
           if (url.endsWith('/oauth/token'))
             return auth0Response({
               access_token: accessToken,
@@ -247,10 +329,81 @@ describe('Web authentication cookies (e2e)', () => {
         .send({ email: 'nueva@escuela.test', password: 'test-password' })
         .expect(401)
       expect(response.headers['set-cookie']).toBeUndefined()
-      expect(revoked).toContain('new-grant')
+      expect(revoked).not.toContain('new-grant')
       expect(revoked).not.toContain('old-grant')
+      await request(app.getHttpServer())
+        .post('/auth/refresh')
+        .set('Origin', 'http://localhost:5191')
+        .set('Cookie', 'atempo_refresh=old-grant')
+        .send({})
+        .expect(200)
     },
   )
+
+  it('allows the same signup key after a confirmed password rejection', async () => {
+    const key = randomUUID()
+    const email = 'nueva@escuela.test'
+    const accessToken = createAccessToken(tokenClaims('auth0|new-admin', email))
+    let signups = 0
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/dbconnections/signup')) {
+        signups++
+        return signups === 1
+          ? auth0Response({ code: 'invalid_password' }, 400)
+          : auth0Response({ _id: 'new-admin' })
+      }
+      if (url.endsWith('/oauth/token'))
+        return auth0Response({
+          access_token: accessToken,
+          refresh_token: 'refresh',
+        })
+      if (url.includes('/.well-known/jwks.json'))
+        return auth0Response({ keys: [signingKey] })
+      if (url.includes('/health')) return auth0Response({ status: 'ok' })
+      throw new Error(`Unexpected fetch: ${url}`)
+    })
+    const submit = (password: string) =>
+      request(app.getHttpServer())
+        .post('/auth/register')
+        .set('Origin', 'http://localhost:5191')
+        .set('Idempotency-Key', key)
+        .send({ email, password })
+    await submit('weak-password').expect(400, { code: 'SIGNUP_WEAK_PASSWORD' })
+    const result = await submit('corrected-password')
+    expect({ status: result.status, body: result.body }).toEqual({
+      status: 201,
+      body: { email, profile: 'admin', person: null },
+    })
+    expect(signups).toBe(2)
+  })
+
+  it.each([
+    ['ambiguous response', 400, { code: 'invalid_signup' }],
+    ['timeout response', 408, { code: 'invalid_password' }],
+    ['server error', 503, { code: 'invalid_password' }],
+    ['transport failure', 0, {}],
+  ])('does not repeat signup after %s', async (_label, status, body) => {
+    const key = randomUUID()
+    let signups = 0
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      if (String(input).endsWith('/dbconnections/signup')) {
+        signups++
+        if (status === 0) throw new Error('network timeout')
+        return auth0Response(body, status)
+      }
+      throw new Error('Unexpected request')
+    })
+    const submit = () =>
+      request(app.getHttpServer())
+        .post('/auth/register')
+        .set('Origin', 'http://localhost:5191')
+        .set('Idempotency-Key', key)
+        .send({ email: 'nueva@escuela.test', password: 'test-password' })
+    await submit().expect(status === 400 ? 400 : 503)
+    await submit().expect(503, { code: 'SIGNUP_RETRY_UNAVAILABLE' })
+    expect(signups).toBe(1)
+  })
 
   it('retries registration after a userinfo outage without replacing the prior session', async () => {
     const key = randomUUID()
@@ -267,6 +420,12 @@ describe('Web authentication cookies (e2e)', () => {
           signups++
           return auth0Response({ _id: 'new-admin' })
         }
+        if (
+          url.endsWith('/oauth/token') &&
+          JSON.parse(String(init?.body)).grant_type === 'refresh_token' &&
+          revoked.length
+        )
+          return auth0Response({ error: 'invalid_grant' }, 401)
         if (url.endsWith('/oauth/token'))
           return auth0Response({
             access_token: accessToken,
@@ -302,7 +461,7 @@ describe('Web authentication cookies (e2e)', () => {
       code: 'AUTH_PROVIDER_UNAVAILABLE',
     })
     expect(failed.headers['set-cookie']).toBeUndefined()
-    expect(revoked).toContain('new-grant')
+    expect(revoked).not.toContain('new-grant')
     expect(revoked).not.toContain('old-grant')
     const retry = await submit().expect(201)
     expect(retry.headers['set-cookie']).toBeDefined()
@@ -349,7 +508,7 @@ describe('Web authentication cookies (e2e)', () => {
       .send({ email: 'nueva@escuela.test', password: 'test-password' })
       .expect(401)
     expect(response.headers['set-cookie']).toBeUndefined()
-    expect(revoked).toContain('new-grant')
+    expect(revoked).not.toContain('new-grant')
     expect(revoked).not.toContain('old-grant')
   })
 
@@ -362,6 +521,12 @@ describe('Web authentication cookies (e2e)', () => {
         const url = String(input)
         if (url.endsWith('/dbconnections/signup'))
           return auth0Response({ _id: 'new-admin' })
+        if (
+          url.endsWith('/oauth/token') &&
+          JSON.parse(String(init?.body)).grant_type === 'refresh_token' &&
+          revoked.length
+        )
+          return auth0Response({ error: 'invalid_grant' }, 401)
         if (url.endsWith('/oauth/token'))
           return auth0Response({
             access_token: createAccessToken(
@@ -430,7 +595,74 @@ describe('Web authentication cookies (e2e)', () => {
       .send({ email: 'nueva@escuela.test', password: 'test-password' })
       .expect(200)
     expect(String(recovered.headers['set-cookie'])).toContain('atempo_access=')
-    expect(revoked).toContain('old-grant')
+    expect(revoked).not.toContain('old-grant')
+    await request(app.getHttpServer())
+      .post('/auth/refresh')
+      .set('Origin', 'http://localhost:5191')
+      .set('Cookie', 'atempo_refresh=new-grant')
+      .send({})
+      .expect(401)
+    const recoveryCookie = (
+      recovered.headers['set-cookie'] as unknown as string[]
+    )
+      .find((cookie) => cookie.startsWith('atempo_signup_recovery='))
+      ?.split(';')[0]
+    expect(recoveryCookie).toBeDefined()
+    const cookieValue = JSON.parse(
+      decodeURIComponent(recoveryCookie!.split('=')[1]!),
+    ) as { proof: string; key: string }
+    const cookieFor = (proofValue: string) =>
+      `atempo_signup_recovery=${encodeURIComponent(JSON.stringify({ proof: proofValue, key }))}`
+    const clock = jest
+      .spyOn(Date, 'now')
+      .mockReturnValue(Date.now() - 31 * 60 * 1000)
+    const expiredProof = createSignupRecoveryProof({
+      email: 'nueva@escuela.test',
+      key,
+      subject: 'auth0|new-admin',
+    })
+    clock.mockRestore()
+    for (const invalidCookie of [
+      cookieFor(`${cookieValue.proof}x`),
+      cookieFor(expiredProof),
+    ]) {
+      await request(app.getHttpServer())
+        .post('/auth/refresh')
+        .set('Origin', 'http://localhost:5191')
+        .set('Cookie', `atempo_refresh=new-grant; ${invalidCookie}`)
+        .send({})
+        .expect(401)
+    }
+    subject = 'auth0|other'
+    await request(app.getHttpServer())
+      .post('/auth/refresh')
+      .set('Origin', 'http://localhost:5191')
+      .set('Cookie', `atempo_refresh=new-grant; ${recoveryCookie}`)
+      .send({})
+      .expect(401)
+    subject = 'auth0|new-admin'
+    const renewed = await request(app.getHttpServer())
+      .post('/auth/refresh')
+      .set('Origin', 'http://localhost:5191')
+      .set('Cookie', `atempo_refresh=new-grant; ${recoveryCookie}`)
+      .send({})
+      .expect(200)
+    const accessCookie = (renewed.headers['set-cookie'] as unknown as string[])
+      .find((cookie) => cookie.startsWith('atempo_access='))
+      ?.split(';')[0]
+    expect(accessCookie).toBeDefined()
+    Object.defineProperty(app.get<Sdk>(ATEMPO_SDK), 'usesPersistentDirectory', {
+      value: true,
+      configurable: true,
+    })
+    jest.spyOn(app.get(AuthService), 'getAuthenticatedUser').mockResolvedValue({
+      email: 'nueva@escuela.test',
+      person: null,
+    })
+    await request(app.getHttpServer())
+      .get('/organizations/00000000-0000-4000-8000-000000000000')
+      .set('Cookie', accessCookie!)
+      .expect(403)
   })
 
   it('keeps the existing refresh token usable when a web registration is rejected', async () => {
@@ -676,8 +908,8 @@ describe('Web authentication cookies (e2e)', () => {
     await register(firstEmail, 'invalid-key').expect(400, {
       code: 'VALIDATION',
     })
-    await register(secondEmail, firstKey).expect(400, {
-      code: 'INVALID_SIGNUP',
+    await register(secondEmail, firstKey).expect(503, {
+      code: 'SIGNUP_RETRY_UNAVAILABLE',
     })
     await register(firstEmail, firstKey).expect(201, {
       email: firstEmail,
@@ -704,10 +936,13 @@ describe('Web authentication cookies (e2e)', () => {
     const now = Date.now()
     const clock = jest.spyOn(Date, 'now').mockReturnValue(now)
     try {
-      await retry.register(idempotencyKey, email, ({ onAccountCreated }) => {
-        onAccountCreated(userId)
-        return Promise.resolve()
-      })
+      await retry.register(
+        idempotencyKey,
+        email,
+        async ({ onAccountCreated }) => {
+          await onAccountCreated(userId)
+        },
+      )
       clock.mockReturnValue(now + 30 * 60 * 1000 - 1)
       await expect(readConfirmation()).resolves.toBe(userId)
       clock.mockReturnValue(now + 30 * 60 * 1000)
@@ -820,7 +1055,7 @@ describe('Web authentication cookies (e2e)', () => {
     })
   })
 
-  it('POST /auth/login rejects an unknown identity and revokes its refresh token', async () => {
+  it('POST /auth/login rejects an unknown identity without revoking a shared grant', async () => {
     const accessToken = createAccessToken(
       tokenClaims('auth0|unknown-user', 'other@atempo.test'),
     )
@@ -843,11 +1078,11 @@ describe('Web authentication cookies (e2e)', () => {
         expect(JSON.stringify(body)).not.toContain('unauthorized-refresh-token')
       })
 
-    const [revokeUrl, revokeOptions] = fetchMock.mock.calls.at(-1) ?? []
-    expect(revokeUrl).toBe('https://tenant.example.test/oauth/revoke')
-    expect(JSON.parse(String(revokeOptions?.body))).toMatchObject({
-      token: 'unauthorized-refresh-token',
-    })
+    expect(
+      fetchMock.mock.calls.some(([url]) =>
+        String(url).endsWith('/oauth/revoke'),
+      ),
+    ).toBe(false)
   })
 
   it('POST /auth/login maps Auth0 credential rejection to a generic 401', async () => {
@@ -1141,7 +1376,7 @@ describe('Web authentication cookies (e2e)', () => {
     })
   })
 
-  it('POST /auth/login replaces and revokes the refresh token of the previous cookies', async () => {
+  it('POST /auth/login replaces the cookies without revoking the shared grant', async () => {
     const firstAccessToken = createAccessToken(
       tokenClaims('auth0|student-user', 'ada.lopez@clase.test'),
     )
@@ -1200,9 +1435,7 @@ describe('Web authentication cookies (e2e)', () => {
     const revokeCall = fetchMock.mock.calls.find(([url]) =>
       String(url).endsWith('/oauth/revoke'),
     )
-    expect(JSON.parse(String(revokeCall?.[1]?.body))).toMatchObject({
-      token: 'previous-refresh-token',
-    })
+    expect(revokeCall).toBeUndefined()
   })
 
   it('POST /auth/logout rejects a disallowed Origin and keeps the current session', async () => {

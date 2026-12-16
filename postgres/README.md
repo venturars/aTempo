@@ -6,6 +6,8 @@ Esta carpeta no habla con el escritorio ni con el API-router. Se consulta con `p
 
 El esquema está en `init/01_schema.sql`. Una base ya creada no vuelve a ejecutar esa carpeta: los índices `lower(email)`, `lower(contract_address)`, `lower(tax_id)` y `lower(identification_document)` se aplican con `psql -d atempo -f init/02_unique_lower.sql`. Ese script falla si ya hay duplicados que solo se diferencian en mayúsculas.
 
+Los intentos de alta usan además la tabla interna `signup_attempt`, creada por `init/05_signup_attempts.sql`. En Compose, `postgres-admin-migration` la aplica antes de iniciar `api-postgresql`; para una instalación nativa, aplícala junto a las migraciones del directorio como indica [Configuración](../docs/POSTGRES.md#configuración). La API elimina los intentos caducados al arrancar y cada minuto mientras está disponible. Conserva la base y las copias de seguridad en infraestructura privada.
+
 ## Con Docker
 
 Necesitas Docker Desktop en marcha y el `.env` de la raíz, como en [Instalación](../README.md#instalación). `postgres` no tiene perfil, para que las APIs puedan arrancarlo como dependencia. `drizzle-studio` está en el perfil `db`.

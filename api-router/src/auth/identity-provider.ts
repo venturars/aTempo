@@ -1,3 +1,11 @@
+import { BadRequestException } from '@nestjs/common'
+
+export class SignupPasswordRejected extends BadRequestException {
+  constructor() {
+    super({ code: 'SIGNUP_WEAK_PASSWORD' })
+  }
+}
+
 // Lo que AuthService pide al proveedor de identidad. Es una clase abstracta para
 // que Nest pueda usarla como token de inyección.
 

@@ -65,11 +65,17 @@ La ruta `/internal/admin-directory-state` sirve tres métodos sobre la misma rev
 
 Los tres métodos requieren `Authorization: Bearer` con el valor de `ATEMPO_ADMIN_STATE_TOKEN` y quedan fuera de Swagger. Una credencial incorrecta devuelve 401. Una credencial sin configurar o la base no disponible devuelven 503. Mantén el servicio y sus copias de seguridad en infraestructura privada.
 
+## Intentos de alta
+
+`POST /internal/signup-attempt` gestiona las reservas, confirmaciones y liberaciones de los intentos de alta en PostgreSQL. Requiere el mismo `ATEMPO_ADMIN_STATE_TOKEN` que el directorio y no está en Swagger. Guarda huellas de la clave y del correo, el identificador de cuenta confirmado y el estado de reserva; no guarda contraseñas ni tokens. La reserva es atómica entre instancias. Los registros caducan a los 30 minutos: la API borra los caducados al arrancar y después cada minuto, incluso sin tráfico de alta; si la base falla, vuelve a intentarlo en el siguiente barrido. Mantén la base y sus copias de seguridad en infraestructura privada.
+
+Tras un rechazo definitivo de contraseña, el router puede pedir que se descarte la reserva. La operación solo elimina un intento sin cuenta confirmada cuando coinciden la clave, el correo y la reserva activa de esa ejecución. Si no coinciden o la reserva ha caducado, no elimina el registro; tampoco descarta el estado de un resultado incierto.
+
 ## Arranque
 
 ### Docker Compose
 
-Después de `docker compose run --rm setup`, desde la raíz del repositorio ejecuta `docker compose up api-postgresql` para iniciar esta API y PostgreSQL. Compose espera a que PostgreSQL supere su healthcheck y a que `postgres-admin-migration` aplique `03_admin_directory_state.sql` y `04_admin_directory_records.sql`. La API queda en <http://localhost:3001> y solo se publica en `127.0.0.1`. PostgreSQL escucha en `localhost:5433` desde el ordenador y en `postgres:5432` desde Compose. El volumen compartido `postgres-data` conserva los datos al recrear contenedores. Para pasar un volumen de PostgreSQL 16 a 17.12, haz una copia de seguridad y una migración explícita antes de cambiar de versión.
+Después de `docker compose run --rm setup`, desde la raíz del repositorio ejecuta `docker compose up api-postgresql` para iniciar esta API y PostgreSQL. Compose espera a que PostgreSQL supere su healthcheck y a que `postgres-admin-migration` aplique `03_admin_directory_state.sql`, `04_admin_directory_records.sql` y `05_signup_attempts.sql`. La API queda en <http://localhost:3001> y solo se publica en `127.0.0.1`. PostgreSQL escucha en `localhost:5433` desde el ordenador y en `postgres:5432` desde Compose. El volumen compartido `postgres-data` conserva los datos al recrear contenedores. Para pasar un volumen de PostgreSQL 16 a 17.12, haz una copia de seguridad y una migración explícita antes de cambiar de versión.
 
 Si actualizas una instalación con el directorio v1, detén sus instancias antiguas de esta API antes de migrar. Sigue el orden de arranque descrito para volver a recibir tráfico. [Migración del directorio](../docs/POSTGRES.md#configuración)
 

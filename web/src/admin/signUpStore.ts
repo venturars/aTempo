@@ -92,11 +92,16 @@ export const useSignUpStore = create<SignUpState>((set, get) => ({
   open: () => set({ isOpen: true }),
   registration: null,
   setValue: (field, value) =>
-    set((state) => ({
-      values: { ...state.values, [field]: value },
-      errors: { ...state.errors, [field]: undefined },
-      formError: null
-    })),
+    set((state) => {
+      const emailChanged = field === 'email' && state.registration !== null &&
+        !state.organizationUncertain && value.trim().toLowerCase() !== state.registration.email
+      return {
+        values: { ...state.values, [field]: value, ...(emailChanged ? { password: '' } : {}) },
+        errors: { ...state.errors, [field]: undefined, ...(emailChanged ? { password: undefined } : {}) },
+        formError: null,
+        registration: emailChanged ? null : state.registration
+      }
+    }),
   reset: () => {
     submissionSequence += 1
     stopWatchingSession?.()

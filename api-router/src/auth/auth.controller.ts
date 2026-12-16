@@ -40,6 +40,7 @@ import {
   accessCookieName,
   clearAuthCookies,
   refreshCookieName,
+  signupRecoveryCookieName,
   readCookie,
   setAuthCookies,
 } from '../shared/cookies'
@@ -73,7 +74,6 @@ export class AuthController {
   async register(
     @Body() body: RegisterRequestDto,
     @Headers('origin') origin: string | undefined,
-    @Headers('cookie') cookieHeader: string | undefined,
     @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
@@ -81,7 +81,6 @@ export class AuthController {
     rejectForeignOrigin(origin)
     if (isWebOrigin(origin)) {
       response.setHeader('Cache-Control', 'no-store')
-      const previousRefresh = readCookie(cookieHeader, refreshCookieName)
       const result = await this.webSessionService.register(
         body.email,
         body.password,
@@ -89,7 +88,6 @@ export class AuthController {
       )
       if (result.recoveryProof)
         response.setHeader('X-Signup-Recovery-Proof', result.recoveryProof)
-      await this.webSessionService.revoke(previousRefresh)
       setAuthCookies(response, request, result.cookies)
       return result.user
     }
@@ -101,7 +99,6 @@ export class AuthController {
   async recoverSignup(
     @Body() body: LoginRequestDto,
     @Headers('origin') origin: string | undefined,
-    @Headers('cookie') cookieHeader: string | undefined,
     @Headers('x-signup-recovery-proof') proof: string | undefined,
     @Headers('idempotency-key') key: string | undefined,
     @Req() request: Request,
@@ -111,14 +108,12 @@ export class AuthController {
     if (!isWebOrigin(origin))
       throw new UnauthorizedException({ code: 'INVALID_CREDENTIALS' })
     response.setHeader('Cache-Control', 'no-store')
-    const previousRefresh = readCookie(cookieHeader, refreshCookieName)
     const result = await this.webSessionService.recoverSignup(
       body.email,
       body.password,
       proof,
       key,
     )
-    await this.webSessionService.revoke(previousRefresh)
     setAuthCookies(response, request, result.cookies)
     return result.user
   }
@@ -170,7 +165,10 @@ export class AuthController {
         throw new UnauthorizedException({ code: 'INVALID_CREDENTIALS' })
       }
       try {
-        const cookies = await this.webSessionService.refresh(refreshToken)
+        const cookies = await this.webSessionService.refresh(
+          refreshToken,
+          readCookie(cookieHeader, signupRecoveryCookieName),
+        )
         setAuthCookies(response, request, cookies)
         return {}
       } catch (error) {
@@ -193,15 +191,12 @@ export class AuthController {
   async login(
     @Body() body: LoginRequestDto,
     @Headers('origin') origin: string | undefined,
-    @Headers('cookie') cookieHeader: string | undefined,
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ): Promise<LoginResponseDto | WebSessionDto> {
     rejectForeignOrigin(origin)
     if (isWebOrigin(origin)) {
       response.setHeader('Cache-Control', 'no-store')
-      const previousRefresh = readCookie(cookieHeader, refreshCookieName)
-      await this.webSessionService.revoke(previousRefresh)
       const result = await this.webSessionService.login(
         body.email,
         body.password,
