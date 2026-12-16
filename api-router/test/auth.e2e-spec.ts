@@ -125,7 +125,7 @@ describe('Authentication (e2e)', () => {
     })
   }
 
-  it('ficha con el JWT verificado y health disponible aunque falle el directorio', async () => {
+  it('exige el directorio persistente para fichar y mantiene la demo aislada', async () => {
     await app.close()
     process.env.ATEMPO_ADMIN_STATE_TOKEN = 'check-in-directory-test'
     process.env.ATEMPO_WEB_ORIGIN = 'http://localhost:5191'
@@ -179,7 +179,7 @@ describe('Authentication (e2e)', () => {
       })
       const adminCookie = `atempo_access=${adminToken}`
       const origin = 'http://localhost:5191'
-      const api = request(app.getHttpServer())
+      let api = request(app.getHttpServer())
       await api
         .get('/auth/me')
         .set('Authorization', `Bearer ${token}`)
@@ -195,16 +195,31 @@ describe('Authentication (e2e)', () => {
           expect(body.code).toBe('POSTGRES_API_UNAVAILABLE'),
         )
       expect(directory).toHaveBeenCalledTimes(2)
-      directory.mockClear()
 
       await api
         .post('/auth/check-in-session')
         .set('Cookie', cookie)
         .set('Origin', origin)
-        .expect(403)
+        .expect('Cache-Control', 'no-store')
+        .expect(503)
         .expect(({ body }) =>
-          expect(body.code).toBe('CHECK_IN_STUDENT_REQUIRED'),
+          expect(body.code).toBe('POSTGRES_API_UNAVAILABLE'),
         )
+      await api
+        .post('/check-ins')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ code: codeForPeriod(codePeriodOf(now)) })
+        .expect(403)
+      expect(findOpenSession).not.toHaveBeenCalled()
+
+      await app.close()
+      app = await startApp(
+        MockApiModule,
+        createSdk({ teacherSessionRepository }),
+      )
+      api = request(app.getHttpServer())
+      directory.mockClear()
+
       directory.mockImplementation(() =>
         auth0Response({ revision: 0, state: null }),
       )
@@ -457,7 +472,7 @@ describe('Authentication (e2e)', () => {
         .send(receiptRequest)
         .expect(503)
         .expect(({ body }) => expect(body.code).toBe('SERVICE_UNAVAILABLE'))
-      expect(directory).toHaveBeenCalled()
+      expect(directory).not.toHaveBeenCalled()
     } finally {
       clock.mockRestore()
     }
@@ -639,12 +654,50 @@ describe('Authentication (e2e)', () => {
       .get('/auth/me')
       .set('Authorization', `Bearer ${token}`)
       .expect(200)
-      .expect({ email: 'profesor@atempo.test', person: null })
+      .expect({
+        email: 'profesor@atempo.test',
+        person: null,
+        demoAccount: true,
+      })
       .expect(({ body }) => {
         expect(body).not.toHaveProperty('sub')
-        expect(Object.keys(body as object).sort()).toEqual(['email', 'person'])
+        expect(Object.keys(body as object).sort()).toEqual([
+          'demoAccount',
+          'email',
+          'person',
+        ])
       })
   })
+
+  it.each([
+    ['unverified email', false, false],
+    ['existing pending directory person', true, true],
+  ])(
+    'does not mark a demo account with %s',
+    async (_label, emailVerified, exists) => {
+      mockJwks()
+      const directory = jest
+        .spyOn(app.get<Sdk>(ATEMPO_SDK), 'hasDirectoryPerson')
+        .mockResolvedValue({ ok: true, value: exists })
+      const token = createAccessToken({
+        iss: 'https://tenant.example.test/',
+        aud: auth0Config.AUTH0_AUDIENCE,
+        email_verified: emailVerified,
+        exp: Math.floor(Date.now() / 1000) + 300,
+        sub: 'auth0|test-user',
+        email: 'profesor@atempo.test',
+      })
+      try {
+        await request(app.getHttpServer())
+          .get('/auth/me')
+          .set('Authorization', `Bearer ${token}`)
+          .expect(200)
+          .expect(({ body }) => expect(body).not.toHaveProperty('demoAccount'))
+      } finally {
+        directory.mockRestore()
+      }
+    },
+  )
 
   it('me calls afterAuth and keeps current body', async () => {
     mockJwks()
@@ -663,7 +716,11 @@ describe('Authentication (e2e)', () => {
         .get('/auth/me')
         .set('Authorization', `Bearer ${token}`)
         .expect(200)
-        .expect({ email: 'profesor@atempo.test', person: null })
+        .expect({
+          email: 'profesor@atempo.test',
+          person: null,
+          demoAccount: true,
+        })
 
       expect(afterAuth).toHaveBeenCalledWith({
         email: 'profesor@atempo.test',

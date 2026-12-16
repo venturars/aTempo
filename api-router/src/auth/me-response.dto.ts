@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger'
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
 import { PersonResponseDto } from '../person/person-response.dto'
 
 export class MeResponseDto {
@@ -7,4 +7,10 @@ export class MeResponseDto {
 
   @ApiProperty({ type: PersonResponseDto, nullable: true })
   person!: PersonResponseDto | null
+
+  @ApiPropertyOptional({
+    description: 'El perfil de ejemplo está habilitado para esta identidad.',
+    example: true,
+  })
+  demoAccount?: boolean
 }

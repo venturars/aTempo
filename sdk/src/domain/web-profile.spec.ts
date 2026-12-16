@@ -38,6 +38,26 @@ describe('findWebProfile', () => {
     ).toBe('admin')
   })
 
+  it('requires an active person for persistent profiles, including demo addresses', () => {
+    const email = 'ada.lopez@clase.test'
+    expect(
+      findWebProfile({ email, person: null, allowDemo: false }),
+    ).toBeUndefined()
+    expect(
+      findWebProfile({ email, person: person(['student']), allowDemo: false }),
+    ).toBe('student')
+    expect(
+      findWebProfile({ email, person: person(['teacher']), allowDemo: false }),
+    ).toBe('teacher')
+    expect(
+      findWebProfile({
+        email,
+        person: person(['organization_admin']),
+        allowDemo: false,
+      }),
+    ).toBe('admin')
+  })
+
   it('gives admin to an organization admin', () => {
     expect(
       findWebProfile({

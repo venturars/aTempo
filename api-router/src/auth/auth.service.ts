@@ -7,6 +7,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common'
 import type { Person, Sdk } from 'atempo-sdk'
+import { readBearerToken } from '../shared/bearer-token'
 import { ATEMPO_SDK } from '../shared/atempo-sdk.token'
 import { toPersonJson } from '../person/person-response.dto'
 import {
@@ -77,7 +78,7 @@ export class AuthService {
 
   // Valida el JWT sin consultar el directorio.
   async verifyAccessToken(authorization?: string): Promise<VerifiedIdentity> {
-    const token = authorization?.match(/^Bearer\s+([^\s]+)$/i)?.[1]
+    const token = readBearerToken(authorization)
     if (token === undefined) {
       throw new UnauthorizedException({ code: 'INVALID_TOKEN' })
     }
@@ -93,9 +94,28 @@ export class AuthService {
   }
 
   async getAuthenticatedUser(authorization?: string): Promise<MeResponseDto> {
-    const { email } = await this.verifyAccessToken(authorization)
+    const { email, emailVerified } = await this.verifyAccessToken(authorization)
     const person = await this.findPersonAfterAuth(email)
-    return { email, person: person === null ? null : toPersonJson(person) }
+    let demoAccount = false
+    if (
+      emailVerified &&
+      this.sdk.usesPersistentDirectory === false &&
+      person === null &&
+      this.sdk.findDemoWebProfile(email) !== undefined
+    ) {
+      const existing = await this.sdk.hasDirectoryPerson({ email })
+      if (!existing.ok) {
+        throw new ServiceUnavailableException({
+          code: 'POSTGRES_API_UNAVAILABLE',
+        })
+      }
+      demoAccount = !existing.value
+    }
+    return {
+      email,
+      person: person === null ? null : toPersonJson(person),
+      ...(demoAccount ? { demoAccount: true } : {}),
+    }
   }
 
   async getCheckInEmail(authorization?: string): Promise<string> {
@@ -109,13 +129,22 @@ export class AuthService {
     const email = this.sdk.normalizeEmail(
       await this.getCheckInEmail(authorization),
     )
-    const person = await this.sdk.hasDirectoryPerson({ email })
-    if (
-      this.sdk.findDemoWebProfile(email) !== 'student' ||
-      !person.ok ||
-      person.value
-    ) {
-      throw new ForbiddenException({ code: 'CHECK_IN_STUDENT_REQUIRED' })
+    await this.requireEmailOwnership(authorization)
+    if (this.sdk.usesPersistentDirectory) {
+      const person = (await this.getAuthenticatedUser(authorization)).person
+      if (!person?.roles.includes('student')) {
+        throw new ForbiddenException({ code: 'CHECK_IN_STUDENT_REQUIRED' })
+      }
+    } else {
+      const person = await this.sdk.hasDirectoryPerson({ email })
+      if (
+        this.sdk.usesPersistentDirectory !== false ||
+        this.sdk.findDemoWebProfile(email) !== 'student' ||
+        !person.ok ||
+        person.value
+      ) {
+        throw new ForbiddenException({ code: 'CHECK_IN_STUDENT_REQUIRED' })
+      }
     }
     return email
   }

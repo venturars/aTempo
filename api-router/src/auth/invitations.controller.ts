@@ -12,6 +12,7 @@ import {
 import {
   ApiBearerAuth,
   ApiBody,
+  ApiConsumes,
   ApiOkResponse,
   ApiOperation,
   ApiResponse,
@@ -19,6 +20,7 @@ import {
 } from '@nestjs/swagger'
 import type { Sdk } from 'atempo-sdk'
 import type { Request } from 'express'
+import { ContractException } from '../contract/contract-exception'
 import { unwrapSdk } from '../contract/map-app-error'
 import { conflict } from '../contract/contract-exception'
 import { PersonResponseDto, toPersonJson } from '../person/person-response.dto'
@@ -48,6 +50,7 @@ export class InvitationsController {
     summary: 'Canjea una invitación con el correo verificado del destinatario',
     description: 'Acepta Bearer o la cookie de sesión desde el portal web.',
   })
+  @ApiConsumes('application/json')
   @ApiBody({ type: RedeemInvitationDto })
   @ApiOkResponse({
     type: PersonResponseDto,
@@ -70,6 +73,10 @@ export class InvitationsController {
     description: 'INVITATION_EXPIRED o INVITATION_ALREADY_USED',
   })
   @ApiResponse({
+    status: HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+    description: 'UNSUPPORTED_MEDIA_TYPE',
+  })
+  @ApiResponse({
     status: 503,
     description: 'POSTGRES_API_UNAVAILABLE o AUTH_PROVIDER_UNAVAILABLE',
   })
@@ -80,6 +87,15 @@ export class InvitationsController {
     const actorEmail = await this.auth.requireEmailOwnership(
       directoryAuthorization(request),
     )
+    const mediaType = request.get('Content-Type')?.split(';', 1)[0]
+    if (mediaType?.trim().toLowerCase() !== 'application/json') {
+      throw new ContractException(
+        HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+        'Unsupported Media Type',
+        'UNSUPPORTED_MEDIA_TYPE',
+        'El canje de la invitación requiere un cuerpo JSON.',
+      )
+    }
     const token = readInvitationToken(body)
     if (
       typeof body === 'object' &&

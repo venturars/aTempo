@@ -98,6 +98,16 @@ const unavailableInvitations: ReturnType<typeof createPersonInvitations> = {
   redeemPersonInvitation: unavailableInvitationCommand,
 }
 
+const unavailableLegacyInvitation: ReturnType<
+  typeof createDirectory
+>['invitePerson'] = async () =>
+  err(
+    new AppError(
+      'CONFIGURATION',
+      'La preparación de invitaciones solo está disponible en modo demo.',
+    ),
+  )
+
 export function createSdk(input: CreateSdkInput = {}) {
   const persistence = input.persistence ?? readPersistenceMode()
   if (persistence === 'production') assertProductionPersistence(input)
@@ -173,8 +183,13 @@ export function createSdk(input: CreateSdkInput = {}) {
     listStudentNotices: createListStudentNotices({ notices }),
     persons,
     normalizeEmail,
-    findDemoWebProfile,
-    findWebProfile,
+    findDemoWebProfile: (email: string) =>
+      input.adminState ? undefined : findDemoWebProfile(email),
+    findWebProfile: (profile: Parameters<typeof findWebProfile>[0]) =>
+      findWebProfile({
+        ...profile,
+        allowDemo: !input.adminState && profile.allowDemo !== false,
+      }),
     getNewAccountWebProfile,
     // Reglas de sesión y asistencia: funciones puras sin estado.
     openSession,
@@ -243,7 +258,7 @@ function createPersistentDirectory(
       (directory) => directory.getOrganizationDashboard,
     ),
     patchOrganization: mutate((directory) => directory.patchOrganization),
-    invitePerson: mutate((directory) => directory.invitePerson),
+    invitePerson: unavailableLegacyInvitation,
     issuePersonInvitation: mutate(
       (directory) => directory.issuePersonInvitation,
     ),
