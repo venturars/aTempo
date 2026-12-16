@@ -16,6 +16,7 @@ import {
   type ApiSessionFields
 } from './adminApi'
 import type { AdminError } from './adminText'
+import type { InvitationDeliveryStatus } from '../shared/apiPerson'
 import { isValidDocument, isValidEmail, normalizeDocument } from '../shared/identity'
 
 type ApiFailure = Extract<ApiResult<unknown>, { ok: false }>
@@ -33,6 +34,7 @@ export type Person = {
   phone: string
   roles: ('admin' | 'teacher' | 'student')[]
   state: 'active' | 'invited'
+  invitationDeliveryStatus?: InvitationDeliveryStatus
 }
 
 export type Course = {
@@ -127,10 +129,13 @@ export type LoadState =
 
 export type AdminStore = AdminData & {
   loadState: LoadState
+  invitationsInFlight: string[]
   load: () => Promise<void>
   recheckAccess: () => Promise<void>
   clear: () => void
   invitePerson: (input: InvitePersonInput) => Promise<MutationResult<Person>>
+  retryPersonInvitation: (id: string) => Promise<MutationResult<Person>>
+  refreshPersonInvitation: (id: string) => Promise<MutationResult<Person>>
   createCourse: (
     input: CreateCourseInput,
     attempt?: CourseCreationAttempt
@@ -178,7 +183,10 @@ export function toPerson(person: ApiPerson): Person {
     birthDate: person.birth_date ?? '',
     phone: person.phone ?? '',
     roles: person.roles.map((role) => (role === 'organization_admin' ? 'admin' : role)),
-    state: person.invitation_status === 'pending' ? 'invited' : 'active'
+    state: person.invitation_status === 'pending' ? 'invited' : 'active',
+    ...(person.invitation_status === 'pending' && person.invitation_delivery_status !== undefined
+      ? { invitationDeliveryStatus: person.invitation_delivery_status }
+      : {})
   }
 }
 
@@ -624,7 +632,11 @@ export const useAdminStore = create<AdminStore>((set, get) => {
     pendingRemovals.clear()
     unconfirmedSessions.clear()
     suspendedAccess = undefined
-    set({ ...emptyData(), loadState: result.unauthenticated ? 'signed-out' : 'unavailable' })
+    set({
+      ...emptyData(),
+      invitationsInFlight: [],
+      loadState: result.unauthenticated ? 'signed-out' : 'unavailable'
+    })
   }
 
   function suspendAccess(personId: string, organizationId: string): void {
@@ -632,7 +644,7 @@ export const useAdminStore = create<AdminStore>((set, get) => {
     const wasReady = get().loadState === 'ready' || suspendedAccess?.wasReady === true
     suspendedAccess = { personId, organizationId, wasReady }
     generation += 1
-    set({ currentPersonId: null, loadState: 'checking-access' })
+    set({ currentPersonId: null, invitationsInFlight: [], loadState: 'checking-access' })
     void verifyAccess()
   }
 
@@ -659,7 +671,7 @@ export const useAdminStore = create<AdminStore>((set, get) => {
       sessionRevisions.clear()
       pendingRemovals.clear()
       unconfirmedSessions.clear()
-      set({ ...emptyData(), loadState: 'permission-lost' })
+      set({ ...emptyData(), invitationsInFlight: [], loadState: 'permission-lost' })
       return
     }
     set(
@@ -671,6 +683,112 @@ export const useAdminStore = create<AdminStore>((set, get) => {
 
   function replacePerson(person: Person): void {
     set({ people: get().people.map((entry) => (entry.id === person.id ? person : entry)) })
+  }
+
+  function updateInvitedPerson(previous: Person, saved: ApiPerson): MutationResult<Person> {
+    const current = get().people.find(
+      (entry) => entry.id === previous.id && entry.organizationId === previous.organizationId
+    )
+    if (!current) return { ok: false, error: 'errors.personMissing' }
+    if (current !== previous) return { ok: true, value: current }
+    const person = toPerson(saved)
+    replacePerson(person)
+    return { ok: true, value: person }
+  }
+
+  async function readInvitedPerson(
+    previous: Person,
+    started: number
+  ): Promise<MutationResult<Person>> {
+    const listed = await api.listPeople(previous.organizationId)
+    if (started !== generation) return closedResult
+    if (!listed.ok) return failed(listed)
+    const saved = listed.value.find(
+      (entry) => entry.id === previous.id && entry.organization_id === previous.organizationId
+    )
+    return saved
+      ? updateInvitedPerson(previous, saved)
+      : { ok: false, error: 'errors.personMissing' }
+  }
+
+  async function sendInvitationAgain(
+    previous: Person,
+    started: number
+  ): Promise<MutationResult<Person>> {
+    const retry = api.retryPersonInvitation
+    if (
+      !retry ||
+      (previous.invitationDeliveryStatus !== 'failed' &&
+        previous.invitationDeliveryStatus !== 'unsent')
+    )
+      return { ok: false, error: 'people.delivery.actionUnavailable' }
+
+    const saved = await retry(previous.organizationId, previous.id)
+    if (started !== generation) return closedResult
+    if (
+      saved.ok &&
+      saved.value.id === previous.id &&
+      saved.value.organization_id === previous.organizationId
+    )
+      return updateInvitedPerson(previous, saved.value)
+    if (!saved.ok && saved.status !== 409 && !isUncertainWrite(saved)) return failed(saved)
+    // La escritura pudo terminar aunque se perdiera la respuesta. Consulta antes de ofrecer otro envío.
+    return readInvitedPerson(previous, started)
+  }
+
+  async function withPendingInvitation(
+    id: string,
+    operation: (previous: Person, started: number) => Promise<MutationResult<Person>>
+  ): Promise<MutationResult<Person>> {
+    const state = get()
+    const error = adminError(state)
+    if (error) return { ok: false, error }
+    const previous = state.people.find(
+      (entry) => entry.id === id && entry.organizationId === state.organization.id
+    )
+    if (!previous) return { ok: false, error: 'errors.personMissing' }
+    if (previous.state !== 'invited' || state.invitationsInFlight.includes(id))
+      return { ok: false, error: 'people.delivery.actionUnavailable' }
+
+    const started = generation
+    set({ invitationsInFlight: [...state.invitationsInFlight, id] })
+    try {
+      return await operation(previous, started)
+    } finally {
+      if (started === generation) {
+        set({ invitationsInFlight: get().invitationsInFlight.filter((entry) => entry !== id) })
+      }
+    }
+  }
+
+  async function recoverNewInvitation(
+    expected: ApiPersonFields & { role: 'teacher' | 'student' },
+    organizationId: string,
+    started: number,
+    originalFailure: ApiFailure
+  ): Promise<MutationResult<Person>> {
+    const listed = await api.listPeople(organizationId)
+    if (started !== generation) return closedResult
+    if (!listed.ok) return failed(listed)
+    const confirmed = listed.value.find(
+      (entry) =>
+        entry.organization_id === organizationId &&
+        entry.invitation_status === 'pending' &&
+        entry.invitation_delivery_status !== undefined &&
+        entry.email === expected.email &&
+        entry.identification_document === expected.identification_document &&
+        entry.first_name === expected.first_name &&
+        entry.last_name === expected.last_name &&
+        entry.roles.length === 1 &&
+        entry.roles.includes(expected.role)
+    )
+    if (!confirmed) return failed(originalFailure)
+    const people = get().people
+    const current = people.find((entry) => entry.id === confirmed.id)
+    if (current) return { ok: true, value: current }
+    const person = toPerson(confirmed)
+    set({ people: [...people, person] })
+    return { ok: true, value: person }
   }
 
   function saveCourse(course: Course): Course {
@@ -879,6 +997,7 @@ export const useAdminStore = create<AdminStore>((set, get) => {
   return {
     ...emptyData(),
     loadState: 'idle',
+    invitationsInFlight: [],
     load: async () => {
       const { loadState } = get()
       if (loadState !== 'idle' && loadState !== 'unavailable') return
@@ -987,7 +1106,7 @@ export const useAdminStore = create<AdminStore>((set, get) => {
       identityRequest = undefined
       suspendedAccess = undefined
       counters = { course: 0, session: 0 }
-      set({ ...emptyData(), loadState: 'idle' })
+      set({ ...emptyData(), invitationsInFlight: [], loadState: 'idle' })
     },
     invitePerson: async (input) => {
       const state = get()
@@ -997,16 +1116,21 @@ export const useAdminStore = create<AdminStore>((set, get) => {
       const result = validatePerson(state, input)
       if (!result.ok) return result
       const started = generation
-      const saved = await api.invitePerson(state.organization.id, {
-        ...toApiFields(result.value),
-        role: input.role
-      })
+      const fields = { ...toApiFields(result.value), role: input.role }
+      const saved = await api.invitePerson(state.organization.id, fields)
       if (started !== generation) return closedResult
-      if (!saved.ok) return failed(saved)
+      if (!saved.ok) {
+        if (api.retryPersonInvitation && isUncertainWrite(saved)) {
+          return recoverNewInvitation(fields, state.organization.id, started, saved)
+        }
+        return failed(saved)
+      }
       const person = toPerson(saved.value)
-      set({ people: [...get().people, person] })
+      set({ people: saveById(get().people, person) })
       return { ok: true, value: person }
     },
+    retryPersonInvitation: (id) => withPendingInvitation(id, sendInvitationAgain),
+    refreshPersonInvitation: (id) => withPendingInvitation(id, readInvitedPerson),
     updatePerson: async (id, input) => {
       const state = get()
       const error = adminError(state)

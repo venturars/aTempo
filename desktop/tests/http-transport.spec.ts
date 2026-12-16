@@ -83,6 +83,19 @@ test('allows only the declared desktop admin operations for the selected organiz
   expect(isContractRequest({ method: 'PATCH', path: '/people/%2fother' })).toBe(false)
 })
 
+test('the main process scopes invitation retry to the selected organization and route', () => {
+  const request = {
+    method: 'POST',
+    path: '/organizations/org/people/person/invitation/retry'
+  } as const
+  expect(isContractRequest(request)).toBe(true)
+  expect(isAdminRequest(request)).toBe(true)
+  expect(belongsToAdminOrganization(request, 'org')).toBe(true)
+  expect(belongsToAdminOrganization(request, 'other')).toBe(false)
+  expect(isContractRequest({ ...request, method: 'GET' })).toBe(false)
+  expect(isContractRequest({ ...request, path: `${request.path}/extra` })).toBe(false)
+})
+
 test('main only forwards the contract routes', () => {
   expect(isContractRequest({ method: 'GET', path: '/sessions?date=2026-11-23' })).toBe(true)
   expect(isContractRequest({ method: 'PUT', path: '/sessions/s1/attendances/a' })).toBe(true)

@@ -163,6 +163,7 @@ export class FakeAdminServer {
   }))
   requests: FakeRequest[] = []
   nextFailure: { status: number; message: string } | null = null
+  invitationDeliveryStatus?: ApiPerson['invitation_delivery_status']
   private lastId = this.people.length
   private lastCourseId = 0
   private lastSessionId = 0
@@ -197,6 +198,15 @@ export class FakeAdminServer {
     if (sessionPath) {
       if (sessionPath[1] !== this.organization.id) return notFound('La organización no existe.')
       return this.handleSession(method, sessionPath[2], sessionPath[3], body)
+    }
+    const retryPath = path.match(/^\/organizations\/([^/]+)\/people\/([^/]+)\/invitation\/retry$/)
+    if (method === 'POST' && retryPath) {
+      const person = this.people.find(
+        ({ id, organization_id }) => id === retryPath[2] && organization_id === retryPath[1]
+      )
+      if (!person) return notFound('La persona no existe.')
+      person.invitation_delivery_status = 'sent'
+      return { status: 200, json: person }
     }
     const organizationPath = path.match(/^\/organizations\/([^/]+)(\/people)?$/)
     if (organizationPath) {
@@ -420,7 +430,10 @@ export class FakeAdminServer {
       birth_date: typeof body.birth_date === 'string' ? body.birth_date : null,
       phone: typeof body.phone === 'string' ? body.phone : null,
       roles: [body.role as 'teacher' | 'student'],
-      invitation_status: 'pending'
+      invitation_status: 'pending',
+      ...(this.invitationDeliveryStatus === undefined
+        ? {}
+        : { invitation_delivery_status: this.invitationDeliveryStatus })
     }
     this.people.push(person)
     return { status: 201, json: person }
