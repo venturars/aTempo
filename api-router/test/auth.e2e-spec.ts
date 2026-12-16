@@ -12,6 +12,7 @@ import request from 'supertest'
 import { App } from 'supertest/types'
 import { AppModule } from '../src/app.module'
 import { ATEMPO_SDK } from '../src/shared/atempo-sdk.token'
+import { MOCK_ATTENDANCE_SDK } from '../src/attendance/mock-roster.token'
 import { configureApp } from '../src/configure-app'
 import { MockApiModule } from '../src/mock-api/mock-api.module'
 import { codeForPeriod, codePeriodOf } from '../src/mock-api/sample-data'
@@ -71,7 +72,10 @@ describe('Authentication (e2e)', () => {
     const builder = Test.createTestingModule({
       imports: [rootModule],
     })
-    if (sdk !== undefined) builder.overrideProvider(ATEMPO_SDK).useValue(sdk)
+    if (sdk !== undefined) {
+      builder.overrideProvider(ATEMPO_SDK).useValue(sdk)
+      builder.overrideProvider(MOCK_ATTENDANCE_SDK).useValue(sdk)
+    }
     const moduleFixture: TestingModule = await builder.compile()
     const instance =
       moduleFixture.createNestApplication<INestApplication<App>>()
@@ -197,6 +201,18 @@ describe('Authentication (e2e)', () => {
         .post('/auth/check-in-session')
         .set('Cookie', cookie)
         .set('Origin', origin)
+        .expect(403)
+        .expect(({ body }) =>
+          expect(body.code).toBe('CHECK_IN_STUDENT_REQUIRED'),
+        )
+      directory.mockImplementation(() =>
+        auth0Response({ revision: 0, state: null }),
+      )
+
+      await api
+        .post('/auth/check-in-session')
+        .set('Cookie', cookie)
+        .set('Origin', origin)
         .expect('Cache-Control', 'no-store')
         .expect(200, {
           email: 'ada.lopez@clase.test',
@@ -268,7 +284,7 @@ describe('Authentication (e2e)', () => {
         .send(webCheckIn)
         .expect(403)
         .expect(({ body }) =>
-          expect(body.code).toBe('CHECK_IN_STUDENT_REQUIRED'),
+          expect(body.code).toBe('ATTENDANCE_SCOPE_UNAVAILABLE'),
         )
       await api
         .post('/check-ins')
@@ -284,8 +300,10 @@ describe('Authentication (e2e)', () => {
         .post('/check-ins')
         .set('Authorization', `Bearer ${invalidEmailToken}`)
         .send(code)
-        .expect(400)
-        .expect(({ body }) => expect(body.code).toBe('VALIDATION'))
+        .expect(403)
+        .expect(({ body }) =>
+          expect(body.code).toBe('ATTENDANCE_SCOPE_UNAVAILABLE'),
+        )
       postgresAvailable = false
       await api
         .post('/auth/check-in-session')
@@ -439,7 +457,7 @@ describe('Authentication (e2e)', () => {
         .send(receiptRequest)
         .expect(503)
         .expect(({ body }) => expect(body.code).toBe('SERVICE_UNAVAILABLE'))
-      expect(directory).not.toHaveBeenCalled()
+      expect(directory).toHaveBeenCalled()
     } finally {
       clock.mockRestore()
     }

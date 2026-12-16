@@ -119,7 +119,7 @@ function RootLayout(): React.JSX.Element {
   }, [invitation, isReady, navigate, pathname, profile])
 
   function onInvitationAccepted(session: WebSession): void {
-    useSessionStore.getState().setSession(session.email, session.profile)
+    useSessionStore.getState().setSession(session.email, session.profile, session.person)
     setInvitation(null)
     const to = session.profile === 'student' ? '/student/dashboard' : '/'
     void navigate({ to, replace: true })

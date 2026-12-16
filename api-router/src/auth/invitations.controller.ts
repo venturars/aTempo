@@ -20,6 +20,7 @@ import {
 import type { Sdk } from 'atempo-sdk'
 import type { Request } from 'express'
 import { unwrapSdk } from '../contract/map-app-error'
+import { conflict } from '../contract/contract-exception'
 import { PersonResponseDto, toPersonJson } from '../person/person-response.dto'
 import { ATEMPO_SDK } from '../shared/atempo-sdk.token'
 import { BearerGuard } from '../shared/bearer.guard'
@@ -80,6 +81,16 @@ export class InvitationsController {
       directoryAuthorization(request),
     )
     const token = readInvitationToken(body)
+    if (
+      typeof body === 'object' &&
+      body !== null &&
+      'expected_email' in body &&
+      typeof body.expected_email === 'string' &&
+      this.sdk.normalizeEmail(body.expected_email) !==
+        this.sdk.normalizeEmail(actorEmail)
+    ) {
+      throw conflict('WEB_SESSION_CHANGED', 'La sesión web ha cambiado.')
+    }
     const person = unwrapSdk(
       await this.sdk.redeemPersonInvitation({ token, actorEmail }),
     )

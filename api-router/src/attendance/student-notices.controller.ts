@@ -1,3 +1,5 @@
+import { UseGuards } from '@nestjs/common'
+import { DemoAttendanceGuard } from './demo-attendance.guard'
 import { Body, Controller, Get, Headers, Post, Res } from '@nestjs/common'
 import {
   ApiBearerAuth,
@@ -22,6 +24,7 @@ import { AttendanceService } from './attendance.service'
 // Vale el Bearer de Electron o la cookie de la web. El alumno sale del correo verificado.
 @ApiTags('class notices (mock)')
 @ApiBearerAuth()
+@UseGuards(DemoAttendanceGuard)
 @Controller('students/me/notices')
 export class StudentNoticesController {
   constructor(

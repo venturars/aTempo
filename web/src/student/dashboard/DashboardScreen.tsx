@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router'
 import { buttonClassName } from 'atempo-ui'
 import type { TextKey } from '../../lang/messages'
 import { useText } from '../../lang/useText'
+import { useSessionStore } from '../../session/sessionStore'
 import {
   useStudentAttendanceHistory,
   useStudentAttendancesStore
@@ -63,6 +64,7 @@ function DashboardContent(): React.JSX.Element {
   const t = useText()
   const now = useNow()
   const student = useCurrentStudent()
+  const demoStudent = useSessionStore((state) => state.demoStudent)
   const history = useStudentAttendanceHistory()
   const receipt = useStudentAttendancesStore((state) => state.checkInReceipt)
   const confirmedSession = useStudentAttendancesStore((state) => state.confirmedClassSession)
@@ -85,7 +87,9 @@ function DashboardContent(): React.JSX.Element {
     confirmedSession?.classId === todayClass.id && confirmedSession.date === today
       ? confirmedSession.sessionId
       : null
-  const state = homeStateFor(now, history, notices, confirmedArrival, confirmedSessionId)
+  const state = demoStudent
+    ? homeStateFor(now, history, notices, confirmedArrival, confirmedSessionId)
+    : { kind: 'no-class' as const }
 
   return (
     <div className="flex w-full max-w-lg flex-col items-center gap-8 text-center">

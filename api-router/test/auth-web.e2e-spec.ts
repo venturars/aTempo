@@ -5,6 +5,7 @@ import request from 'supertest'
 import { App } from 'supertest/types'
 import { AppModule } from '../src/app.module'
 import { configureApp } from '../src/configure-app'
+import { ATEMPO_SDK } from '../src/shared/atempo-sdk.token'
 
 const auth0Config = {
   AUTH0_DOMAIN: 'tenant.example.test',
@@ -122,6 +123,33 @@ describe('Web authentication cookies (e2e)', () => {
     )
     return accessToken
   }
+
+  it('rejects a demo identity without a person in persistent mode on login and refresh', async () => {
+    const sdk = app.get<{ usesPersistentDirectory: boolean }>(ATEMPO_SDK)
+    sdk.usesPersistentDirectory = true
+    const email = 'profesor@atempo.test'
+    const accessToken = mockSuccessfulLogin('auth0|test-user', email)
+    await request(app.getHttpServer())
+      .post('/auth/login')
+      .set('Origin', 'http://localhost:5191')
+      .send({ email, password: 'test-password' })
+      .expect(401)
+
+    mockJwks()
+    fetchMock.mockResolvedValueOnce(
+      auth0Response({
+        access_token: accessToken,
+        refresh_token: 'rotated-refresh-token',
+        expires_in: 300,
+      }),
+    )
+    await request(app.getHttpServer())
+      .post('/auth/refresh')
+      .set('Origin', 'http://localhost:5191')
+      .set('Cookie', 'atempo_refresh=private-refresh-token')
+      .send({})
+      .expect(401)
+  })
 
   it.each([
     ['profesor@atempo.test', 'admin'],
@@ -535,40 +563,62 @@ describe('Web authentication cookies (e2e)', () => {
     })
   })
 
-  it('POST /auth/refresh web succeeds when postgres health is unavailable', async () => {
-    mockSuccessfulLogin('auth0|student-user', 'ada.lopez@clase.test')
+  it('POST /auth/refresh web fails closed when postgres health is unavailable', async () => {
     const renewedAccessToken = createAccessToken(
       tokenClaims('auth0|student-user', 'ada.lopez@clase.test'),
     )
-    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
-      const url = String(input)
-      if (url.includes('/health')) {
-        return auth0Response({ status: 'down' }, 503)
-      }
-      if (url.endsWith('/oauth/token')) {
-        return auth0Response({
-          access_token: renewedAccessToken,
-          refresh_token: 'rotated-refresh-token',
-          expires_in: 300,
-        })
-      }
-      if (url.includes('/.well-known/jwks.json')) {
-        return auth0Response({ keys: [signingKey] })
-      }
-      throw new Error(`Unexpected fetch: ${url}`)
-    })
+    let postgresAvailable = false
+    let expectedRefresh = 'private-refresh-token'
+    fetchMock.mockImplementation(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        if (url.includes('/health')) {
+          return auth0Response(
+            { status: postgresAvailable ? 'ok' : 'down' },
+            postgresAvailable ? 200 : 503,
+          )
+        }
+        if (url.endsWith('/oauth/token')) {
+          const body = JSON.parse(String(init?.body)) as {
+            refresh_token: string
+          }
+          if (body.refresh_token !== expectedRefresh)
+            return auth0Response({ error: 'invalid_grant' }, 400)
+          expectedRefresh =
+            expectedRefresh === 'private-refresh-token'
+              ? 'rotated-refresh-token'
+              : 'next-refresh-token'
+          return auth0Response({
+            access_token: renewedAccessToken,
+            refresh_token: expectedRefresh,
+            expires_in: 300,
+          })
+        }
+        if (url.includes('/.well-known/jwks.json')) {
+          return auth0Response({ keys: [signingKey] })
+        }
+        throw new Error(`Unexpected fetch: ${url}`)
+      },
+    )
 
     const refresh = await request(app.getHttpServer())
       .post('/auth/refresh')
       .set('Origin', 'http://localhost:5191')
       .set('Cookie', 'atempo_refresh=private-refresh-token')
       .send({})
+      .expect(503)
+    const cookies = refresh.headers['set-cookie'] as unknown as string[]
+    expect(cookies).toHaveLength(1)
+    expect(cookies[0]).toContain('atempo_refresh=rotated-refresh-token')
+    expect(cookies[0]).toContain('HttpOnly')
+    expect(JSON.stringify(refresh.body)).not.toContain('rotated-refresh-token')
+    postgresAvailable = true
+    await request(app.getHttpServer())
+      .post('/auth/refresh')
+      .set('Origin', 'http://localhost:5191')
+      .set('Cookie', cookies[0].split(';')[0])
+      .send({})
       .expect(200)
-    expect(String(refresh.headers['set-cookie'])).toMatch(/atempo_access=/)
-    expect(webIdentityCookie(refresh.headers['set-cookie'])).toEqual({
-      email: 'ada.lopez@clase.test',
-      profile: 'student',
-    })
   })
 
   it('POST /auth/refresh renews cookies without exposing tokens in JSON', async () => {

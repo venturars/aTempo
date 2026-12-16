@@ -53,12 +53,6 @@ export class WebSessionService {
       email,
       password,
     )
-    if (refreshToken === undefined) {
-      throw new ServiceUnavailableException({
-        code: 'AUTH_PROVIDER_INVALID_RESPONSE',
-      })
-    }
-
     try {
       const verified = await this.authService.verifyAccessToken(
         `Bearer ${accessToken}`,
@@ -83,7 +77,14 @@ export class WebSessionService {
     )
     if (
       verified.person === null &&
-      this.sdk.findDemoWebProfile(verified.email) === undefined
+      (await this.hasDirectoryPerson(verified.email))
+    ) {
+      return null
+    }
+    if (
+      verified.person === null &&
+      (this.sdk.usesPersistentDirectory ||
+        this.sdk.findDemoWebProfile(verified.email) === undefined)
     ) {
       return null
     }
@@ -94,9 +95,20 @@ export class WebSessionService {
   }
 
   // Renueva los tokens y vuelve a decidir el perfil de la cuenta.
-  async refresh(refreshToken: string): Promise<WebCookies> {
+  async refresh(
+    refreshToken: string,
+    preserveRotatedRefresh: (token: string) => void,
+  ): Promise<WebCookies> {
     const renewed = await this.authService.refreshToken(refreshToken)
-    const session = await this.sessionFromAccessToken(renewed.token)
+    let session: WebIdentity
+    try {
+      session = await this.sessionFromAccessToken(renewed.token)
+    } catch (error) {
+      if (error instanceof ServiceUnavailableException) {
+        preserveRotatedRefresh(renewed.refreshToken)
+      }
+      throw error
+    }
     return {
       accessToken: renewed.token,
       refreshToken: renewed.refreshToken,
@@ -112,6 +124,7 @@ export class WebSessionService {
     const profile = this.sdk.findWebProfile({
       email: normalized,
       person,
+      allowDemo: !this.sdk.usesPersistentDirectory,
     })
     if (profile === undefined) {
       throw this.invalidCredentials()
@@ -124,12 +137,23 @@ export class WebSessionService {
     accessToken: string,
   ): Promise<WebIdentity> {
     const authorization = `Bearer ${accessToken}`
-    const { email } = await this.authService.verifyAccessToken(authorization)
-    if (this.sdk.findDemoWebProfile(email) !== undefined) {
-      return this.sessionFromVerifiedEmail(email, null)
-    }
     const verified = await this.authService.getAuthenticatedUser(authorization)
+    if (
+      verified.person === null &&
+      (await this.hasDirectoryPerson(verified.email))
+    ) {
+      throw this.invalidCredentials()
+    }
     return this.sessionFromVerifiedEmail(verified.email, verified.person)
+  }
+
+  private async hasDirectoryPerson(email: string): Promise<boolean> {
+    const result = await this.sdk.hasDirectoryPerson({ email })
+    if (!result.ok)
+      throw new ServiceUnavailableException({
+        code: 'POSTGRES_API_UNAVAILABLE',
+      })
+    return result.value
   }
 
   // Crear cuenta en la web es el alta de una organización: quien se registra será su admin.

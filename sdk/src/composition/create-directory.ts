@@ -86,6 +86,8 @@ export function createDirectory(input: DirectoryInput) {
 
   return {
     afterAuth,
+    hasDirectoryPerson: async ({ email }: { email: string }) =>
+      ok((await persons.findByEmail(email)) !== null),
     createOrganization: createCreateOrganization(directory),
     getOrganization: createGetOrganization({ organizations }),
     patchOrganization: createPatchOrganization({ organizations }),

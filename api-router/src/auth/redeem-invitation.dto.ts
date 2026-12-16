@@ -21,7 +21,10 @@ export function readInvitationToken(body: unknown): string {
     body === null ||
     !('token' in body) ||
     !Object.hasOwn(body, 'token') ||
-    Object.keys(body).length !== 1 ||
+    Object.keys(body).some(
+      (key) => key !== 'token' && key !== 'expected_email',
+    ) ||
+    ('expected_email' in body && typeof body.expected_email !== 'string') ||
     typeof body.token !== 'string' ||
     body.token.length !== tokenLength ||
     !invitationTokenPattern.test(body.token)

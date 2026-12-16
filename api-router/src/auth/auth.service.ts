@@ -109,7 +109,12 @@ export class AuthService {
     const email = this.sdk.normalizeEmail(
       await this.getCheckInEmail(authorization),
     )
-    if (this.sdk.findDemoWebProfile(email) !== 'student') {
+    const person = await this.sdk.hasDirectoryPerson({ email })
+    if (
+      this.sdk.findDemoWebProfile(email) !== 'student' ||
+      !person.ok ||
+      person.value
+    ) {
       throw new ForbiddenException({ code: 'CHECK_IN_STUDENT_REQUIRED' })
     }
     return email

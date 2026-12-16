@@ -13,7 +13,7 @@ import type {
   SubmitNoticeRequestDto,
 } from './dto'
 import { mapAttendanceError } from './map-attendance-error'
-import { MOCK_ROSTER } from './mock-roster.token'
+import { MOCK_ATTENDANCE_SDK, MOCK_ROSTER } from './mock-roster.token'
 import {
   sampleCourse,
   sampleDay,
@@ -44,7 +44,14 @@ export class AttendanceService {
     @Optional()
     @Inject(MOCK_ROSTER)
     private readonly mockRoster?: CourseStudentDto[],
+    @Optional()
+    @Inject(MOCK_ATTENDANCE_SDK)
+    private readonly demoSdk?: Sdk,
   ) {}
+
+  private get attendanceSdk(): Sdk {
+    return this.demoSdk ?? this.sdk
+  }
 
   // El roster es el alumnado del directorio persistente; con el mock activo, la lista de ejemplo.
   private async roster(): Promise<ClassStudent[]> {
@@ -63,7 +70,7 @@ export class AttendanceService {
 
   async listSessions(date: string): Promise<SessionDto[]> {
     return unwrapAttendance(
-      await this.sdk.teacherSessions.listSessions({
+      await this.attendanceSdk.teacherSessions.listSessions({
         sessionId: sampleSession(date).id,
         dailySession: sampleSession(sampleDay()),
       }),
@@ -72,7 +79,7 @@ export class AttendanceService {
 
   async getSession(sessionId: string): Promise<SessionDto> {
     return unwrapAttendance(
-      await this.sdk.teacherSessions.getSession({
+      await this.attendanceSdk.teacherSessions.getSession({
         sessionId,
         dailySession: sampleSession(sampleDay()),
       }),
@@ -81,7 +88,7 @@ export class AttendanceService {
 
   async listAttendances(sessionId: string): Promise<AttendanceRecordDto[]> {
     return unwrapAttendance(
-      await this.sdk.teacherSessions.listAttendances({
+      await this.attendanceSdk.teacherSessions.listAttendances({
         sessionId,
         dailySession: sampleSession(sampleDay()),
         students: await this.roster(),
@@ -91,7 +98,7 @@ export class AttendanceService {
 
   async listStudentAttendances(email: string): Promise<StudentAttendanceDto[]> {
     return unwrapAttendance(
-      await this.sdk.teacherSessions.listStudentAttendances({
+      await this.attendanceSdk.teacherSessions.listStudentAttendances({
         email,
         students: await this.roster(),
       }),
@@ -102,7 +109,7 @@ export class AttendanceService {
     const now = Date.now()
     const today = sampleDay(now)
     return unwrapAttendance(
-      await this.sdk.teacherSessions.openSession({
+      await this.attendanceSdk.teacherSessions.openSession({
         sessionId,
         dailySession: sampleSession(today),
         today,
@@ -115,7 +122,7 @@ export class AttendanceService {
   async closeSession(sessionId: string): Promise<SessionDto> {
     const now = Date.now()
     return unwrapAttendance(
-      await this.sdk.teacherSessions.closeSession({
+      await this.attendanceSdk.teacherSessions.closeSession({
         sessionId,
         dailySession: sampleSession(sampleDay(now)),
         closedAt: new Date(now).toISOString(),
@@ -126,7 +133,7 @@ export class AttendanceService {
   async checkInCode(sessionId: string): Promise<CheckInCodeDto> {
     const now = Date.now()
     return unwrapAttendance(
-      await this.sdk.teacherSessions.checkInCode({
+      await this.attendanceSdk.teacherSessions.checkInCode({
         sessionId,
         dailySession: sampleSession(sampleDay(now)),
         now,
@@ -145,7 +152,7 @@ export class AttendanceService {
     sessionDate: string
   }> {
     return unwrapAttendance(
-      await this.sdk.teacherSessions.checkIn({
+      await this.attendanceSdk.teacherSessions.checkIn({
         email,
         code,
         attemptId,
@@ -161,7 +168,7 @@ export class AttendanceService {
     sessionId?: string,
   ) {
     const receipt = unwrapAttendance(
-      await this.sdk.teacherSessions.getCheckInReceipt({
+      await this.attendanceSdk.teacherSessions.getCheckInReceipt({
         email,
         attemptId,
         sessionId,
@@ -184,7 +191,7 @@ export class AttendanceService {
   ): Promise<AttendanceRecordDto> {
     const now = Date.now()
     return unwrapAttendance(
-      await this.sdk.teacherSessions.correctAttendance({
+      await this.attendanceSdk.teacherSessions.correctAttendance({
         sessionId,
         dailySession: sampleSession(sampleDay(now)),
         studentId,
@@ -211,7 +218,7 @@ export class AttendanceService {
   ): Promise<{ notice: NoticeDto; created: boolean }> {
     const now = Date.now()
     return unwrapAttendance(
-      await this.sdk.submitNotice({
+      await this.attendanceSdk.submitNotice({
         email,
         students: await this.roster(),
         course: sampleNoticeClass,
@@ -224,7 +231,7 @@ export class AttendanceService {
 
   async listStudentNotices(email: string): Promise<NoticeDto[]> {
     return unwrapAttendance(
-      await this.sdk.listStudentNotices({
+      await this.attendanceSdk.listStudentNotices({
         email,
         students: await this.roster(),
         course: sampleNoticeClass,
@@ -238,7 +245,7 @@ export class AttendanceService {
   ): Promise<NoticeDto[]> {
     this.requireSampleCourse(courseId)
     return unwrapAttendance(
-      await this.sdk.listCourseNotices({
+      await this.attendanceSdk.listCourseNotices({
         email,
         students: await this.roster(),
         course: sampleNoticeClass,

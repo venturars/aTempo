@@ -1,3 +1,4 @@
+import { useSessionStore } from '../../session/sessionStore'
 import { FormEvent, useEffect, useRef, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { formatTime } from '../../lang/format'
@@ -104,6 +105,7 @@ function useIsMounted(): React.RefObject<boolean> {
 
 export function NoticeScreen(): React.JSX.Element {
   const t = useText()
+  const demoStudent = useSessionStore((state) => state.demoStudent)
   const navigate = useNavigate()
   const showFlash = useFlashStore((state) => state.showFlash)
   const submitNotice = useStudentNoticesStore((state) => state.submitNotice)
@@ -155,6 +157,8 @@ export function NoticeScreen(): React.JSX.Element {
     showFlash({ key: 'notice.sent' })
     if (isMounted.current) void navigate({ to: '/student/dashboard' })
   }
+
+  if (!demoStudent) return <StudentLayout><p>{t('dashboard.subtitle.noClass')}</p></StudentLayout>
 
   const errorText = error === '' ? '' : t(error, { time: formatTime(noticeHours.start) })
   const isArrivalError = error !== '' && arrivalErrors.includes(error)

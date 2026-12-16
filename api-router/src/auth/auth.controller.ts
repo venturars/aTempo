@@ -41,6 +41,7 @@ import { CheckInSessionDto, WebSessionDto } from './web-session.dto'
 import { WebSessionService } from './web-session.service'
 import {
   accessCookieName,
+  authCookieOptions,
   clearAuthCookies,
   refreshCookieName,
   readCookie,
@@ -124,11 +125,13 @@ export class AuthController {
       throw new ForbiddenException({ code: 'WEB_ORIGIN_NOT_ALLOWED' })
     }
     const previousRefresh = readCookie(cookieHeader, refreshCookieName)
-    await this.webSessionService.revoke(previousRefresh)
     const cookies = await this.webSessionService.loginForInvitation(
       body.email,
       body.password,
     )
+    if (previousRefresh !== cookies.refreshToken) {
+      await this.webSessionService.revoke(previousRefresh)
+    }
     setAuthCookies(response, request, cookies)
   }
 
@@ -179,7 +182,16 @@ export class AuthController {
         throw new UnauthorizedException({ code: 'INVALID_CREDENTIALS' })
       }
       try {
-        const cookies = await this.webSessionService.refresh(refreshToken)
+        const cookies = await this.webSessionService.refresh(
+          refreshToken,
+          (token) => {
+            response.cookie(
+              refreshCookieName,
+              token,
+              authCookieOptions(request),
+            )
+          },
+        )
         setAuthCookies(response, request, cookies)
         return {}
       } catch (error) {

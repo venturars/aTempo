@@ -20,11 +20,12 @@ describe('Mock API v1 errors (e2e)', () => {
   const today = sampleDay()
   const sessionId = `session-${today}`
   const studentId = 'student-victor-chang'
-  const auth = { Authorization: 'Bearer test-token' }
+  const auth = { Authorization: 'Bearer teacher-token' }
   const ada = { Authorization: 'Bearer ada-token' }
 
   beforeEach(async () => {
     const emailsByToken: Record<string, string> = {
+      'Bearer teacher-token': 'profesor@atempo.test',
       'Bearer test-token': 'victor-chang@atempo.test',
       'Bearer ada-token': 'ada.lopez@clase.test',
     }
@@ -39,6 +40,12 @@ describe('Mock API v1 errors (e2e)', () => {
       )
       .overrideProvider(AuthService)
       .useValue({
+        requireEmailOwnership: async (authorization?: string) => {
+          const email = emailsByToken[authorization ?? '']
+          if (email === undefined)
+            throw new UnauthorizedException({ code: 'INVALID_TOKEN' })
+          return email
+        },
         getCheckInEmail: async (authorization?: string) => {
           const email = emailsByToken[authorization ?? '']
           if (email === undefined) {

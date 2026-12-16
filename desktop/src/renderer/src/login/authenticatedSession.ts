@@ -14,7 +14,7 @@ export function startAuthenticatedSession(user: AuthUser): Profile | null {
     person?.invitation_status === 'active' &&
     person.roles.includes('organization_admin')
   if (person?.invitation_status === 'pending') return null
-  if (email === teacherDemoAccount.email) {
+  if (person == null && email === teacherDemoAccount.email) {
     session.startTeacherSession(email, teacherDemoAccount.name, canOpenAdministration)
     return 'teacher'
   }
@@ -34,7 +34,7 @@ export function startAuthenticatedSession(user: AuthUser): Profile | null {
       return 'student'
     }
   }
-  if (email === exampleStudent.email) {
+  if (person == null && email === exampleStudent.email) {
     session.startStudentSession(email, 'router')
     return 'student'
   }

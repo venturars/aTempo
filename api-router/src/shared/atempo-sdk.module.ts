@@ -6,6 +6,16 @@ import {
   requireProductionEnvironment,
 } from '../config/persistence.config'
 import { ATEMPO_SDK } from './atempo-sdk.token'
+import { createDemoClassNoticeRepository } from './demo-class-notice-repository'
+import { createDemoTeacherSessionRepository } from './demo-teacher-session-repository'
+
+export function createDemoAttendanceSdk() {
+  return createSdk({
+    persistence: 'development',
+    teacherSessionRepository: createDemoTeacherSessionRepository(),
+    classNoticeRepository: createDemoClassNoticeRepository(),
+  })
+}
 
 @Global()
 @Module({

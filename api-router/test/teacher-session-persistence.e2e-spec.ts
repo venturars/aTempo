@@ -13,6 +13,7 @@ import { configureApp } from '../src/configure-app'
 import { MockApiModule } from '../src/mock-api/mock-api.module'
 import { sampleSession } from '../src/mock-api/sample-data'
 import { ATEMPO_SDK } from '../src/shared/atempo-sdk.token'
+import { MOCK_ATTENDANCE_SDK } from '../src/attendance/mock-roster.token'
 import { configuredWebOrigin } from '../src/shared/cookies'
 import { createTestTeacherSessionRepository } from './support/teacher-session-repository'
 
@@ -28,6 +29,7 @@ const ada = 'student-ada-lopez'
 const victor = 'student-victor-chang'
 const diego = 'student-diego-molero'
 const studentEmails = new Map([
+  ['test-teacher', 'profesor@atempo.test'],
   ['test-student', 'ada.lopez@clase.test'],
   ['test-student-cookie', ' ADA.LOPEZ@CLASE.TEST '],
   ['test-victor', 'victor-chang@atempo.test'],
@@ -67,6 +69,8 @@ describe('Teacher session persistence (e2e)', () => {
             ? 'student'
             : sdk.findDemoWebProfile(email),
       })
+      .overrideProvider(MOCK_ATTENDANCE_SDK)
+      .useValue(sdk)
       .overrideProvider(IdentityProvider)
       .useValue({
         verifyAccessToken: async (token: string) => {
@@ -74,7 +78,7 @@ describe('Teacher session persistence (e2e)', () => {
           if (email === undefined) {
             throw new UnauthorizedException({ code: 'INVALID_TOKEN' })
           }
-          return { email }
+          return { email, emailVerified: true }
         },
       })
       .compile()
@@ -353,8 +357,8 @@ describe('Teacher session persistence (e2e)', () => {
     const unknown = await router
       .get(studentHistoryPath)
       .set('Authorization', 'Bearer test-unenrolled')
-      .expect(404)
-    expect(unknown.body.code).toBe('STUDENT_NOT_ENROLLED')
+      .expect(403)
+    expect(unknown.body.code).toBe('ATTENDANCE_SCOPE_UNAVAILABLE')
     const empty = await router.get(studentHistoryPath).set(student).expect(200)
     expect(empty.body).toEqual([])
   })

@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common'
 import { AuthModule } from '../auth/auth.module'
 import { AtempoSdkModule } from '../shared/atempo-sdk.module'
 import { AttendanceService } from './attendance.service'
+import { DemoAttendanceGuard } from './demo-attendance.guard'
 import { CheckInsController } from './check-ins.controller'
 import { CourseNoticesController } from './course-notices.controller'
 import { CoursesController } from './courses.controller'
@@ -21,6 +22,6 @@ import { StudentNoticesController } from './student-notices.controller'
     StudentNoticesController,
     CourseNoticesController,
   ],
-  providers: [AttendanceService],
+  providers: [AttendanceService, DemoAttendanceGuard],
 })
 export class AttendanceModule {}

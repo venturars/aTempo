@@ -16,6 +16,7 @@ const errors: Readonly<Record<string, TextKey>> = {
   INVALID_CREDENTIALS: 'login.errors.wrongCredentials',
   INVALID_TOKEN: 'invitation.signInRequired',
   UNAUTHENTICATED: 'invitation.signInRequired',
+  WEB_SESSION_CHANGED: 'invitation.signInRequired',
   VALIDATION: 'invitation.invalid',
   NOT_FOUND: 'invitation.invalid',
   INVITATION_EXPIRED: 'invitation.expired',
@@ -80,7 +81,7 @@ export function InvitationScreen({
       } else {
         const session = await acceptWebInvitation(token, credentials, () => {
           useSessionStore.getState().clearSession()
-        }, () => active.current)
+        }, () => active.current, currentEmail)
         if (active.current) onAccepted(session)
       }
     } catch (failure) {

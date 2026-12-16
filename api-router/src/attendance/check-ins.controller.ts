@@ -1,3 +1,5 @@
+import { UseGuards } from '@nestjs/common'
+import { DemoAttendanceGuard } from './demo-attendance.guard'
 import {
   Body,
   Controller,
@@ -36,6 +38,7 @@ import { AttendanceService } from './attendance.service'
 // con Auth0 y su correo identifica al alumno. Vale el Bearer de Electron o la cookie de la web.
 @ApiTags('check-ins')
 @ApiBearerAuth()
+@UseGuards(DemoAttendanceGuard)
 @Controller('check-ins')
 export class CheckInsController {
   constructor(

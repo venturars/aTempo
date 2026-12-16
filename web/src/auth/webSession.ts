@@ -242,7 +242,8 @@ export async function acceptWebInvitation(
   token: string,
   credentials: InvitationCredentials | undefined,
   onCookieChange: () => void,
-  isInvitationCurrent: () => boolean
+  isInvitationCurrent: () => boolean,
+  confirmedEmail: string | null
 ): Promise<WebSession> {
   await pendingLogout?.catch(() => undefined)
   return withSessionCookieLock(async (signal) => {
@@ -259,7 +260,9 @@ export async function acceptWebInvitation(
     }
 
     if (!isInvitationCurrent()) throw sessionCheckError()
-    const redeem = await jsonRequest('/auth/invitations/redeem', 'POST', { token }, signal)
+    const expectedEmail = credentials?.email ?? confirmedEmail
+    if (!expectedEmail) throw sessionCheckError()
+    const redeem = await jsonRequest('/auth/invitations/redeem', 'POST', { token, expected_email: expectedEmail }, signal)
     if (!redeem.ok) {
       const code = await errorCode(redeem)
       throw new WebInvitationError(typeof code === 'string' ? code : 'INVITATION_UNAVAILABLE')

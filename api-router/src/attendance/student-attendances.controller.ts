@@ -1,3 +1,5 @@
+import { UseGuards } from '@nestjs/common'
+import { DemoAttendanceGuard } from './demo-attendance.guard'
 import { Controller, Get, Headers, Res } from '@nestjs/common'
 import {
   ApiBearerAuth,
@@ -16,6 +18,7 @@ import { AttendanceService } from './attendance.service'
 
 @ApiTags('student attendances')
 @ApiBearerAuth()
+@UseGuards(DemoAttendanceGuard)
 @Controller('students/me/attendances')
 export class StudentAttendancesController {
   constructor(

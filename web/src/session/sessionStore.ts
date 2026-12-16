@@ -34,6 +34,7 @@ type RequiredVerification = {
 type SessionState = {
   email: string | null
   profile: WebProfile | null
+  demoStudent: boolean
   sessionVersion: number
   isReady: boolean
   needsVerification: boolean
@@ -41,7 +42,7 @@ type SessionState = {
   checkInUnavailable: boolean
   isLoggingOut: boolean
   logoutError: TextKey | ''
-  setSession: (email: string, profile: WebProfile) => void
+  setSession: (email: string, profile: WebProfile, person?: unknown) => void
   clearSession: () => void
   endStudentSession: () => Promise<boolean>
 }
@@ -67,6 +68,7 @@ export function toggleTheme(): void {
 export const useSessionStore = create<SessionState>((set, get) => ({
   email: null,
   profile: null,
+  demoStudent: false,
   sessionVersion: 0,
   isReady: false,
   needsVerification: false,
@@ -74,13 +76,14 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   checkInUnavailable: false,
   isLoggingOut: false,
   logoutError: '',
-  setSession: (email, profile) => {
+  setSession: (email, profile, person) => {
     resetAccountState()
     const normalizedEmail = normalizeEmail(email)
     discardScannerCheckInForOtherStudent(profile === 'student' ? normalizedEmail : null)
     set((state) => ({
       email: normalizedEmail,
       profile,
+      demoStudent: normalizedEmail === 'ada.lopez@clase.test' && person === null,
       sessionVersion: state.sessionVersion + 1,
       isReady: true,
       needsVerification: false,
@@ -95,6 +98,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     set((state) => ({
       email: null,
       profile: null,
+      demoStudent: false,
       sessionVersion: state.sessionVersion + 1,
       isReady: true,
       needsVerification: false,
@@ -226,7 +230,8 @@ async function verifyWebSession(
     const state = useSessionStore.getState()
     if (state.sessionVersion !== sessionVersion || state.isLoggingOut) return 'stale'
     const email = session === null ? null : normalizeEmail(session.email)
-    if (state.email === email && state.profile === (session?.profile ?? null)) {
+    const demoStudent = email === 'ada.lopez@clase.test' && session?.person === null
+    if (state.email === email && state.profile === (session?.profile ?? null) && state.demoStudent === demoStudent) {
       if (state.requiredVerification?.reason === 'identity-mismatch') {
         useSessionStore.setState({
           requiredVerification: { reason: 'identity-mismatch', failed: true }
@@ -244,7 +249,7 @@ async function verifyWebSession(
     if (session === null) {
       if (checkIn || state.profile === 'student') keepCheckInForLogin()
       state.clearSession()
-    } else state.setSession(session.email, session.profile)
+    } else state.setSession(session.email, session.profile, session.person)
     return 'changed'
   } catch (error) {
     const state = useSessionStore.getState()

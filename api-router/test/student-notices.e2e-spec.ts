@@ -7,6 +7,7 @@ import { IdentityProvider } from '../src/auth/identity-provider'
 import { configureApp } from '../src/configure-app'
 import { MockApiModule } from '../src/mock-api/mock-api.module'
 import { ATEMPO_SDK } from '../src/shared/atempo-sdk.token'
+import { MOCK_ATTENDANCE_SDK } from '../src/attendance/mock-roster.token'
 import { configuredWebOrigin } from '../src/shared/cookies'
 import { createTestClassNoticeRepository } from './support/class-notice-repository'
 
@@ -60,6 +61,8 @@ describe('Student notices (e2e)', () => {
       imports: [MockApiModule],
     })
       .overrideProvider(ATEMPO_SDK)
+      .useValue(sdk)
+      .overrideProvider(MOCK_ATTENDANCE_SDK)
       .useValue(sdk)
       .overrideProvider(IdentityProvider)
       .useValue({
