@@ -76,7 +76,7 @@ La respuesta `200` lleva `Cache-Control: no-store` y devuelve el DTO de la misma
 
 | Estado | Código | Causa |
 | --- | --- | --- |
-| `400` | `VALIDATION` | Falta el token, su forma es inválida o el cuerpo contiene campos adicionales. |
+| `400` | `VALIDATION` | El JSON está mal formado, falta el token, su forma es inválida o el cuerpo contiene campos adicionales. |
 | `401` | `UNAUTHENTICATED`, `INVALID_TOKEN` | Falta una credencial admitida o el token de Auth0 es inválido o ha caducado. |
 | `403` | `FORBIDDEN` | El correo de la identidad carece de verificación o difiere del de la invitación. |
 | `403` | `WEB_ORIGIN_NOT_ALLOWED` | El `Origin` de la solicitud con cookie falta o difiere del configurado. |
@@ -85,6 +85,8 @@ La respuesta `200` lleva `Cache-Control: no-store` y devuelve el DTO de la misma
 | `415` | `UNSUPPORTED_MEDIA_TYPE` | La solicitud requiere `Content-Type: application/json`. |
 | `503` | `POSTGRES_API_UNAVAILABLE` | Falla el directorio o falta su configuración. |
 | `503` | `AUTH_PROVIDER_NOT_CONFIGURED`, `AUTH_PROVIDER_UNAVAILABLE` | Falta la configuración de Auth0 o falla la consulta de sus claves. |
+
+Si el JSON de canje está mal formado, el error no devuelve ni registra fragmentos del cuerpo.
 
 ## Registro de fallos
 

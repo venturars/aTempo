@@ -1,4 +1,4 @@
-import { INestApplication } from '@nestjs/common'
+import { INestApplication, Logger } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
 import {
   AppError,
@@ -434,6 +434,42 @@ describe('Invitaciones de personas (HTTP)', () => {
       .set('Content-Type', 'application/json; charset=utf-8')
       .expect(200, { ...pending, invitation_status: 'active' })
     expect(directory.revision()).toBe(2)
+  })
+
+  it('no devuelve ni registra el contenido de un JSON de canje mal formado', async () => {
+    const marker = 'synthetic-invitation-secret'
+    const logError = jest.spyOn(Logger.prototype, 'error').mockImplementation()
+    try {
+      const response = await api()
+        .post(`${redeemPath}?source=test`)
+        .set('Authorization', authorization(student.email))
+        .set('Content-Type', 'application/json')
+        .send(`{"token":"${marker}", invalid}`)
+        .expect(400)
+
+      expect(response.body).toEqual({
+        statusCode: 400,
+        error: 'Bad Request',
+        code: 'VALIDATION',
+        message: 'La petición debe contener un token de invitación válido.',
+      })
+      expect(response.text).not.toContain(marker)
+      expect(JSON.stringify(logError.mock.calls)).not.toContain(marker)
+      expect(directory.revision()).toBe(0)
+    } finally {
+      logError.mockRestore()
+    }
+  })
+
+  it('conserva el tratamiento de JSON mal formado en otras rutas', async () => {
+    const response = await api()
+      .post(peoplePath)
+      .set('Content-Type', 'application/json')
+      .send('{invalid}')
+      .expect(400)
+
+    expect(response.body).not.toHaveProperty('code', 'VALIDATION')
+    expect(directory.revision()).toBe(0)
   })
 
   it.each([
