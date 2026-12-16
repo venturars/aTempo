@@ -186,7 +186,9 @@ pnpm exec playwright test tests/hidden-electron.spec.ts --workers=1 --retries=0 
 
 El smoke comprueba la entrada en el DOM, la navegación por hash y una captura no vacía mientras la ventana sigue oculta y sin foco. El helper comprueba la fuente y el build antes de lanzar Electron. Si falla una guarda, la observación de macOS o el smoke, el arnés aborta y cierra sus procesos; las suites quedan bloqueadas. No hay alternativa con ventanas visibles.
 
-Cada arranque imprime `Hidden Electron evidence: <directorio>`. Ese directorio temporal `atempo-hidden-*` guarda `native.jsonl`, `foreground.jsonl` y `lifecycle.jsonl` para auditar la ventana, el primer plano y el cierre de los procesos. La captura del smoke queda en la carpeta de salida de su test.
+Cada arranque imprime `Hidden Electron evidence: <directorio>`. Ese directorio `atempo-hidden-*`, dentro del checkout, guarda `native.jsonl`, `foreground.jsonl` y `lifecycle.jsonl` para auditar la ventana, el primer plano y el cierre de los procesos. La captura del smoke queda en la carpeta de salida de su test.
+
+El arnés guarda las descargas de prueba en un directorio aislado dentro del checkout, sin abrir el diálogo nativo y conservando el evento `download` de Playwright. Cuando confirma la salida de Electron y del watchdog sin error y pasan las comprobaciones de propiedad y ruta, elimina las descargas y el perfil `user-data` de ese arranque y conserva las auditorías. Si el proceso padre termina antes de limpiar o falla alguna de esas condiciones, pueden quedar el perfil y las descargas.
 
 Tras pasar el smoke, construye Storybook desde `docs/storybook/` con `pnpm build-storybook` y ejecuta las suites desde `desktop/`:
 
