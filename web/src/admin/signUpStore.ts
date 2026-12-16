@@ -183,12 +183,14 @@ export const useSignUpStore = create<SignUpState>((set, get) => ({
       return false
     }
     if (!result.ok) {
+      if (result.status === 401) {
+        set({ registration: { ...get().registration!, sessionRevision, requiresRecovery: true } })
+      }
       if (organizationUncertain) {
         set({
           errors: {},
           formError: 'signUp.errors.unresolved',
           isSubmitting: false,
-          ...(result.status === 401 ? { registration: { ...attempt, sessionRevision, requiresRecovery: true } } : {})
         })
         return false
       }

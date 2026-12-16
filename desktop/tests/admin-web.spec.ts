@@ -1712,6 +1712,9 @@ test.describe('organization sign-up', () => {
     registrations = []
     registrationKeys = []
     signedUp = null
+    await context.route('**/api/auth/signup-capabilities', (route) =>
+      route.fulfill({ status: 200, json: { recoveryProof: true } })
+    )
     await context.route(/\/api\/auth\/(register|me)$/, async (route) => {
       const pathname = new URL(route.request().url()).pathname
       if (pathname.endsWith('/register')) {
@@ -2340,6 +2343,53 @@ test.describe('organization sign-up', () => {
       })
     }
   }
+
+  test('recovers after a corrected document encounters an expired session', async ({ page }) => {
+    await openSignUp(page)
+    await fillSignUp(page)
+    const keys: (string | null)[] = []
+    let recoveries = 0
+    await page.route('**/api/auth/signup-recovery', async (route) => {
+      recoveries++
+      expect(await route.request().headerValue('x-signup-recovery-proof')).toBe('valid-test-proof')
+      expect(await route.request().headerValue('idempotency-key')).toBe(keys[0])
+      await route.fulfill({
+        status: 200,
+        json: { email: 'nora@escuela.example', profile: 'admin', person: null }
+      })
+    })
+    await page.route('**/api/organizations', async (route) => {
+      keys.push(await route.request().headerValue('idempotency-key'))
+      if (keys.length === 1)
+        return route.fulfill({ status: 409, json: { message: 'El documento ya existe.' } })
+      if (keys.length === 2) return route.fulfill({ status: 401, json: { code: 'INVALID_TOKEN' } })
+      expect(route.request().postDataJSON().tax_id).toBe('B11223344')
+      return route.fulfill(api.handle('POST', '/organizations', route.request().postDataJSON()))
+    })
+    await submit(page)
+    await expect(page.getByText('Ya hay una cuenta con este documento.')).toBeVisible()
+    await documentField(page).fill('B11223344')
+    await submit(page)
+    await submit(page)
+    await expect(adminNavigation(page)).toBeVisible()
+    expect(recoveries).toBe(1)
+    expect(new Set(keys).size).toBe(1)
+    expect(registrations).toHaveLength(1)
+  })
+
+  test('does not create an account when the router lacks signup recovery support', async ({
+    page
+  }) => {
+    await page.route('**/api/auth/signup-capabilities', (route) =>
+      route.fulfill({ status: 404, json: {} })
+    )
+    await openSignUp(page)
+    await fillSignUp(page)
+    await submit(page)
+    await expect(page.getByRole('alert')).toHaveText(adminEs.signUp.errors.connection)
+    expect(registrations).toEqual([])
+    expect(api.requests.filter((item) => item.path === '/organizations')).toHaveLength(0)
+  })
 
   test('does not send an organization request until registration provides recovery proof', async ({
     page

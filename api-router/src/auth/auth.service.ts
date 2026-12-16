@@ -58,7 +58,13 @@ export class AuthService {
       try {
         const accountId =
           await this.identityProvider.verifyAccountId(accessToken)
-        if (accountId !== userId) {
+        const identity =
+          await this.identityProvider.verifyAccessToken(accessToken)
+        if (
+          accountId !== userId ||
+          this.sdk.normalizeEmail(identity.email) !==
+            this.sdk.normalizeEmail(email)
+        ) {
           throw new UnauthorizedException({ code: 'INVALID_CREDENTIALS' })
         }
       } catch (error) {

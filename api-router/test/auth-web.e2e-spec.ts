@@ -200,12 +200,22 @@ describe('Web authentication cookies (e2e)', () => {
     )
   })
 
-  it.each(['mismatched subject', 'expired token'])(
+  it('advertises signup recovery support without caching', async () => {
+    const response = await request(app.getHttpServer())
+      .get('/auth/signup-capabilities')
+      .expect(200)
+    expect(response.body).toEqual({ recoveryProof: true })
+    expect(response.headers['cache-control']).toBe('no-store')
+  })
+
+  it.each(['mismatched subject', 'mismatched email', 'expired token'])(
     'web registration preserves the previous grant on %s',
     async (failure) => {
       const claims = tokenClaims(
         failure === 'mismatched subject' ? 'auth0|other' : 'auth0|new-admin',
-        'nueva@escuela.test',
+        failure === 'mismatched email'
+          ? 'other@escuela.test'
+          : 'nueva@escuela.test',
       )
       if (failure === 'expired token') claims.exp = 1
       const accessToken = createAccessToken(claims)

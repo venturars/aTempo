@@ -247,6 +247,11 @@ export async function registerWebSession(
   await pendingLogout?.catch(() => undefined)
   try {
     return await withSessionCookieLock<WebRegistrationResult>(async (signal) => {
+      const capabilities = await jsonRequest('/auth/signup-capabilities', 'GET', undefined, signal)
+      const support = (await capabilities.json().catch(() => null)) as { recoveryProof?: unknown } | null
+      if (!capabilities.ok || support?.recoveryProof !== true) {
+        return { ok: false, error: { kind: 'unavailable' } }
+      }
       const response = await jsonRequest(
         '/auth/register',
         'POST',

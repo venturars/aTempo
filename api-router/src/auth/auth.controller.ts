@@ -53,6 +53,14 @@ export class AuthController {
     private readonly webSessionService: WebSessionService,
   ) {}
 
+  @Get('signup-capabilities')
+  signupCapabilities(@Res({ passthrough: true }) response: Response): {
+    recoveryProof: boolean
+  } {
+    response.setHeader('Cache-Control', 'no-store')
+    return { recoveryProof: true }
+  }
+
   @Post('register')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation(apiDocs.registerOperation)

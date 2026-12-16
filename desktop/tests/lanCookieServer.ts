@@ -65,6 +65,9 @@ export async function startLanCookieServer(
     const url = new URL(request.url!, webUrl)
     const access = /(?:^|;\s*)atempo_access=([^;]+)/.exec(request.headers.cookie ?? '')?.[1]
     switch (url.pathname) {
+      case '/api/auth/signup-capabilities':
+        send(response, 200, { recoveryProof: true })
+        return
       case '/api/auth/me':
         if (access === 'student-access') send(response, 200, student)
         else if (access === 'admin-access' || access === 'renewed-admin') send(response, 200, admin)
