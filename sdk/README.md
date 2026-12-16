@@ -24,10 +24,10 @@ La SDK decide el perfil web y normaliza el correo. `api-router/` llama a estas f
 
 - `normalizeEmail(value)` recorta los espacios y pasa el correo a minúsculas, sin validar el formato. `parseEmail` la usa y después valida.
 - `findDemoWebProfile(email)` da el perfil de una cuenta de la demo cuando el directorio está en memoria. Con un directorio persistente, o si el correo no es de la demo, devuelve `undefined`.
-- `findWebProfile({ email, person })` da el perfil de la demo cuando el directorio está en memoria y el correo pertenece a una cuenta de la demo. En los demás casos devuelve `admin` si `person` tiene el rol `organization_admin`; con un directorio persistente, devuelve también `student` para el rol `student`. Si no corresponde ningún perfil, devuelve `undefined`. Para una sesión persistente, el router obtiene `person` mediante `afterAuth`, que solo devuelve fichas activas.
-- `getNewAccountWebProfile()` da el perfil de quien se da de alta desde la web: `admin`.
+- `findWebProfile({ email, person })` resuelve los correos de ejemplo en la demo aislada. Con el directorio persistente, el router obtiene `person` mediante `afterAuth`, que devuelve la ficha activa o `null`. El rol de la ficha determina el perfil web. `organization_admin` abre Administración, `student` abre el portal del alumno y `teacher` abre la entrada al panel de Electron. Sin ficha activa, la búsqueda persistente devuelve `undefined`, también para los correos de ejemplo.
+- `getNewAccountWebProfile()` devuelve `admin` para la sesión provisional del alta web de una organización.
 
-Las dos funciones `find` normalizan el correo que reciben. `src/index.ts` exporta el tipo `WebProfile` (`'admin' | 'student'`).
+Las dos funciones `find` normalizan el correo que reciben. `src/index.ts` exporta el tipo `WebProfile` (`'admin' | 'student' | 'teacher'`).
 
 El dominio tiene también las reglas de sesión y asistencia de la pestaña Hoy. Son funciones puras: reciben la sesión, los alumnos, los registros y la hora, y devuelven un `Result` sin leer el reloj ni guardar nada. `createSdk()` expone `openSession`, `closeSession`, `getCheckInCode`, `validateCheckInCode`, `registerArrival`, `validateAttendanceCorrection`, `correctAttendance` y `createPendingRecord`.
 
