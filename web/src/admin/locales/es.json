@@ -45,9 +45,12 @@
       "email": "Escribe un correo válido.",
       "password": "La contraseña tiene que tener al menos 8 caracteres.",
       "existingAccount": "Ya hay una cuenta con este correo.",
+      "existingAccountSignIn": "Ya hay una cuenta con este correo. Entra con esa cuenta.",
       "existingDocument": "Ya hay una cuenta con este documento.",
       "weakPassword": "Esa contraseña no es lo bastante segura. Prueba con una más larga, con letras y cifras.",
-      "connection": "No se ha podido conectar con aTempo. Prueba otra vez."
+      "validation": "Revisa los datos del formulario y corrige los que no sean válidos.",
+      "rejected": "No se ha podido completar el alta. Revisa los datos del formulario e inténtalo de nuevo.",
+      "connection": "Hay un problema temporal de conexión o de servicio. Vuelve a intentarlo más tarde."
     }
   },
   "common": {

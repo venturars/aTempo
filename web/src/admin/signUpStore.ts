@@ -1,9 +1,9 @@
 import { create } from 'zustand'
 import {
   publishWebSessionChange,
-  registerErrorCodes,
   registerWebSession,
-  webSessionRevision
+  webSessionRevision,
+  type WebRegistrationFailure
 } from '../auth/webSession'
 import { invalidateWebSession, useSessionStore } from '../session/sessionStore'
 import { isValidDocument, isValidEmail, normalizeDocument } from '../shared/identity'
@@ -37,9 +37,29 @@ const emptyValues: SignUpValues = {
   password: ''
 }
 
-const registerErrorText: Record<string, AdminTextKey> = {
-  [registerErrorCodes.weakPassword]: 'signUp.errors.weakPassword',
-  [registerErrorCodes.failed]: 'signUp.errors.connection'
+const registrationErrorText = {
+  weakPassword: 'signUp.errors.weakPassword',
+  unavailable: 'signUp.errors.connection',
+  rejected: 'signUp.errors.rejected'
+} as const
+
+const registrationFieldText = {
+  email: 'signUp.errors.email',
+  password: 'signUp.errors.password'
+} as const
+
+function registrationErrors(
+  failure: WebRegistrationFailure
+): Pick<SignUpState, 'errors' | 'formError'> {
+  if (failure.kind === 'existingAccount') {
+    return { errors: { email: 'signUp.errors.existingAccountSignIn' }, formError: null }
+  }
+  if (failure.kind === 'validation') {
+    const errors: SignUpErrors = {}
+    for (const field of failure.fields) errors[field] = registrationFieldText[field]
+    return { errors, formError: failure.fields.length === 0 ? 'signUp.errors.validation' : null }
+  }
+  return { errors: {}, formError: registrationErrorText[failure.kind] }
 }
 
 function validate(values: SignUpValues): SignUpErrors {
@@ -90,19 +110,12 @@ export const useSignUpStore = create<SignUpState>((set, get) => ({
     const registration = get().registration
     let sessionRevision = registration?.email === email ? registration.sessionRevision : undefined
     if (sessionRevision !== webSessionRevision()) {
-      try {
-        sessionRevision = await registerWebSession(email, values.password)
-      } catch (error) {
-        const code = error instanceof Error ? error.message : ''
-        if (code === registerErrorCodes.existingAccount)
-          set({ errors: { email: 'signUp.errors.existingAccount' }, isSubmitting: false })
-        else
-          set({
-            formError: registerErrorText[code] ?? 'signUp.errors.connection',
-            isSubmitting: false
-          })
+      const result = await registerWebSession(email, values.password)
+      if (!result.ok) {
+        set({ ...registrationErrors(result.error), isSubmitting: false })
         return false
       }
+      sessionRevision = result.revision
       set({ registration: { email, sessionRevision } })
     }
 

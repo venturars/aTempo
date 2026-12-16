@@ -14,7 +14,6 @@ import {
 import type { Request, Response } from 'express'
 import {
   ApiBody,
-  ApiConflictResponse,
   ApiCreatedResponse,
   ApiForbiddenResponse,
   ApiHeader,
@@ -59,9 +58,9 @@ export class AuthController {
   @ApiOperation(apiDocs.registerOperation)
   @ApiBody({ type: RegisterRequestDto })
   @ApiCreatedResponse({ type: RegisterResponseDto })
-  @ApiConflictResponse({ description: 'El email ya existe' })
-  @ApiResponse({ status: 400, description: 'Email o contraseña no válidos' })
-  @ApiResponse(apiDocs.auth0UnavailableResponse)
+  @ApiResponse(apiDocs.registerBadRequestResponse)
+  @ApiResponse(apiDocs.registerConflictResponse)
+  @ApiResponse(apiDocs.registerUnavailableResponse)
   async register(
     @Body() body: RegisterRequestDto,
     @Headers('origin') origin: string | undefined,

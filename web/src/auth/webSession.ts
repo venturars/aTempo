@@ -11,11 +11,16 @@ export type WebSession = {
 }
 
 export const invalidLoginErrorCode = 'WEB_LOGIN_INVALID_CREDENTIALS'
-export const registerErrorCodes = {
-  existingAccount: 'WEB_REGISTER_EXISTING_ACCOUNT',
-  weakPassword: 'WEB_REGISTER_WEAK_PASSWORD',
-  failed: 'WEB_REGISTER_FAILED'
-} as const
+const registrationFields = ['email', 'password'] as const
+type WebRegistrationField = (typeof registrationFields)[number]
+
+export type WebRegistrationFailure =
+  | { kind: 'existingAccount' | 'weakPassword' | 'unavailable' | 'rejected' }
+  | { kind: 'validation'; fields: WebRegistrationField[] }
+
+type WebRegistrationResult =
+  | { ok: true; revision: string }
+  | { ok: false; error: WebRegistrationFailure }
 
 const sessionChangeKey = 'atempo-web-session-change'
 const sessionLogoutLock = 'atempo-web-session-logout'
@@ -194,23 +199,62 @@ export async function loginWebSession(
   }
 }
 
-// Crear cuenta: Auth0 crea el acceso y el router deja la sesión web abierta, como en el login.
-export async function registerWebSession(email: string, password: string): Promise<string> {
-  await pendingLogout?.catch(() => undefined)
-  return withSessionCookieLock(async (signal) => {
-    const response = await jsonRequest(
-      '/auth/register',
-      'POST',
-      { email: email.trim().toLowerCase(), password },
-      signal
+function readInvalidRegistrationFields(details: unknown): WebRegistrationField[] {
+  if (!Array.isArray(details)) return []
+  return registrationFields.filter((field) =>
+    details.some(
+      (detail: unknown) =>
+        typeof detail === 'object' && detail !== null && 'field' in detail && detail.field === field
     )
-    const revision = response.ok ? publishWebSessionChange() : null
+  )
+}
+
+async function readRegistrationFailure(response: Response): Promise<WebRegistrationFailure> {
+  const { status } = response
+  if (status !== 400 && status !== 409) {
     await response.body?.cancel().catch(() => undefined)
-    if (revision !== null) return revision
-    if (response.status === 409) throw new Error(registerErrorCodes.existingAccount)
-    if (response.status === 400) throw new Error(registerErrorCodes.weakPassword)
-    throw new Error(registerErrorCodes.failed)
-  })
+    return { kind: status === 408 || status === 429 || status >= 500 ? 'unavailable' : 'rejected' }
+  }
+
+  const body = (await response.json().catch(() => null)) as
+    | { code?: unknown; details?: unknown }
+    | null
+  if (status === 409) return { kind: body?.code === 'USER_EXISTS' ? 'existingAccount' : 'rejected' }
+
+  switch (body?.code) {
+    case 'SIGNUP_WEAK_PASSWORD':
+      return { kind: 'weakPassword' }
+    case 'VALIDATION_FAILED':
+      return { kind: 'validation', fields: readInvalidRegistrationFields(body.details) }
+    case 'VALIDATION':
+      return { kind: 'validation', fields: [] }
+    default:
+      return { kind: 'rejected' }
+  }
+}
+
+// Crear cuenta: Auth0 crea el acceso y el router deja la sesión web abierta, como en el login.
+export async function registerWebSession(
+  email: string,
+  password: string
+): Promise<WebRegistrationResult> {
+  await pendingLogout?.catch(() => undefined)
+  try {
+    return await withSessionCookieLock<WebRegistrationResult>(async (signal) => {
+      const response = await jsonRequest(
+        '/auth/register',
+        'POST',
+        { email: email.trim().toLowerCase(), password },
+        signal
+      )
+      if (!response.ok) return { ok: false, error: await readRegistrationFailure(response) }
+      const revision = publishWebSessionChange()
+      await response.body?.cancel().catch(() => undefined)
+      return { ok: true, revision }
+    })
+  } catch {
+    return { ok: false, error: { kind: 'unavailable' } }
+  }
 }
 
 function sessionCheckError(): Error {

@@ -1,4 +1,6 @@
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test'
+import adminEn from '../../web/src/admin/locales/en.json'
+import adminEs from '../../web/src/admin/locales/es.json'
 import { pageSize } from '../../web/src/shared/pageSize'
 import { FakeAdminServer, routeAdminApi } from './adminApiFake'
 
@@ -1698,11 +1700,14 @@ test('rejects a wrong password with the same message for any email', async ({ pa
 })
 
 test.describe('organization sign-up', () => {
+  type RegistrationFailure = { status: number; json?: unknown; body?: string } | 'network'
+  let registrationFailure: RegistrationFailure | null
   let registrations: string[]
   let signedUp: string | null
 
   // Va después del router de auth de arriba, así que estas rutas tienen prioridad.
   test.beforeEach(async ({ context }) => {
+    registrationFailure = null
     registrations = []
     signedUp = null
     await context.route(/\/api\/auth\/(register|me)$/, async (route) => {
@@ -1710,6 +1715,14 @@ test.describe('organization sign-up', () => {
       if (pathname.endsWith('/register')) {
         const { email } = route.request().postDataJSON() as { email: string }
         registrations.push(email)
+        if (registrationFailure === 'network') {
+          await route.abort()
+          return
+        }
+        if (registrationFailure !== null) {
+          await route.fulfill(registrationFailure)
+          return
+        }
         if (api.sessionPerson(email) !== null) {
           await route.fulfill({ status: 409, json: { code: 'USER_EXISTS' } })
           return
@@ -1736,31 +1749,32 @@ test.describe('organization sign-up', () => {
     })
   })
 
-  async function openSignUp(page: Page): Promise<void> {
+  async function openSignUp(page: Page, text = adminEs.signUp): Promise<void> {
     await page.goto('/admin')
-    await page.getByRole('button', { name: 'Crear cuenta', exact: true }).click()
-    await expect(page.getByRole('heading', { level: 1, name: 'Crear cuenta' })).toBeVisible()
+    await page.getByRole('button', { name: text.submit, exact: true }).click()
+    await expect(page.getByRole('heading', { level: 1, name: text.title })).toBeVisible()
   }
 
-  const documentField = (page: Page): Locator =>
-    page.getByLabel('Documento de identidad (CIF, NIF, NIE o pasaporte)', { exact: true })
+  const documentField = (page: Page, text = adminEs.signUp): Locator =>
+    page.getByLabel(text.document, { exact: true })
 
   async function fillSignUp(
     page: Page,
-    fields: Partial<Record<'organization' | 'document' | 'email', string>> = {}
+    fields: Partial<Record<'organization' | 'document' | 'email', string>> = {},
+    text = adminEs.signUp
   ): Promise<void> {
     await page
-      .getByLabel('Nombre de la organización', { exact: true })
+      .getByLabel(text.organizationName, { exact: true })
       .fill(fields.organization ?? 'Escuela Nueva')
-    await documentField(page).fill(fields.document ?? 'b-12.345.678')
-    await page.getByLabel('Nombre', { exact: true }).fill('Nora')
-    await page.getByLabel('Apellidos', { exact: true }).fill('Vidal')
-    await page.getByLabel('Correo', { exact: true }).fill(fields.email ?? 'nora@escuela.example')
-    await page.getByLabel('Contraseña', { exact: true }).fill('texto-visible')
+    await documentField(page, text).fill(fields.document ?? 'b-12.345.678')
+    await page.getByLabel(text.firstName, { exact: true }).fill('Nora')
+    await page.getByLabel(text.lastName, { exact: true }).fill('Vidal')
+    await page.getByLabel(text.email, { exact: true }).fill(fields.email ?? 'nora@escuela.example')
+    await page.getByLabel(text.password, { exact: true }).fill('texto-visible')
   }
 
-  const submit = (page: Page): Promise<void> =>
-    page.getByRole('button', { name: 'Crear cuenta', exact: true }).click()
+  const submit = (page: Page, text = adminEs.signUp): Promise<void> =>
+    page.getByRole('button', { name: text.submit, exact: true }).click()
 
   test('rejects a malformed email without calling the router', async ({ page }) => {
     await openSignUp(page)
@@ -1870,15 +1884,135 @@ test.describe('organization sign-up', () => {
     }
   })
 
-  test('an email that already has an account shows its own message', async ({ page }) => {
-    await openSignUp(page)
-    await fillSignUp(page, { email: 'profesor@atempo.test' })
-    await submit(page)
-    await expect(
-      page.getByText('Ya hay una cuenta con este correo.', { exact: true })
-    ).toBeVisible()
-    expect(api.requests).toEqual([])
-  })
+  const registrationWarnings = [
+    {
+      title: 'a generic registration rejection',
+      response: { status: 400, json: { code: 'INVALID_SIGNUP', message: 'Provider detail' } },
+      warning: 'rejected'
+    },
+    {
+      title: 'an unreadable bad-request body',
+      response: { status: 400, body: 'Invalid JSON' },
+      warning: 'rejected'
+    },
+    {
+      title: 'an unclassified bad request',
+      response: { status: 400, json: { code: 'UNKNOWN_REGISTRATION_ERROR' } },
+      warning: 'rejected'
+    },
+    {
+      title: 'an unclassified conflict',
+      response: { status: 409, json: { message: 'Conflict detail' } },
+      warning: 'rejected'
+    },
+    {
+      title: 'a confirmed password policy failure',
+      response: { status: 400, json: { code: 'SIGNUP_WEAK_PASSWORD' } },
+      warning: 'weakPassword'
+    },
+    {
+      title: 'validation without recognized fields',
+      response: {
+        status: 400,
+        json: { code: 'VALIDATION_FAILED', details: [{ field: 'firstName' }] }
+      },
+      warning: 'validation'
+    },
+    {
+      title: 'request validation',
+      response: { status: 400, json: { code: 'VALIDATION' } },
+      warning: 'validation'
+    },
+    {
+      title: 'service unavailability',
+      response: { status: 503, json: { code: 'AUTH_PROVIDER_UNAVAILABLE' } },
+      warning: 'connection'
+    },
+    {
+      title: 'a lost connection',
+      response: 'network',
+      warning: 'connection'
+    }
+  ] as const
+
+  for (const { locale, catalog } of [
+    { locale: 'es-ES', catalog: adminEs },
+    { locale: 'en-US', catalog: adminEn }
+  ]) {
+    test.describe(locale, () => {
+      test.use({ locale })
+      const text = catalog.signUp
+
+      for (const { title, response, warning } of registrationWarnings) {
+        test(`shows the form warning for ${title}`, async ({ page }) => {
+          registrationFailure = response
+          await openSignUp(page, text)
+          await fillSignUp(page, {}, text)
+          await submit(page, text)
+
+          await expect(page.getByRole('alert')).toHaveText(text.errors[warning])
+          await expect(page.getByLabel(text.organizationName, { exact: true })).toHaveValue(
+            'Escuela Nueva'
+          )
+          await expect(documentField(page, text)).toHaveValue('b-12.345.678')
+          await expect(page.getByLabel(text.firstName, { exact: true })).toHaveValue('Nora')
+          await expect(page.getByLabel(text.lastName, { exact: true })).toHaveValue('Vidal')
+          await expect(page.getByLabel(text.email, { exact: true })).toHaveValue(
+            'nora@escuela.example'
+          )
+          await expect(page.getByLabel(text.password, { exact: true })).toHaveValue('texto-visible')
+          await expect(page.getByRole('button', { name: text.submit, exact: true })).toBeEnabled()
+          expect(registrations).toEqual(['nora@escuela.example'])
+          expect(api.requests).toEqual([])
+        })
+      }
+
+      test('associates validation messages with the recognized fields', async ({ page }) => {
+        registrationFailure = {
+          status: 400,
+          json: {
+            code: 'VALIDATION_FAILED',
+            details: [{ field: 'email' }, { field: 'password' }, { field: 'firstName' }]
+          }
+        }
+        await openSignUp(page, text)
+        await fillSignUp(page, {}, text)
+        await submit(page, text)
+
+        const email = page.getByLabel(text.email, { exact: true })
+        const password = page.getByLabel(text.password, { exact: true })
+        await expect(email).toHaveAccessibleDescription(text.errors.email)
+        await expect(email).toHaveAttribute('aria-invalid', 'true')
+        await expect(password).toHaveAccessibleDescription(text.errors.password)
+        await expect(password).toHaveAttribute('aria-invalid', 'true')
+        await expect(page.getByLabel(text.firstName, { exact: true })).toHaveAttribute(
+          'aria-invalid',
+          'false'
+        )
+        await expect(page.getByRole('alert')).toHaveCount(0)
+        expect(registrations).toEqual(['nora@escuela.example'])
+        expect(api.requests).toEqual([])
+      })
+
+      test('offers sign-in for an explicit existing-account conflict', async ({ page }) => {
+        await openSignUp(page, text)
+        await fillSignUp(page, { email: 'profesor@atempo.test' }, text)
+        await submit(page, text)
+
+        await expect(page.getByLabel(text.email, { exact: true })).toHaveAccessibleDescription(
+          text.errors.existingAccountSignIn
+        )
+        await expect(page.getByRole('alert')).toHaveCount(0)
+        expect(registrations).toEqual(['profesor@atempo.test'])
+        expect(api.requests).toEqual([])
+
+        await page.getByRole('button', { name: text.signIn, exact: true }).click()
+        await expect(
+          page.getByRole('heading', { level: 1, name: catalog.entry.title })
+        ).toBeVisible()
+      })
+    })
+  }
 
   test('a document that already has an organization shows its own message', async ({ page }) => {
     await openSignUp(page)

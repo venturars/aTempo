@@ -36,7 +36,7 @@ export class Auth0IdentityProvider extends IdentityProvider {
     })
 
     const result: unknown = await response.json().catch(() => null)
-    if (!response.ok) throw signUpFailure(result)
+    if (!response.ok) throw signUpFailure(response.status, result)
     if (!isRecord(result) || !isFilledText(result._id)) throw invalidResponse()
 
     const rawId = result._id
@@ -147,16 +147,23 @@ function postToAuth0(
   })
 }
 
-function signUpFailure(result: unknown): Error {
-  if (!isRecord(result)) return providerUnavailable()
+function signUpFailure(status: number, result: unknown): Error {
+  if (status === 408 || status === 429 || status >= 500 || !isRecord(result)) {
+    return providerUnavailable()
+  }
+  if (result.code === 'invalid_signup') {
+    return new BadRequestException({ code: 'INVALID_SIGNUP' })
+  }
   if (result.code === 'user_exists') {
     return new ConflictException({ code: 'USER_EXISTS' })
   }
   if (
     result.code === 'invalid_password' ||
-    result.code === 'invalid_signup' ||
     result.name === 'PasswordStrengthError'
   ) {
+    return new BadRequestException({ code: 'SIGNUP_WEAK_PASSWORD' })
+  }
+  if (status === 400) {
     return new BadRequestException({ code: 'INVALID_SIGNUP' })
   }
   return providerUnavailable()

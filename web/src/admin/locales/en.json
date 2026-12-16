@@ -45,9 +45,12 @@
       "email": "Enter a valid email.",
       "password": "The password needs at least 8 characters.",
       "existingAccount": "There's already an account with this email.",
+      "existingAccountSignIn": "There's already an account with this email. Sign in with that account.",
       "existingDocument": "There's already an account with this document.",
       "weakPassword": "That password isn't strong enough. Try a longer one with letters and numbers.",
-      "connection": "Couldn't connect to aTempo. Try again."
+      "validation": "Check the form and correct any invalid information.",
+      "rejected": "We couldn't complete your signup. Check the form and try again.",
+      "connection": "There's a temporary connection or service problem. Try again later."
     }
   },
   "common": {
