@@ -54,6 +54,7 @@ case "$vm_dir" in
 esac
 
 require_command ssh
+require_command node
 require_command pnpm
 require_command curl
 
@@ -62,9 +63,18 @@ remote() {
   ssh -i "$key" -o BatchMode=yes "$user@$host" "$1"
 }
 
-if [ "${ATEMPO_COPY_ENV:-0}" = "1" ]; then
+copy_env=${ATEMPO_COPY_ENV:-0}
+if [ "$copy_env" = "1" ]; then
   require_command scp
   [ -f "$env_file" ] || fail "no existe el fichero de entorno que se quiere copiar."
+fi
+
+say "preparando las dependencias de la web..."
+node scripts/start-atempo.mjs --prepare-dependencies web
+say "compilando la web..."
+pnpm --dir web build
+
+if [ "$copy_env" = "1" ]; then
   say "copiando el entorno de producción a la VM..."
   scp -i "$key" -o BatchMode=yes "$env_file" "$user@$host:$vm_dir/.env.production"
   remote "chmod 600 '$vm_dir/.env.production'"
@@ -73,9 +83,6 @@ fi
 say "actualizando y levantando las APIs en la VM..."
 remote "set -eu; cd '$vm_dir'; git pull --ff-only; sudo docker compose -f docker-compose.production.yml build; sudo docker compose -f docker-compose.production.yml up -d"
 say "APIs desplegadas en la VM."
-
-say "compilando la web..."
-pnpm --dir web build
 
 say "publicando el Worker atempo-web (sin --var: el origen es el secreto ATEMPO_API_ORIGIN)..."
 wrangler_log=$(mktemp)

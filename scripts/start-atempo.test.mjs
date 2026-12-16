@@ -182,6 +182,40 @@ test('una instalación fallida no se considera actualizada y se reintenta', (t) 
   assert.equal(uiPackageIsCurrent(roots.web), true)
 })
 
+test('reintenta sin quitar el bloqueo a mano tras un error anterior a la instalación', (t) => {
+  const roots = temporaryApplications(t)
+  makeInstalledUi(roots.web)
+  fs.writeFileSync(join(roots.web, 'vite'), '')
+  const pending = join(roots.web, '.cache', 'atempo-install-pending')
+  fs.mkdirSync(pending, { recursive: true })
+  const lock = join(roots.web, '.cache', 'atempo-install-lock')
+  const installations = []
+  const options = {
+    applications: applicationList({ web: roots.web }),
+    lockWaitMs: 0,
+    install: (root, flags) => {
+      assert.equal(fs.existsSync(pending), true)
+      installations.push({ root, flags })
+      makeInstalledUi(root)
+    }
+  }
+
+  assert.throws(() => prepareDependencies(options), { path: pending })
+  assert.deepEqual(installations, [])
+  assert.equal(fs.existsSync(lock), false)
+  assert.equal(fs.statSync(pending).isDirectory(), true)
+  fs.rmdirSync(pending)
+
+  // La avería se ha corregido, pero un fichero real todavía necesita actualizarse.
+  fs.appendFileSync(join(roots.web, 'node_modules', 'atempo-ui', 'src', 'classNames.ts'), '\n// anterior\n')
+  prepareDependencies(options)
+  prepareDependencies(options)
+
+  assert.deepEqual(installations, [{ root: roots.web, flags: { force: true } }])
+  assert.equal(fs.existsSync(pending), false)
+  assert.equal(fs.existsSync(lock), false)
+})
+
 test('reintenta solo desktop tras un fallo tardío y reutiliza ambas instalaciones al completar', (t) => {
   const roots = temporaryApplications(t)
   makeInstalledUi(roots.web)

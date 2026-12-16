@@ -2,7 +2,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { parseEnv } from 'node:util'
@@ -12,6 +12,9 @@ const webRoot = join(projectRoot, 'web')
 const desktopRoot = join(projectRoot, 'desktop')
 const webVite = join(webRoot, 'node_modules', 'vite', 'bin', 'vite.js')
 const electronVite = join(desktopRoot, 'node_modules', 'electron-vite', 'bin', 'electron-vite.js')
+const storybookRoot = join(projectRoot, 'docs', 'storybook')
+const webApplication = ['web', webRoot, webVite]
+const storybookApplication = ['storybook', storybookRoot, join(storybookRoot, 'node_modules', '.bin', 'storybook')]
 const webPort = 5191
 // El proyecto Compose conserva este nombre aunque cambie el nombre del worktree.
 const composeProjectName = 'atempo'
@@ -103,19 +106,22 @@ export function installDependencies(packageRoot, { run = spawnSync, platform = p
   if (result.status !== 0) throw new Error(`No se pudieron instalar las dependencias de ${packageRoot}.`)
 }
 
-function sameDirectoryContents(source, installed) {
-  const sourceEntries = readdirSync(source, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))
-  const installedEntries = readdirSync(installed, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))
-  if (sourceEntries.length !== installedEntries.length) return false
+function fileEntries(root) {
+  // pnpm instala los archivos del paquete y omite las carpetas vacías.
+  return new Map(readdirSync(root, { recursive: true, withFileTypes: true })
+    .filter((entry) => !entry.isDirectory())
+    .map((entry) => [relative(root, join(entry.parentPath, entry.name)), entry]))
+}
 
-  return sourceEntries.every((entry, index) => {
-    const other = installedEntries[index]
-    if (entry.name !== other.name) return false
-    const sourcePath = join(source, entry.name)
-    const installedPath = join(installed, entry.name)
-    if (entry.isDirectory() && other.isDirectory()) return sameDirectoryContents(sourcePath, installedPath)
-    if (entry.isFile() && other.isFile()) return readFileSync(sourcePath).equals(readFileSync(installedPath))
-    return false
+function sameDirectoryContents(source, installed) {
+  const sourceEntries = fileEntries(source)
+  const installedEntries = fileEntries(installed)
+  if (sourceEntries.size !== installedEntries.size) return false
+
+  return [...sourceEntries].every(([path, entry]) => {
+    const other = installedEntries.get(path)
+    return entry.isFile() && other?.isFile() &&
+      readFileSync(join(source, path)).equals(readFileSync(join(installed, path)))
   })
 }
 
@@ -136,7 +142,7 @@ export function prepareDependencies({
   install = installDependencies,
   uiIsCurrent = uiPackageIsCurrent,
   lockWaitMs = 30000,
-  applications = [['web', webRoot, webVite], ['desktop', desktopRoot, electronVite]]
+  applications = [webApplication, ['desktop', desktopRoot, electronVite]]
 } = {}) {
   // Comprueba cada copia del paquete: pnpm no la actualiza solo porque cambie su fuente.
   for (const [name, root, executable] of applications) {
@@ -156,16 +162,23 @@ export function prepareDependencies({
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.min(100, deadline - Date.now()))
       }
     }
-    const alreadyInstalled = exists(executable)
-    const current = alreadyInstalled && !existsSync(pendingFile) && uiIsCurrent(root)
-    if (!current) {
-      console.log(`Instalando dependencias de ${name}/.`)
-      writeFileSync(pendingFile, '')
-      install(root, { force: alreadyInstalled })
-      if (!uiIsCurrent(root)) throw new Error(`La instalación de ${name}/ no actualizó atempo-ui.`)
-      rmSync(pendingFile)
+    let canReleaseLock = true
+    try {
+      const alreadyInstalled = exists(executable)
+      const current = alreadyInstalled && !existsSync(pendingFile) && uiIsCurrent(root)
+      if (!current) {
+        console.log(`Instalando dependencias de ${name}/.`)
+        writeFileSync(pendingFile, '')
+        // Desde aquí un fallo puede dejar procesos de instalación activos.
+        canReleaseLock = false
+        install(root, { force: alreadyInstalled })
+        if (!uiIsCurrent(root)) throw new Error(`La instalación de ${name}/ no actualizó atempo-ui.`)
+        rmSync(pendingFile)
+        canReleaseLock = true
+      }
+    } finally {
+      if (canReleaseLock) rmSync(lockPath, { recursive: true })
     }
-    rmSync(lockPath, { recursive: true })
   }
 }
 
@@ -301,8 +314,17 @@ export function startBackend(composeArgs, composeEnvironment, routerOnly, run = 
   run([...composeArgs, 'up', '-d', '--wait', ...services], composeEnvironment)
 }
 
-export async function main() {
-  const { port, routerOnly } = readOptions(process.argv.slice(2))
+export async function main(args = process.argv.slice(2)) {
+  if (args[0] === '--prepare-dependencies') {
+    const application = [webApplication, storybookApplication].find(([name]) => name === args[1])
+    if (args.length !== 2 || !application) {
+      throw new Error('Uso: --prepare-dependencies web|storybook')
+    }
+    prepareDependencies({ applications: [application] })
+    return
+  }
+
+  const { port, routerOnly } = readOptions(args)
   if (!routerOnly) await ensureWebPortAvailable()
   const envFile = findEnvFile()
   if (!routerOnly) prepareDependencies()

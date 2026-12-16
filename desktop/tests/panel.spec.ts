@@ -413,6 +413,59 @@ test('opens the risk explanation with keyboard and pointer without opening the s
   })
 })
 
+test('closes the focused risk explanation when the roster scrolls or resizes', async () => {
+  await withPanel(
+    async (window) => {
+      await window.mouse.move(0, 0)
+      const row = window.getByRole('row', { name: /Meghan Martin/ })
+      const student = row.getByRole('button', { name: 'Meghan Martin', exact: true })
+      const hint = row.getByRole('button', { name: 'Puede faltar', exact: true })
+      const tooltip = window.getByRole('tooltip')
+
+      await hint.scrollIntoViewIfNeeded()
+      await student.focus()
+      await window.keyboard.press('Tab')
+      await expect(hint).toBeFocused()
+      await expect(tooltip).toBeVisible()
+      const before = await hint.evaluate((element) => {
+        let scrollArea = element.parentElement
+        while (scrollArea !== null) {
+          if (
+            /auto|scroll/.test(getComputedStyle(scrollArea).overflowY) &&
+            scrollArea.scrollHeight > scrollArea.clientHeight
+          ) {
+            break
+          }
+          scrollArea = scrollArea.parentElement
+        }
+        const scroller = scrollArea ?? document.scrollingElement
+        if (scroller === null) throw new Error('Falta el contenedor del roster.')
+        const top = element.getBoundingClientRect().top
+        const max = scroller.scrollHeight - scroller.clientHeight
+        scroller.scrollTop += scroller.scrollTop < max - 48 ? 48 : -48
+        return top
+      })
+      await expect
+        .poll(() => hint.evaluate((element) => element.getBoundingClientRect().top))
+        .not.toBe(before)
+      await expect(tooltip).toHaveCount(0)
+      await expect(hint).toBeFocused()
+
+      await window.keyboard.press('Enter')
+      await expect(tooltip).toContainText('Ha faltado 2 veces en las últimas 4 clases.')
+      await window.setViewportSize({ width: 1300, height: 720 })
+      await expect(tooltip).toHaveCount(0)
+      await expect(hint).toBeFocused()
+      await expect(window.getByRole('heading', { level: 1, name: 'Hoy' })).toBeVisible()
+
+      await student.focus()
+      await hint.hover()
+      await expect(tooltip).toBeVisible()
+    },
+    { width: 1440, height: 700 }
+  )
+})
+
 test('closes the hovered risk explanation with Escape and removes its keyboard listener', async () => {
   await withPanel(async (window) => {
     await window.mouse.move(0, 0)

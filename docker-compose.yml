@@ -52,7 +52,10 @@ services:
   storybook:
     <<: *base
     working_dir: /work/docs/storybook
-    command: pnpm storybook --host 0.0.0.0 --ci
+    command:
+      - sh
+      - -ec
+      - node /work/scripts/start-atempo.mjs --prepare-dependencies storybook && exec pnpm storybook --host 0.0.0.0 --ci
     ports:
       - "6006:6006"
     volumes:

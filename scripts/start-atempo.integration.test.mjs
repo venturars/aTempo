@@ -5,10 +5,19 @@ import { setTimeout as delay } from 'node:timers/promises'
 import fs from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { installDependencies, prepareDependencies, uiPackageIsCurrent } from './start-atempo.mjs'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { installDependencies } from './start-atempo.mjs'
 
 function runPreparation(root, holdMs = 0, lockWaitMs = 5000) {
+  const interruptedInstaller = `
+    import { existsSync, writeFileSync } from 'node:fs';
+    import { setTimeout as delay } from 'node:timers/promises';
+    import { join } from 'node:path';
+    const root = process.argv[1];
+    writeFileSync(join(root, 'child-running'), '');
+    while (!existsSync(join(root, 'release-child'))) await delay(20);
+    writeFileSync(join(root, 'child-finished'), '');
+  `
   const script = `
     import { prepareDependencies } from ${JSON.stringify(new URL('./start-atempo.mjs', import.meta.url).href)};
     import { existsSync, appendFileSync, writeFileSync } from 'node:fs';
@@ -20,7 +29,7 @@ function runPreparation(root, holdMs = 0, lockWaitMs = 5000) {
       uiIsCurrent: () => existsSync(executable),
       install: () => { appendFileSync(join(root, 'installs'), '1');
         if (Number(process.argv[2]) < 0) {
-          spawnSync(process.execPath, ['-e', "const fs=require('node:fs'); fs.writeFileSync(process.argv[1], ''); setTimeout(() => fs.writeFileSync(process.argv[2], ''), 1000)", join(root, 'child-running'), join(root, 'child-finished')]);
+          spawnSync(process.execPath, ['--input-type=module', '-e', ${JSON.stringify(interruptedInstaller)}, root]);
         } else Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(process.argv[2]));
         writeFileSync(executable, ''); }});
   `
@@ -139,8 +148,16 @@ test('dos preparaciones comparten la exclusión y comprueban de nuevo el estado'
 
 test('un bloqueo interrumpido impide que dos recuperadores reinstalen', async (t) => {
   const root = fs.mkdtempSync(join(tmpdir(), 'atempo-lock-interrupted-'))
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
   const first = runPreparation(root, -1)
+  const release = join(root, 'release-child')
+  const finished = join(root, 'child-finished')
+  t.after(async () => {
+    first.child.kill()
+    await first.closed
+    fs.writeFileSync(release, '')
+    if (fs.existsSync(join(root, 'child-running'))) await waitForFile(finished)
+    fs.rmSync(root, { recursive: true, force: true })
+  })
   await waitForFile(join(root, 'child-running'))
   first.child.kill('SIGKILL')
   await first.closed
@@ -150,7 +167,9 @@ test('un bloqueo interrumpido impide que dos recuperadores reinstalen', async (t
   assert.notEqual((await third.closed).code, 0)
   assert.equal(fs.readFileSync(join(root, 'installs'), 'utf8'), '1')
   assert.equal(fs.existsSync(join(root, '.cache', 'atempo-install-pending')), true)
-  await waitForFile(join(root, 'child-finished'))
+  assert.equal(fs.existsSync(finished), false)
+  fs.writeFileSync(release, '')
+  await waitForFile(finished)
   fs.rmSync(join(root, '.cache', 'atempo-install-lock'), { recursive: true })
   const recovered = runPreparation(root)
   assert.equal((await recovered.closed).code, 0)
@@ -207,18 +226,24 @@ test('pnpm actualiza una dependencia local con el lockfile congelado', (t) => {
   assert.match(fs.readFileSync(installed, 'utf8'), /actual/)
 })
 
-test('preparar el arranque reemplaza con pnpm una copia antigua de UI y reutiliza la otra', (t) => {
+test('preparar el arranque ignora carpetas vacías y reemplaza con pnpm una copia antigua de UI', async (t) => {
   const root = fs.mkdtempSync(join(tmpdir(), 'atempo-pnpm-real-ui-'))
   t.after(() => fs.rmSync(root, { recursive: true, force: true }))
   const source = fileURLToPath(new URL('../ui/', import.meta.url))
   const ui = join(root, 'ui')
   const react = join(root, 'react')
+  const scripts = join(root, 'scripts')
   const apps = { web: join(root, 'web'), desktop: join(root, 'desktop') }
   fs.mkdirSync(ui)
   fs.mkdirSync(react)
+  fs.mkdirSync(scripts)
+  const launcher = join(scripts, 'start-atempo.mjs')
+  fs.copyFileSync(new URL('./start-atempo.mjs', import.meta.url), launcher)
+  const { prepareDependencies, uiPackageIsCurrent } = await import(pathToFileURL(launcher))
   fs.writeFileSync(join(react, 'package.json'), JSON.stringify({ name: 'react', version: '19.0.0' }))
   fs.copyFileSync(join(source, 'package.json'), join(ui, 'package.json'))
   fs.cpSync(join(source, 'src'), join(ui, 'src'), { recursive: true })
+  fs.mkdirSync(join(ui, 'src', 'vacía', 'anidada'), { recursive: true })
   const env = {
     ...process.env,
     npm_config_store_dir: join(root, 'store'),
@@ -235,6 +260,7 @@ test('preparar el arranque reemplaza con pnpm una copia antigua de UI y reutiliz
     const lock = prepareLockfile(app, { run, env })
     assert.equal(lock.status, 0, lock.stderr)
     installDependencies(app, { run })
+    assert.equal(fs.existsSync(join(app, 'node_modules', 'atempo-ui', 'src', 'vacía')), false)
     assert.equal(uiPackageIsCurrent(app), true)
   }
 

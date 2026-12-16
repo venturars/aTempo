@@ -29,16 +29,27 @@ export function RiskHint({ name }: { name: string }): React.JSX.Element | null {
   useEffect(() => {
     if (!isOpen) return
 
+    function close(): void {
+      setBox(null)
+    }
+
     function closeOnEscape(event: KeyboardEvent): void {
       if (event.key === 'Escape') {
         event.preventDefault()
         event.stopPropagation()
-        setBox(null)
+        close()
       }
     }
 
     document.addEventListener('keydown', closeOnEscape, true)
-    return () => document.removeEventListener('keydown', closeOnEscape, true)
+    // El aviso es fijo: al mover la lista no debe quedar sobre otra fila.
+    window.addEventListener('scroll', close, true)
+    window.addEventListener('resize', close)
+    return () => {
+      document.removeEventListener('keydown', closeOnEscape, true)
+      window.removeEventListener('scroll', close, true)
+      window.removeEventListener('resize', close)
+    }
   }, [isOpen])
 
   if (risk === null) {
@@ -89,7 +100,10 @@ export function RiskHint({ name }: { name: string }): React.JSX.Element | null {
           focused.current = false
           if (!hovered.current) setBox(null)
         }}
-        onClick={(event) => event.stopPropagation()}
+        onClick={(event) => {
+          event.stopPropagation()
+          if (box === null) place()
+        }}
       >
         {risk.label}
       </Badge>
