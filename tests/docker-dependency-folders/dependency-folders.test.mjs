@@ -305,16 +305,18 @@ test('la comprobación de carpetas de la CI falla si la lista no existe', () => 
   assert.notEqual(result.status, 0, 'La comprobación pasa sin la lista.');
 });
 
-// Ejecuta el entrypoint con id, stat, chown, chmod y setpriv simulados; la lista apunta a una carpeta temporal.
+// Ejecuta el entrypoint con un volumen simulado y otra carpeta presente en el checkout.
 function runEntrypoint({ owner }) {
   const dir = mkdtempSync(join(tmpdir(), 'entrypoint-'));
   try {
     const bin = join(dir, 'bin');
     const folder = join(dir, 'volume');
+    const checkoutFolder = join(dir, 'checkout-folder');
     const list = join(dir, 'dependency-folders.txt');
     const log = join(dir, 'calls.log');
     const fakes = {
       id: '#!/bin/sh\necho 0\n',
+      mountpoint: '#!/bin/sh\ntest "$2" = "$MOUNTED_FOLDER"\n',
       stat: '#!/bin/sh\necho "$FAKE_OWNER"\n',
       chown: '#!/bin/sh\necho "chown $*" >> "$LOG"\n',
       chmod: '#!/bin/sh\necho "chmod $*" >> "$LOG"\n',
@@ -322,7 +324,8 @@ function runEntrypoint({ owner }) {
     };
     mkdirSync(bin);
     mkdirSync(folder);
-    writeFileSync(list, `${folder}\n`);
+    mkdirSync(checkoutFolder);
+    writeFileSync(list, `${folder}\n${checkoutFolder}\n`);
     for (const [name, body] of Object.entries(fakes)) {
       writeFileSync(join(bin, name), body);
       chmodSync(join(bin, name), 0o755);
@@ -335,10 +338,10 @@ function runEntrypoint({ owner }) {
     writeFileSync(script, source);
     const result = spawnSync('sh', [script, 'echo', 'hola'], {
       encoding: 'utf8',
-      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE_OWNER: owner, LOG: log },
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE_OWNER: owner, MOUNTED_FOLDER: folder, LOG: log },
     });
     const calls = existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter((line) => line !== '') : [];
-    return { result, calls, folder };
+    return { result, calls, folder, checkoutFolder };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -383,4 +386,12 @@ test('una carpeta de root se pasa a node con chown -R y el comando corre como no
     calls.includes('env HOME=/home/node USER=node LOGNAME=node'),
     `El comando no corre con HOME, USER y LOGNAME de node: ${calls.join(' | ')}`,
   );
+});
+
+test('el entrypoint solo cambia permisos de las dependencias montadas', () => {
+  const { result, calls, folder, checkoutFolder } = runEntrypoint({ owner: 'root' });
+
+  assert.equal(result.status, 0, `El entrypoint falla: ${result.stderr}`);
+  assert.ok(calls.includes(`chmod 755 ${folder}`));
+  assert.ok(calls.every((call) => !call.includes(checkoutFolder)));
 });
