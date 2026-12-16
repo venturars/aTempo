@@ -47,18 +47,35 @@ export class AttendanceService {
   ) {}
 
   // El roster es el alumnado del directorio persistente; con el mock activo, la lista de ejemplo.
-  private async roster(): Promise<ClassStudent[]> {
+  private async roster(activeOnly = false): Promise<ClassStudent[]> {
     if (this.mockRoster) {
-      return this.mockRoster.map((student) => ({ ...student }))
+      if (!activeOnly || !this.sdk.usesPersistentDirectory) {
+        return this.mockRoster.map((student) => ({ ...student }))
+      }
+      const people = unwrapAttendance(
+        await this.sdk.listRosterStudents(undefined),
+      )
+      const activeEmails = new Set(
+        people
+          .filter((person) => person.invitationStatus === 'active')
+          .map((person) => this.sdk.normalizeEmail(person.email)),
+      )
+      return this.mockRoster
+        .filter((student) =>
+          activeEmails.has(this.sdk.normalizeEmail(student.email)),
+        )
+        .map((student) => ({ ...student }))
     }
     const people = unwrapAttendance(
       await this.sdk.listRosterStudents(undefined),
     )
-    return people.map((person) => ({
-      studentId: person.id,
-      name: `${person.firstName} ${person.lastName}`,
-      email: person.email,
-    }))
+    return people
+      .filter((person) => !activeOnly || person.invitationStatus === 'active')
+      .map((person) => ({
+        studentId: person.id,
+        name: `${person.firstName} ${person.lastName}`,
+        email: person.email,
+      }))
   }
 
   async listSessions(date: string): Promise<SessionDto[]> {
@@ -93,7 +110,7 @@ export class AttendanceService {
     return unwrapAttendance(
       await this.sdk.teacherSessions.listStudentAttendances({
         email,
-        students: await this.roster(),
+        students: await this.roster(true),
       }),
     )
   }
@@ -149,7 +166,7 @@ export class AttendanceService {
         email,
         code,
         attemptId,
-        students: await this.roster(),
+        students: await this.roster(true),
         now: Date.now(),
       }),
     )
@@ -165,7 +182,7 @@ export class AttendanceService {
         email,
         attemptId,
         sessionId,
-        students: await this.roster(),
+        students: await this.roster(true),
       }),
     )
     if (receipt === null) {
@@ -213,7 +230,7 @@ export class AttendanceService {
     return unwrapAttendance(
       await this.sdk.submitNotice({
         email,
-        students: await this.roster(),
+        students: await this.roster(true),
         course: sampleNoticeClass,
         submission,
         today: sampleDay(now),
@@ -226,7 +243,7 @@ export class AttendanceService {
     return unwrapAttendance(
       await this.sdk.listStudentNotices({
         email,
-        students: await this.roster(),
+        students: await this.roster(true),
         course: sampleNoticeClass,
       }),
     )

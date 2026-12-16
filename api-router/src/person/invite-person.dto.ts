@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
+import { Transform } from 'class-transformer'
 import { IsEmail, IsIn, IsOptional, IsString, MinLength } from 'class-validator'
 
 export class InvitePersonDto {
@@ -18,6 +19,9 @@ export class InvitePersonDto {
   identification_document!: string
 
   @ApiProperty()
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
   @IsEmail()
   email!: string
 

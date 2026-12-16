@@ -210,6 +210,8 @@ services:
       start_interval: 5s
     volumes:
       - ./api-postgresql:/work/api-postgresql
+      # La prueba de integración usa la SDK real contra PostgreSQL.
+      - ./sdk:/work/sdk
       - api-postgresql-node-modules:/work/api-postgresql/node_modules
       # Paquetes enlazados con link: desde api-postgresql/package.json.
       - ./data-access/postgres:/work/data-access/postgres

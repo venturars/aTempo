@@ -121,7 +121,7 @@ describe('Authentication (e2e)', () => {
     })
   }
 
-  it('ficha con el JWT verificado y health disponible aunque falle el directorio', async () => {
+  it('exige el directorio persistente para fichar y mantiene la demo aislada', async () => {
     await app.close()
     process.env.ATEMPO_ADMIN_STATE_TOKEN = 'check-in-directory-test'
     process.env.ATEMPO_WEB_ORIGIN = 'http://localhost:5191'
@@ -175,7 +175,7 @@ describe('Authentication (e2e)', () => {
       })
       const adminCookie = `atempo_access=${adminToken}`
       const origin = 'http://localhost:5191'
-      const api = request(app.getHttpServer())
+      let api = request(app.getHttpServer())
       await api
         .get('/auth/me')
         .set('Authorization', `Bearer ${token}`)
@@ -191,6 +191,29 @@ describe('Authentication (e2e)', () => {
           expect(body.code).toBe('POSTGRES_API_UNAVAILABLE'),
         )
       expect(directory).toHaveBeenCalledTimes(2)
+
+      await api
+        .post('/auth/check-in-session')
+        .set('Cookie', cookie)
+        .set('Origin', origin)
+        .expect('Cache-Control', 'no-store')
+        .expect(503)
+        .expect(({ body }) =>
+          expect(body.code).toBe('POSTGRES_API_UNAVAILABLE'),
+        )
+      await api
+        .post('/check-ins')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ code: codeForPeriod(codePeriodOf(now)) })
+        .expect(503)
+      expect(findOpenSession).not.toHaveBeenCalled()
+
+      await app.close()
+      app = await startApp(
+        MockApiModule,
+        createSdk({ teacherSessionRepository }),
+      )
+      api = request(app.getHttpServer())
       directory.mockClear()
 
       await api

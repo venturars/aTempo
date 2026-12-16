@@ -137,13 +137,6 @@ export function createDirectory(input: DirectoryInput) {
     ...createScheduledSessions({ persons, planning }),
     // Alumnado del directorio: el roster de la pestaña Hoy y del historial sale de aquí.
     listRosterStudents: async (): Promise<Result<Person[]>> =>
-      ok(
-        persons
-          .listAllPeople()
-          .filter(
-            (person) =>
-              person.invitationStatus === 'active' && isStudent(person.roles),
-          ),
-      ),
+      ok(persons.listAllPeople().filter((person) => isStudent(person.roles))),
   }
 }
