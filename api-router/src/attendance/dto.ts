@@ -88,8 +88,11 @@ export class CourseStudentDto {
   @ApiProperty({ example: 'Victor Chang' })
   name!: string
 
-  @ApiProperty({ example: 'victor-chang@atempo.test' })
-  email!: string
+  @ApiPropertyOptional({
+    example: 'victor-chang@atempo.test',
+    description: 'Disponible en el mock de asistencia',
+  })
+  email?: string
 }
 
 export class CheckInCodeDto {
@@ -124,6 +127,14 @@ export class CheckInRequestDto {
   @ValidateIf((_body, attempt: unknown) => attempt !== undefined)
   @IsUUID('4')
   attempt_id?: string
+
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'Sesión programada indicada por el QR',
+  })
+  @ValidateIf((_body, id: unknown) => id !== undefined)
+  @IsUUID()
+  session_id?: string
 }
 
 export class CheckInReceiptRequestDto {
@@ -155,11 +166,12 @@ export class CheckInReceiptDto {
 }
 
 export class SessionsQueryDto {
-  @ApiProperty({ example: '2026-11-23' })
+  @ApiPropertyOptional({ example: '2026-11-23' })
+  @ValidateIf((_body, date: unknown) => date !== undefined)
   @Matches(/^\d{4}-\d{2}-\d{2}$/, {
     message: 'La fecha tiene que ser AAAA-MM-DD.',
   })
-  date!: string
+  date?: string
 }
 
 export class AttendanceCorrectionDto {

@@ -1,8 +1,11 @@
+import { createHmac, randomBytes } from 'node:crypto'
 import { createCheckAuthenticatedEmail } from '../application/after-auth'
 import { createDetectAttendanceTrends } from '../application/detect-attendance-trends'
 import { createListCourseNotices } from '../application/list-course-notices'
 import { createListStudentNotices } from '../application/list-student-notices'
 import { createSubmitNotice } from '../application/submit-notice'
+import { createPlannedAttendance } from '../application/planned-attendance'
+import { createAttendanceTime } from '../domain/attendance-time'
 import { createTeacherSessions } from '../application/teacher-sessions'
 import type { AssignedCourseCount } from '../domain/assigned-course-count'
 import type { ClassNoticeRepository } from '../domain/class-notice-repository'
@@ -71,6 +74,9 @@ export type CreateSdkInput = {
   persistence?: PersistenceMode
   classNoticeRepository?: ClassNoticeRepository
   operationalSessions?: OperationalSessionRepository
+  attendanceTimeZone?: string
+  attendanceCodeKey?: string
+  now?: () => number
   readSqliteServiceToken?: () => string | undefined
 }
 
@@ -81,14 +87,15 @@ export function createSdk(input: CreateSdkInput = {}) {
   const sqliteFetch = input.sqliteFetch ?? globalThis.fetch.bind(globalThis)
   const readSqliteApiUrl =
     input.readSqliteApiUrl ?? (() => process.env.API_SQLITE_URL)
+  const readServiceToken =
+    input.readSqliteServiceToken ??
+    (() => process.env.ATEMPO_SQLITE_SERVICE_TOKEN)
   const operationalSessions =
     input.operationalSessions ??
     createSqliteOperationalSessionClient({
       fetch: sqliteFetch,
       readApiUrl: readSqliteApiUrl,
-      readServiceToken:
-        input.readSqliteServiceToken ??
-        (() => process.env.ATEMPO_SQLITE_SERVICE_TOKEN),
+      readServiceToken,
     })
   const directory = input.adminState
     ? createPersistentDirectory(
@@ -111,21 +118,33 @@ export function createSdk(input: CreateSdkInput = {}) {
       timeoutMs: input.groqTimeoutMs,
     }),
   })
-  const teacherSessions = createTeacherSessions(
+  const teacherSessionRepository =
     input.teacherSessionRepository ??
-      createSqliteTeacherSessionClient({
-        fetch: sqliteFetch,
-        readApiUrl: readSqliteApiUrl,
-      }),
-  )
+    createSqliteTeacherSessionClient({
+      fetch: sqliteFetch,
+      readApiUrl: readSqliteApiUrl,
+      readServiceToken,
+    })
+  const codeKey = input.attendanceCodeKey ?? randomBytes(32)
+  const plannedAttendance = createPlannedAttendance({
+    repository: teacherSessionRepository,
+    getAttendanceScope: directory.getAttendanceScope,
+    time: createAttendanceTime(input.attendanceTimeZone ?? 'UTC'),
+    now: input.now ?? (() => Date.now()),
+    codeForSession: (sessionId, period) =>
+      String(
+        createHmac('sha256', codeKey)
+          .update(`atempo:check-in:${sessionId}:${period}`)
+          .digest()
+          .readUInt32BE(0) % 1_000_000,
+      ).padStart(6, '0'),
+  })
   const notices =
     input.classNoticeRepository ??
     createSqliteNoticeClient({
       fetch: sqliteFetch,
       readApiUrl: readSqliteApiUrl,
-      readServiceToken:
-        input.readSqliteServiceToken ??
-        (() => process.env.ATEMPO_SQLITE_SERVICE_TOKEN),
+      readServiceToken,
     })
 
   return {
@@ -140,7 +159,8 @@ export function createSdk(input: CreateSdkInput = {}) {
     }),
     usesPersistentDirectory: input.adminState !== undefined,
     detectAttendanceTrends,
-    teacherSessions,
+    teacherSessions: createTeacherSessions(teacherSessionRepository),
+    plannedAttendance,
     submitNotice: createSubmitNotice({ notices }),
     listCourseNotices: createListCourseNotices({ notices }),
     listStudentNotices: createListStudentNotices({ notices }),
@@ -198,6 +218,7 @@ function createPersistentDirectory(
   const { read, mutate } = createAdminDirectoryRunner({ store, open })
   return {
     afterAuth: read((directory) => directory.afterAuth),
+    getAttendanceScope: read((directory) => directory.getAttendanceScope),
     createOrganization: mutate((directory) => directory.createOrganization),
     getOrganization: read((directory) => directory.getOrganization),
     getOrganizationDashboard: read(

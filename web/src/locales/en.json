@@ -57,6 +57,13 @@
     }
   },
   "dashboard": {
+    "schedule": {
+      "next": "Next class",
+      "open": "Open attendance lists",
+      "empty": "You have no upcoming classes.",
+      "loading": "Loading your classes…",
+      "error": "We couldn’t load your classes."
+    },
     "greeting": {
       "morning": "Good morning",
       "afternoon": "Good afternoon",
@@ -131,6 +138,7 @@
     }
   },
   "checkIn": {
+    "retry": "Retry",
     "expired": {
       "title": "This QR code has expired",
       "body": "It changes every 30 seconds. Scan it again or type the code below it."
@@ -156,6 +164,7 @@
       "noClassToday": "You have no class today.",
       "classOver": "Today's class is over.",
       "signInFirst": "Sign in to record your attendance.",
+      "sessionChanged": "The account changed during check-in. Scan your QR code or enter the code to check in with the current account.",
       "alreadyInsideSince": "You've been in since {time}. Enjoy the class.",
       "alreadyInside": "You're already in. Enjoy the class.",
       "scanTooOld": "More than 10 minutes have passed since you scanned the QR code. Scan it again."

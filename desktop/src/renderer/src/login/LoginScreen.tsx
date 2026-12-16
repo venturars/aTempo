@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useState } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { Alert, Button, PasswordInput } from 'atempo-ui'
-import { usesHttpTransport } from '../api/transportMode'
+import { explicitlyUsesMockTransport, usesHttpTransport } from '../api/transportMode'
 import { dashboardPathForProfile, useSessionStore } from '../session/sessionStore'
 import { isInvitationUsed, useActivateStore } from './activateStore'
 import { findInvitation, type Invitation } from './invitations'
@@ -174,7 +174,9 @@ function LoginForm({ notice }: { notice: TextKey | '' }): React.JSX.Element {
     setSubmitting(true)
     let isValid: boolean
     try {
-      const isAuthConfigured = usesHttpTransport() || (await window.api.auth.isConfigured())
+      const isAuthConfigured =
+        usesHttpTransport() ||
+        (!explicitlyUsesMockTransport() && (await window.api.auth.isConfigured()))
       isValid = isAuthConfigured ? await submitWithAuth() : submit()
     } catch {
       showLoginError()
@@ -249,7 +251,9 @@ function ActivateForm({ invitation }: { invitation: Invitation }): React.JSX.Ele
     // Con Auth0, la cuenta se crea en el servidor (#189). Hasta entonces la invitación solo vale en la demo.
     let isAuthConfigured = true
     try {
-      isAuthConfigured = usesHttpTransport() || (await window.api.auth.isConfigured())
+      isAuthConfigured =
+        usesHttpTransport() ||
+        (!explicitlyUsesMockTransport() && (await window.api.auth.isConfigured()))
     } catch {
       // Sin respuesta del puente no se crea una cuenta local.
     }

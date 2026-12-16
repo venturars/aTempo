@@ -4,7 +4,7 @@ import { SessionCoordinationError } from '../auth/sessionCookieLock'
 import type { TextKey } from '../lang/messages'
 import { storageKeys } from '../storageKeys'
 import {
-  discardScannerCheckInForOtherStudent,
+  discardCheckInsForOtherStudent,
   keepCheckInForLogin
 } from '../student/checkIn/pendingCheckIn'
 import { normalizeEmail } from '../student/studentExample'
@@ -12,6 +12,7 @@ import {
   logoutWebSession,
   readWebSession,
   WebSessionRenewalError,
+  type WebSession,
   type WebProfile
 } from '../auth/webSession'
 
@@ -34,6 +35,7 @@ type RequiredVerification = {
 type SessionState = {
   email: string | null
   profile: WebProfile | null
+  studentName: string | null
   sessionVersion: number
   isReady: boolean
   needsVerification: boolean
@@ -41,7 +43,7 @@ type SessionState = {
   checkInUnavailable: boolean
   isLoggingOut: boolean
   logoutError: TextKey | ''
-  setSession: (email: string, profile: WebProfile) => void
+  setSession: (email: string, profile: WebProfile, person?: WebSession['person']) => void
   clearSession: () => void
   endStudentSession: () => Promise<boolean>
 }
@@ -67,6 +69,7 @@ export function toggleTheme(): void {
 export const useSessionStore = create<SessionState>((set, get) => ({
   email: null,
   profile: null,
+  studentName: null,
   sessionVersion: 0,
   isReady: false,
   needsVerification: false,
@@ -74,13 +77,14 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   checkInUnavailable: false,
   isLoggingOut: false,
   logoutError: '',
-  setSession: (email, profile) => {
+  setSession: (email, profile, person) => {
     resetAccountState()
     const normalizedEmail = normalizeEmail(email)
-    discardScannerCheckInForOtherStudent(profile === 'student' ? normalizedEmail : null)
+    discardCheckInsForOtherStudent(profile === 'student' ? normalizedEmail : null)
     set((state) => ({
       email: normalizedEmail,
       profile,
+      studentName: profile === 'student' ? nameOfPerson(person) : null,
       sessionVersion: state.sessionVersion + 1,
       isReady: true,
       needsVerification: false,
@@ -95,6 +99,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     set((state) => ({
       email: null,
       profile: null,
+      studentName: null,
       sessionVersion: state.sessionVersion + 1,
       isReady: true,
       needsVerification: false,
@@ -235,6 +240,10 @@ async function verifyWebSession(
       }
       useSessionStore.setState({
         isReady: true,
+        studentName:
+          session?.profile === 'student'
+            ? (nameOfPerson(session.person) ?? state.studentName)
+            : null,
         needsVerification: false,
         requiredVerification: null,
         checkInUnavailable: false
@@ -244,7 +253,7 @@ async function verifyWebSession(
     if (session === null) {
       if (checkIn || state.profile === 'student') keepCheckInForLogin()
       state.clearSession()
-    } else state.setSession(session.email, session.profile)
+    } else state.setSession(session.email, session.profile, session.person)
     return 'changed'
   } catch (error) {
     const state = useSessionStore.getState()
@@ -265,4 +274,13 @@ async function verifyWebSession(
     }
     return 'error'
   }
+}
+
+function nameOfPerson(person: WebSession['person'] | undefined): string | null {
+  if (!person || person.invitation_status !== 'active') return null
+  const names = [person.first_name, person.last_name]
+    .filter((name) => typeof name === 'string')
+    .map((name) => name.trim())
+    .filter(Boolean)
+  return names.length > 0 ? names.join(' ') : null
 }

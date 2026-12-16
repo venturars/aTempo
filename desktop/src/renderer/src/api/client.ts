@@ -15,7 +15,7 @@ import { usesHttpTransport } from './transportMode'
 import { createMockTransport, type DemoControls } from './mockTransport'
 
 export type ApiClient = {
-  listSessions: (date: string, options?: RequestOptions) => Promise<Session[]>
+  listSessions: (date?: string, options?: RequestOptions) => Promise<Session[]>
   getSession: (sessionId: string, options?: RequestOptions) => Promise<Session>
   listAttendances: (sessionId: string, options?: RequestOptions) => Promise<AttendanceRecord[]>
   openSession: (sessionId: string, options?: RequestOptions) => Promise<Session>
@@ -133,7 +133,10 @@ function fixtureFromAddress(): FixtureName {
 
 function routerFromAddress(): SendToRouter | null {
   if (!usesHttpTransport()) return null
-  return globalThis.window?.api?.router?.request ?? null
+  return (
+    globalThis.window?.api?.router?.request ??
+    (() => Promise.resolve({ kind: 'no-response', reason: 'network' }))
+  )
 }
 
 export function resetApiClient(

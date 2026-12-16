@@ -1,3 +1,4 @@
+import { createAttendanceDirectory } from '../application/attendance-directory'
 import { createAfterAuth } from '../application/after-auth'
 import { createCreateCourse } from '../application/create-course'
 import { createCreateOrganization } from '../application/create-organization'
@@ -80,6 +81,11 @@ export function createDirectory(input: DirectoryInput) {
 
   return {
     afterAuth,
+    getAttendanceScope: createAttendanceDirectory({
+      persons,
+      organizations,
+      planning,
+    }),
     createOrganization: createCreateOrganization(directory),
     getOrganization: createGetOrganization({ organizations }),
     patchOrganization: createPatchOrganization({ organizations }),

@@ -6,11 +6,13 @@ import {
   type Page,
   type Route
 } from '@playwright/test'
-import { studentHistoryHeaders } from './studentHistoryTestData'
+import { activeStudentPerson, studentHistoryHeaders } from './studentHistoryTestData'
 import { createNoticeServer, mockStudentNotices } from './studentNoticeTestData'
 
-const ada = { email: 'ada.lopez@clase.test', profile: 'student', person: null }
-const diego = { email: 'diego.molero@clase.test', profile: 'student', person: null }
+const adaPerson = activeStudentPerson('ada.lopez@clase.test', 'Ada', 'López')
+const diegoPerson = activeStudentPerson('diego.molero@clase.test', 'Diego', 'Molero')
+const ada = { email: adaPerson.email, profile: 'student', person: adaPerson }
+const diego = { email: diegoPerson.email, profile: 'student', person: diegoPerson }
 const studentMarks = {
   [ada.email]: [
     {
@@ -49,6 +51,9 @@ async function mockSession(
   options: FixtureOptions = {}
 ): Promise<SessionState> {
   const state = { expired: false, logoutFails: false }
+  await context.route('**/api/students/me/next-scheduled-session?*', (route) =>
+    route.fulfill({ json: { session: null, open_sessions: [] } })
+  )
   await mockStudentNotices(context, createNoticeServer(), (route) => {
     if (options.onNoticesEmail) return options.onNoticesEmail()
     return readSession(route)?.email ?? ada.email

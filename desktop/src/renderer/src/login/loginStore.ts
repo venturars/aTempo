@@ -37,6 +37,7 @@ type LoginState = LoginForm & {
   submitWithAuth: () => Promise<boolean>
   setSubmitting: (isSubmitting: boolean) => void
   showLoginError: () => void
+  showSessionExpired: () => void
   reset: () => void
 }
 
@@ -134,13 +135,18 @@ export const useLoginStore = create<LoginState>((set, get) => ({
     } catch (error) {
       const message = error instanceof Error ? error.message : ''
       const loginError =
-        message === 'SECURE_STORAGE_UNAVAILABLE' ? secureStorageErrorKey : authLoginErrorKey
+        message === 'SECURE_STORAGE_UNAVAILABLE'
+          ? secureStorageErrorKey
+          : message === 'AUTH_SERVICE_UNAVAILABLE'
+            ? 'login.errors.serviceUnavailable'
+            : authLoginErrorKey
       set({ emailError: '', passwordError: '', loginError, isSubmitting: false })
       return false
     }
   },
   setSubmitting: (isSubmitting) => set({ isSubmitting }),
   showLoginError: () => set({ emailError: '', passwordError: '', loginError: authLoginErrorKey }),
+  showSessionExpired: () => set({ ...emptyLoginForm, loginError: 'login.errors.sessionExpired' }),
   reset: () => {
     set({ ...emptyLoginForm, isSubmitting: false })
   }

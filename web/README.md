@@ -12,7 +12,7 @@ pnpm run atempo
 
 El comando instala las dependencias de `web/` y `desktop/` si faltan, arranca en el proyecto Compose `atempo` el router, las tres APIs de persistencia, PostgreSQL, RustFS y Datasette, sirve Vite en `http://localhost:5191` y abre Electron. Vite reenvía `/api/*` al mismo router quitando el prefijo `/api`. Los servicios Docker siguen activos al cerrar Electron. Para usar otro puerto de router, `pnpm run atempo --port 3005`.
 
-Auth0 debe estar configurado y disponible para entrar en la web. `profesor@atempo.test` entra en la administración de la demo como Ventura Rodríguez; `ada.lopez@clase.test` corresponde a Ada López, alumna. Las contraseñas se gestionan en Auth0 y no se guardan en el navegador.
+Para entrar en la web conectada, usa una cuenta de Auth0 con correo verificado y un perfil activo admitido en el directorio. Las contraseñas se gestionan en Auth0. La vista de ejemplo se abre desde la [demo de desarrollo](#probar-al-alumno).
 
 ### Solo la web
 
@@ -77,7 +77,9 @@ Si una comprobación necesaria para abrir las rutas privadas falla, esas rutas q
 
 ## Probar al alumno
 
-Con Vite y el router en marcha, abre <http://localhost:5191/> e inicia sesión con Auth0 como `ada.lopez@clase.test`. El registro abierto y la activación de invitaciones están deshabilitados. Las invitaciones pendientes son datos de demostración y no habilitan una cuenta ni envían correo.
+Con Vite y el router en marcha, abre <http://localhost:5191/> e inicia sesión con una cuenta alumna activa de Auth0, con correo verificado. El nombre del portal sale de la identidad verificada. **Inicio** consulta el calendario de los cursos matriculados y muestra la próxima clase. Las listas abiertas disponibles para el alumno dan contexto al fichaje. En una cuenta con varias clases el mismo día, cada marca corresponde a su propia sesión.
+
+Para abrir la vista de ejemplo del alumno, usa <http://localhost:5191/?demo=true> con Vite en desarrollo. Esa entrada habilita los datos de demostración durante la navegación del documento. El recorrido conectado muestra el estado vacío o permite reintentar si falla la lectura.
 
 `/?reiniciar` limpia los datos locales y el idioma elegido y abre el inicio del alumno. Los avisos están en el servidor y se conservan. Usa **Cerrar sesión** para terminar la sesión de Auth0.
 
@@ -93,13 +95,13 @@ La cuenta `ada.lopez@clase.test` tiene que estar marcada como verificada en Auth
 
 ### Registrar la asistencia
 
-Con `pnpm run atempo`, abre **Hoy → Abrir lista** en Electron. Como alumna, escanea el QR o escribe las seis cifras en **Registrar asistencia** en la web. El QR y el código cambian cada 30 segundos. [Probar el QR desde un móvil](../desktop/README.md#probar-el-qr-desde-un-móvil-en-la-misma-wifi)
+Con `pnpm run atempo`, entra como docente asignado, elige en **Hoy** la sesión programada y pulsa **Abrir lista**. En la web, con la cuenta alumna matriculada, escanea el QR o escribe las seis cifras en **Registrar asistencia**. El QR lleva el UUID de esa sesión y el código cambia cada 30 segundos. [Probar el QR desde un móvil](../desktop/README.md#probar-el-qr-desde-un-móvil-en-la-misma-wifi).
 
-La web manda el código al router (`POST /check-ins`), que verifica la sesión, comprueba el código y la matrícula y registra la llegada con la lista abierta. La marca aparece en **Hoy** en unos segundos. Cuando el intento activo registra una llegada (`201`), la web la confirma en cuanto responde el POST. Si la marca ya existía (`200`), el intento activo muestra el aviso. La web vuelve a consultar el historial en ambos casos mientras la sesión siga vigente, incluso si saliste de la pantalla de registro. La confirmación visible actualiza su hora cuando el historial devuelve la marca de la sesión de clase identificada por el POST. Solo el intento vigente puede mostrar la confirmación o el aviso y cambiar de pantalla.
+La web manda el código y, cuando viene del QR, el UUID al router (`POST /check-ins`). El router comprueba la identidad, el rol activo, la matrícula y la lista abierta. Si se introduce el código a mano, exige un destino inequívoco. La marca aparece en **Hoy** en la sesión que emitió el QR. La web confirma una llegada nueva (`201`) y avisa si ya estaba registrada (`200`). Mientras la sesión de acceso siga vigente, la web vuelve a consultar el historial y actualiza la confirmación visible con la marca de la sesión indicada por el router. Solo el intento vigente puede cambiar la pantalla.
 
 El escaneo continúa tras un error aislado del lector, mientras la cámara espera una imagen o cuando la imagen no contiene un QR. Si el lector falla tres veces seguidas, la web apaga la cámara, abre el formulario y muestra un aviso del fallo de lectura. Escribe las seis cifras que ves en ese momento debajo del QR y pulsa **Registrar**.
 
-Al fichar, la web envía el correo verificado y el identificador del intento. Si se pierde la respuesta y el mismo alumno vuelve a autenticarse, la web consulta primero el recibo del intento, incluso si el QR sigue vigente. El recibo conserva la hora y el estado de la llegada original y permite recuperar la confirmación. El historial usa las marcas vigentes, incluidas las correcciones del profesor. Si falta el recibo, se vuelve a enviar el código y el identificador originales. Si el primer envío nunca llegó y el QR ya caducó, el alumno ve el aviso de caducidad. La web descarta las respuestas de la sesión de acceso anterior.
+Al fichar, la web envía el correo esperado y el identificador del intento. Si se pierde la respuesta y el mismo alumno vuelve a autenticarse, la web consulta primero el recibo por intento y, si figura en el QR, por UUID de sesión. El recibo recupera la hora y el estado originales incluso con la lista cerrada o el QR caducado. El historial usa las marcas vigentes, incluidas las correcciones del docente. Si falta el recibo, la web reenvía el código, el intento y la sesión originales cuando dispone de esta última. Si el primer envío nunca llegó y el código caducó, el alumno ve el aviso de caducidad. Al cambiar de cuenta, la web descarta el intento guardado y las respuestas de la sesión anterior.
 
 Si falla la consulta del historial, **Inicio** conserva en memoria el comprobante con la hora confirmada de esa clase y muestra la asistencia como registrada. **Resumen** indica el fallo y ofrece **Reintentar**, que vuelve a consultar las marcas guardadas. Si vuelves con Atrás y el navegador restaura la página desde memoria, el comprobante queda oculto hasta verificar que sigue siendo la misma sesión.
 
@@ -109,13 +111,13 @@ Al recibir un historial válido, **Inicio** retira el comprobante y usa el ident
 
 ## Probar el historial y las rutas del alumno
 
-Al abrir el enlace QR, incluso en una pestaña nueva, la web comprueba la sesión del alumno con `POST /api/auth/check-in-session`. Si Atrás restaura la página de fichaje desde la memoria del navegador, la web oculta la página mientras verifica la sesión. La primera comprobación usa el servicio de fichaje, salvo si hay una discrepancia de cuenta pendiente de resolver. Una cookie de alumno vigente permite fichar aunque falle la consulta al directorio, siempre que respondan el health de PostgreSQL y el servicio de asistencia en SQLite. Si falla el servicio, el portal muestra un aviso de fichaje. Cuando falta la sesión, las pantallas privadas del alumno piden iniciar sesión en Auth0. Si hay un fichaje pendiente, el portal conserva el código del QR.
+Al abrir el enlace QR, incluso en una pestaña nueva, la web comprueba la sesión del alumno con `POST /api/auth/check-in-session`. Si Atrás restaura la página de fichaje desde la memoria del navegador, la web oculta la página mientras verifica la sesión. El router conectado comprueba el rol activo en el directorio. Si falla esa comprobación, el portal muestra un aviso de fichaje. Cuando falta la sesión, las pantallas privadas piden iniciar sesión en Auth0. El portal conserva el código y el UUID del QR pendiente para reanudarlo con la misma cuenta.
 
 **Resumen** consulta `GET /api/students/me/attendances` con la cookie de sesión. Antes de mostrar las marcas o el historial vacío, la web comprueba que la petición siga vigente y que el correo verificado en `X-Atempo-Student-Email` coincida con el perfil activo. Si la cabecera falta o carece de un correo válido, descarta las filas y vuelve a comprobar el perfil. Si la respuesta identifica a otro alumno, descarta las filas y oculta las pantallas privadas hasta comprobar la cuenta. Si la comprobación falla o devuelve el perfil anterior, las mantiene ocultas y ofrece **Reintentar**. Las marcas aceptadas se conservan en memoria mientras dure la sesión.
 
 Cada fila corresponde a una clase, aunque haya varias el mismo día. La web y Electron muestran la hora guardada tanto si la fecha y la hora están separadas por `T` como por un espacio. Si falta la hora de entrada, la fila conserva la fecha y el estado con «—» en la hora.
 
-Compara la fecha, la hora y el estado con **Hoy** en el panel del profesor. Tras una corrección, vuelve a abrir **Resumen** para ver el estado guardado. Puedes repetir la consulta desde otro navegador o desde **Resumen de asistencia** en Electron integrado con la misma cuenta. El lector de la demo aislada de Electron usa su historial de ejemplo en memoria.
+Compara la fecha de la clase, el estado y el instante de llegada con **Hoy** en el panel del docente. El historial web usa la zona del navegador y **Hoy** usa el desfase del inicio de la clase. Si difieren, convierte ambas horas a la misma zona. Tras una corrección, vuelve a abrir **Resumen** para ver el estado guardado. Puedes repetir la consulta desde otro navegador o desde **Resumen de asistencia** en Electron integrado con la misma cuenta. Para comprobar la versión desplegada con cuentas Auth0, sigue la [aceptación manual en Staging QA](../README.md#aceptación-manual-después-del-despliegue).
 
 Ante un `401` al leer el historial, la web intenta restaurar la sesión y repite la consulta una vez si confirma que sigue siendo la misma. Si el reintento vigente también devuelve `401`, borra el estado local de esa sesión y vuelve al acceso.
 

@@ -22,6 +22,7 @@ from data_access_sqlite.sqlite.queries.teacher_sessions import (
     INSERT_CHECK_IN_RECEIPT,
     INSERT_TEACHER_SESSION,
     LIST_TEACHER_SESSION_ATTENDANCES,
+    LIST_TEACHER_SESSION_STATES,
     UPDATE_TEACHER_SESSION,
 )
 
@@ -30,6 +31,13 @@ from data_access_sqlite.sqlite.queries.teacher_sessions import (
 class StoredTeacherSession:
     revision: int
     payload: dict[str, object]
+
+
+@dataclass(frozen=True)
+class TeacherSessionState:
+    session_id: str
+    state: str
+    opened_at: int | None
 
 
 @dataclass(frozen=True)
@@ -104,8 +112,26 @@ def find_teacher_session(input: FindTeacherSessionInput) -> StoredTeacherSession
     return _read_teacher_session(GET_TEACHER_SESSION, {"id": input["session_id"]})
 
 
-def find_first_open_teacher_session() -> StoredTeacherSession | None:
-    return _read_teacher_session(GET_FIRST_OPEN_TEACHER_SESSION)
+def find_first_open_teacher_session(
+    course_id: str | None = None,
+) -> StoredTeacherSession | None:
+    return _read_teacher_session(GET_FIRST_OPEN_TEACHER_SESSION, {"course_id": course_id})
+
+
+def list_teacher_session_states(open_only: bool) -> list[TeacherSessionState]:
+    query(CREATE_TEACHER_SESSIONS)
+    rows = query(LIST_TEACHER_SESSION_STATES, {"open_only": int(open_only)}).rows
+    states = []
+    for row in rows:
+        session_id, state, opened_at = row["id"], row["state"], row["opened_at"]
+        if (
+            not isinstance(session_id, str)
+            or not isinstance(state, str)
+            or (opened_at is not None and not isinstance(opened_at, int))
+        ):
+            fail("sqlite", "unmapped")
+        states.append(TeacherSessionState(session_id, state, opened_at))
+    return states
 
 
 def _teacher_session_attendance_from_row(row: SqliteRow) -> TeacherSessionAttendance:

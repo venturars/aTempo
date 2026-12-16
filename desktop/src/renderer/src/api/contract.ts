@@ -28,7 +28,7 @@ export type AttendanceRecord = {
 export type CourseStudent = {
   studentId: string
   name: string
-  email: string
+  email?: string
 }
 
 export type CheckInCode = {

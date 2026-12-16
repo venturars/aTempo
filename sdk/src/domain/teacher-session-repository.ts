@@ -1,7 +1,7 @@
 import type { Result } from '../shared/result'
 import type { CheckInReceipt } from './arrival'
 import type { AttendanceRecord, AttendanceStatus } from './attendance-record'
-import type { ClassSession } from './class-session'
+import type { ClassSession, SessionState } from './class-session'
 
 export type TeacherSessionSnapshot = {
   readonly session: ClassSession
@@ -39,9 +39,18 @@ export type StoredStudentAttendance = {
   readonly status: AttendanceStatus
 }
 
+export type TeacherSessionState = {
+  readonly sessionId: string
+  readonly state: SessionState
+  readonly openedAt: number | null
+}
+
 export interface TeacherSessionRepository {
   findById(sessionId: string): Promise<Result<StoredTeacherSession | null>>
-  findFirstOpen(): Promise<Result<StoredTeacherSession | null>>
+  listSessionStates(
+    openOnly?: boolean,
+  ): Promise<Result<readonly TeacherSessionState[]>>
+  findFirstOpen(courseId?: string): Promise<Result<StoredTeacherSession | null>>
   listAttendancesForStudent(input: {
     readonly studentId: string
   }): Promise<Result<readonly StoredStudentAttendance[]>>

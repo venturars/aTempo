@@ -12,6 +12,14 @@ export function clockTime(iso: string): string {
   return iso.slice(11, 16)
 }
 
+export function clockTimeAtSessionOffset(instant: string, startsAt: string): string {
+  const start = Date.parse(startsAt)
+  const civilStartAsUtc = Date.parse(`${startsAt.slice(0, 19)}Z`)
+  const arrival = Date.parse(instant)
+  if (![start, civilStartAsUtc, arrival].every(Number.isFinite)) return clockTime(instant)
+  return clockTime(new Date(arrival + civilStartAsUtc - start).toISOString())
+}
+
 export function dayOf(iso: string): string {
   return iso.slice(0, 10)
 }

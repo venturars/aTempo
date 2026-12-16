@@ -20,7 +20,9 @@ Si la preparación falla y el comando puede comprobar que el instalador no lleg�
 
 El router escucha en el puerto 3000, la web en <http://localhost:5191> y Electron usa ese mismo router. Con `pnpm run atempo --port 3005` la web y Electron pasan a usar el puerto 3005. En un worktree dentro de `.worktrees/`, el script usa el `.env` de la copia principal si el worktree carece de uno. Los servicios Docker quedan arrancados al cerrar Electron. Para arrancar solo el router y sus servicios de persistencia, usa `pnpm run atempo --router-only`. Ese modo arranca `api-postgresql` con su base y `api-sqlite`. Usa las cuentas y contraseñas configuradas en Auth0.
 
-La administración de Electron y la web guardan la organización, las personas, los cursos, las asignaciones y las sesiones programadas en PostgreSQL. Hoy guarda las sesiones de asistencia, los fichajes y sus correcciones en SQLite. El lanzador usa `ATEMPO_ADMIN_STATE_TOKEN` del entorno o del `.env` para comunicar el router con `api-postgresql`. Si falta, genera una credencial local y la reutiliza desde `.env.admin-state`, junto al `.env` y fuera de Git. Resuelve igual `ATEMPO_SQLITE_SERVICE_TOKEN`, la credencial con la que el router consulta la [API operativa](api-sqlite/README.md#api-operativa) de `api-sqlite` para el [Resumen de la organización](api-router/README.md#resumen-de-la-organización), y guarda la generada en `.env.sqlite-service`.
+PostgreSQL guarda la organización, las personas, los cursos, las asignaciones, las matrículas y las sesiones programadas. **Hoy** muestra al docente las sesiones de los cursos que tiene asignados. Al abrir una lista, el router usa el UUID de la sesión programada para guardar en SQLite el estado, los fichajes, los recibos y las correcciones. El alumno ve la próxima clase y el historial de los cursos en que está matriculado.
+
+El lanzador usa `ATEMPO_ADMIN_STATE_TOKEN` para conectar el router con `api-postgresql` y `ATEMPO_SQLITE_SERVICE_TOKEN` para conectar con `api-sqlite`. Toma ambas credenciales del entorno o del `.env`. Si faltan, genera credenciales locales y las reutiliza desde `.env.admin-state` y `.env.sqlite-service`, junto al `.env` y fuera de Git.
 
 Los avisos de retraso y ausencia que envían los alumnos desde la [web](web/README.md#avisar-de-un-retraso-o-una-ausencia) o desde [Electron](desktop/README.md#probar-los-avisos) se guardan en la SQLite del servicio, y el profesor de la clase los consulta en **Hoy**. El router llega a las rutas de avisos de `api-sqlite` con la credencial de servicio `ATEMPO_SQLITE_SERVICE_TOKEN`. El lanzador la toma del entorno o del `.env`. Si falta, genera una local, la reutiliza desde `.env.sqlite-service`, junto al `.env` y fuera de Git, y la pasa a `api-router` y `api-sqlite`.
 
@@ -92,7 +94,7 @@ Después de `docker compose run --rm setup`, las cuatro APIs arrancan juntas des
 docker compose up api-router api-postgresql api-sqlite api-rustfs
 ```
 
-Compose inicia PostgreSQL, RustFS, `create-bucket` y `api-sqlite-init` como dependencias. `docker compose up` sin nombres de servicio también arranca `rustfs` y `create-bucket`. Con Compose directamente, el router necesita además `ATEMPO_ADMIN_STATE_TOKEN` en el `.env` y, para los avisos de los alumnos y el Resumen de la organización, `ATEMPO_SQLITE_SERVICE_TOKEN`, como explica [api-router](api-router/README.md#docker-compose).
+Compose inicia PostgreSQL, RustFS, `create-bucket` y `api-sqlite-init` como dependencias. `docker compose up` sin nombres de servicio también arranca `rustfs` y `create-bucket`. Con Compose directamente, configura `ATEMPO_ADMIN_STATE_TOKEN` y `ATEMPO_SQLITE_SERVICE_TOKEN` en el `.env` para el directorio, la asistencia conectada, los avisos y el Resumen de la organización. Consulta [la configuración del router](api-router/README.md#docker-compose).
 
 Compose comprueba la salud de cada API llamando a su `GET /health` desde dentro del contenedor, y `docker compose ps` muestra si el servicio está `healthy` o `unhealthy`. La comprobación se repite cada 5 s mientras la API arranca y cada 30 s después. En [api-router](api-router/README.md), la respuesta solo confirma que el proceso atiende. [api-postgresql](api-postgresql/README.md) comprueba además PostgreSQL, [api-sqlite](api-sqlite/README.md) que puede leer su base y [api-rustfs](api-rustfs/README.md) RustFS y el bucket. En Compose, ningún servicio espera a que una API esté `healthy` para arrancar. `pnpm run atempo` sí espera: usa `docker compose up -d --wait`, así que no sigue hasta que `api-router`, `api-postgresql`, `api-sqlite` y `api-rustfs` están `healthy`, y se detiene con un error si alguna queda `unhealthy`. Con `--router-only` espera a las tres primeras, que son las que arranca.
 
@@ -105,6 +107,24 @@ Drizzle Studio, SQLite operativo y blockend van en los perfiles `db`, `sqlite` y
 | `blockend` | `docker compose --profile blockend up -d anvil otterscan` | [blockend](blockend/README.md#con-docker) |
 
 RustFS con Docker está en [rustfs](rustfs/README.md#con-docker).
+
+### Staging QA
+
+Combina `docker-compose.staging-qa.yml` con `docker-compose.yml` en la configuración de Staging QA (`-f docker-compose.yml -f docker-compose.staging-qa.yml`). El archivo adicional fija `API_MOCK=false` y `ATEMPO_ATTENDANCE_TIME_ZONE=Europe/Madrid` para el router de ese entorno. La zona IANA del servidor determina cómo se interpretan la fecha y las horas de la planificación. El reloj del servidor rige la apertura, la vigencia del código y la llegada.
+
+#### Verificación previa a la integración
+
+El recorrido automatizado pasó en un entorno efímero con PostgreSQL y SQLite persistidos, el archivo adicional de Staging QA y un proveedor local de OAuth/JWKS de prueba. Verificó la próxima clase, las listas abiertas en paralelo, el aislamiento, el fichaje sin duplicados y la recuperación de la marca y el recibo al recargar.
+
+#### Aceptación manual después del despliegue
+
+1. Confirma la versión desplegada en Staging QA y la zona `Europe/Madrid` del router. Usa una organización y cuentas de prueba habilitadas en Auth0, con correo verificado, una persona docente activa y una persona alumna activa.
+2. Prepara un curso con el docente asignado, el alumno matriculado y sesiones para hoy y para una fecha futura. Prepara otro curso con una sesión para hoy a la misma hora. Usa la fecha civil de Staging QA y una hora viable para la comprobación.
+3. Entra en Electron con el docente. En **Hoy**, elige la sesión del primer curso y abre su lista. Abre en paralelo la lista del otro curso desde una cuenta docente autorizada. Entra en la web con el alumno matriculado y comprueba la próxima clase. Ficha con el QR del primer curso o con su código de seis cifras y verifica que la llegada se aplica a la lista elegida.
+4. Entra en **Hoy** con un docente activo sin cursos asignados de la misma organización. Comprueba que su vista está vacía y que el router rechaza consultar o abrir la lista del primer curso con esa cuenta. Entra en el portal con un alumno activo sin matrícula de la misma organización y comprueba que la agenda y el historial están vacíos. Verifica que el fichaje del primer curso se rechaza con esa cuenta y con otra cuenta alumna de una organización distinta. Repite el fichaje con la cuenta matriculada y comprueba que queda una sola marca.
+5. Compara la fecha de la clase, el estado y el instante de llegada entre **Hoy** en Electron y **Resumen** en la web. **Hoy** presenta la hora con el desfase del inicio de la clase y **Resumen** la muestra en la zona del navegador. Si difieren, convierte ambas horas a la misma zona para comprobar el instante. Recarga ambos clientes y vuelve a entrar con las mismas cuentas en perfiles limpios. Comprueba que muestran la misma marca guardada. Registra la versión, el resultado y la evidencia sin copiar credenciales ni datos de las cuentas.
+
+La aceptación manual queda pendiente hasta completar estos pasos con el proveedor Auth0 de Staging QA.
 
 ## Despliegue de producción
 

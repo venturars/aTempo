@@ -1,9 +1,17 @@
 import type { BrowserContext, Page, Route } from '@playwright/test'
-import { mockStudentAttendances } from './studentHistoryTestData'
+import { activeStudentPerson, mockStudentAttendances } from './studentHistoryTestData'
 import { createNoticeServer, mockStudentNotices, type NoticeServer } from './studentNoticeTestData'
 
 // Un miércoles con clase, veinte minutos antes de que empiece.
 export const classMorning = new Date('2026-11-11T08:40:00+01:00')
+const person = activeStudentPerson('ada.lopez@clase.test', 'Ada', 'López')
+const student = { email: person.email, profile: 'student', person }
+export const openStudentClass = {
+  session_id: 'cf2a26b1-f67f-495d-aea3-365c37b639d2',
+  date: '2026-11-11',
+  starts_at: '09:00',
+  course_name: 'Diseño de sistemas'
+}
 
 // Simula la sesión de Ada en /api/auth: entra con el login y sale con el logout.
 export async function mockStudentSession(
@@ -13,16 +21,18 @@ export async function mockStudentSession(
   let signedIn = false
   await mockStudentAttendances(context)
   await mockStudentNotices(context, server)
+  await context.route('**/api/students/me/next-scheduled-session?*', (route) =>
+    route.fulfill({ json: { session: null, open_sessions: [openStudentClass] } })
+  )
   await context.route(
     /\/api\/auth\/(login|me|check-in-session|refresh|logout)$/,
     async (route: Route) => {
       const { pathname } = new URL(route.request().url())
-      const session = { email: 'ada.lopez@clase.test', profile: 'student', person: null }
       if (pathname.endsWith('/login')) {
         signedIn = true
         await route.fulfill({
           status: 200,
-          json: session,
+          json: student,
           headers: { 'set-cookie': 'atempo_access=test-access; Path=/; HttpOnly; SameSite=Lax' }
         })
         return
@@ -34,7 +44,11 @@ export async function mockStudentSession(
       }
       await route.fulfill({
         status: signedIn ? 200 : 401,
-        json: signedIn ? session : { code: 'INVALID_TOKEN' }
+        json: signedIn
+          ? pathname.endsWith('/check-in-session')
+            ? { ...student, person: null }
+            : student
+          : { code: 'INVALID_TOKEN' }
       })
     }
   )

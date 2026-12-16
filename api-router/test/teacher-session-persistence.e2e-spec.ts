@@ -295,10 +295,10 @@ describe('Teacher session persistence (e2e)', () => {
           value: stored,
         })
       } else {
-        const saved = await request(url)
-          .put(`/teacher-sessions/${session.id}`)
-          .send(snapshot)
-          .expect(200)
+        const write = request(url).put(`/teacher-sessions/${session.id}`)
+        const token = process.env.ATEMPO_SQLITE_SERVICE_TOKEN
+        if (token) write.set('Authorization', `Bearer ${token}`)
+        const saved = await write.send(snapshot).expect(200)
         expect(saved.body).toEqual(stored)
       }
       const router = await restartRouter(

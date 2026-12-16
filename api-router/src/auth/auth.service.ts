@@ -2,11 +2,13 @@ import {
   ForbiddenException,
   Inject,
   Injectable,
+  Optional,
   Logger,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common'
 import type { Person, Sdk } from 'atempo-sdk'
+import { MOCK_ROSTER } from '../attendance/mock-roster.token'
 import { ATEMPO_SDK } from '../shared/atempo-sdk.token'
 import { toPersonJson } from '../person/person-response.dto'
 import {
@@ -27,7 +29,12 @@ export class AuthService {
   constructor(
     private readonly identityProvider: IdentityProvider,
     @Inject(ATEMPO_SDK) private readonly sdk: Sdk,
+    @Optional() @Inject(MOCK_ROSTER) private readonly mockRoster?: unknown,
   ) {}
+
+  get usesMockIdentity(): boolean {
+    return this.mockRoster !== undefined
+  }
 
   async register(
     email: string,
@@ -82,10 +89,20 @@ export class AuthService {
     return email
   }
 
-  async getAuthenticatedUser(authorization?: string): Promise<MeResponseDto> {
-    const { email } = await this.verifyAccessToken(authorization)
+  async getAuthenticatedUser(
+    authorization?: string,
+    unverifiedEmail: 'allow' | 'hidePerson' | 'reject' = 'allow',
+  ): Promise<MeResponseDto> {
+    const { email, emailVerified } = await this.verifyAccessToken(authorization)
+    if (!emailVerified && unverifiedEmail === 'reject') {
+      throw new ForbiddenException({ code: 'FORBIDDEN' })
+    }
     const person = await this.findPersonAfterAuth(email)
-    return { email, person: person === null ? null : toPersonJson(person) }
+    const includePerson = emailVerified || unverifiedEmail === 'allow'
+    return {
+      email,
+      person: includePerson && person !== null ? toPersonJson(person) : null,
+    }
   }
 
   async getCheckInEmail(authorization?: string): Promise<string> {
@@ -96,6 +113,17 @@ export class AuthService {
   }
 
   async getCheckInStudentEmail(authorization: string): Promise<string> {
+    if (!this.usesMockIdentity) {
+      const email = await this.requireEmailOwnership(authorization)
+      const scope = await this.sdk.getAttendanceScope({
+        actorEmail: email,
+        role: 'student',
+      })
+      assertAfterAuthAvailable(scope, this.logger)
+      if (!scope.ok)
+        throw new ForbiddenException({ code: 'CHECK_IN_STUDENT_REQUIRED' })
+      return scope.value.actor.email
+    }
     const email = this.sdk.normalizeEmail(
       await this.getCheckInEmail(authorization),
     )

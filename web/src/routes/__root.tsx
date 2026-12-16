@@ -54,7 +54,7 @@ function RootLayout(): React.JSX.Element {
       discardCheckInOutside(location.pathname)
       const entryKey =
         location.pathname === '/student/registered' ? (location.state.__TSR_key ?? null) : null
-      useStudentAttendancesStore.getState().trackConfirmationEntry(entryKey)
+      useStudentAttendancesStore.getState().trackLegacyConfirmationEntry(entryKey)
     })
     const revalidate = (): void => {
       const { profile, checkInUnavailable, requiredVerification } = useSessionStore.getState()

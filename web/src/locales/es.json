@@ -57,6 +57,13 @@
     }
   },
   "dashboard": {
+    "schedule": {
+      "next": "Próxima clase",
+      "open": "Listas abiertas",
+      "empty": "No tienes próximas clases programadas.",
+      "loading": "Cargando tus clases…",
+      "error": "No hemos podido cargar tus clases."
+    },
     "greeting": {
       "morning": "Buenos días",
       "afternoon": "Buenas tardes",
@@ -131,6 +138,7 @@
     }
   },
   "checkIn": {
+    "retry": "Reintentar",
     "expired": {
       "title": "Este QR ya no vale",
       "body": "Cambia cada 30 segundos. Escanéalo otra vez o escribe el código que hay debajo."
@@ -156,6 +164,7 @@
       "noClassToday": "Hoy no tienes clase.",
       "classOver": "La clase de hoy ya terminó.",
       "signInFirst": "Entra para registrar tu asistencia.",
+      "sessionChanged": "La cuenta cambió durante el fichaje. Escanea el QR o escribe el código para fichar con la cuenta actual.",
       "alreadyInsideSince": "Ya estás dentro desde las {time}. Disfruta la clase.",
       "alreadyInside": "Ya estás dentro. Disfruta la clase.",
       "scanTooOld": "Pasaron más de 10 minutos desde que escaneaste el QR. Escanéalo otra vez."

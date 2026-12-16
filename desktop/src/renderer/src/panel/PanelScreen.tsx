@@ -3,11 +3,12 @@ import { useNavigate } from '@tanstack/react-router'
 import { Alert, Badge, Button, Spinner } from 'atempo-ui'
 import { checkedInByStudent } from '../api/attendanceRules'
 import { getDemoControls } from '../api/client'
-import { clockTime } from '../api/isoTime'
-import { usesHttpTransport } from '../api/transportMode'
-import { formatTime } from '../lang/format'
+import { clockTime, dayOf } from '../api/isoTime'
+import { explicitlyUsesMockTransport, usesHttpTransport } from '../api/transportMode'
+import { formatCivilDate, formatTime } from '../lang/format'
 import type { TextKey } from '../lang/messages'
 import { text, useText } from '../lang/useText'
+import { useLoginStore } from '../login/loginStore'
 import { teacherDemoAccount } from '../login/teacherDemoAccount'
 import { BackButton } from '../navigation/BackButton'
 import { useSessionStore } from '../session/sessionStore'
@@ -31,7 +32,7 @@ import { CorrectionDialog, type CorrectionDraft } from './markCorrection'
 import { CourseNotices } from './CourseNotices'
 import { SettingsView } from './SettingsView'
 import { SessionQr } from './sessionQr'
-import { SessionsListView } from './SessionsListView'
+import { PlannedSessionPicker, SessionsListView } from './SessionsListView'
 import { StatsView } from './StatsView'
 import { StudentHistory } from './StudentHistory'
 import { StudentJustifications } from './StudentJustifications'
@@ -65,7 +66,9 @@ const sections = tabs.filter((item) => item.id !== 3)
 
 // Nombre de la barra lateral. Si se abre la ruta del panel sin entrar, el de la cuenta de ejemplo.
 function useTeacherName(): string {
-  return useSessionStore((state) => state.name) ?? teacherDemoAccount.name
+  return (
+    useSessionStore((state) => state.name) ?? (usesHttpTransport() ? '' : teacherDemoAccount.name)
+  )
 }
 
 // Quién firma una corrección: solo un profesor con la sesión abierta. Sin sesión no se guarda.
@@ -82,14 +85,17 @@ function shownTime(time: string): string {
 
 export function PanelScreen(): React.JSX.Element {
   const t = useText()
+  const connected = usesHttpTransport()
   const tab = usePanelStore((state) => state.tab)
   const classId = usePanelStore((state) => state.classId)
-  const studentName = usePanelStore((state) => state.studentName)
+  const studentName = usePanelStore((state) => (connected ? null : state.studentName))
   const todayLoad = usePanelStore((state) => state.todayLoad)
   const setTab = usePanelStore((state) => state.setTab)
   const goBack = usePanelStore((state) => state.goBack)
-  const selected = sessionsListDemo.find((session) => session.id === classId) ?? null
-  const title = pageTitle(tab, selected)
+  const selected = connected
+    ? null
+    : (sessionsListDemo.find((session) => session.id === classId) ?? null)
+  const title = connected && tab === 0 ? t('roster.today') : pageTitle(tab, selected)
   const back = backLabel(tab, selected, studentName)
   const teacherName = useTeacherName()
   const signedIn = useSessionStore((state) => state.profile === 'teacher')
@@ -97,8 +103,9 @@ export function PanelScreen(): React.JSX.Element {
     (state) => state.profile === 'teacher' && state.canOpenAdministration
   )
   // Con Auth0 la contraseña vive en Auth0: la de la demo no sirve para entrar.
-  const [authConfigured, setAuthConfigured] = useState(true)
+  const [authConfigured, setAuthConfigured] = useState(() => !explicitlyUsesMockTransport())
   useEffect(() => {
+    if (explicitlyUsesMockTransport()) return
     void window.api.auth.isConfigured().then(setAuthConfigured, () => setAuthConfigured(true))
   }, [])
   const [changingPassword, setChangingPassword] = useState(false)
@@ -112,6 +119,7 @@ export function PanelScreen(): React.JSX.Element {
     leavingPanelRef.current = true
     usePanelStore.getState().resetToday()
     useSessionStore.getState().clearSession()
+    useLoginStore.getState().showSessionExpired()
     setTab(0)
     void navigate({ to: '/' })
   }, [navigate, setTab])
@@ -145,22 +153,24 @@ export function PanelScreen(): React.JSX.Element {
         </button>
         <nav aria-label={t('panel.nav.sections')}>
           <ul className="menu w-full px-2">
-            {sections.map((item) => (
-              <li key={item.id}>
-                <button
-                  type="button"
-                  className={
-                    tab === item.id
-                      ? 'cursor-pointer bg-primary/10 font-medium text-primary'
-                      : 'cursor-pointer font-normal text-base-content/70'
-                  }
-                  aria-current={tab === item.id ? 'page' : undefined}
-                  onClick={() => setTab(item.id)}
-                >
-                  {t(item.label)}
-                </button>
-              </li>
-            ))}
+            {sections
+              .filter((item) => !connected || item.id !== 2)
+              .map((item) => (
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    className={
+                      tab === item.id
+                        ? 'cursor-pointer bg-primary/10 font-medium text-primary'
+                        : 'cursor-pointer font-normal text-base-content/70'
+                    }
+                    aria-current={tab === item.id ? 'page' : undefined}
+                    onClick={() => setTab(item.id)}
+                  >
+                    {t(item.label)}
+                  </button>
+                </li>
+              ))}
           </ul>
         </nav>
         <AccountMenu
@@ -197,7 +207,7 @@ export function PanelScreen(): React.JSX.Element {
             <div className="flex items-start justify-between gap-3">
               <div className={tab === 0 ? 'flex min-w-0 items-baseline gap-3' : 'min-w-0'}>
                 <h1 className="text-xl font-medium">{title}</h1>
-                {tab === 0 ? (
+                {tab === 0 && !connected ? (
                   <p className="text-sm text-base-content/60">{dashboardDate()}</p>
                 ) : null}
               </div>
@@ -210,16 +220,18 @@ export function PanelScreen(): React.JSX.Element {
             {t('panel.password.changed')}
           </p>
         ) : null}
-        {studentName !== null ? (
+        {connected && (tab === 0 || tab === 1) ? (
+          <>
+            <TodayView leavingPanelRef={leavingPanelRef} connected />
+            {tab === 0 ? <CourseNotices onSignedOut={leaveSignedOutPanel} /> : null}
+          </>
+        ) : studentName !== null ? (
           <StudentFile name={studentName} />
         ) : tab === 0 ? (
-          <>
-            <TodayView leavingPanelRef={leavingPanelRef} />
-            {usesHttpTransport() ? <CourseNotices onSignedOut={leaveSignedOutPanel} /> : null}
-          </>
+          <TodayView leavingPanelRef={leavingPanelRef} />
         ) : tab === 1 ? (
           <ClassesView selected={selected} />
-        ) : tab === 2 ? (
+        ) : tab === 2 && !connected ? (
           <StatsView />
         ) : (
           <SettingsView />
@@ -266,9 +278,11 @@ function backLabel(
 }
 
 function TodayView({
-  leavingPanelRef
+  leavingPanelRef,
+  connected = false
 }: {
   leavingPanelRef: React.RefObject<boolean>
+  connected?: boolean
 }): React.JSX.Element {
   const t = useText()
   const todayLoad = usePanelStore((state) => state.todayLoad)
@@ -290,21 +304,32 @@ function TodayView({
       </Alert>
     )
 
+  const picker = connected ? <PlannedSessionPicker /> : null
+
   if (todayLoad === 'loading' || todayLoad === 'signedOut') {
     return (
-      <section className="card bg-base-100 shadow-sm">
-        <div className="card-body items-center">
-          <Spinner label={t('panel.today.loading')} />
-        </div>
-      </section>
+      <>
+        {picker}
+        <section className="card bg-base-100 shadow-sm">
+          <div className="card-body items-center">
+            <Spinner label={t(connected ? 'panel.sessions.loading' : 'panel.today.loading')} />
+          </div>
+        </section>
+      </>
     )
   }
   if (todayLoad === 'denied') {
-    return <>{alert}</>
+    return (
+      <>
+        {picker}
+        {alert}
+      </>
+    )
   }
   if (todayLoad === 'failed') {
     return (
       <>
+        {picker}
         {alert}
         <Button type="button" className="w-fit" onClick={() => void loadToday()}>
           {t('panel.today.retry')}
@@ -316,23 +341,26 @@ function TodayView({
     return (
       <section className="card bg-base-100 shadow-sm">
         <div className="card-body">
-          <p className="text-sm text-base-content/60">{t('panel.today.noClasses')}</p>
+          <p className="text-sm text-base-content/60">
+            {t(connected ? 'panel.sessions.noClasses' : 'panel.today.noClasses')}
+          </p>
         </div>
       </section>
     )
   }
   return (
     <>
+      {picker}
       {alert}
       {correctionOpen ? null : <AttendanceRefreshNotice />}
-      <TodayClass />
+      <TodayClass connected={connected} />
     </>
   )
 }
 
 const attendanceRefreshMilliseconds = 5000
 
-function TodayClass(): React.JSX.Element {
+function TodayClass({ connected }: { connected: boolean }): React.JSX.Element {
   const t = useText()
   const session = usePanelStore((state) => state.session)
   const students = usePanelStore((state) => state.students)
@@ -344,7 +372,7 @@ function TodayClass(): React.JSX.Element {
   const openSession = usePanelStore((state) => state.openSession)
   const askClose = usePanelStore((state) => state.askClose)
   const reopenSession = usePanelStore((state) => state.reopenSession)
-  const canReopen = getDemoControls() !== null
+  const canReopen = !connected && getDemoControls() !== null
   const refreshCheckInCode = usePanelStore((state) => state.refreshCheckInCode)
   const refreshAttendances = usePanelStore((state) => state.refreshAttendances)
   const sessionRefreshPending = usePanelStore(
@@ -371,7 +399,7 @@ function TodayClass(): React.JSX.Element {
     .map((student) => ({
       ...student,
       mark: todayMark({ session, records }, student.studentId),
-      time: todayArrival({ records }, student.studentId),
+      time: todayArrival({ records, session }, student.studentId),
       checkedIn:
         records[student.studentId] !== undefined && checkedInByStudent(records[student.studentId])
     }))
@@ -380,6 +408,7 @@ function TodayClass(): React.JSX.Element {
   const late = roster.filter((row) => row.mark === 'retraso').length
   const absent = roster.filter((row) => row.mark === 'ausente').length
   const courseName = session?.courseName ?? ''
+  const sessionDate = session === null ? '' : formatCivilDate(dayOf(session.startsAt))
   const courseTime =
     session === null
       ? ''
@@ -392,6 +421,11 @@ function TodayClass(): React.JSX.Element {
           <div className="flex flex-col gap-1">
             <h2 className="text-lg font-medium">{courseName}</h2>
             <p className="text-sm text-base-content/60">{courseTime}</p>
+            {connected && session !== null ? (
+              <p className="text-sm text-base-content/60">
+                {sessionDate} · {session.room}
+              </p>
+            ) : null}
           </div>
           {phase === 'programada' ? (
             <Button type="button" tone="primary" disabled={busy} onClick={() => void openSession()}>
@@ -400,13 +434,15 @@ function TodayClass(): React.JSX.Element {
           ) : null}
           {phase === 'abierta' ? (
             <div className="flex flex-wrap gap-2">
-              <Button
-                type="button"
-                disabled={busy || !canSimulateArrival}
-                onClick={() => void simulateArrival()}
-              >
-                {t('panel.today.simulateArrival')}
-              </Button>
+              {connected ? null : (
+                <Button
+                  type="button"
+                  disabled={busy || !canSimulateArrival}
+                  onClick={() => void simulateArrival()}
+                >
+                  {t('panel.today.simulateArrival')}
+                </Button>
+              )}
               <Button type="button" tone="primary" disabled={busy} onClick={askClose}>
                 {t('panel.today.closeList')}
               </Button>
@@ -415,7 +451,7 @@ function TodayClass(): React.JSX.Element {
           {phase === 'cancelada' ? (
             <Badge variant="ghost">{t('panel.today.cancelled')}</Badge>
           ) : null}
-          {phase === 'cerrada' ? (
+          {phase === 'cerrada' && !connected ? (
             <Button
               type="button"
               disabled={busy || !canReopen}
@@ -428,6 +464,8 @@ function TodayClass(): React.JSX.Element {
         {phase === 'abierta' ? (
           <div className="flex justify-center py-2">
             <SessionQr
+              key={session?.id}
+              sessionId={connected ? session?.id : undefined}
               code={checkInCode?.code ?? null}
               expiresAt={checkInCode?.expiresAt ?? null}
               onExpire={refreshCheckInCode}
@@ -442,15 +480,22 @@ function TodayClass(): React.JSX.Element {
           </div>
         ) : null}
       </div>
-      <RosterTable
-        roster={roster}
-        phase={phase}
-        openStudent={openStudent}
-        requestMark={requestMark}
-        requestTime={requestTime}
-        changes={changes.filter((change) => change.sessionId === session?.id)}
-        embedded
-      />
+      {connected && roster.length === 0 ? (
+        <p className="border-t border-base-content/4 px-5 py-4 text-sm">
+          {t('panel.sessions.noStudents')}
+        </p>
+      ) : (
+        <RosterTable
+          roster={roster}
+          phase={phase}
+          openStudent={connected ? undefined : openStudent}
+          when={connected ? sessionDate : dashboardDate()}
+          requestMark={requestMark}
+          requestTime={requestTime}
+          changes={changes.filter((change) => change.sessionId === session?.id)}
+          embedded
+        />
+      )}
     </section>
   )
 }
@@ -459,6 +504,7 @@ function RosterTable({
   roster,
   phase,
   openStudent,
+  when,
   requestMark,
   requestTime,
   changes,
@@ -467,7 +513,8 @@ function RosterTable({
 }: {
   roster: (TodayStudent & { mark: Attendance | 'none'; time: string; checkedIn: boolean })[]
   phase: Phase
-  openStudent: (name: string) => void
+  openStudent?: (name: string) => void
+  when: string
   requestMark: (studentId: string, mark: Attendance) => void
   requestTime: (studentId: string, time: string) => void
   changes: MarkChange[]
@@ -508,16 +555,27 @@ function RosterTable({
             <tr key={studentId}>
               <td>
                 <div className="flex w-full items-center gap-3">
-                  <button
-                    type="button"
-                    aria-label={name}
-                    className="flex cursor-pointer items-center gap-3 border-0 bg-transparent p-0 text-left font-medium text-inherit"
-                    onClick={() => openStudent(name)}
-                  >
-                    <Avatar name={name} compact={compact} />
-                    <span className="whitespace-nowrap">{name}</span>
-                  </button>
-                  {status === 'none' || status === 'pendiente' ? <RiskHint name={name} /> : null}
+                  {openStudent === undefined ? (
+                    <>
+                      <Avatar name={name} compact={compact} />
+                      <span className="whitespace-nowrap">{name}</span>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        aria-label={name}
+                        className="flex cursor-pointer items-center gap-3 border-0 bg-transparent p-0 text-left font-medium text-inherit"
+                        onClick={() => openStudent(name)}
+                      >
+                        <Avatar name={name} compact={compact} />
+                        <span className="whitespace-nowrap">{name}</span>
+                      </button>
+                      {status === 'none' || status === 'pendiente' ? (
+                        <RiskHint name={name} />
+                      ) : null}
+                    </>
+                  )}
                 </div>
               </td>
               {started ? (
@@ -535,7 +593,7 @@ function RosterTable({
                     status={status}
                     arrivalAccepted={checkedIn}
                     person={name}
-                    when={dashboardDate()}
+                    when={when}
                     changes={changes.filter((change) => change.student === name)}
                     onPick={(mark) => requestMark(studentId, mark)}
                   />

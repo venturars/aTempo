@@ -58,11 +58,28 @@ export const useStudentAccountsStore = create<StudentAccountsState>((_set, get) 
   }
 }))
 
+let studentDemoPreview: 'disabled' | 'enabled' | 'launched' = 'disabled'
+
+export function enableStudentDemoPreview(): void {
+  const params = new URLSearchParams(window.location.search)
+  studentDemoPreview = params.get('demo') === 'true' ? 'launched' : 'enabled'
+}
+
+export function usesStudentDemoPreview(): boolean {
+  if (studentDemoPreview === 'disabled') return false
+  if (studentDemoPreview === 'launched') return true
+  const params = new URLSearchParams(window.location.search)
+  const dashboard = window.location.pathname === '/student/dashboard'
+  return params.get('demo') === 'true' || (dashboard && (params.has('hora') || params.has('dia')))
+}
+
 export function useCurrentStudent(): StudentAccount {
   const email = useSessionStore((state) => state.email)
+  const studentName = useSessionStore((state) => state.studentName)
+  const demo = usesStudentDemoPreview()
   const account = useStudentAccountsStore((state) =>
-    state.findByEmail(email ?? exampleStudent.email)
+    demo ? state.findByEmail(email ?? exampleStudent.email) : undefined
   )
-  if (email === null) return account ?? exampleStudent
-  return account ?? { name: email, email }
+  if (demo && account !== undefined) return account
+  return { email: email ?? '', name: studentName ?? email ?? '' }
 }

@@ -56,3 +56,93 @@ El humano solo lee la issue y la pull request.
 Cada herramienta se usa como dice su documentación original. No se inventa un estilo propio ni se copia el de otro proyecto.
 
 El código tiene que poder leerlo un junior sin experiencia: nombres que dicen qué hacen, una cosa por función y un flujo que se sigue sin adivinar.
+
+<!-- delivery-workflow:context7 -->
+## Context7
+
+Antes de escribir código o configuración con estas librerías, consulta su documentación actual con Context7 (use context7) y respeta la versión que usa el proyecto.
+
+- @atempo/data-access-postgres
+- @atempo/data-access-rustfs
+- @atempo/errors
+- @aws-sdk/client-s3
+- @cloudflare/workers-types
+- @electron-toolkit/eslint-config-prettier
+- @electron-toolkit/eslint-config-ts
+- @electron-toolkit/preload
+- @electron-toolkit/tsconfig
+- @electron-toolkit/utils
+- @eslint/js
+- @neon/config
+- @neon/env
+- @nestjs/cli
+- @nestjs/common
+- @nestjs/core
+- @nestjs/platform-express
+- @nestjs/schematics
+- @nestjs/swagger
+- @nestjs/testing
+- @nomicfoundation/hardhat-toolbox
+- @openzeppelin/contracts
+- @playwright/test
+- @storybook/addon-docs
+- @storybook/addon-themes
+- @storybook/react-vite
+- @tailwindcss/vite
+- @tanstack/react-router
+- @tanstack/router-plugin
+- @testing-library/dom
+- @testing-library/react
+- @vitejs/plugin-react
+- atempo-data-access-sqlite
+- atempo-errors
+- atempo-sdk
+- atempo-ui
+- canvas-confetti
+- class-transformer
+- class-validator
+- daisyui
+- dependency-cruiser
+- drizzle-kit
+- drizzle-orm
+- electron
+- electron-builder
+- electron-vite
+- eslint
+- eslint-config-prettier
+- eslint-plugin-react
+- eslint-plugin-react-hooks
+- eslint-plugin-react-refresh
+- express
+- flasgger
+- flask
+- globals
+- hardhat
+- jest
+- jsdom
+- pg
+- prettier
+- pydantic
+- react
+- react-day-picker
+- react-dom
+- reflect-metadata
+- rxjs
+- source-map-support
+- sqlalchemy
+- storybook
+- supertest
+- swagger-ui-express
+- tailwindcss
+- ts-jest
+- ts-node-dev
+- tsconfig-paths
+- typescript-eslint
+- uqr
+- vite
+- vitest
+- wrangler
+- zustand
+
+Context7 envía el nombre de la librería y la pregunta a un servicio de terceros. Evita incluir secretos, datos personales ni código privado en una consulta.
+<!-- /delivery-workflow:context7 -->

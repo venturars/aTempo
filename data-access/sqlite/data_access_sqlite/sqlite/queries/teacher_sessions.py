@@ -14,7 +14,14 @@ SELECT revision, payload FROM teacher_sessions WHERE id = :id
 
 GET_FIRST_OPEN_TEACHER_SESSION = """
 SELECT revision, payload FROM teacher_sessions
-WHERE state = 'open' ORDER BY sequence LIMIT 1
+WHERE state = 'open'
+  AND (:course_id IS NULL OR json_extract(payload, '$.session.courseId') = :course_id)
+ORDER BY sequence LIMIT 1
+"""
+
+LIST_TEACHER_SESSION_STATES = """
+SELECT id, state, json_extract(payload, '$.openedAt') AS opened_at
+FROM teacher_sessions WHERE NOT :open_only OR state = 'open'
 """
 
 LIST_TEACHER_SESSION_ATTENDANCES = """

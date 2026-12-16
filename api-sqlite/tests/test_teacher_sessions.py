@@ -78,6 +78,27 @@ class TeacherSessionEndpointTests(unittest.TestCase):
         self.assertEqual(no_open.status_code, 200)
         self.assertIsNone(no_open.get_json())
 
+    def test_session_state_lookup_excludes_records_and_requires_the_configured_token(self) -> None:
+        self.app.config["ATEMPO_SQLITE_SERVICE_TOKEN"] = "test-service-token"
+        auth = {"Authorization": "Bearer test-service-token"}
+        open_session = session_write()
+        self.assertEqual(self.client.put(SESSION_PATH, json=open_session, headers=auth).status_code, 200)
+        closed_id = "session-2026-12-10"
+        closed_session = session_write(closed_id)
+        closed_session["session"]["state"] = "closed"
+        self.assertEqual(
+            self.client.put(f"/teacher-sessions/{closed_id}", json=closed_session, headers=auth).status_code,
+            200,
+        )
+
+        states_path = "/teacher-sessions/states"
+        self.assertEqual(self.client.get(states_path).status_code, 401)
+        self.assertEqual(
+            self.client.get(f"{states_path}?state=open", headers=auth).get_json(),
+            [{"sessionId": SESSION_ID, "state": "open", "openedAt": open_session["openedAt"]}],
+        )
+        self.assertEqual(len(self.client.get(states_path, headers=auth).get_json()), 2)
+
     def test_snapshot_survives_recreating_the_app_and_database_pool(self) -> None:
         body = session_write()
         created = self.client.put(SESSION_PATH, json=body)

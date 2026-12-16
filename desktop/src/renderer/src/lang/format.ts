@@ -9,6 +9,16 @@ export function formatDate(date: Date, options: Intl.DateTimeFormatOptions): str
   return date.toLocaleDateString(region(), options)
 }
 
+export function formatCivilDate(date: string): string {
+  return formatDate(new Date(`${date}T00:00:00Z`), {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC'
+  })
+}
+
 export function formatTime(time: string): string {
   const [hour, minute] = time.split(':').map(Number)
   const twelveHours = new Intl.DateTimeFormat(region(), { hour: 'numeric' }).resolvedOptions()

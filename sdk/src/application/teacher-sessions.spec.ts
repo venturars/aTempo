@@ -18,6 +18,7 @@ function makeTeacherSessions(
 ) {
   const repository: TeacherSessionRepository = {
     findById: async () => ok(null),
+    listSessionStates: async () => ok([]),
     findFirstOpen: async () => ok(null),
     listAttendancesForStudent: async ({ studentId }) =>
       history.get(studentId) ?? ok([]),
@@ -183,6 +184,7 @@ it('does not attach a second attempt after a concurrent arrival wins the revisio
     ],
   }
   const repository: TeacherSessionRepository = {
+    listSessionStates: async () => ok([]),
     findFirstOpen: jest.fn(async () => ok(opened)),
     findById: jest.fn(async () => ok(confirmed)),
     listAttendancesForStudent: async () => ok([]),

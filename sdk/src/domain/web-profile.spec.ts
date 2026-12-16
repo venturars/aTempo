@@ -14,11 +14,16 @@ describe('findWebProfile', () => {
     expect(
       findWebProfile({
         email: 'ada.lopez@clase.test',
+        allowDemo: true,
         person: person(['organization_admin']),
       }),
     ).toBe('student')
     expect(
-      findWebProfile({ email: 'profesor@atempo.test', person: null }),
+      findWebProfile({
+        email: 'profesor@atempo.test',
+        person: null,
+        allowDemo: true,
+      }),
     ).toBe('admin')
   })
 
@@ -45,8 +50,29 @@ describe('findWebProfile', () => {
 
   it('finds a demo account written with uppercase or spaces', () => {
     expect(
-      findWebProfile({ email: '  Profesor@ATEMPO.test ', person: null }),
+      findWebProfile({
+        email: '  Profesor@ATEMPO.test ',
+        person: null,
+        allowDemo: true,
+      }),
     ).toBe('admin')
+  })
+
+  it('uses the active student role when demo mode is off', () => {
+    const email = 'ada.lopez@clase.test'
+    expect(findWebProfile({ email, person: null })).toBeUndefined()
+    expect(
+      findWebProfile({
+        email,
+        person: { roles: ['student'], invitationStatus: 'pending' },
+      }),
+    ).toBeUndefined()
+    expect(
+      findWebProfile({
+        email,
+        person: { roles: ['student'], invitationStatus: 'active' },
+      }),
+    ).toBe('student')
   })
 
   it('gives no error for an email with an invalid format', () => {

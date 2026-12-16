@@ -1,5 +1,6 @@
 import type { BadgeLook } from 'atempo-ui'
 import type { TextKey } from '../lang/messages'
+import { isScheduledSessionId } from './classCode'
 import { minutesOfDay } from './studentDate'
 
 export type AttendanceStatus = 'presente' | 'tarde' | 'ausente' | 'justificado'
@@ -34,8 +35,12 @@ export function statusForArrival(
   return minutesOfDay(arrival) <= minutesOfDay(start) + marginMinutes ? 'presente' : 'tarde'
 }
 
-export function clockTime(iso: string): string {
-  return iso.slice(11, 16)
+export function attendanceClockTime(iso: string, sessionId: string | null): string {
+  if (!isScheduledSessionId(sessionId)) return iso.slice(11, 16)
+  const arrival = new Date(iso.replace(' ', 'T'))
+  const hour = String(arrival.getHours()).padStart(2, '0')
+  const minute = String(arrival.getMinutes()).padStart(2, '0')
+  return `${hour}:${minute}`
 }
 
 export function isAttendanceTimestamp(value: unknown): value is string {

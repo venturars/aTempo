@@ -1,16 +1,29 @@
 import { webSessionRevision } from '../../auth/webSession'
 import { apiUrl } from '../../shared/apiUrl'
 import { invalidateWebSession, useSessionStore } from '../../session/sessionStore'
-import { clockTime } from '../attendanceStatus'
-import { readClassCode } from '../classCode'
+import { attendanceClockTime } from '../attendanceStatus'
+import { codeForTarget, isScheduledSessionId } from '../classCode'
 import { useStudentAttendancesStore } from '../history/studentAttendancesStore'
 import { todayClass } from '../studentExample'
+import { isStudentDate } from '../studentDate'
 import type { StudentMessage } from '../studentMessage'
-import { isActiveCheckIn, type CheckInAttempt } from './pendingCheckIn'
+import {
+  forgetSubmittedCheckIn,
+  isActiveCheckIn,
+  rejectCheckIn,
+  rememberSubmittedCheckIn,
+  type CheckInAttempt
+} from './pendingCheckIn'
 
 // Por qué no se ha podido registrar la llegada.
 export type CheckInProblem =
-  'wrong-class' | 'expired' | 'not-enrolled' | 'already-marked' | 'unavailable' | 'signed-out'
+  | 'wrong-class'
+  | 'expired'
+  | 'not-enrolled'
+  | 'already-marked'
+  | 'unavailable'
+  | 'signed-out'
+  | 'session-changed'
 
 export type CheckInResult =
   { registered: true; sessionId: string | null } | { registered: false; message: StudentMessage }
@@ -20,10 +33,11 @@ export type CheckInOutcome =
 
 type ConfirmedCheckIn = {
   checkedInAt: string
+  status: 'present' | 'late'
   sessionId: string | null
   sessionDate: string | null
 }
-type CheckInAnswer = ConfirmedCheckIn | CheckInProblem | 'no-receipt' | 'session-changed'
+type CheckInAnswer = ConfirmedCheckIn | CheckInProblem | 'no-receipt'
 
 function readAttendanceSessionId(response: Response): string | null {
   const sessionId = response.headers.get('X-Atempo-CheckIn-Session')
@@ -37,7 +51,7 @@ function readAttendanceSessionId(response: Response): string | null {
 
 function readAttendanceSessionDate(response: Response): string | null {
   const date = response.headers.get('X-Atempo-CheckIn-Date')
-  return date !== null && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null
+  return isStudentDate(date) ? date : null
 }
 
 function isJsonObject(value: unknown): value is Record<string, unknown> {
@@ -60,7 +74,8 @@ function readCheckInTime(value: unknown): string | null {
 
 function readCheckInConfirmation(
   response: Response,
-  body: Record<string, unknown>
+  body: Record<string, unknown>,
+  expectedSessionId?: string
 ): ConfirmedCheckIn | CheckInProblem {
   const { status } = body
   if (status !== 'present' && status !== 'late' && status !== 'absent') return 'unavailable'
@@ -69,16 +84,20 @@ function readCheckInConfirmation(
   if (body.checkedInAt === null) return response.status === 200 ? 'already-marked' : 'unavailable'
   const checkedInAt = readCheckInTime(body.checkedInAt)
   if (checkedInAt === null || status === 'absent') return 'unavailable'
-  return {
-    checkedInAt,
-    sessionId: readAttendanceSessionId(response),
-    sessionDate: readAttendanceSessionDate(response)
+  const sessionId = readAttendanceSessionId(response)
+  const sessionDate = readAttendanceSessionDate(response)
+  if (
+    (expectedSessionId !== undefined && sessionId !== expectedSessionId) ||
+    (isScheduledSessionId(sessionId) && sessionDate === null)
+  ) {
+    return 'unavailable'
   }
+  return { checkedInAt, status, sessionId, sessionDate }
 }
 
 async function requestCheckIn(
   path: '/check-ins' | '/check-ins/receipt',
-  body: { expected_email: string; attempt_id: string; code?: string }
+  body: { expected_email: string; attempt_id: string; session_id?: string; code?: string }
 ): Promise<{ status: number; answer: CheckInAnswer }> {
   let response: Response
   try {
@@ -96,23 +115,31 @@ async function requestCheckIn(
   }
   return {
     status: response.status,
-    answer: await readCheckInAnswer(response, path === '/check-ins/receipt')
+    answer: await readCheckInAnswer(response, path === '/check-ins/receipt', body.session_id)
   }
 }
 
-async function readCheckInAnswer(response: Response, isReceipt: boolean): Promise<CheckInAnswer> {
+async function readCheckInAnswer(
+  response: Response,
+  isReceipt: boolean,
+  sessionId?: string
+): Promise<CheckInAnswer> {
   if (response.status === 401) return 'signed-out'
   const json: unknown = await response.json().catch(() => null)
   const body = isJsonObject(json) ? json : {}
-  if (response.status === 409 && body.code === 'WEB_SESSION_CHANGED') return 'session-changed'
+  if (
+    response.status === 409 &&
+    (body.code === 'WEB_SESSION_CHANGED' || body.code === 'CHECK_IN_SESSION_CHANGED')
+  )
+    return 'session-changed'
   if (isReceipt) {
     if (response.status === 404 && body.code === 'CHECK_IN_RECEIPT_NOT_FOUND') return 'no-receipt'
     if (response.status !== 200 || body.checkedInAt == null || body.updatedAt == null)
       return 'unavailable'
-    return readCheckInConfirmation(response, body)
+    return readCheckInConfirmation(response, body, sessionId)
   }
   if (response.status === 200 || response.status === 201) {
-    return readCheckInConfirmation(response, body)
+    return readCheckInConfirmation(response, body, sessionId)
   }
   if (response.status === 404 && body.code === 'STUDENT_NOT_ENROLLED') return 'not-enrolled'
   if (response.status === 400 && body.code === 'CHECK_IN_CODE_EXPIRED') return 'expired'
@@ -122,15 +149,22 @@ async function readCheckInAnswer(response: Response, isReceipt: boolean): Promis
 
 // El servidor registra la llegada y el historial vuelve a consultar sus datos vigentes.
 export async function checkInWithCode(attempt: CheckInAttempt): Promise<CheckInOutcome> {
-  const code = readClassCode(attempt.code, todayClass.id)
-  if (code === null) return { problem: 'wrong-class' }
   const { email, profile, isLoggingOut, isReady, sessionVersion } = useSessionStore.getState()
+  if (
+    attempt.rejected ||
+    (attempt.submittedBy !== undefined && attempt.submittedBy !== email && email !== null)
+  ) {
+    rejectCheckIn(attempt)
+    return { problem: 'session-changed' }
+  }
+  const code = codeForTarget(attempt, todayClass.id)
+  if (code === null) return { problem: 'wrong-class' }
   if (email === null || profile !== 'student') return { problem: 'signed-out' }
   if (isLoggingOut || !isReady) return { discarded: true }
-  if (attempt.submittedBy !== undefined && attempt.submittedBy !== email) return { discarded: true }
   if (attempt.submission?.generation !== sessionVersion) {
     const resuming = attempt.submittedBy === email
     attempt.submittedBy = email
+    rememberSubmittedCheckIn(attempt)
     attempt.submission = {
       generation: sessionVersion,
       response: submitCheckIn(attempt, code, email, sessionVersion, resuming)
@@ -147,7 +181,11 @@ async function submitCheckIn(
   resuming: boolean
 ): Promise<CheckInOutcome> {
   const revision = webSessionRevision()
-  const identity = { expected_email: email, attempt_id: attempt.attemptId }
+  const identity = {
+    expected_email: email,
+    attempt_id: attempt.attemptId,
+    session_id: attempt.sessionId
+  }
   const matchesSession = (): boolean => {
     const session = useSessionStore.getState()
     return (
@@ -160,42 +198,54 @@ async function submitCheckIn(
     matchesSession() && !useSessionStore.getState().isLoggingOut && isActiveCheckIn(attempt)
   const lookup = () => requestCheckIn('/check-ins/receipt', identity)
   let reply: { status: number; answer: CheckInAnswer } = { status: 0, answer: 'no-receipt' }
+  let recoveredReceipt = false
   if (resuming) reply = await lookup()
   if (reply.answer === 'no-receipt' && canRetry()) {
     reply = await requestCheckIn('/check-ins', { ...identity, code })
     // El primer envío puede haberse confirmado entre la consulta y este reintento.
     if (
-      resuming &&
-      (reply.status === 200 || reply.answer === 'expired' || reply.answer === 'wrong-class') &&
+      (reply.answer === 'unavailable' ||
+        (resuming &&
+          (reply.status === 200 ||
+            reply.answer === 'expired' ||
+            reply.answer === 'wrong-class'))) &&
       canRetry()
     ) {
       const receipt = await lookup()
-      if (receipt.answer !== 'no-receipt') reply = receipt
+      if (receipt.answer !== 'no-receipt' && receipt.answer !== 'unavailable') {
+        reply = receipt
+        recoveredReceipt = typeof receipt.answer !== 'string'
+      }
     }
   }
 
   const { status, answer } = reply
   if (answer === 'session-changed') {
-    if (useSessionStore.getState().sessionVersion === sessionVersion) invalidateWebSession()
+    if (matchesSession()) {
+      rejectCheckIn(attempt)
+      invalidateWebSession()
+    }
     return { discarded: true }
   }
   if (!matchesSession() || answer === 'no-receipt') return { discarded: true }
 
   const history = useStudentAttendancesStore.getState()
   if (typeof answer === 'string') {
+    if (answer !== 'unavailable' && answer !== 'signed-out') forgetSubmittedCheckIn(attempt)
     if (status === 200 || status === 201) history.refreshAfterCheckIn(null)
     return { problem: answer }
   }
+  forgetSubmittedCheckIn(attempt)
   // Un fichaje confirmado actualiza el historial aunque el lector ya se haya cerrado.
   const receipt = {
-    classId: todayClass.id,
     sessionId: answer.sessionId,
     date: answer.sessionDate ?? answer.checkedInAt.slice(0, 10),
-    arrival: clockTime(answer.checkedInAt)
+    arrival: attendanceClockTime(answer.checkedInAt, answer.sessionId),
+    status: answer.status === 'present' ? ('presente' as const) : ('tarde' as const)
   }
   history.refreshAfterCheckIn(canRetry() ? receipt : null)
   if (useSessionStore.getState().isLoggingOut) return { discarded: true }
-  if (status === 201 || resuming) {
+  if (status === 201 || resuming || recoveredReceipt) {
     return { result: { registered: true, sessionId: receipt.sessionId } }
   }
   return {

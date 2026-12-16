@@ -1,10 +1,14 @@
-import { generateKeyPairSync, sign } from 'node:crypto'
+import { generateKeyPairSync, randomUUID, sign } from 'node:crypto'
 import { INestApplication } from '@nestjs/common'
 import { Test, TestingModule } from '@nestjs/testing'
+import type { Person, Sdk } from 'atempo-sdk'
 import request from 'supertest'
 import { App } from 'supertest/types'
-import { AppModule } from '../src/app.module'
+import { AuthModule } from '../src/auth/auth.module'
 import { configureApp } from '../src/configure-app'
+import { MockApiModule } from '../src/mock-api/mock-api.module'
+import { OrganizationModule } from '../src/organization/organization.module'
+import { ATEMPO_SDK } from '../src/shared/atempo-sdk.token'
 
 const auth0Config = {
   AUTH0_DOMAIN: 'tenant.example.test',
@@ -59,14 +63,23 @@ describe('Web authentication cookies (e2e)', () => {
       throw new Error(`Unexpected fetch: ${url}`)
     })
 
-    const moduleFixture: TestingModule = await Test.createTestingModule({
-      imports: [AppModule],
-    }).compile()
-
-    app = moduleFixture.createNestApplication()
-    configureApp(app)
-    await app.init()
+    app = await startApp(true)
   })
+
+  async function startApp(demo: boolean) {
+    const moduleFixture: TestingModule = await Test.createTestingModule({
+      imports: [
+        AuthModule,
+        OrganizationModule,
+        ...(demo ? [MockApiModule] : []),
+      ],
+    }).compile()
+    const instance =
+      moduleFixture.createNestApplication<INestApplication<App>>()
+    configureApp(instance)
+    await instance.init()
+    return instance
+  }
 
   afterEach(async () => {
     await app.close()
@@ -298,6 +311,50 @@ describe('Web authentication cookies (e2e)', () => {
       email: 'nueva@escuela.test',
       profile: 'admin',
     })
+  })
+
+  it('derives the connected student profile from the active directory roles', async () => {
+    await app.close()
+    app = await startApp(false)
+    const email = 'ada.lopez@clase.test'
+    const token = mockSuccessfulLogin('auth0|student', email)
+    const origin = 'http://localhost:5191'
+    await request(app.getHttpServer())
+      .post('/auth/login')
+      .set('Origin', origin)
+      .send({ email, password: 'test-password' })
+      .expect(401, { code: 'INVALID_CREDENTIALS' })
+
+    const person: Person = {
+      id: randomUUID(),
+      organizationId: randomUUID(),
+      identificationDocument: '12345678Z',
+      email,
+      firstName: 'Ada',
+      lastName: 'López',
+      birthDate: null,
+      phone: null,
+      roles: ['student'],
+      invitationStatus: 'active',
+    }
+    const sdk = app.get<Sdk>(ATEMPO_SDK)
+    await sdk.persons.save(person)
+    mockSuccessfulLogin('auth0|student', email)
+    await request(app.getHttpServer())
+      .post('/auth/login')
+      .set('Origin', origin)
+      .send({ email, password: 'test-password' })
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body.profile).toBe('student')
+        expect(body.person.id).toBe(person.id)
+      })
+
+    await sdk.persons.save({ ...person, invitationStatus: 'pending' })
+    await request(app.getHttpServer())
+      .get('/auth/me')
+      .set('Cookie', `atempo_access=${token}`)
+      .expect(401, { code: 'WEB_PROFILE_UNAVAILABLE' })
   })
 
   it('POST /auth/login rejects an unknown identity and revokes its refresh token', async () => {

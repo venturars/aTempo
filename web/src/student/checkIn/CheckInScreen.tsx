@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { buttonClassName } from 'atempo-ui'
+import { Button, buttonClassName } from 'atempo-ui'
 import type { TextKey } from '../../lang/messages'
 import { useText } from '../../lang/useText'
 import { useSessionStore } from '../../session/sessionStore'
+import { isScheduledSessionId, type CheckInTarget } from '../classCode'
 import { useFlashStore } from '../flashStore'
 import { flowTopWithoutHeader } from '../flowLayout'
 import { useStudentAttendancesStore } from '../history/studentAttendancesStore'
@@ -17,7 +18,7 @@ import {
 } from './pendingCheckIn'
 
 // Aquí llega el alumno al escanear el QR de clase con la cámara del móvil:
-// /student/check-in?code=ATEMPO-CLASE-1109-123456
+// /student/check-in?code=123456&session_id=<UUID>
 // Con la sesión abierta, manda el código al servidor, que registra la llegada.
 // Sin sesión, guarda el código y lleva a entrar; al terminar vuelve aquí con él.
 // Qué se enseña si no se ha podido registrar.
@@ -29,21 +30,29 @@ const problemText: Record<
   'wrong-class': { title: 'checkIn.wrongClass.title', body: 'checkIn.wrongClass.body' },
   'not-enrolled': { title: 'checkIn.notEnrolled.title', body: 'checkIn.notEnrolled.body' },
   'already-marked': { title: 'checkIn.alreadyMarked.title', body: 'checkIn.alreadyMarked.body' },
+  'session-changed': { title: 'checkIn.unavailable.title', body: 'checkIn.errors.sessionChanged' },
   unavailable: { title: 'checkIn.unavailable.title', body: 'checkIn.unavailable.body' }
 }
 
-export function CheckInScreen({ code }: { code: string }): React.JSX.Element | null {
+export function CheckInScreen({ code, sessionId }: CheckInTarget): React.JSX.Element | null {
   const sessionVersion = useSessionStore((state) => state.sessionVersion)
-  return <CheckInView key={`${sessionVersion}:${code}`} code={code} />
+  return (
+    <CheckInView
+      key={JSON.stringify([sessionVersion, code, sessionId])}
+      code={code}
+      sessionId={sessionId}
+    />
+  )
 }
 
-function CheckInView({ code }: { code: string }): React.JSX.Element | null {
+function CheckInView({ code, sessionId }: CheckInTarget): React.JSX.Element | null {
   const t = useText()
   const navigate = useNavigate()
   const profile = useSessionStore((state) => state.profile)
   const checkInUnavailable = useSessionStore((state) => state.checkInUnavailable)
   const submitted = useRef<CheckInAttempt | null>(null)
   const redirectedCode = useRef<string | null>(null)
+  const [retry, setRetry] = useState(0)
   const [failure, setFailure] = useState<{
     code: string
     problem: Exclude<CheckInProblem, 'signed-out'>
@@ -60,19 +69,15 @@ function CheckInView({ code }: { code: string }): React.JSX.Element | null {
       void navigate({ to: '/', replace: true })
     }
 
+    const { email, sessionVersion } = useSessionStore.getState()
     if (profile === null) {
-      if (redirectedCode.current !== code) signInFirst(currentOrNewCheckIn(code))
+      if (redirectedCode.current !== code)
+        signInFirst(currentOrNewCheckIn({ code, sessionId }, email))
       return
     }
     if (submitted.current?.code === code) return
-    const attempt = currentOrNewCheckIn(code)
+    const attempt = currentOrNewCheckIn({ code, sessionId }, email)
     submitted.current = attempt
-    const { email, sessionVersion } = useSessionStore.getState()
-    if (attempt.submittedBy !== undefined && attempt.submittedBy !== email) {
-      // La salida de la ruta descarta el intento cuando termina la navegación.
-      void navigate({ to: '/student/dashboard', replace: true })
-      return
-    }
     void checkInWithCode(attempt).then((outcome) => {
       if (
         'discarded' in outcome ||
@@ -83,21 +88,31 @@ function CheckInView({ code }: { code: string }): React.JSX.Element | null {
       if ('problem' in outcome) {
         if (outcome.problem === 'signed-out') signInFirst(attempt)
         else {
-          finishCheckIn(attempt)
+          if (outcome.problem !== 'unavailable' && outcome.problem !== 'session-changed') {
+            finishCheckIn(attempt)
+          }
           setFailure({ code, problem: outcome.problem })
         }
         return
       }
       finishCheckIn(attempt)
       if (outcome.result.registered) {
-        useStudentAttendancesStore.getState().prepareConfirmation(outcome.result.sessionId)
-        void navigate({ to: '/student/registered', replace: true })
+        const { sessionId } = outcome.result
+        const scheduled = isScheduledSessionId(sessionId)
+        if (sessionId !== null && !scheduled) {
+          useStudentAttendancesStore.getState().prepareLegacyConfirmation(sessionId)
+        }
+        void navigate({
+          to: '/student/registered',
+          search: { session_id: scheduled ? sessionId : undefined },
+          replace: true
+        })
         return
       }
       useFlashStore.getState().showFlash(outcome.result.message)
       void navigate({ to: '/student/dashboard', replace: true })
     })
-  }, [checkInUnavailable, code, navigate, profile])
+  }, [checkInUnavailable, code, navigate, profile, retry, sessionId])
 
   const problem = failure?.code === code ? failure.problem : null
   const visibleProblem = checkInUnavailable ? 'unavailable' : problem
@@ -113,6 +128,19 @@ function CheckInView({ code }: { code: string }): React.JSX.Element | null {
       <p className="max-w-xs text-base text-base-content/60">
         {t(problemText[visibleProblem].body)}
       </p>
+      {visibleProblem === 'unavailable' && !checkInUnavailable ? (
+        <Button
+          type="button"
+          onClick={() => {
+            if (submitted.current !== null) submitted.current.submission = undefined
+            submitted.current = null
+            setFailure(null)
+            setRetry((previous) => previous + 1)
+          }}
+        >
+          {t('checkIn.retry')}
+        </Button>
+      ) : null}
       <Link
         className={buttonClassName({ tone: 'primary', size: 'lg' }, 'mt-5 w-full max-w-xs')}
         to="/student/scan"
@@ -121,6 +149,11 @@ function CheckInView({ code }: { code: string }): React.JSX.Element | null {
       >
         {t('checkIn.typeCode')}
       </Link>
+      {visibleProblem === 'session-changed' ? (
+        <Link className={buttonClassName({ variant: 'ghost' })} to="/student/dashboard" replace>
+          {t('registered.backHome')}
+        </Link>
+      ) : null}
     </main>
   )
 }

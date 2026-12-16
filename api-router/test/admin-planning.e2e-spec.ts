@@ -39,11 +39,13 @@ function credentials(email = adminEmail) {
   }
 }
 
-async function verifyAccessToken(token: string): Promise<{ email: string }> {
+async function verifyAccessToken(
+  token: string,
+): Promise<{ email: string; emailVerified: boolean }> {
   if (
     [adminEmail, teacherEmail, studentEmail, foreignAdminEmail].includes(token)
   )
-    return { email: token }
+    return { email: token, emailVerified: true }
   throw new UnauthorizedException({ code: 'INVALID_TOKEN' })
 }
 

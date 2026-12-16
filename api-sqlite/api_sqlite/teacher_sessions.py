@@ -9,11 +9,14 @@ from data_access_sqlite.teacher_sessions import (
     find_first_open_teacher_session,
     find_teacher_session,
     list_teacher_session_attendances,
+    list_teacher_session_states,
     save_teacher_session,
 )
 from flask import Blueprint, current_app, jsonify, request
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 from pydantic.alias_generators import to_camel
+
+from api_sqlite.service_auth import require_service_token
 
 teacher_sessions_blueprint = Blueprint("teacher_sessions", __name__)
 
@@ -82,6 +85,13 @@ def _session_response(stored: StoredTeacherSession):
     return jsonify({**stored.payload, "revision": stored.revision})
 
 
+@teacher_sessions_blueprint.before_request
+def authorize_teacher_sessions():
+    if current_app.config.get("ATEMPO_SQLITE_SERVICE_TOKEN"):
+        return require_service_token()
+    return None
+
+
 @teacher_sessions_blueprint.errorhandler(ConfigurationError)
 @teacher_sessions_blueprint.errorhandler(PersistenceError)
 def database_unavailable(error: ConfigurationError | PersistenceError):
@@ -130,9 +140,18 @@ def get_check_in_receipt():
     })
 
 
+@teacher_sessions_blueprint.get("/teacher-sessions/states")
+def get_teacher_session_states():
+    states = list_teacher_session_states(open_only=request.args.get("state") == "open")
+    return jsonify([
+        {"sessionId": item.session_id, "state": item.state, "openedAt": item.opened_at}
+        for item in states
+    ])
+
+
 @teacher_sessions_blueprint.get("/teacher-sessions/open")
 def get_first_open_teacher_session():
-    stored = find_first_open_teacher_session()
+    stored = find_first_open_teacher_session(course_id=request.args.get("courseId"))
     if stored is None:
         return jsonify(None)
     return _session_response(stored)
@@ -152,7 +171,7 @@ def put_teacher_session(session_id: str):
         write = TeacherSessionWrite.model_validate(request.get_json(silent=True))
     except ValidationError:
         return jsonify({"error": "invalid teacher session"}), 400
-    if write.session.id != session_id or session_id == "open":
+    if write.session.id != session_id or session_id in {"open", "states"}:
         return jsonify({"error": "invalid teacher session id"}), 400
 
     payload = write.model_dump(by_alias=True, exclude={"revision", "receipt"})

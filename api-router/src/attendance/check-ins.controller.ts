@@ -68,14 +68,17 @@ export class CheckInsController {
     const hasHeaderPrecondition =
       expectedStudent !== undefined &&
       (!authorization || expectedEmail !== undefined)
-    const email =
+    const bearer =
       expectedEmail === undefined
-        ? await this.authService.getCheckInEmail(
-            authorization || this.cookieBearer(cookieHeader, origin),
-          )
-        : await this.authService.getCheckInStudentEmail(
-            this.cookieBearer(cookieHeader, origin),
-          )
+        ? authorization || this.cookieBearer(cookieHeader, origin)
+        : this.cookieBearer(cookieHeader, origin)
+    const email = this.attendance.usesMockRoster
+      ? expectedEmail === undefined
+        ? await this.authService.getCheckInEmail(bearer)
+        : await this.authService.getCheckInStudentEmail(bearer)
+      : (await this.authService.requireEmailOwnership(bearer))
+          .trim()
+          .toLowerCase()
     if (
       hasHeaderPrecondition &&
       expectedStudent !== encodeURIComponent(email.trim().toLowerCase())
@@ -89,8 +92,13 @@ export class CheckInsController {
       email,
       body.code,
       body.attempt_id,
+      body.session_id,
     )
-    if (hasHeaderPrecondition || expectedEmail !== undefined) {
+    if (
+      !this.attendance.usesMockRoster ||
+      hasHeaderPrecondition ||
+      expectedEmail !== undefined
+    ) {
       this.setCheckInSessionHeaders(response, result)
     }
     const { created, record } = result
@@ -122,9 +130,12 @@ export class CheckInsController {
     @Headers('origin') origin: string | undefined,
     @Res({ passthrough: true }) response: Response,
   ): Promise<CheckInReceiptDto> {
-    const email = await this.authService.getCheckInStudentEmail(
-      this.cookieBearer(cookieHeader, origin),
-    )
+    const bearer = this.cookieBearer(cookieHeader, origin)
+    const email = this.attendance.usesMockRoster
+      ? await this.authService.getCheckInStudentEmail(bearer)
+      : (await this.authService.requireEmailOwnership(bearer))
+          .trim()
+          .toLowerCase()
     this.assertExpectedEmail(body.expected_email, email)
     const result = await this.attendance.getCheckInReceipt(
       email,

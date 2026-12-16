@@ -10,6 +10,7 @@ import { storageKeys } from '../../web/src/storageKeys'
 import type { StudentAttendance } from '../../web/src/student/history/studentAttendancesApi'
 import type { NoticeKind } from '../../web/src/student/notice/studentNotices'
 import {
+  activeStudentPerson,
   invalidAttendanceTimestamps,
   mixedTimestampHistory,
   mockStudentAttendances,
@@ -82,7 +83,7 @@ for (const theme of themes) {
       // Con movimiento reducido, Tempito y el confeti se quedan quietos.
       await page.emulateMedia({ reducedMotion: 'reduce' })
       await page.setViewportSize({ width: 390, height: 844 })
-      await page.goto('/')
+      await page.goto('/?demo=true')
     })
 
     test('login', async ({ page }) => {
@@ -230,9 +231,9 @@ async function signalStudentCookieChange(page: Page): Promise<void> {
   })
 }
 
-async function openStudentHome(page: Page, now = classMorning): Promise<void> {
+async function openStudentHome(page: Page, now = classMorning, demo = false): Promise<void> {
   await page.clock.setFixedTime(now)
-  await page.goto('/')
+  await page.goto(demo ? '/?demo=true' : '/')
   await page.locator('#email').fill(adaEmail)
   const password = page.locator('#password')
   await password.fill('auth0-password')
@@ -338,7 +339,7 @@ for (const correction of ['updated', 'removed'] as const) {
         headers: { 'X-Atempo-CheckIn-Session': encodeURIComponent(originalArrival.sessionId) }
       })
     })
-    await openStudentHome(page)
+    await openStudentHome(page, classMorning, true)
     const failedHistory = page.waitForResponse(
       (response) => studentHistoryUrl.test(response.url()) && response.status() === 503
     )
@@ -416,7 +417,7 @@ for (const correction of ['updated', 'removed'] as const) {
       })
     })
 
-    await openStudentHome(page, new Date('2026-11-11T00:30:00+01:00'))
+    await openStudentHome(page, new Date('2026-11-11T00:30:00+01:00'), true)
     try {
       await changeStudentPath(page, qrPath + '123456')
       await expect(page.getByText('23:30', { exact: true })).toBeVisible()
@@ -471,7 +472,7 @@ for (const restore of ['same session', 'different account'] as const) {
     const verificationStarted = Promise.withResolvers<void>()
     const releaseVerification = Promise.withResolvers<void>()
     try {
-      await openStudentHome(page)
+      await openStudentHome(page, classMorning, true)
       const failedHistory = page.waitForResponse(
         (response) => studentHistoryUrl.test(response.url()) && response.status() === 503
       )
@@ -633,7 +634,7 @@ for (const correction of ['updated', 'removed'] as const) {
         }
       })
     })
-    await openStudentHome(page)
+    await openStudentHome(page, classMorning, true)
     const failedHistory = page.waitForResponse(
       (response) => studentHistoryUrl.test(response.url()) && response.status() === 503
     )
@@ -800,7 +801,7 @@ for (const logoutResult of ['rejected', 'confirmed', 'account changed'] as const
       const initialHistory = page.waitForResponse((response) =>
         studentHistoryUrl.test(response.url())
       )
-      await openStudentHome(page)
+      await openStudentHome(page, classMorning, true)
       await initialHistory
       await changeStudentPath(page, '/student/scan?escribir=true')
       const code = page.getByLabel('Código de la clase', { exact: true })
@@ -896,11 +897,16 @@ for (const rehydrateOn of ['409 response', 'session signal'] as const) {
           route.fulfill({ json: { email: replacementEmail, profile: 'student', person: null } })
         )
         await signalStudentCookieChange(page)
-        await expect(heading).toContainText(replacementEmail)
+        await expect(heading).toHaveText('No se ha podido registrar')
         expect(postedStudents).toEqual([encodeURIComponent(adaEmail)])
       }
       releaseResponse.resolve()
       await conflict
+      await expect(heading).toHaveText('No se ha podido registrar')
+      await expect(
+        page.getByText('La cuenta cambió durante el fichaje.', { exact: false })
+      ).toBeVisible()
+      await page.getByRole('link', { name: 'Volver al inicio', exact: true }).click()
       await expect(page).toHaveURL(/\/student\/dashboard$/)
       await expect(heading).toContainText(replacementEmail)
       await expect(page.getByRole('link', { name: 'Registrar asistencia' })).toBeVisible()
@@ -1053,6 +1059,10 @@ test('student history discards a late response from the signed-out account and c
   context
 }) => {
   const ada = 'ada.lopez@clase.test'
+  const people = {
+    [ada]: activeStudentPerson(ada, 'Ada', 'López'),
+    [replacementEmail]: activeStudentPerson(replacementEmail, 'Diego', 'Molero')
+  }
   let email: string | null = null
   let holdAdaRead = false
   let expiredAccess = false
@@ -1060,6 +1070,9 @@ test('student history discards a late response from the signed-out account and c
   const oldRead = Promise.withResolvers<void>()
   const releaseOldRead = Promise.withResolvers<void>()
   const oldReadFinished = Promise.withResolvers<void>()
+  await context.route('**/api/students/me/next-scheduled-session?*', (route) =>
+    route.fulfill({ json: { session: null, open_sessions: [] } })
+  )
   await context.route(/\/api\/auth\/(login|me|refresh|logout)$/, (route) => {
     const operation = new URL(route.request().url()).pathname.split('/').pop()
     if (operation === 'login') email = route.request().postDataJSON().email
@@ -1073,7 +1086,13 @@ test('student history discards a late response from the signed-out account and c
     }
     return email === null || expiredAccess
       ? route.fulfill({ status: 401, json: {} })
-      : route.fulfill({ json: { email, profile: 'student', person: null } })
+      : route.fulfill({
+          json: {
+            email,
+            profile: 'student',
+            person: email === ada ? people[ada] : people[replacementEmail]
+          }
+        })
   })
   await context.route(studentHistoryUrl, async (route) => {
     if (email === null || expiredAccess) return route.fulfill({ status: 401, json: {} })

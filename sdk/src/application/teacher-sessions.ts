@@ -90,13 +90,21 @@ function replaceAttendance(
   ]
 }
 
-export function createTeacherSessions(repository: TeacherSessionRepository) {
+export function createTeacherSessions(
+  repository: TeacherSessionRepository,
+  { persistScheduled = true } = {},
+) {
   async function findSession({
     sessionId,
     dailySession,
   }: SessionInput): Promise<Result<StoredTeacherSession | null>> {
     const found = await repository.findById(sessionId)
-    if (!found.ok || found.value !== null || sessionId !== dailySession.id) {
+    if (
+      !persistScheduled ||
+      !found.ok ||
+      found.value !== null ||
+      sessionId !== dailySession.id
+    ) {
       return found
     }
     const inserted = await repository.save(scheduledSession(dailySession))
@@ -112,12 +120,20 @@ export function createTeacherSessions(repository: TeacherSessionRepository) {
 
   async function requireSession(
     input: SessionInput,
-  ): Promise<Result<StoredTeacherSession>> {
+  ): Promise<Result<TeacherSessionWrite>> {
     const found = await findSession(input)
     if (!found.ok) {
       return found
     }
-    return found.value === null ? err(sessionNotFound()) : ok(found.value)
+    if (found.value !== null) {
+      return !persistScheduled &&
+        found.value.session.courseId !== input.dailySession.courseId
+        ? err(sessionNotFound())
+        : ok(found.value)
+    }
+    return !persistScheduled && input.sessionId === input.dailySession.id
+      ? ok(scheduledSession(input.dailySession))
+      : err(sessionNotFound())
   }
 
   async function changeSession<T>(
@@ -135,6 +151,35 @@ export function createTeacherSessions(repository: TeacherSessionRepository) {
       }
       if (change.value.snapshot === undefined) {
         return ok(change.value.value)
+      }
+      const receipt = change.value.receipt
+      if (receipt !== undefined && !persistScheduled) {
+        const { studentId, attemptId } = receipt
+        const previous = await repository.findCheckInReceipt({
+          studentId,
+          attemptId,
+        })
+        if (!previous.ok) return previous
+        if (previous.value !== null) {
+          if (
+            previous.value.sessionId === current.value.session.id &&
+            current.value.revision !== null
+          ) {
+            // Si el recibo apareció después de cargar la lista, se relee con su revisión.
+            const fresh = await repository.findById(current.value.session.id)
+            if (!fresh.ok) return fresh
+            if (fresh.value?.revision !== current.value.revision) continue
+            return ok(change.value.value)
+          }
+          return err(
+            new AppError(
+              'CONFLICT',
+              'Este intento de fichaje ya está asociado a otra sesión.',
+              undefined,
+              'CHECK_IN_ATTEMPT_CONFLICT',
+            ),
+          )
+        }
       }
       const saved = await repository.save({
         ...change.value.snapshot,
@@ -161,7 +206,10 @@ export function createTeacherSessions(repository: TeacherSessionRepository) {
         return current
       }
       if (current.value !== null) {
-        return ok(current.value)
+        return !persistScheduled &&
+          current.value.session.courseId !== input.dailySession.courseId
+          ? err(sessionNotFound())
+          : ok(current.value)
       }
       // Al abrir hoy por primera vez, el alta incluye la lista inicial.
       return input.sessionId === input.dailySession.id
@@ -205,6 +253,7 @@ export function createTeacherSessions(repository: TeacherSessionRepository) {
     async listStudentAttendances(input: {
       readonly email: string
       readonly students: readonly ClassStudent[]
+      readonly sessionIds?: ReadonlySet<string>
     }): Promise<Result<StudentAttendance[]>> {
       const student = findStudentByEmail(input.students, input.email)
       if (student === undefined) {
@@ -217,6 +266,7 @@ export function createTeacherSessions(repository: TeacherSessionRepository) {
         return stored
       }
       const attendances = stored.value
+        .filter(({ sessionId }) => input.sessionIds?.has(sessionId) ?? true)
         .toSorted(
           (left, right) =>
             Date.parse(right.startsAt) - Date.parse(left.startsAt) ||
@@ -260,11 +310,20 @@ export function createTeacherSessions(repository: TeacherSessionRepository) {
       })
     },
 
-    closeSession(input: SessionInput & { readonly closedAt: string }) {
+    closeSession(
+      input: SessionInput & {
+        readonly closedAt: string
+        readonly students?: readonly ClassStudent[]
+      },
+    ) {
       return updateSession(input, ({ session, records, openedAt }) => {
+        const existing = new Set(records.map((record) => record.studentId))
+        const newRecords = (input.students ?? [])
+          .filter((student) => !existing.has(student.studentId))
+          .map(createPendingRecord)
         const closed = closeSession({
           session,
-          records,
+          records: [...records, ...newRecords],
           closedAt: input.closedAt,
         })
         if (!closed.ok) {
@@ -277,10 +336,22 @@ export function createTeacherSessions(repository: TeacherSessionRepository) {
       })
     },
 
-    async checkInCode(input: SessionInput & { readonly now: number }) {
+    async checkInCode(
+      input: SessionInput & {
+        readonly now: number
+        readonly codeForSession?: (sessionId: string, period: number) => string
+      },
+    ) {
       const stored = await requireSession(input)
       return stored.ok
-        ? getCheckInCode({ session: stored.value.session, now: input.now })
+        ? getCheckInCode({
+            session: stored.value.session,
+            now: input.now,
+            codeForPeriod: input.codeForSession?.bind(
+              undefined,
+              input.sessionId,
+            ),
+          })
         : stored
     },
 
@@ -305,24 +376,31 @@ export function createTeacherSessions(repository: TeacherSessionRepository) {
 
     checkIn(input: {
       readonly attemptId?: string
+      readonly session?: ClassSession
+      readonly courseId?: string
+      readonly codeForSession?: (sessionId: string, period: number) => string
       readonly students: readonly ClassStudent[]
       readonly email: string
       readonly code: string
       readonly now: number
     }) {
-      let sessionId: string | undefined
+      let sessionId = input.session?.id
       return changeSession<
         Arrival & { readonly sessionId: string; readonly sessionDate: string }
       >(
         async () => {
           const current =
             sessionId === undefined
-              ? await repository.findFirstOpen()
+              ? await repository.findFirstOpen(input.courseId)
               : await repository.findById(sessionId)
           if (!current.ok) {
             return current
           }
-          if (current.value?.session.state !== 'open') {
+          if (
+            current.value?.session.state !== 'open' ||
+            (input.session !== undefined &&
+              current.value.session.courseId !== input.session.courseId)
+          ) {
             return err(attendanceError('CHECK_IN_CODE_INVALID'))
           }
           sessionId = current.value.session.id
@@ -333,6 +411,10 @@ export function createTeacherSessions(repository: TeacherSessionRepository) {
             code: input.code,
             now: input.now,
             openedAt: current.openedAt,
+            codeForPeriod: input.codeForSession?.bind(
+              undefined,
+              current.session.id,
+            ),
           })
           if (!validation.ok) {
             return validation
@@ -358,27 +440,35 @@ export function createTeacherSessions(repository: TeacherSessionRepository) {
               current.session.startsAt,
             ),
           }
-          if (!arrival.value.created) {
-            return ok({ value })
-          }
-          const { studentId, checkedInAt, status, updatedAt } =
+          const { studentId, checkedInAt, status, updatedAt, updatedBy } =
             arrival.value.record
+          const receipt =
+            input.attemptId !== undefined &&
+            (arrival.value.created ||
+              (input.session !== undefined && updatedBy === studentId)) &&
+            (status === 'present' || status === 'late') &&
+            checkedInAt !== null &&
+            updatedAt !== null
+              ? {
+                  attemptId: input.attemptId,
+                  studentId,
+                  checkedInAt,
+                  status,
+                  updatedAt,
+                }
+              : undefined
+          if (!arrival.value.created && receipt === undefined)
+            return ok({ value })
+
           return ok({
             value,
-            receipt:
-              input.attemptId === undefined
-                ? undefined
-                : {
-                    attemptId: input.attemptId,
-                    studentId,
-                    checkedInAt,
-                    status,
-                    updatedAt,
-                  },
+            receipt,
             snapshot: {
               session: current.session,
               openedAt: current.openedAt,
-              records: replaceAttendance(current.records, arrival.value.record),
+              records: arrival.value.created
+                ? replaceAttendance(current.records, arrival.value.record)
+                : current.records,
             },
           })
         },

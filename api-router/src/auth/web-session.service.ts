@@ -42,17 +42,15 @@ export class WebSessionService {
   async getWebSession(accessToken: string): Promise<WebSessionDto | null> {
     const verified = await this.authService.getAuthenticatedUser(
       `Bearer ${accessToken}`,
+      'reject',
     )
-    if (
-      verified.person === null &&
-      this.sdk.findDemoWebProfile(verified.email) === undefined
-    ) {
-      return null
-    }
-    return {
-      ...this.sessionFromVerifiedEmail(verified.email, verified.person),
-      person: verified.person,
-    }
+    const session = this.sessionFromVerifiedEmail(
+      verified.email,
+      verified.person,
+    )
+    return session === undefined
+      ? null
+      : { ...session, person: verified.person }
   }
 
   // Renueva los tokens y vuelve a decidir el perfil de la cuenta.
@@ -69,29 +67,34 @@ export class WebSessionService {
   private sessionFromVerifiedEmail(
     email: string,
     person: WebSessionDto['person'],
-  ): WebIdentity {
+  ): WebIdentity | undefined {
     const normalized = this.sdk.normalizeEmail(email)
     const profile = this.sdk.findWebProfile({
       email: normalized,
-      person,
+      person:
+        person === null
+          ? null
+          : {
+              roles: person.roles,
+              invitationStatus: person.invitation_status,
+            },
+      allowDemo: this.authService.usesMockIdentity,
     })
-    if (profile === undefined) {
-      throw this.invalidCredentials()
-    }
-    return { email: normalized, profile }
+    return profile === undefined ? undefined : { email: normalized, profile }
   }
 
-  // Al renovar, la demo no consulta postgres; un admin real necesita su persona para el perfil.
   private async sessionFromAccessToken(
     accessToken: string,
   ): Promise<WebIdentity> {
     const authorization = `Bearer ${accessToken}`
-    const { email } = await this.authService.verifyAccessToken(authorization)
-    if (this.sdk.findDemoWebProfile(email) !== undefined) {
-      return this.sessionFromVerifiedEmail(email, null)
+    if (this.authService.usesMockIdentity) {
+      const email = await this.authService.requireEmailOwnership(authorization)
+      const demo = this.sessionFromVerifiedEmail(email, null)
+      if (demo !== undefined) return demo
     }
-    const verified = await this.authService.getAuthenticatedUser(authorization)
-    return this.sessionFromVerifiedEmail(verified.email, verified.person)
+    const session = await this.getWebSession(accessToken)
+    if (session === null) throw this.invalidCredentials()
+    return session
   }
 
   // Crear cuenta en la web es el alta de una organización: quien se registra será su admin.
