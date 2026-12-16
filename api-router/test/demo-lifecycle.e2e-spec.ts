@@ -25,6 +25,11 @@ describe('Demo storage lifecycle', () => {
           if (authorization === 'Bearer student') return 'ada.lopez@clase.test'
           throw new UnauthorizedException({ code: 'INVALID_TOKEN' })
         },
+        getDirectoryEmail: async (authorization?: string) => {
+          if (authorization === 'Bearer teacher') return 'profesor@atempo.test'
+          if (authorization === 'Bearer student') return 'ada.lopez@clase.test'
+          throw new UnauthorizedException({ code: 'INVALID_TOKEN' })
+        },
       })
       .compile()
     const app = fixture.createNestApplication<INestApplication<App>>()

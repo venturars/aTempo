@@ -9,6 +9,8 @@ import { IdentityProvider } from '../src/auth/identity-provider'
 import { configureApp } from '../src/configure-app'
 import { MockApiModule } from '../src/mock-api/mock-api.module'
 import { ATEMPO_SDK } from '../src/shared/atempo-sdk.token'
+import { createTestTeacherSessionRepository } from './support/teacher-session-repository'
+import { createTestClassNoticeRepository } from './support/class-notice-repository'
 
 const coursePath = '/courses/course-ai-engineering'
 const sessionPath = '/sessions/session-2026-11-30'
@@ -75,7 +77,7 @@ describe('Example course roster isolation (HTTP)', () => {
     await app?.close()
   })
 
-  it('rejects example roster reads and writes before loading the persistent directory', async () => {
+  it('rejects example roster reads and writes with a persistent directory', async () => {
     const state: AdminDirectoryState = {
       version: 2,
       organizations: [firstOrganization, secondOrganization],
@@ -109,7 +111,7 @@ describe('Example course roster isolation (HTTP)', () => {
     for (const route of requests) {
       const response = await route().set(teacher).expect(403)
       expect(response.body).toMatchObject({
-        code: 'ATTENDANCE_SCOPE_UNAVAILABLE',
+        code: 'FORBIDDEN',
       })
       for (const student of state.people) {
         expect(response.text).not.toContain(student.email)
@@ -119,8 +121,98 @@ describe('Example course roster isolation (HTTP)', () => {
         )
       }
     }
-    expect(read).not.toHaveBeenCalled()
     expect(save).not.toHaveBeenCalled()
+  })
+
+  it('lets an assigned teacher open a real session without exposing another course', async () => {
+    const activeTeacher = {
+      ...activeStudent,
+      id: '497f515e-7359-423a-bacb-d06037b8c2c3',
+      email: 'profesor@atempo.test',
+      roles: ['teacher'],
+    } satisfies AdminDirectoryState['people'][number]
+    const courseId = '497f515e-7359-423a-bacb-d06037b8c2c4'
+    const sessionId = '497f515e-7359-423a-bacb-d06037b8c2c5'
+    const otherCourseId = '497f515e-7359-423a-bacb-d06037b8c2c6'
+    const otherSessionId = '497f515e-7359-423a-bacb-d06037b8c2c7'
+    const emptyCourseId = '497f515e-7359-423a-bacb-d06037b8c2c9'
+    const today = new Date(Date.now() + 60 * 60 * 1000)
+      .toISOString()
+      .slice(0, 10)
+    const course = {
+      id: courseId,
+      organizationId: firstOrganization.id,
+      name: 'Course',
+      teacherId: activeTeacher.id,
+      studentIds: [activeStudent.id],
+      version: 1,
+    }
+    const session = {
+      id: sessionId,
+      organizationId: firstOrganization.id,
+      courseId,
+      date: today,
+      startsAt: '09:00',
+      endsAt: '18:00',
+      room: 'Room',
+    }
+    const state: AdminDirectoryState = {
+      version: 2,
+      organizations: [firstOrganization],
+      people: [activeTeacher, activeStudent],
+      courses: [],
+      enrollments: [],
+      planningCourses: [
+        course,
+        { ...course, id: emptyCourseId },
+        {
+          ...course,
+          id: otherCourseId,
+          teacherId: '497f515e-7359-423a-bacb-d06037b8c2c8',
+        },
+      ],
+      sessions: [
+        session,
+        { ...session, id: otherSessionId, courseId: otherCourseId },
+      ],
+    }
+    const read = jest
+      .fn()
+      .mockResolvedValue({ ok: true, value: { revision: 1, state } })
+    const router = await startRouter(
+      createSdk({
+        adminState: { read, save: jest.fn() },
+        teacherSessionRepository: createTestTeacherSessionRepository(),
+        classNoticeRepository: createTestClassNoticeRepository(),
+      }),
+      AttendanceModule,
+    )
+    const listed = await router
+      .get(`/sessions?date=${today}`)
+      .set(teacher)
+      .expect(200)
+    expect(listed.body.map((item: { id: string }) => item.id)).toEqual([
+      sessionId,
+    ])
+    await router.post(`/sessions/${sessionId}/open`).set(teacher).expect(200)
+    const roster = await router
+      .get(`/sessions/${sessionId}/attendances`)
+      .set(teacher)
+      .expect(200)
+    expect(roster.body).toMatchObject([{ studentId: activeStudent.id }])
+    await router
+      .get(`/courses/${emptyCourseId}/students`)
+      .set(teacher)
+      .expect(200)
+    await router.get(`/courses/${courseId}/notices`).set(teacher).expect(200)
+    await router
+      .get(`/courses/${otherCourseId}/notices`)
+      .set(teacher)
+      .expect(404)
+    await router
+      .post(`/sessions/${otherSessionId}/open`)
+      .set(teacher)
+      .expect(404)
   })
 
   it('returns the example roster in demo mode and rejects an unknown course', async () => {
@@ -143,11 +235,56 @@ describe('Example course roster isolation (HTTP)', () => {
   })
 })
 
-it('fails closed without isolated demo storage', async () => {
-  const service = new AttendanceService()
-  await expect(
-    service.listStudentAttendances('student@example.test'),
-  ).rejects.toMatchObject({
-    status: 403,
-  })
+it('does not expose a pending student through the mock roster when the directory is persistent', async () => {
+  const pending = {
+    id: 'student-id',
+    email: 'student@example.test',
+    firstName: 'Ada',
+    lastName: 'López',
+    invitationStatus: 'pending',
+  }
+  const listStudentAttendances = jest
+    .fn()
+    .mockResolvedValue({ ok: true, value: [] })
+  const sdk = {
+    usesPersistentDirectory: true,
+    normalizeEmail: (email: string) => email.trim().toLowerCase(),
+    listStudentPlannedSessions: async () => ({
+      ok: true,
+      value:
+        pending.invitationStatus === 'active'
+          ? [
+              {
+                session: { id: 'real-session' },
+                student: {
+                  studentId: pending.id,
+                  email: pending.email,
+                  name: 'Ada López',
+                },
+              },
+            ]
+          : [],
+    }),
+    teacherSessions: { listStudentAttendances },
+  } as unknown as Sdk
+  const service = new AttendanceService(sdk, [
+    { studentId: 'demo-id', email: pending.email, name: 'Ada López' },
+  ])
+
+  await service.listStudentAttendances(pending.email)
+
+  expect(listStudentAttendances).not.toHaveBeenCalled()
+
+  pending.invitationStatus = 'active'
+  await service.listStudentAttendances(pending.email)
+  expect(listStudentAttendances).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      students: [
+        expect.objectContaining({
+          email: pending.email,
+          studentId: pending.id,
+        }),
+      ],
+    }),
+  )
 })

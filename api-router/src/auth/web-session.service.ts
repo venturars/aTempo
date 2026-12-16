@@ -1,12 +1,14 @@
 import {
   Inject,
   Injectable,
+  ForbiddenException,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common'
 import type { Sdk } from 'atempo-sdk'
 import { ATEMPO_SDK } from '../shared/atempo-sdk.token'
 import { AuthService } from './auth.service'
+import type { MeResponseDto } from './me-response.dto'
 import { WebSessionDto } from './web-session.dto'
 
 type WebIdentity = Pick<WebSessionDto, 'email' | 'profile'>
@@ -80,7 +82,12 @@ export class WebSessionService {
     const verifiedIdentity = await this.authService.verifyAccessToken(
       `Bearer ${accessToken}`,
     )
-    if (!verifiedIdentity.emailVerified) return null
+    if (!verifiedIdentity.emailVerified) {
+      if (this.sdk.usesPersistentDirectory === true) {
+        throw new ForbiddenException({ code: 'FORBIDDEN' })
+      }
+      return null
+    }
     const { email, person } =
       await this.authService.resolveAuthenticatedUser(verifiedIdentity)
     if (
@@ -101,9 +108,23 @@ export class WebSessionService {
     }
   }
 
+  async getWebIdentity(
+    accessToken: string,
+  ): Promise<WebSessionDto | MeResponseDto | null> {
+    const identity = await this.authService.verifyAccessToken(
+      `Bearer ${accessToken}`,
+    )
+    if (!identity.emailVerified) {
+      return this.sdk.usesPersistentDirectory === true
+        ? { email: identity.email, person: null }
+        : null
+    }
+    return this.getWebSession(accessToken)
+  }
+
   async isDemoStudent(email: string): Promise<boolean> {
     return (
-      !this.sdk.usesPersistentDirectory &&
+      this.sdk.usesPersistentDirectory === false &&
       this.sdk.findDemoWebProfile(email) === 'student' &&
       !(await this.hasDirectoryPerson(email))
     )
@@ -139,7 +160,7 @@ export class WebSessionService {
     const profile = this.sdk.findWebProfile({
       email: normalized,
       person,
-      allowDemo: !this.sdk.usesPersistentDirectory,
+      allowDemo: this.sdk.usesPersistentDirectory === false,
     })
     if (profile === undefined) {
       throw this.invalidCredentials()

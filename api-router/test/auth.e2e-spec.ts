@@ -229,7 +229,7 @@ describe('Authentication (e2e)', () => {
         .post('/check-ins')
         .set('Authorization', `Bearer ${token}`)
         .send({ code: codeForPeriod(codePeriodOf(now)) })
-        .expect(403)
+        .expect(503)
       expect(findOpenSession).not.toHaveBeenCalled()
 
       await app.close()

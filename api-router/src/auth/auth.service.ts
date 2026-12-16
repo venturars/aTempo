@@ -145,6 +145,13 @@ export class AuthService {
     return email
   }
 
+  async getDirectoryEmail(authorization?: string): Promise<string> {
+    if (this.sdk.usesPersistentDirectory) {
+      return this.requireEmailOwnership(authorization)
+    }
+    return (await this.verifyAccessToken(authorization)).email
+  }
+
   async getCheckInStudentEmail(authorization: string): Promise<string> {
     const verified = await this.verifyAccessToken(authorization)
     if (!verified.emailVerified)

@@ -10,6 +10,7 @@ import type { Sdk } from 'atempo-sdk'
 import { AuthService } from '../auth/auth.service'
 import { directoryAuthorization } from '../auth/directory-authorization'
 import { ContractException } from '../contract/contract-exception'
+import { unwrapSdk } from '../contract/map-app-error'
 import { ATEMPO_SDK } from '../shared/atempo-sdk.token'
 import {
   accessCookieName,
@@ -73,6 +74,20 @@ export class DemoAttendanceAccess {
     const email = this.sdk.normalizeEmail(
       await this.auth.requireEmailOwnership(authorization),
     )
+    if (this.sdk.usesPersistentDirectory === true) {
+      // Resolve the active role before the controller accepts any request.
+      // Each operation also resolves the requested resource membership.
+      if (role === 'teacher') {
+        unwrapSdk(
+          await this.sdk.getTeacherAttendanceContexts({ actorEmail: email }),
+        )
+      } else {
+        unwrapSdk(
+          await this.sdk.listStudentPlannedSessions({ actorEmail: email }),
+        )
+      }
+      return
+    }
     if (
       !this.roster ||
       !this.demoSdk ||

@@ -14,6 +14,7 @@ export type ListStudentNoticesInput = {
   readonly email: string
   readonly students: readonly ClassStudent[]
   readonly course: NoticeClass
+  readonly courses?: readonly Pick<NoticeClass, 'id' | 'courseName'>[]
 }
 
 export type ListStudentNoticesDeps = {
@@ -25,6 +26,7 @@ export function createListStudentNotices({ notices }: ListStudentNoticesDeps) {
     email,
     students,
     course,
+    courses,
   }: ListStudentNoticesInput): Promise<Result<ClassNoticeView[]>> {
     const student = findStudentByEmail(students, email)
     if (student === undefined) {
@@ -35,9 +37,18 @@ export function createListStudentNotices({ notices }: ListStudentNoticesDeps) {
       return found
     }
     return ok(
-      found.value.map((notice) =>
-        describeClassNotice(notice, course, students),
-      ),
+      found.value.map((notice) => {
+        const name = courses?.find(
+          (item) => item.id === notice.courseId,
+        )?.courseName
+        return describeClassNotice(
+          notice,
+          courses === undefined
+            ? course
+            : { ...course, courseName: name ?? 'Curso no disponible' },
+          students,
+        )
+      }),
     )
   }
 }

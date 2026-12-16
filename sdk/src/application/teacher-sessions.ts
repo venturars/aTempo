@@ -303,14 +303,30 @@ export function createTeacherSessions(repository: TeacherSessionRepository) {
       return ok({ receipt, ...checkInSessionMetadata(sessionId, startsAt) })
     },
 
+    async findOpenSessions(sessionIds: readonly string[]) {
+      const open = []
+      for (const id of sessionIds) {
+        const found = await repository.findById(id)
+        if (!found.ok) return found
+        if (found.value?.session.state === 'open')
+          open.push(found.value.session)
+      }
+      return ok(open)
+    },
+
     checkIn(input: {
+      readonly sessionId?: string
+      readonly courseId?: string
+      readonly authorizeSession?: (
+        session: ClassSession,
+      ) => Promise<Result<boolean>>
       readonly attemptId?: string
       readonly students: readonly ClassStudent[]
       readonly email: string
       readonly code: string
       readonly now: number
     }) {
-      let sessionId: string | undefined
+      let sessionId: string | undefined = input.sessionId
       return changeSession<
         Arrival & { readonly sessionId: string; readonly sessionDate: string }
       >(
@@ -322,8 +338,20 @@ export function createTeacherSessions(repository: TeacherSessionRepository) {
           if (!current.ok) {
             return current
           }
-          if (current.value?.session.state !== 'open') {
+          if (
+            current.value?.session.state !== 'open' ||
+            (input.courseId !== undefined &&
+              current.value.session.courseId !== input.courseId)
+          ) {
             return err(attendanceError('CHECK_IN_CODE_INVALID'))
+          }
+          if (input.authorizeSession !== undefined) {
+            const authorized = await input.authorizeSession(
+              current.value.session,
+            )
+            if (!authorized.ok) return authorized
+            if (!authorized.value)
+              return err(attendanceError('STUDENT_NOT_ENROLLED'))
           }
           sessionId = current.value.session.id
           return ok(current.value)
