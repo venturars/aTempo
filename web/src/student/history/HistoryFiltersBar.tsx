@@ -1,3 +1,4 @@
+import { Button } from 'atempo-ui'
 import { useText } from '../../lang/useText'
 import type { TextKey } from '../../lang/messages'
 import { DayField } from '../notice/DayField'
@@ -82,13 +83,14 @@ export function HistoryFiltersBar({
         />
       </div>
       {historyFiltersActive(filters) ? (
-        <button
+        <Button
+          variant="ghost"
           type="button"
-          className="btn btn-ghost w-fit"
+          className="w-fit"
           onClick={() => onChange(noHistoryFilters)}
         >
           {t('history.filters.clear')}
-        </button>
+        </Button>
       ) : null}
     </div>
   )
@@ -123,9 +125,9 @@ function DateBound({
           onChange={onChange}
         />
         {bound !== null ? (
-          <button type="button" className="btn btn-ghost shrink-0" onClick={onClear}>
+          <Button variant="ghost" type="button" className="shrink-0" onClick={onClear}>
             {t('history.filters.clearBound')}
-          </button>
+          </Button>
         ) : null}
       </div>
     </div>

@@ -1,6 +1,7 @@
 import { FormEvent, useRef, useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { DayPicker } from 'react-day-picker'
+import { Alert, Button, buttonClassName, Spinner, textLinkClassName } from 'atempo-ui'
 import 'react-day-picker/style.css'
 import { localDay } from '../../api/isoTime'
 import { calendarLocale, formatTime } from '../../lang/format'
@@ -73,7 +74,7 @@ export function NoticeScreen(): React.JSX.Element {
   return (
     <main className="flex min-h-screen items-center justify-center p-4 md:p-8">
       <section className="flex w-full max-w-md flex-col gap-6 rounded-box bg-base-100 p-4 md:p-8">
-        <Link to="/student/dashboard" className="link w-fit">
+        <Link to="/student/dashboard" className={textLinkClassName({}, 'w-fit')}>
           {t('common.back')}
         </Link>
         <h1 className="text-3xl font-semibold text-base-content">{t('student.notice.title')}</h1>
@@ -145,10 +146,10 @@ function NoticeForm(): React.JSX.Element {
   if (isSaved) {
     return (
       <div className="flex flex-col gap-4">
-        <p className="alert alert-soft alert-success" role="status">
+        <Alert as="p" variant="soft" tone="success" role="status">
           {t('student.notice.sent')}
-        </p>
-        <Link to="/student/dashboard" className="btn btn-primary">
+        </Alert>
+        <Link to="/student/dashboard" className={buttonClassName({ tone: 'primary' })}>
           {t('student.notice.backToDashboard')}
         </Link>
       </div>
@@ -162,15 +163,14 @@ function NoticeForm(): React.JSX.Element {
     <form className="flex flex-col gap-6" noValidate onSubmit={(event) => void onSubmit(event)}>
       <div className="segment" role="group" aria-label={t('student.notice.kindGroup')}>
         {kinds.map((option) => (
-          <button
+          <Button
             key={option.id}
-            className="btn"
             type="button"
             aria-pressed={kind === option.id}
             onClick={() => chooseKind(option.id)}
           >
             {t(option.labelKey)}
-          </button>
+          </Button>
         ))}
       </div>
       <DayField day={day} onChange={chooseDay} />
@@ -207,16 +207,14 @@ function NoticeForm(): React.JSX.Element {
         />
       </div>
       {errorText !== '' && !isArrivalError ? (
-        <p className="alert alert-soft alert-error" role="alert">
+        <Alert as="p" variant="soft" tone="error" role="alert">
           {errorText}
-        </p>
+        </Alert>
       ) : null}
-      <button className="btn btn-primary w-full" type="submit" disabled={isSending}>
-        {isSending ? (
-          <span className="loading loading-spinner motion-reduce:animate-none" aria-hidden="true" />
-        ) : null}
+      <Button tone="primary" className="w-full" type="submit" disabled={isSending}>
+        {isSending ? <Spinner className="motion-reduce:animate-none" /> : null}
         {t('student.notice.send')}
-      </button>
+      </Button>
     </form>
   )
 }

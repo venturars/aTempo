@@ -22,6 +22,7 @@ import {
   type ApiResult,
   type ApiSession
 } from '../../web/src/admin/adminApi'
+import { configureApiBaseUrl } from '../../web/src/shared/apiUrl'
 import { demoAdminApi } from '../src/renderer/src/admin/demoAdminApi'
 import { FakeAdminServer, fakeAdminApi, localSeed } from './adminApiFake'
 
@@ -98,6 +99,30 @@ async function openAdmin(): Promise<void> {
 }
 
 test.beforeEach(openAdmin)
+
+test('admin requests keep their API base and session credentials', async () => {
+  const originalFetch = globalThis.fetch
+  const requests: { url: string; credentials: RequestCredentials | undefined }[] = []
+  globalThis.fetch = async (input, init) => {
+    requests.push({ url: String(input), credentials: init?.credentials })
+    return new Response('{}', { status: 200 })
+  }
+
+  try {
+    configureApiBaseUrl()
+    await httpAdminApi.getOrganization('org-one')
+    configureApiBaseUrl('https://api.example.test/custom///')
+    await httpAdminApi.getOrganization('org-two')
+
+    expect(requests).toEqual([
+      { url: '/api/organizations/org-one', credentials: 'include' },
+      { url: 'https://api.example.test/custom/organizations/org-two', credentials: 'include' }
+    ])
+  } finally {
+    configureApiBaseUrl()
+    globalThis.fetch = originalFetch
+  }
+})
 
 const planningCourse = '/organizations/org-neoland/courses/course-web'
 const planningSessions = `${planningCourse}/sessions`

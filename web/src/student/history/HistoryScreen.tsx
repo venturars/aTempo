@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from '@tanstack/react-router'
-import { usePagination } from 'atempo-ui'
+import { Alert, Badge, Button, buttonClassName, Spinner, usePagination } from 'atempo-ui'
 import { formatNumber, formatTime } from '../../lang/format'
 import type { TextKey } from '../../lang/messages'
 import { text, useText } from '../../lang/useText'
 import { useSessionStore } from '../../session/sessionStore'
 import { PagedListFooter } from '../../shared/PagedListFooter'
 import { pageSize } from '../../shared/pageSize'
-import { statusBadgeClass, statusLabelKey } from '../attendanceStatus'
+import { statusBadgeProps, statusLabelKey } from '../attendanceStatus'
 import { StudentLayout } from '../StudentLayout'
 import { dateFromKey, formatShortDate, weekdayName } from '../studentDate'
 import { type ClassEntry } from '../studentExample'
@@ -52,7 +52,7 @@ export function HistoryScreen({ fixture }: { fixture?: HistoryFixture }): React.
         <HistoryLoading />
       ) : fixture === 'error' ? (
         <HistoryError>
-          <Link className="btn btn-ghost" to="/student/history" search={{}}>
+          <Link className={buttonClassName({ variant: 'ghost' })} to="/student/history" search={{}}>
             {t('history.retry')}
           </Link>
         </HistoryError>
@@ -85,9 +85,9 @@ function LiveHistory(): React.JSX.Element {
   if (status === 'error') {
     return (
       <HistoryError>
-        <button className="btn btn-ghost" type="button" onClick={() => void loadAttendances()}>
+        <Button variant="ghost" type="button" onClick={() => void loadAttendances()}>
           {t('history.retry')}
-        </button>
+        </Button>
       </HistoryError>
     )
   }
@@ -98,7 +98,7 @@ function HistoryLoading(): React.JSX.Element {
   const t = useText()
   return (
     <p className="panel-card rounded-box flex items-center gap-3 p-5" role="status">
-      <span className="loading loading-spinner motion-reduce:animate-none" aria-hidden="true" />
+      <Spinner className="motion-reduce:animate-none" />
       {t('history.loading')}
     </p>
   )
@@ -108,9 +108,9 @@ function HistoryError({ children }: { children: React.ReactNode }): React.JSX.El
   const t = useText()
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <p className="alert alert-soft alert-error min-w-0 flex-1" role="alert">
+      <Alert as="p" variant="soft" tone="error" className="min-w-0 flex-1" role="alert">
         {t('history.loadError')}
-      </p>
+      </Alert>
       {children}
     </div>
   )
@@ -302,7 +302,7 @@ function HistoryRow({ entry }: { entry: ClassEntry }): React.JSX.Element {
         )}
       </td>
       <td>
-        <span className={statusBadgeClass(entry.status)}>{t(statusLabelKey[entry.status])}</span>
+        <Badge {...statusBadgeProps(entry.status)}>{t(statusLabelKey[entry.status])}</Badge>
       </td>
     </tr>
   )
@@ -323,9 +323,9 @@ function NoticeRow({ notice }: { notice: StudentNotice }): React.JSX.Element {
     <tr>
       <DateCell date={notice.date} />
       <td>
-        <span className="badge badge-sm badge-soft badge-neutral">
+        <Badge size="sm" variant="soft" tone="neutral">
           {t(noticeLabelKey[notice.kind])}
-        </span>
+        </Badge>
       </td>
       <td className="truncate text-base-content/70" title={noticeDetail(notice)}>
         {noticeDetail(notice)}

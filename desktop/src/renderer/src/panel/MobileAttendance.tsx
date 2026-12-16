@@ -1,3 +1,4 @@
+import { Badge, Button } from 'atempo-ui'
 import { formatTime } from '../lang/format'
 import { useText } from '../lang/useText'
 import { Avatar } from './avatar'
@@ -72,21 +73,22 @@ export function MobileAttendance({
                           {formatTime(row.time)}
                         </time>
                       ) : null}
-                      <span className={row ? markBadge[row.mark] : markBadge['sin-registro']}>
+                      <Badge {...(row ? markBadge[row.mark] : markBadge['sin-registro'])}>
                         {row ? markLabel(row.mark) : markLabel('sin-registro')}
-                      </span>
+                      </Badge>
                     </span>
                   </li>
                 )
               })}
             </ul>
-            <button
+            <Button
               type="button"
-              className="btn btn-sm w-fit"
+              size="sm"
+              className="w-fit"
               onClick={() => onOpenStudent(student.name)}
             >
               {t('history.mobile.viewProfile')}
-            </button>
+            </Button>
           </div>
         </details>
       ))}

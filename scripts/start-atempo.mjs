@@ -1,8 +1,8 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { parseEnv } from 'node:util'
@@ -10,8 +10,13 @@ import { parseEnv } from 'node:util'
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const webRoot = join(projectRoot, 'web')
 const desktopRoot = join(projectRoot, 'desktop')
+const uiRoot = join(projectRoot, 'ui')
 const webVite = join(webRoot, 'node_modules', 'vite', 'bin', 'vite.js')
 const electronVite = join(desktopRoot, 'node_modules', 'electron-vite', 'bin', 'electron-vite.js')
+const storybookRoot = join(projectRoot, 'docs', 'storybook')
+const webApplication = ['web', webRoot, webVite]
+const desktopApplication = ['desktop', desktopRoot, electronVite]
+const storybookApplication = ['storybook', storybookRoot, join(storybookRoot, 'node_modules', '.bin', 'storybook')]
 const webPort = 5191
 // El proyecto Compose conserva este nombre aunque cambie el nombre del worktree.
 const composeProjectName = 'atempo'
@@ -89,29 +94,122 @@ function runDocker(args, environment = process.env) {
   if (result.status !== 0) throw new Error(`docker ${args.slice(0, 2).join(' ')} ha fallado.`)
 }
 
-export function installDependencies(packageRoot, { run = spawnSync, platform = process.platform } = {}) {
+class InstallerNotStartedError extends Error {}
+
+function runPnpm(args, options, { run = spawnSync, platform = process.platform } = {}) {
   // En Windows, pnpm.cmd se ejecuta desde cmd.exe con una orden fija.
-  const command = platform === 'win32' ? (process.env.ComSpec ?? 'cmd.exe') : 'pnpm'
-  const args = platform === 'win32'
-    ? ['/d', '/s', '/c', 'pnpm install --frozen-lockfile']
-    : ['install', '--frozen-lockfile']
-  const result = run(command, args, {
+  return platform === 'win32'
+    ? run(process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', ['pnpm', ...args].join(' ')], options)
+    : run('pnpm', args, options)
+}
+
+export function installDependencies(packageRoot, { run = spawnSync, platform = process.platform, force = false } = {}) {
+  const commandOptions = { run, platform }
+  if (platform === 'win32') {
+    // cmd.exe puede arrancar aunque no pueda ejecutar pnpm. Compruébalo antes de instalar.
+    const check = runPnpm(['--version'], { cwd: packageRoot, stdio: ['ignore', 'ignore', 'inherit'] }, commandOptions)
+    if (check.error || check.status !== 0) {
+      throw new InstallerNotStartedError('No se pudo ejecutar pnpm antes de instalar.', { cause: check.error })
+    }
+  }
+  const result = runPnpm(['install', '--frozen-lockfile', ...(force ? ['--force'] : [])], {
     cwd: packageRoot,
     stdio: 'inherit'
-  })
-  if (result.error) throw result.error
+  }, commandOptions)
+  if (result.error) {
+    if (result.pid === 0 && (result.error.code === 'ENOENT' || result.error.code === 'EACCES')) {
+      throw new InstallerNotStartedError(result.error.message, { cause: result.error })
+    }
+    throw result.error
+  }
   if (result.status !== 0) throw new Error(`No se pudieron instalar las dependencias de ${packageRoot}.`)
 }
 
-export function prepareDependencies({ exists = existsSync, install = installDependencies } = {}) {
-  // Prepara solo los paquetes cuyo ejecutable de desarrollo aún no existe.
-  if (!exists(webVite)) {
-    console.log('Instalando dependencias de web/.')
-    install(webRoot)
+function distributedUiPaths() {
+  // pnpm usa el mismo inventario para empaquetar e instalar la dependencia local.
+  const result = runPnpm(['--config.ignore-scripts=true', 'pack', '--dry-run', '--json'], {
+    cwd: uiRoot,
+    encoding: 'utf8'
+  })
+  if (result.error || result.status !== 0) {
+    throw new InstallerNotStartedError(
+      result.error?.message ?? (result.stderr.trim() || 'No se pudieron consultar los archivos de atempo-ui.'),
+      { cause: result.error }
+    )
   }
-  if (!exists(electronVite)) {
-    console.log('Instalando dependencias de desktop/.')
-    install(desktopRoot)
+  return new Set(JSON.parse(result.stdout).files.map(({ path }) => path.split(sep).join('/')))
+}
+
+export function uiPackageIsCurrent(packageRoot, distributedPaths = distributedUiPaths()) {
+  const installed = join(packageRoot, 'node_modules', 'atempo-ui')
+  try {
+    const entries = readdirSync(installed, { recursive: true, withFileTypes: true })
+      .filter((entry) => !entry.isDirectory())
+    return entries.length === distributedPaths.size && entries.every((entry) => {
+      const installedPath = join(entry.parentPath, entry.name)
+      const packagePath = relative(installed, installedPath).split(sep).join('/')
+      return entry.isFile() && distributedPaths.has(packagePath) &&
+        readFileSync(join(uiRoot, packagePath)).equals(readFileSync(installedPath))
+    })
+  } catch (error) {
+    if (error.code === 'ENOENT') return false
+    throw error
+  }
+}
+
+export function prepareDependencies({
+  exists = existsSync,
+  install = installDependencies,
+  uiIsCurrent,
+  lockWaitMs = 30000,
+  stateRoot = process.env.ATEMPO_INSTALL_STATE_DIR,
+  fullInstall = false,
+  applications = [webApplication, desktopApplication]
+} = {}) {
+  const checkUi = uiIsCurrent ?? uiPackageIsCurrent
+  for (const [name, root, executable] of applications) {
+    const stateDirectory = stateRoot ? resolve(stateRoot, name) : join(root, '.cache')
+    const pendingFile = join(stateDirectory, 'atempo-install-pending')
+    const lockPath = join(stateDirectory, 'atempo-install-lock')
+    mkdirSync(stateDirectory, { recursive: true })
+    const deadline = Date.now() + lockWaitMs
+    while (true) {
+      try {
+        mkdirSync(lockPath)
+        break
+      } catch (error) {
+        if (error.code !== 'EEXIST') throw error
+        if (Date.now() >= deadline) {
+          throw new Error(`La preparación de ${name}/ sigue bloqueada en ${lockPath}. Comprueba y detén todos los procesos de instalación asociados antes de eliminar manualmente ese directorio y volver a intentar.`)
+        }
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.min(100, deadline - Date.now()))
+      }
+    }
+    let canReleaseLock = true
+    try {
+      const alreadyInstalled = exists(executable)
+      const needsRepair = !alreadyInstalled || existsSync(pendingFile) || !checkUi(root)
+      if (needsRepair || fullInstall) {
+        console.log(`Instalando dependencias de ${name}/.`)
+        writeFileSync(pendingFile, '')
+        // Desde aquí un fallo puede dejar procesos de instalación activos.
+        canReleaseLock = false
+        install(root, { force: alreadyInstalled && needsRepair })
+        // El instalador terminó; si falla la comprobación, basta con la marca de reintento.
+        canReleaseLock = true
+        if (!checkUi(root)) throw new Error(`La instalación de ${name}/ no actualizó atempo-ui.`)
+        rmSync(pendingFile)
+      }
+    } catch (error) {
+      // Si no llegó a arrancar el instalador, se puede reintentar con la marca pendiente.
+      if (error instanceof InstallerNotStartedError) {
+        canReleaseLock = true
+        writeFileSync(pendingFile, '')
+      }
+      throw error
+    } finally {
+      if (canReleaseLock) rmSync(lockPath, { recursive: true })
+    }
   }
 }
 
@@ -247,8 +345,18 @@ export function startBackend(composeArgs, composeEnvironment, routerOnly, run = 
   run([...composeArgs, 'up', '-d', '--wait', ...services], composeEnvironment)
 }
 
-export async function main() {
-  const { port, routerOnly } = readOptions(process.argv.slice(2))
+export async function main(args = process.argv.slice(2)) {
+  if (args[0] === '--prepare-dependencies') {
+    const application = [webApplication, desktopApplication, storybookApplication].find(([name]) => name === args[1])
+    const fullInstall = args[2] === '--full-install'
+    if (!application || (args.length !== 2 && !(args.length === 3 && fullInstall))) {
+      throw new Error('Uso: --prepare-dependencies web|desktop|storybook [--full-install]')
+    }
+    prepareDependencies({ applications: [application], fullInstall })
+    return
+  }
+
+  const { port, routerOnly } = readOptions(args)
   if (!routerOnly) await ensureWebPortAvailable()
   const envFile = findEnvFile()
   if (!routerOnly) prepareDependencies()

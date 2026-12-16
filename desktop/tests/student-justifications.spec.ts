@@ -63,6 +63,28 @@ test.describe('student justifications list', () => {
     expect(html).toContain('Pendiente')
   })
 
+  test('keeps status appearance and accessible download buttons', async ({ page }) => {
+    await page.goto(await interactiveStudentJustificationsUrl())
+    const main = page.locator('main')
+    const approved = main.getByText('Aprobado', { exact: true }).first()
+    const pending = main.getByText('Pendiente', { exact: true }).first()
+    const download = main.getByRole('button', { name: /^Descargar: Motivo 1, / })
+
+    expect(await approved.evaluate((element) => element.tagName)).toBe('SPAN')
+    expect(await pending.evaluate((element) => element.tagName)).toBe('SPAN')
+    await expect(approved).toHaveClass(/\bbadge\b/)
+    await expect(approved).toHaveClass(/\bbadge-soft\b/)
+    await expect(approved).toHaveClass(/\bbadge-sm\b/)
+    await expect(approved).toHaveClass(/\bbadge-success\b/)
+    await expect(pending).toHaveClass(/\bbadge\b/)
+    await expect(pending).toHaveClass(/\bbadge-soft\b/)
+    await expect(pending).toHaveClass(/\bbadge-sm\b/)
+    await expect(pending).not.toHaveClass(/\bbadge-success\b/)
+    await expect(download).toHaveAttribute('type', 'button')
+    await expect(download).toHaveClass(/\bbtn-ghost\b/)
+    await expect(download).toHaveClass(/\bbtn-xs\b/)
+  })
+
   test('moves to page 2 and shows rows 11–20 of 25', async ({ page }) => {
     const list = lists.find((entry) => entry.name === 'student-justifications')
     expect(list).toBeDefined()

@@ -17,6 +17,7 @@ import {
 } from '../checkIn/pendingCheckIn'
 import { useStudentAttendancesStore } from '../history/studentAttendancesStore'
 import { messageText, type StudentMessage } from '../studentMessage'
+import { Alert, Button, buttonClassName } from 'atempo-ui'
 
 // La pantalla tiene dos modos:
 //   scan → la cámara lee el QR. Es lo principal.
@@ -225,7 +226,7 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
     <div className="flex min-h-screen flex-col">
       <header className="flex h-16 items-center px-4 sm:px-8">
         <Link
-          className="btn btn-ghost btn-circle"
+          className={buttonClassName({ variant: 'ghost', shape: 'circle' })}
           to="/student/dashboard"
           aria-label={t('common.close')}
         >
@@ -254,8 +255,9 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
               <video ref={videoRef} className="h-full w-full object-cover" muted playsInline />
               <ScanFrame />
             </div>
-            <button
-              className="btn btn-ghost text-base font-medium text-primary"
+            <Button
+              variant="ghost"
+              className="text-base font-medium text-primary"
               type="button"
               onClick={() => {
                 stopCamera()
@@ -264,7 +266,7 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
               }}
             >
               {t('scan.typeCode')}
-            </button>
+            </Button>
           </>
         ) : (
           <>
@@ -293,9 +295,9 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
                     setCodeError(null)
                   }}
                 />
-                <button className="btn btn-primary" type="submit" disabled={sending}>
+                <Button tone="primary" type="submit" disabled={sending}>
                   {t('scan.register')}
-                </button>
+                </Button>
               </div>
               {codeError !== null ? (
                 <p className="text-sm text-error" role="alert">
@@ -304,8 +306,9 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
               ) : null}
             </form>
             {canScan ? (
-              <button
-                className="btn btn-ghost text-base font-medium text-primary"
+              <Button
+                variant="ghost"
+                className="text-base font-medium text-primary"
                 type="button"
                 onClick={() => {
                   setCodeError(null)
@@ -314,7 +317,7 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
                 }}
               >
                 {t('scan.scanAgain')}
-              </button>
+              </Button>
             ) : null}
           </>
         )}
@@ -326,7 +329,7 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
 // Aviso de la cámara: dice qué ha pasado. Con estilo suave de aviso, no de error del alumno.
 function CameraProblem({ text }: { text: string }): React.JSX.Element {
   return (
-    <div className="alert alert-soft alert-warning w-full max-w-xs text-left" role="alert">
+    <Alert variant="soft" tone="warning" className="w-full max-w-xs text-left" role="alert">
       <svg
         className="size-5 shrink-0"
         viewBox="0 0 24 24"
@@ -342,7 +345,7 @@ function CameraProblem({ text }: { text: string }): React.JSX.Element {
         <path d="M9.9 10.1a3.5 3.5 0 0 0 4.9 4.9" />
       </svg>
       <span className="text-sm">{text}</span>
-    </div>
+    </Alert>
   )
 }
 

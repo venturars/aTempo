@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Alert, Button } from 'atempo-ui'
 import { clockTime } from '../api/isoTime'
 import { formatDate, formatTime } from '../lang/format'
 import { text, useText } from '../lang/useText'
@@ -10,8 +11,12 @@ export function AttendanceRefreshNotice(): React.JSX.Element {
   const t = useText()
   const pending = usePanelStore((state) => state.attendanceRefreshPending !== null)
   return (
-    <div role="status" className={pending ? 'alert alert-warning alert-soft' : 'sr-only'}>
-      {pending ? <span>{t('panel.today.attendanceRefreshPending')}</span> : null}
+    <div role="status" className={pending ? undefined : 'sr-only'}>
+      {pending ? (
+        <Alert variant="soft" tone="warning">
+          <span>{t('panel.today.attendanceRefreshPending')}</span>
+        </Alert>
+      ) : null}
     </div>
   )
 }
@@ -122,12 +127,12 @@ function ReasonDialog({ pending }: { pending: PendingCorrection }): React.JSX.El
         </div>
         <AttendanceRefreshNotice />
         <div className="modal-action mt-0">
-          <button type="button" className="btn" disabled={busy} onClick={cancelCorrection}>
+          <Button type="button" disabled={busy} onClick={cancelCorrection}>
             {t('common.cancel')}
-          </button>
-          <button type="submit" className="btn btn-primary" disabled={busy}>
+          </Button>
+          <Button type="submit" tone="primary" disabled={busy}>
             {t('common.save')}
-          </button>
+          </Button>
         </div>
       </form>
     </div>

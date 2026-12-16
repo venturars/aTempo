@@ -1,3 +1,4 @@
+import type { BadgeLook } from 'atempo-ui'
 import type { TextKey } from '../lang/messages'
 import { minutesOfDay } from './studentDate'
 
@@ -10,14 +11,14 @@ export const statusLabelKey: Record<AttendanceStatus, TextKey> = {
   justificado: 'attendance.status.justified'
 }
 
-const statusBadge: Record<AttendanceStatus, string> = {
-  presente: 'badge badge-sm badge-soft badge-success',
-  tarde: 'badge badge-sm badge-soft badge-warning',
-  ausente: 'badge badge-sm badge-soft badge-error',
-  justificado: 'badge badge-sm badge-soft badge-info'
+const statusBadge: Record<AttendanceStatus, BadgeLook> = {
+  presente: { variant: 'soft', size: 'sm', tone: 'success' },
+  tarde: { variant: 'soft', size: 'sm', tone: 'warning' },
+  ausente: { variant: 'soft', size: 'sm', tone: 'error' },
+  justificado: { variant: 'soft', size: 'sm', tone: 'info' }
 }
 
-export function statusBadgeClass(status: AttendanceStatus): string {
+export function statusBadgeProps(status: AttendanceStatus): BadgeLook {
   return statusBadge[status]
 }
 

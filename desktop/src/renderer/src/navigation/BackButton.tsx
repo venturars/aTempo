@@ -1,3 +1,4 @@
+import { Button } from 'atempo-ui'
 import { useText } from '../lang/useText'
 
 // Vuelve a la pantalla anterior y dice a cuál: «‹ Sesiones».
@@ -10,9 +11,11 @@ export function BackButton({
 }): React.JSX.Element {
   const t = useText()
   return (
-    <button
+    <Button
       type="button"
-      className="btn btn-ghost btn-sm -ml-2 w-fit gap-1 px-2 font-normal text-base-content/70"
+      variant="ghost"
+      size="sm"
+      className="-ml-2 w-fit gap-1 px-2 font-normal text-base-content/70"
       aria-label={t('app.backTo', { screen: to })}
       onClick={onClick}
     >
@@ -26,6 +29,6 @@ export function BackButton({
         />
       </svg>
       {to}
-    </button>
+    </Button>
   )
 }

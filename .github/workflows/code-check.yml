@@ -92,6 +92,9 @@ jobs:
               admin=true
             fi
           done
+          if grep -qE '^(scripts/(start-atempo[.-]|deploy\.sh$)|tests/deployment/manual-deploy\.test\.mjs$)' <<<"$changed"; then
+            admin=true
+          fi
           echo "admin=$admin" >> "$GITHUB_OUTPUT"
           echo "Paquetes: ${all[*]}. Se comprueban: $packages" >> "$GITHUB_STEP_SUMMARY"
 
@@ -202,6 +205,9 @@ jobs:
         working-directory: desktop
       - run: pnpm install --frozen-lockfile
         working-directory: web
+
+      - name: Check startup and manual deployment
+        run: node --test scripts/start-atempo.test.mjs scripts/start-atempo.integration.test.mjs tests/deployment/manual-deploy.test.mjs
 
       # --with-deps instala también las librerías del sistema que Chromium necesita en Linux
       - run: pnpm exec playwright install --with-deps chromium

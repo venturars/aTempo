@@ -138,7 +138,7 @@ function pageFromComponentStory(file, story) {
     '',
     ...(story.description ? [story.description, ''] : []),
     '```tsx',
-    `import { ${story.component} } from 'atempo-ui'`,
+    ...componentImports(story.imports),
     '```',
     ''
   ]
@@ -148,18 +148,15 @@ function pageFromComponentStory(file, story) {
   }
 
   parts.push('## Props', '')
-  parts.push(
-    table(
-      ['Prop', 'Tipo', 'Obligatoria', 'Por defecto'],
-      props.map((prop) => [
-        code(prop.name),
-        code(prop.type),
-        prop.required ? 'sí' : 'no',
-        prop.fallback === null ? '' : code(prop.fallback)
-      ])
-    ),
-    ''
-  )
+  if (props.length > 0) {
+    const rows = props.map((prop) => [
+      code(prop.name),
+      code(prop.type),
+      prop.required ? 'sí' : 'no',
+      prop.fallback === null ? '' : code(prop.fallback)
+    ])
+    parts.push(table(['Prop', 'Tipo', 'Obligatoria', 'Por defecto'], rows), '')
+  }
   for (const other of otherParts) parts.push(`Además acepta las props de ${code(other)}.`, '')
   for (const other of otherDefaults) {
     parts.push(`Si no se pasa, ${code(other.name)} vale ${code(other.fallback)}.`, '')
@@ -177,6 +174,15 @@ function pageFromComponentStory(file, story) {
 
   const [group, name] = splitTitle(story.title, file)
   return { title: story.title, group, name, output: outputPath(story.title), markdown: finish(parts.join('\n')) }
+}
+
+function componentImports(imports) {
+  const named = imports.filter((item) => !item.startsWith('* as ') && !item.startsWith('type * as '))
+  const namespaces = imports.filter((item) => item.startsWith('* as ') || item.startsWith('type * as '))
+  return [
+    ...(named.length > 0 ? [`import { ${named.join(', ')} } from 'atempo-ui'`] : []),
+    ...namespaces.map((item) => `import ${item} from 'atempo-ui'`)
+  ]
 }
 
 function code(text) {

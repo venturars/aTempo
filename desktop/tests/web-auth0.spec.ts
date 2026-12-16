@@ -654,7 +654,10 @@ test.describe('class QR check-in through the router', () => {
         window.dispatchEvent(new Event('focus'))
       })
       expect(new URL((await firstSessionRead).url()).pathname).toBe('/api/auth/check-in-session')
-      await expect(page.getByLabel('Comprobando sesión', { exact: true })).toBeVisible()
+      const status = page.getByRole('status')
+      await expect(status.getByRole('img', { name: 'Comprobando sesión' })).toBeVisible()
+      const accessibleStatus = await status.ariaSnapshot()
+      expect(accessibleStatus.match(/Comprobando sesión/g)).toHaveLength(1)
       await expect(page).toHaveURL(new URL(qr, page.url()).href)
       expect(receiptReads).toBe(0)
       const sessionRead = page.waitForResponse(sessionPath)
@@ -1169,7 +1172,7 @@ test.describe('class QR check-in through the router', () => {
       })
       const codeField = page.getByRole('textbox', { name: 'Código de la clase' })
       const register = page.getByRole('button', { name: 'Registrar', exact: true })
-      const checkingSession = page.getByLabel('Comprobando sesión', { exact: true })
+      const checkingSession = page.getByText('Comprobando sesión', { exact: true })
       const identityRelease = Promise.withResolvers<void>()
       const checkInRequest = { code: '123456', expected_email: studentEmail, attempt_id: attemptId }
       const {
