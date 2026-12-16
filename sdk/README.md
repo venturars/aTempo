@@ -24,7 +24,7 @@ La SDK decide el perfil web y normaliza el correo. `api-router/` llama a estas f
 
 - `normalizeEmail(value)` recorta los espacios y pasa el correo a minúsculas, sin validar el formato. `parseEmail` la usa y después valida.
 - `findDemoWebProfile(email)` da el perfil de una cuenta de la demo cuando el directorio está en memoria. Con un directorio persistente, o si el correo no es de la demo, devuelve `undefined`.
-- `findWebProfile({ email, person })` resuelve los correos de ejemplo en la demo aislada. Con el directorio persistente, el router obtiene `person` mediante `afterAuth`, que devuelve la ficha activa o `null`. El rol de la ficha determina el perfil web. `organization_admin` abre Administración, `student` abre el portal del alumno y `teacher` abre la entrada al panel de Electron. Sin ficha activa, la búsqueda persistente devuelve `undefined`, también para los correos de ejemplo.
+- `findWebProfile({ email, person })` da prioridad al rol de una ficha activa y resuelve los correos de ejemplo solo en la demo aislada. Con el directorio persistente, el router obtiene `person` mediante `afterAuth`, que devuelve la ficha activa o `null`. `organization_admin` abre Administración, `student` abre el portal del alumno y `teacher` abre la entrada al panel de Electron. Sin ficha activa, la búsqueda persistente devuelve `undefined`, también para los correos de ejemplo.
 - `getNewAccountWebProfile()` devuelve `admin` para la sesión provisional del alta web de una organización.
 
 Las dos funciones `find` normalizan el correo que reciben. `src/index.ts` exporta el tipo `WebProfile` (`'admin' | 'student' | 'teacher'`).
@@ -59,11 +59,13 @@ Las operaciones de invitación requieren el directorio persistente. Reciben `act
 
 La emisión y la reemisión devuelven `{ person, token, expiresAt }` al servicio emisor. El token dura 48 horas y el directorio guarda su huella SHA‑256 en los metadatos internos. El canje devuelve la ficha activa. `invitePerson` prepara fichas solo en el modo demo; en el directorio persistente devuelve `CONFIGURATION` sin escribir. Para invitar con persistencia, usa `issuePersonInvitation`.
 
-`afterAuth({ email })` devuelve la ficha del correo autenticado cuando está activa. Para una ficha pendiente, devuelve `person: null`. La consulta de próxima clase y el acceso del alumno a su propia asistencia exigen fichas activas. Administración y los listados de asistencia del profesor conservan las fichas pendientes.
+`afterAuth({ email })` devuelve la ficha del correo autenticado cuando está activa. Para una ficha pendiente, devuelve `person: null`. La consulta de próxima clase exige una ficha activa. Las rutas de asistencia del router usan solo el roster aislado de demo y deniegan las cuentas reales mientras no exista una consulta acotada por organización.
 
 ## Avisos de retraso y ausencia
 
 `createSdk()` expone tres casos de uso. Reciben la clase (`id`, `courseName`, `startsAt`, `endsAt`, `teacherEmail`), los alumnos y el correo verificado de quien llama.
+
+El router inyecta repositorios independientes en memoria para los avisos y sesiones de la demo. Sus datos desaparecen al reiniciar el router y no se comparten entre instancias; no se mezclan con los registros históricos de SQLite. Los adaptadores SQLite de la SDK siguen disponibles para otros usos autorizados.
 
 - `submitNotice` identifica al alumno por ese correo, aplica las reglas y guarda el aviso. Recibe además `today` y `createdAt`, y devuelve `{ notice, created }`.
 - `listStudentNotices` devuelve solo los avisos del alumno de ese correo.

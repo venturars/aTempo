@@ -48,7 +48,7 @@ Para conectar Hoy y Administración con `api-router`, arráncalo desde la raíz 
 ATEMPO_API_ROUTER_URL=http://localhost:3000 pnpm exec electron-vite dev -- --api-transport=http
 ```
 
-Usa una cuenta de Auth0 con un perfil admitido en el [login](#login-con-auth0). El proceso principal añade el token de acceso del login a las peticiones. Si falta, el router responde `401` y la app vuelve al login. Las personas administradoras activas pueden abrir su directorio y planificación en [Administración HTTP](#administración-http). `api-sqlite` guarda las sesiones, los fichajes y los datos de la última corrección de cada registro entre reinicios del router. «Simular llegada» y «Volver a abrir» son controles del modo demo y quedan desactivados con HTTP. El ejemplo usa macOS/Linux; en PowerShell, asigna la variable con `$env:` antes de ejecutar `pnpm`.
+Usa una cuenta de Auth0 con un perfil admitido en el [login](#login-con-auth0). El proceso principal añade el token de acceso del login a las peticiones. Si falta, el router responde `401` y la app vuelve al login. Las personas administradoras activas pueden abrir su directorio y planificación en [Administración HTTP](#administración-http). Las sesiones, fichajes y correcciones de demo viven en la memoria aislada del router y desaparecen al reiniciarlo; las rutas de asistencia real se deniegan hasta disponer de aislamiento por organización. «Simular llegada» y «Volver a abrir» son controles del modo demo y quedan desactivados con HTTP. El ejemplo usa macOS/Linux; en PowerShell, asigna la variable con `$env:` antes de ejecutar `pnpm`.
 
 ## Login con Auth0
 
@@ -60,7 +60,7 @@ Ante `401`, el proceso principal comparte la renovación en curso (`POST /auth/r
 
 ## Administración HTTP
 
-Con `--api-transport=http`, Personas, Cursos y Mis clases usan el mismo directorio y planificación en PostgreSQL que la web. Las sesiones de asistencia y los fichajes de Hoy usan SQLite.
+Con `--api-transport=http`, Personas, Cursos y Mis clases usan el mismo directorio y planificación en PostgreSQL que la web. Hoy y sus fichajes de demo usan la memoria aislada del router; se pierden al reiniciarlo y no se comparten entre instancias. La asistencia real queda denegada hasta disponer de aislamiento por organización.
 
 ### Acceso y sesión
 
@@ -142,7 +142,7 @@ Los avisos necesitan el router con Auth0. Arranca `pnpm run atempo` desde la ra�
 3. La confirmación aparece solo cuando el servidor tiene el aviso guardado. Si el envío falla, el formulario conserva lo escrito; reenviar los mismos datos deja un solo aviso. Si la sesión caduca y no se puede renovar, la app vuelve al login y descarta el borrador.
 4. Entra como `profesor@atempo.test`. En **Hoy**, **Avisos de la clase** muestra alumno, tipo, clase, fecha, hora prevista en un retraso, motivo y momento de recepción, con los de la fecha de clase más reciente primero. La lista se vuelve a leer al entrar en **Hoy** y al recuperar el foco de la ventana. Si falla, ofrece **Reintentar**.
 
-La demo aislada abre el formulario, pero el envío falla porque no tiene router. **Avisos de la clase** solo aparece con `--api-transport=http`. Los avisos viven en memoria en la app y persisten en la SQLite del servicio.
+La demo aislada abre el formulario, pero el envío falla porque no tiene router. **Avisos de la clase** solo aparece con `--api-transport=http`. Los avisos de demo viven en la memoria aislada del router: se pierden al reiniciarlo y no se comparten entre instancias. Los avisos de cuentas reales se deniegan hasta disponer de aislamiento por organización.
 
 ## Probar el QR, el historial y las correcciones
 

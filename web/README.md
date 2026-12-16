@@ -85,9 +85,9 @@ Para probar el flujo completo, usa el doble de Auth0 y un enlace de prueba o cap
 
 ## Probar al alumno
 
-Con Vite y el router en marcha, abre <http://localhost:5191/> e inicia sesión con Auth0 con una ficha de alumno activa o con la cuenta de demostración `ada.lopez@clase.test`.
+Con Vite y el router en marcha, abre <http://localhost:5191/> e inicia sesión con la cuenta de demostración `ada.lopez@clase.test`, con directorio no persistente y demo habilitada. Las rutas de asistencia y avisos de cuentas reales se deniegan hasta disponer de aislamiento por organización.
 
-`/?reiniciar` limpia los datos locales y el idioma elegido y abre el inicio del alumno. Los avisos están en el servidor y se conservan. Usa **Cerrar sesión** para terminar la sesión de Auth0.
+`/?reiniciar` limpia los datos locales y el idioma elegido y abre el inicio del alumno. Los avisos de demo viven en la memoria del router; se pierden al reiniciarlo y no se comparten entre instancias. Usa **Cerrar sesión** para terminar la sesión de Auth0.
 
 ### Avisar de un retraso o una ausencia
 
@@ -95,7 +95,7 @@ En **Avisar**, elige **Llego tarde** o **No puedo ir**, el día y, en un retraso
 
 La web envía el aviso al router (`POST /api/students/me/notices`) con el correo verificado de la sesión. Confirma y vuelve a **Inicio** solo cuando el servidor responde que lo tiene guardado. Si el envío falla, conserva lo escrito; reenviar los mismos datos deja un solo aviso. Si la cuenta cambió en otra pestaña, el servidor rechaza el envío.
 
-**Resumen** e **Inicio** leen los avisos propios del servidor, así que se ven al recargar y desde otro navegador con la misma cuenta. En **Inicio** vale el último aviso recibido para hoy. Si la lectura falla, se muestra el error con **Reintentar**. La web guarda los avisos en memoria, los descarta al cerrar o cambiar de sesión y, al abrirse, borra los que hubiera en el `localStorage` del navegador sin enviarlos ni mostrarlos.
+**Resumen** e **Inicio** leen los avisos propios de la instancia del router, así que se ven al recargar y desde otro navegador con la misma cuenta mientras esa instancia siga activa. En **Inicio** vale el último aviso recibido para hoy. Si la lectura falla, se muestra el error con **Reintentar**. La web guarda los avisos en memoria, los descarta al cerrar o cambiar de sesión y, al abrirse, borra los que hubiera en el `localStorage` del navegador sin enviarlos ni mostrarlos.
 
 La cuenta `ada.lopez@clase.test` tiene que estar marcada como verificada en Auth0 y su token de acceso, llevar `email_verified: true`. El dominio `.test` no recibe correo, así que la marca la pone un administrador del tenant. El profesor lee los avisos en [Electron](../desktop/README.md#probar-los-avisos).
 
@@ -117,7 +117,7 @@ Al recibir un historial válido, **Inicio** retira el comprobante y usa el ident
 
 ## Probar el historial y las rutas del alumno
 
-Al abrir el enlace QR, incluso en una pestaña nueva, la web comprueba la sesión del alumno con `POST /api/auth/check-in-session`. Si Atrás restaura la página de fichaje desde la memoria del navegador, la web oculta la página mientras verifica la sesión. La primera comprobación usa el servicio de fichaje, salvo si hay una discrepancia de cuenta pendiente de resolver. El QR de la sesión de ejemplo está disponible para la cuenta de demo. Su sesión permite fichar aunque falle la consulta al directorio, siempre que respondan el health de PostgreSQL y el servicio de asistencia en SQLite. Si falla el servicio, el portal muestra un aviso de fichaje. Cuando falta la sesión, las pantallas privadas del alumno piden iniciar sesión en Auth0. Si hay un fichaje pendiente, el portal conserva el código del QR.
+Al abrir el enlace QR, incluso en una pestaña nueva, la web comprueba la sesión del alumno con `POST /api/auth/check-in-session`. Si Atrás restaura la página de fichaje desde la memoria del navegador, la web oculta la página mientras verifica la sesión. La primera comprobación usa el servicio de fichaje, salvo si hay una discrepancia de cuenta pendiente de resolver. El QR de la sesión de ejemplo está disponible para la cuenta de demo autorizada. Para fichar, el router debe poder comprobar la identidad y la ausencia de una ficha del directorio; si esa consulta falla, deniega el acceso. La asistencia de demo usa memoria aislada del router, no la SQLite del servicio. Si falla el servicio, el portal muestra un aviso de fichaje. Cuando falta la sesión, las pantallas privadas del alumno piden iniciar sesión en Auth0. Si hay un fichaje pendiente, el portal conserva el código del QR.
 
 **Resumen** consulta `GET /api/students/me/attendances` con la cookie de sesión. Antes de mostrar las marcas o el historial vacío, la web comprueba que la petición siga vigente y que el correo verificado en `X-Atempo-Student-Email` coincida con el perfil activo. Si la cabecera falta o carece de un correo válido, descarta las filas y vuelve a comprobar el perfil. Si la respuesta identifica a otro alumno, descarta las filas y oculta las pantallas privadas hasta comprobar la cuenta. Si la comprobación falla o devuelve el perfil anterior, las mantiene ocultas y ofrece **Reintentar**. Las marcas aceptadas se conservan en memoria mientras dure la sesión.
 
