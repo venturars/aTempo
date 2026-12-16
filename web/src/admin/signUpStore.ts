@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import {
   publishWebSessionChange,
   registerWebSession,
+  recoverSignupSession,
   webSessionRevision,
   type WebRegistrationFailure
 } from '../auth/webSession'
@@ -25,7 +26,7 @@ type SignUpState = {
   isOpen: boolean
   organizationUncertain: boolean
   open: () => void
-  registration: { email: string; key: string; sessionRevision?: string } | null
+  registration: { email: string; key: string; sessionRevision?: string; requiresRecovery?: boolean; recoveryProof?: string } | null
   setValue: (field: SignUpField, value: string) => void
   reset: () => void
   submit: () => Promise<boolean>
@@ -126,15 +127,25 @@ export const useSignUpStore = create<SignUpState>((set, get) => ({
     set({ errors: {}, formError: null, isSubmitting: true, registration: attempt })
 
     let { sessionRevision } = attempt
-    if (sessionRevision !== webSessionRevision()) {
-      const result = await registerWebSession(email, values.password, attempt.key)
+    const currentRevision = webSessionRevision()
+    if (attempt.requiresRecovery || sessionRevision !== currentRevision) {
+      const needsRecovery = organizationUncertain || attempt.requiresRecovery
+      if (needsRecovery && !attempt.recoveryProof) {
+        set({ errors: {}, formError: 'signUp.errors.unresolved', isSubmitting: false })
+        return false
+      }
+      const result = needsRecovery
+        ? await recoverSignupSession(email, values.password, currentRevision, attempt.key, attempt.recoveryProof!)
+        : await registerWebSession(email, values.password, attempt.key)
       if (submissionSequence !== submission || get().registration?.key !== attempt.key) return false
       if (!result.ok) {
-        set({ ...registrationErrors(result.error), isSubmitting: false })
+        set(organizationUncertain
+          ? { errors: {}, formError: 'signUp.errors.unresolved', isSubmitting: false }
+          : { ...registrationErrors(result.error), isSubmitting: false })
         return false
       }
       sessionRevision = result.revision
-      set({ registration: { ...attempt, sessionRevision } })
+      set({ registration: { ...attempt, sessionRevision, recoveryProof: result.recoveryProof ?? attempt.recoveryProof, requiresRecovery: false } })
     }
 
     if (sessionRevision !== webSessionRevision() || useSessionStore.getState().isLoggingOut) {
@@ -173,7 +184,12 @@ export const useSignUpStore = create<SignUpState>((set, get) => ({
     }
     if (!result.ok) {
       if (organizationUncertain) {
-        set({ errors: {}, formError: 'signUp.errors.unresolved', isSubmitting: false })
+        set({
+          errors: {},
+          formError: 'signUp.errors.unresolved',
+          isSubmitting: false,
+          ...(result.status === 401 ? { registration: { ...attempt, sessionRevision, requiresRecovery: true } } : {})
+        })
         return false
       }
       if (!organizationUncertain && result.status !== undefined && result.status < 500 && result.status !== 408 && result.status !== 429) {

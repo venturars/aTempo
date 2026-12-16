@@ -11,6 +11,10 @@ import {
   readAuth0Config,
 } from './auth0-config'
 import { isRecord } from './auth0-shapes'
+import {
+  createSignupRecoveryProof,
+  readSignupRecoveryProof,
+} from './auth0-signup-recovery-proof'
 import { Auth0TokenVerifier } from './auth0-token-verifier'
 import {
   Credentials,
@@ -18,12 +22,25 @@ import {
   IssuedTokens,
   RenewedTokens,
   type VerifiedIdentity,
+  type SignupRecoveryClaims,
 } from './identity-provider'
 
 @Injectable()
 export class Auth0IdentityProvider extends IdentityProvider {
   constructor(private readonly tokenVerifier: Auth0TokenVerifier) {
     super()
+  }
+
+  createSignupRecoveryProof(claims: SignupRecoveryClaims): string {
+    return createSignupRecoveryProof(claims)
+  }
+
+  readSignupRecoveryProof(
+    proof: string | undefined,
+    email: string,
+    key: string | undefined,
+  ): string {
+    return readSignupRecoveryProof(proof, email, key)
   }
 
   async signUp({ email, password }: Credentials): Promise<{ userId: string }> {

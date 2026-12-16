@@ -16,7 +16,21 @@ export type VerifiedIdentity = {
   emailVerified: boolean
 }
 
+export type SignupRecoveryClaims = {
+  email: string
+  key: string
+  subject: string
+}
+
 export abstract class IdentityProvider {
+  abstract createSignupRecoveryProof(claims: SignupRecoveryClaims): string
+
+  abstract readSignupRecoveryProof(
+    proof: string | undefined,
+    email: string,
+    key: string | undefined,
+  ): string
+
   /** Crea la cuenta, sin abrir sesión. */
   abstract signUp(credentials: Credentials): Promise<{ userId: string }>
 

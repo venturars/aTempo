@@ -200,6 +200,172 @@ describe('Web authentication cookies (e2e)', () => {
     )
   })
 
+  it.each(['mismatched subject', 'expired token'])(
+    'web registration preserves the previous grant on %s',
+    async (failure) => {
+      const claims = tokenClaims(
+        failure === 'mismatched subject' ? 'auth0|other' : 'auth0|new-admin',
+        'nueva@escuela.test',
+      )
+      if (failure === 'expired token') claims.exp = 1
+      const accessToken = createAccessToken(claims)
+      const revoked: string[] = []
+      fetchMock.mockImplementation(
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          const url = String(input)
+          if (url.endsWith('/dbconnections/signup'))
+            return auth0Response({ _id: 'new-admin' })
+          if (url.endsWith('/oauth/token'))
+            return auth0Response({
+              access_token: accessToken,
+              refresh_token: 'new-grant',
+            })
+          if (url.includes('/.well-known/jwks.json'))
+            return auth0Response({ keys: [signingKey] })
+          if (url.endsWith('/oauth/revoke')) {
+            revoked.push(JSON.parse(String(init?.body)).token as string)
+            return new Response(null, { status: 200 })
+          }
+          if (url.includes('/health')) return auth0Response({ status: 'ok' })
+          throw new Error(`Unexpected fetch: ${url}`)
+        },
+      )
+      const response = await request(app.getHttpServer())
+        .post('/auth/register')
+        .set('Origin', 'http://localhost:5191')
+        .set('Cookie', 'atempo_refresh=old-grant')
+        .send({ email: 'nueva@escuela.test', password: 'test-password' })
+        .expect(401)
+      expect(response.headers['set-cookie']).toBeUndefined()
+      expect(revoked).toContain('new-grant')
+      expect(revoked).not.toContain('old-grant')
+    },
+  )
+
+  it('signup recovery verifies the credential token email before replacing a session', async () => {
+    const key = randomUUID()
+    const { createSignupRecoveryProof } =
+      await import('../src/auth/auth0-signup-recovery-proof')
+    const proof = createSignupRecoveryProof({
+      email: 'nueva@escuela.test',
+      key,
+      subject: 'auth0|different',
+    })
+    const token = createAccessToken(
+      tokenClaims('auth0|different', 'other@escuela.test'),
+    )
+    const revoked: string[] = []
+    fetchMock.mockImplementation(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        if (url.endsWith('/oauth/token'))
+          return auth0Response({
+            access_token: token,
+            refresh_token: 'new-grant',
+          })
+        if (url.includes('/.well-known/jwks.json'))
+          return auth0Response({ keys: [signingKey] })
+        if (url.endsWith('/oauth/revoke')) {
+          revoked.push(JSON.parse(String(init?.body)).token as string)
+          return new Response(null, { status: 200 })
+        }
+        if (url.includes('/health')) return auth0Response({ status: 'ok' })
+        throw new Error(`Unexpected fetch: ${url}`)
+      },
+    )
+    const response = await request(app.getHttpServer())
+      .post('/auth/signup-recovery')
+      .set('Origin', 'http://localhost:5191')
+      .set('Cookie', 'atempo_refresh=old-grant')
+      .set('Idempotency-Key', key)
+      .set('X-Signup-Recovery-Proof', proof)
+      .send({ email: 'nueva@escuela.test', password: 'test-password' })
+      .expect(401)
+    expect(response.headers['set-cookie']).toBeUndefined()
+    expect(revoked).toContain('new-grant')
+    expect(revoked).not.toContain('old-grant')
+  })
+
+  it('binds signup recovery to the original signup subject, email and key', async () => {
+    const key = randomUUID()
+    let subject = 'auth0|new-admin'
+    const revoked: string[] = []
+    fetchMock.mockImplementation(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        if (url.endsWith('/dbconnections/signup'))
+          return auth0Response({ _id: 'new-admin' })
+        if (url.endsWith('/oauth/token'))
+          return auth0Response({
+            access_token: createAccessToken(
+              tokenClaims(subject, 'nueva@escuela.test'),
+            ),
+            refresh_token: 'new-grant',
+          })
+        if (url.includes('/.well-known/jwks.json'))
+          return auth0Response({ keys: [signingKey] })
+        if (url.endsWith('/oauth/revoke')) {
+          revoked.push(JSON.parse(String(init?.body)).token as string)
+          return new Response(null, { status: 200 })
+        }
+        if (url.includes('/health')) return auth0Response({ status: 'ok' })
+        throw new Error(`Unexpected fetch: ${url}`)
+      },
+    )
+    const initial = await request(app.getHttpServer())
+      .post('/auth/register')
+      .set('Origin', 'http://localhost:5191')
+      .set('Idempotency-Key', key)
+      .send({ email: 'nueva@escuela.test', password: 'test-password' })
+      .expect(201)
+    const proof = initial.headers['x-signup-recovery-proof'] as string
+    expect(proof).toBeTruthy()
+    expect(initial.headers['access-control-expose-headers']).toContain(
+      'X-Signup-Recovery-Proof',
+    )
+    for (const kind of [
+      'missing',
+      'tampered',
+      'wrong-key',
+      'wrong-email',
+      'wrong-subject',
+    ]) {
+      subject = kind === 'wrong-subject' ? 'auth0|other' : 'auth0|new-admin'
+      let recovery = request(app.getHttpServer())
+        .post('/auth/signup-recovery')
+        .set('Origin', 'http://localhost:5191')
+        .set('Cookie', 'atempo_refresh=old-grant')
+        .set('Idempotency-Key', kind === 'wrong-key' ? randomUUID() : key)
+      if (kind !== 'missing')
+        recovery = recovery.set(
+          'X-Signup-Recovery-Proof',
+          kind === 'tampered' ? `${proof}x` : proof,
+        )
+      const response = await recovery
+        .send({
+          email:
+            kind === 'wrong-email'
+              ? 'other@escuela.test'
+              : 'nueva@escuela.test',
+          password: 'test-password',
+        })
+        .expect(401)
+      expect(response.headers['set-cookie']).toBeUndefined()
+      expect(revoked).not.toContain('old-grant')
+    }
+    subject = 'auth0|new-admin'
+    const recovered = await request(app.getHttpServer())
+      .post('/auth/signup-recovery')
+      .set('Origin', 'http://localhost:5191')
+      .set('Cookie', 'atempo_refresh=old-grant')
+      .set('Idempotency-Key', key)
+      .set('X-Signup-Recovery-Proof', proof)
+      .send({ email: 'nueva@escuela.test', password: 'test-password' })
+      .expect(200)
+    expect(String(recovered.headers['set-cookie'])).toContain('atempo_access=')
+    expect(revoked).toContain('old-grant')
+  })
+
   it('keeps the existing refresh token usable when a web registration is rejected', async () => {
     const renewedAccessToken = createAccessToken(
       tokenClaims('auth0|existing-user', 'ada.lopez@clase.test'),

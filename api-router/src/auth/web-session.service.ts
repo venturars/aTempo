@@ -12,7 +12,11 @@ type WebCookies = {
   refreshToken?: string
   identity: string
 }
-type OpenedWebSession = { cookies: WebCookies; user: WebSessionDto }
+type OpenedWebSession = {
+  cookies: WebCookies
+  user: WebSessionDto
+  recoveryProof?: string
+}
 
 @Injectable()
 export class WebSessionService {
@@ -35,6 +39,49 @@ export class WebSessionService {
         identity: this.serializeIdentity(user),
       }
       return { cookies, user }
+    } catch (error) {
+      await this.revoke(tokens.refreshToken)
+      throw error
+    }
+  }
+
+  // Recover an interrupted organization signup with the account credentials.
+  async recoverSignup(
+    emailInput: string,
+    password: string,
+    proof: string | undefined,
+    key: string | undefined,
+  ): Promise<OpenedWebSession> {
+    const email = this.sdk.normalizeEmail(emailInput)
+    const originalSubject = this.authService.readSignupRecoveryProof(
+      proof,
+      email,
+      key,
+    )
+    const tokens = await this.authService.login(email, password)
+    try {
+      const authorization = `Bearer ${tokens.accessToken}`
+      const verified = await this.authService.verifyAccessToken(authorization)
+      const subject = await this.authService.verifyAccountId(authorization)
+      if (
+        subject !== originalSubject ||
+        this.sdk.normalizeEmail(verified.email) !== email ||
+        tokens.refreshToken === undefined
+      )
+        throw this.invalidCredentials()
+      const user: WebSessionDto = {
+        email,
+        profile: this.sdk.getNewAccountWebProfile(),
+        person: null,
+      }
+      return {
+        cookies: {
+          accessToken: tokens.accessToken,
+          refreshToken: tokens.refreshToken,
+          identity: this.serializeIdentity(user),
+        },
+        user,
+      }
     } catch (error) {
       await this.revoke(tokens.refreshToken)
       throw error
@@ -106,9 +153,9 @@ export class WebSessionService {
     const email = this.sdk.normalizeEmail(emailInput)
     const registered =
       idempotencyKey === undefined
-        ? await this.authService.register(email, password)
+        ? await this.authService.register(email, password, undefined, true)
         : await this.signupRetry.register(idempotencyKey, email, (progress) =>
-            this.authService.register(email, password, progress),
+            this.authService.register(email, password, progress, true),
           )
     const user: WebSessionDto = {
       email,
@@ -120,7 +167,15 @@ export class WebSessionService {
       refreshToken: registered.refreshToken,
       identity: this.serializeIdentity(user),
     }
-    return { cookies, user }
+    const recoveryProof =
+      idempotencyKey === undefined
+        ? undefined
+        : this.authService.createSignupRecoveryProof({
+            email,
+            key: idempotencyKey,
+            subject: registered.userId,
+          })
+    return { cookies, user, recoveryProof }
   }
 
   async revoke(refreshToken: string | undefined): Promise<void> {

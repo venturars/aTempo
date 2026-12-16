@@ -13,7 +13,11 @@ import {
   assertAfterAuthAvailable,
   readAfterAuthResult,
 } from './after-auth-result'
-import { IdentityProvider, type VerifiedIdentity } from './identity-provider'
+import {
+  IdentityProvider,
+  type SignupRecoveryClaims,
+  type VerifiedIdentity,
+} from './identity-provider'
 import { LoginResponseDto } from './login-response.dto'
 import { LogoutResponseDto } from './logout-response.dto'
 import { MeResponseDto } from './me-response.dto'
@@ -34,6 +38,7 @@ export class AuthService {
     email: string,
     password: string,
     progress?: RegistrationProgress,
+    verifyIdentity = false,
   ): Promise<RegisterResponseDto> {
     const confirmedUserId = progress?.confirmedUserId
     const userId =
@@ -49,11 +54,11 @@ export class AuthService {
       })
     }
 
-    if (confirmedUserId !== undefined) {
+    if (verifyIdentity || confirmedUserId !== undefined) {
       try {
         const accountId =
           await this.identityProvider.verifyAccountId(accessToken)
-        if (accountId !== confirmedUserId) {
+        if (accountId !== userId) {
           throw new UnauthorizedException({ code: 'INVALID_CREDENTIALS' })
         }
       } catch (error) {
@@ -65,6 +70,18 @@ export class AuthService {
     }
 
     return { userId, token: accessToken, refreshToken }
+  }
+
+  createSignupRecoveryProof(claims: SignupRecoveryClaims): string {
+    return this.identityProvider.createSignupRecoveryProof(claims)
+  }
+
+  readSignupRecoveryProof(
+    proof: string | undefined,
+    email: string,
+    key: string | undefined,
+  ): string {
+    return this.identityProvider.readSignupRecoveryProof(proof, email, key)
   }
 
   async logout(refreshToken: string): Promise<LogoutResponseDto> {

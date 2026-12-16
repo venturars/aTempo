@@ -19,7 +19,7 @@ export type WebRegistrationFailure =
   | { kind: 'validation'; fields: WebRegistrationField[] }
 
 type WebRegistrationResult =
-  | { ok: true; revision: string }
+  | { ok: true; revision: string; recoveryProof?: string }
   | { ok: false; error: WebRegistrationFailure }
 
 const sessionChangeKey = 'atempo-web-session-change'
@@ -255,6 +255,36 @@ export async function registerWebSession(
         { 'Idempotency-Key': idempotencyKey }
       )
       if (!response.ok) return { ok: false, error: await readRegistrationFailure(response) }
+      const revision = publishWebSessionChange()
+      const recoveryProof = response.headers.get('X-Signup-Recovery-Proof')
+      await response.body?.cancel().catch(() => undefined)
+      if (!recoveryProof) return { ok: false, error: { kind: 'unavailable' } }
+      return { ok: true, revision, recoveryProof }
+    })
+  } catch {
+    return { ok: false, error: { kind: 'unavailable' } }
+  }
+}
+
+export async function recoverSignupSession(
+  email: string,
+  password: string,
+  expectedRevision: string,
+  key: string,
+  proof: string
+): Promise<WebRegistrationResult> {
+  await pendingLogout?.catch(() => undefined)
+  try {
+    return await withSessionCookieLock<WebRegistrationResult>(async (signal) => {
+      await assertCanRefresh(expectedRevision)
+      const response = await jsonRequest('/auth/signup-recovery', 'POST', { email, password }, signal, {
+        'Idempotency-Key': key,
+        'X-Signup-Recovery-Proof': proof
+      })
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => undefined)
+        return { ok: false, error: { kind: 'unavailable' } }
+      }
       const revision = publishWebSessionChange()
       await response.body?.cancel().catch(() => undefined)
       return { ok: true, revision }

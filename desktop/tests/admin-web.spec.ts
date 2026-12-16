@@ -1734,7 +1734,10 @@ test.describe('organization sign-up', () => {
         await route.fulfill({
           status: 201,
           json: { email, profile: 'admin', person: null },
-          headers: { 'set-cookie': 'atempo_access=test-access; Path=/; HttpOnly; SameSite=Lax' }
+          headers: {
+            'set-cookie': 'atempo_access=test-access; Path=/; HttpOnly; SameSite=Lax',
+            'x-signup-recovery-proof': 'valid-test-proof'
+          }
         })
         return
       }
@@ -2271,6 +2274,93 @@ test.describe('organization sign-up', () => {
     expect(keys).toHaveLength(3)
     expect(keys[0]).toBeTruthy()
     expect(new Set(keys).size).toBe(1)
+    expect(api.requests.filter((item) => item.path === '/organizations')).toHaveLength(1)
+  })
+
+  for (const cause of ['expired token', 'changed session'] as const) {
+    for (const persisted of [false, true]) {
+      test(`recovers an uncertain signup after ${cause}, persisted ${persisted}, without changing the request`, async ({
+        page
+      }) => {
+        await openSignUp(page)
+        await fillSignUp(page)
+        const keys: (string | null)[] = []
+        const payloads: unknown[] = []
+        let recoveries = 0
+        let saved: ReturnType<typeof api.handle> | undefined
+        await page.route('**/api/auth/signup-recovery', async (route) => {
+          recoveries += 1
+          expect(await route.request().headerValue('x-signup-recovery-proof')).toBe(
+            'valid-test-proof'
+          )
+          expect(await route.request().headerValue('idempotency-key')).toBe(keys[0])
+          if (recoveries === 1)
+            return route.fulfill({ status: 401, json: { code: 'INVALID_CREDENTIALS' } })
+          return route.fulfill({
+            status: 200,
+            json: { email: 'nora@escuela.example', profile: 'admin', person: null }
+          })
+        })
+        await page.route('**/api/organizations', async (route) => {
+          keys.push(await route.request().headerValue('idempotency-key'))
+          payloads.push(route.request().postDataJSON())
+          if (keys.length === 1) {
+            if (persisted)
+              saved = api.handle('POST', '/organizations', route.request().postDataJSON())
+            return route.abort()
+          }
+          if (cause === 'expired token' && keys.length === 2)
+            return route.fulfill({ status: 401, json: { code: 'INVALID_TOKEN' } })
+          return route.fulfill(
+            saved ?? api.handle('POST', '/organizations', route.request().postDataJSON())
+          )
+        })
+        await submit(page)
+        await expect(page.getByRole('alert')).toHaveText(adminEs.signUp.errors.connection)
+        if (cause === 'changed session') {
+          await page.evaluate(() =>
+            localStorage.setItem('atempo-web-session-change', 'other-session')
+          )
+        } else {
+          await submit(page)
+          await expect(page.getByRole('alert')).toHaveText(adminEs.signUp.errors.unresolved)
+        }
+        await submit(page)
+        await expect(page.getByRole('alert')).toHaveText(adminEs.signUp.errors.unresolved)
+        await expect(documentField(page)).toBeDisabled()
+        await submit(page)
+        await expect(adminNavigation(page)).toBeVisible()
+        expect(recoveries).toBe(2)
+        expect(new Set(keys).size).toBe(1)
+        expect(keys[0]).toBeTruthy()
+        expect(
+          payloads.every((payload) => JSON.stringify(payload) === JSON.stringify(payloads[0]))
+        ).toBe(true)
+        expect(api.requests.filter((item) => item.path === '/organizations')).toHaveLength(1)
+      })
+    }
+  }
+
+  test('does not send an organization request until registration provides recovery proof', async ({
+    page
+  }) => {
+    await openSignUp(page)
+    await fillSignUp(page)
+    await page.route(
+      '**/api/auth/register',
+      async (route) => {
+        await route.fulfill({
+          status: 201,
+          json: { email: 'nora@escuela.example', profile: 'admin', person: null }
+        })
+      },
+      { times: 1 }
+    )
+    await submit(page)
+    await expect(page.getByRole('alert')).toHaveText(adminEs.signUp.errors.connection)
+    expect(api.requests.filter((item) => item.path === '/organizations')).toHaveLength(0)
+    await submit(page)
+    await expect(adminNavigation(page)).toBeVisible()
     expect(api.requests.filter((item) => item.path === '/organizations')).toHaveLength(1)
   })
 
