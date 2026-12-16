@@ -2,10 +2,15 @@ import { createHash } from 'node:crypto'
 import { parseEmail } from '../domain/email'
 import type { Person } from '../domain/person'
 import {
+  invitationDeliveryReservationMs,
+  invitationDeliveryStatus,
   invitationLifetimeMs,
   isInvitedRole,
   matchesPendingInvitation,
+  type InvitationDeliveryOutcome,
   type InvitedRole,
+  type PersonForAdministration,
+  type PersonInvitation,
   type PersonInvitationRepository,
 } from '../domain/person-invitation'
 import { isOrganizationAdmin } from '../domain/roles'
@@ -24,10 +29,19 @@ type InvitationAdministration = {
 }
 
 export type IssuePersonInvitationInput = InvitePersonInput &
-  InvitationAdministration
+  InvitationAdministration & {
+    readonly reserveDelivery?: boolean
+  }
 
 export type ReissuePersonInvitationInput = InvitationAdministration & {
   readonly personId: string
+  readonly reserveDelivery?: boolean
+}
+
+export type CompletePersonInvitationDeliveryInput = InvitationAdministration & {
+  readonly personId: string
+  readonly attemptId: string
+  readonly status: InvitationDeliveryOutcome
 }
 
 export type RedeemPersonInvitationInput = {
@@ -36,15 +50,46 @@ export type RedeemPersonInvitationInput = {
 }
 
 export type IssuedPersonInvitation = {
-  readonly person: Person
+  readonly person: PersonForAdministration
   readonly token: string
   readonly expiresAt: string
+  readonly deliveryAttempt?: {
+    readonly id: string
+    readonly reservedUntil: string
+  }
 }
 
 type PersonInvitationDeps = InvitePersonDeps & {
   readonly invitations: PersonInvitationRepository
   readonly now: () => number
   readonly generateToken: () => string
+  readonly generateAttemptId: () => string
+}
+
+export type PersonInvitationDeliveryProjection = (
+  person: Person,
+) => Promise<PersonForAdministration>
+
+export function createPersonInvitationDeliveryProjection({
+  invitations,
+  now,
+}: {
+  invitations: Pick<
+    PersonInvitationRepository,
+    'findPersonInvitationByPersonId'
+  >
+  now: () => number
+}): PersonInvitationDeliveryProjection {
+  return async (person) => {
+    if (person.invitationStatus !== 'pending') return person
+    const invitation = await invitations.findPersonInvitationByPersonId(
+      person.id,
+    )
+    return {
+      ...person,
+      invitationDeliveryStatus: invitationDeliveryStatus(invitation, now()),
+    }
+  }
 }
 
 function validInvitationToken(token: unknown): token is string {
@@ -90,6 +135,7 @@ export function createPersonInvitations(deps: PersonInvitationDeps) {
   async function issueLink(
     person: Person,
     role: InvitedRole,
+    reserveDelivery: boolean,
   ): Promise<Result<IssuedPersonInvitation>> {
     const token = deps.generateToken()
     if (!validInvitationToken(token)) {
@@ -103,15 +149,44 @@ export function createPersonInvitations(deps: PersonInvitationDeps) {
         new AppError('PERSISTENCE', 'No se pudo emitir la invitación.'),
       )
     }
-    const expiresAt = new Date(deps.now() + invitationLifetimeMs).toISOString()
-    await deps.invitations.savePersonInvitation(person, {
+    const now = deps.now()
+    const expiresAt = new Date(now + invitationLifetimeMs).toISOString()
+    const invitation: PersonInvitation = {
       tokenDigest,
       email: person.email,
       role,
       expiresAt,
       consumedAt: null,
+    }
+    if (!reserveDelivery) {
+      await deps.invitations.savePersonInvitation(person, invitation)
+      return ok({ person, token, expiresAt })
+    }
+    const id = deps.generateAttemptId()
+    const reservedUntil = new Date(
+      now + invitationDeliveryReservationMs,
+    ).toISOString()
+    await deps.invitations.savePersonInvitation(person, {
+      ...invitation,
+      delivery: { attemptId: id, status: 'sending', reservedUntil },
     })
-    return ok({ person, token, expiresAt })
+    return ok({
+      person: { ...person, invitationDeliveryStatus: 'sending' },
+      token,
+      expiresAt,
+      deliveryAttempt: { id, reservedUntil },
+    })
+  }
+
+  async function findPersonInOrganization(
+    input: InvitationAdministration & { readonly personId: string },
+  ): Promise<Result<Person | null>> {
+    const organizationId = await requireInvitationAdmin(input)
+    if (!organizationId.ok) return organizationId
+    const personId = parseUuid(input.personId)
+    if (!personId.ok) return personId
+    const person = await deps.persons.findById(personId.value)
+    return ok(person?.organizationId === organizationId.value ? person : null)
   }
 
   async function issuePersonInvitation(
@@ -121,20 +196,20 @@ export function createPersonInvitations(deps: PersonInvitationDeps) {
     if (!authorized.ok) return authorized
     const prepared = await prepareInvitedPerson(deps, input)
     if (!prepared.ok) return prepared
-    return issueLink(prepared.value, prepared.value.roles[0])
+    return issueLink(
+      prepared.value,
+      prepared.value.roles[0],
+      input.reserveDelivery === true,
+    )
   }
 
   async function reissuePersonInvitation(
     input: ReissuePersonInvitationInput,
   ): Promise<Result<IssuedPersonInvitation>> {
-    const organizationId = await requireInvitationAdmin(input)
-    if (!organizationId.ok) return organizationId
-    const personId = parseUuid(input.personId)
-    if (!personId.ok) return personId
-    const person = await deps.persons.findById(personId.value)
-    if (person?.organizationId !== organizationId.value) {
-      return err(new AppError('NOT_FOUND', 'La persona no existe.'))
-    }
+    const found = await findPersonInOrganization(input)
+    if (!found.ok) return found
+    const person = found.value
+    if (!person) return err(new AppError('NOT_FOUND', 'La persona no existe.'))
     if (person.invitationStatus !== 'pending') {
       return err(new AppError('CONFLICT', 'La persona ya está activa.'))
     }
@@ -148,7 +223,56 @@ export function createPersonInvitations(deps: PersonInvitationDeps) {
         new AppError('VALIDATION', 'El rol de la invitación no es válido.'),
       )
     }
-    return issueLink(person, role)
+    const invitation = await deps.invitations.findPersonInvitationByPersonId(
+      person.id,
+    )
+    const status = invitationDeliveryStatus(invitation, deps.now())
+    if (status === 'sending') {
+      return err(
+        new AppError('CONFLICT', 'El envío de la invitación está en curso.'),
+      )
+    }
+    if (input.reserveDelivery && status === 'sent') {
+      return err(new AppError('CONFLICT', 'La invitación ya se ha enviado.'))
+    }
+    return issueLink(person, role, input.reserveDelivery === true)
+  }
+
+  async function completePersonInvitationDelivery(
+    input: CompletePersonInvitationDeliveryInput,
+  ): Promise<Result<PersonForAdministration | null>> {
+    const found = await findPersonInOrganization(input)
+    if (!found.ok) return found
+    const person = found.value
+    if (person?.invitationStatus !== 'pending') return ok(null)
+
+    const attemptId = parseUuid(input.attemptId)
+    if (!attemptId.ok) return attemptId
+    if (input.status !== 'sent' && input.status !== 'failed') {
+      return err(
+        new AppError('VALIDATION', 'El resultado del envío no es válido.'),
+      )
+    }
+    const invitation = await deps.invitations.findPersonInvitationByPersonId(
+      person.id,
+    )
+    if (
+      !invitation ||
+      invitation.consumedAt !== null ||
+      !matchesPendingInvitation(person, invitation) ||
+      invitation.delivery?.attemptId !== attemptId.value
+    )
+      return ok(null)
+
+    if (invitation.delivery.status === 'sending') {
+      await deps.invitations.savePersonInvitation(person, {
+        ...invitation,
+        delivery: { attemptId: attemptId.value, status: input.status },
+      })
+    } else if (invitation.delivery.status !== input.status) {
+      return ok(null)
+    }
+    return ok({ ...person, invitationDeliveryStatus: input.status })
   }
 
   async function redeemPersonInvitation({
@@ -197,7 +321,10 @@ export function createPersonInvitations(deps: PersonInvitationDeps) {
     }
     const active: Person = { ...person, invitationStatus: 'active' }
     await deps.invitations.savePersonInvitation(active, {
-      ...invitation,
+      tokenDigest: invitation.tokenDigest,
+      email: invitation.email,
+      role: invitation.role,
+      expiresAt: invitation.expiresAt,
       consumedAt: new Date(now).toISOString(),
     })
     return ok(active)
@@ -206,6 +333,7 @@ export function createPersonInvitations(deps: PersonInvitationDeps) {
   return {
     issuePersonInvitation,
     reissuePersonInvitation,
+    completePersonInvitationDelivery,
     redeemPersonInvitation,
   }
 }

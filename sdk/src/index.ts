@@ -101,6 +101,7 @@ export type {
   InvitePersonInput,
 } from './application/invite-person'
 export type {
+  CompletePersonInvitationDeliveryInput,
   IssuedPersonInvitation,
   IssuePersonInvitationInput,
   RedeemPersonInvitationInput,
@@ -138,6 +139,11 @@ export {
 } from './domain/identifier'
 export type { IdentificationDocument, TaxId } from './domain/identifier'
 export type { InvitationStatus } from './domain/invitation-status'
+export type {
+  InvitationDeliveryOutcome,
+  InvitationDeliveryStatus,
+  PersonForAdministration,
+} from './domain/person-invitation'
 export type { Course } from './domain/course'
 export type { CourseRepository } from './domain/course-repository'
 export {

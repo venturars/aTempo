@@ -73,6 +73,34 @@ function isUtcTimestamp(value: unknown): value is string {
   return Number.isFinite(parsed) && new Date(parsed).toISOString() === value
 }
 
+function validInvitationDelivery(
+  delivery: unknown,
+  expiresAt: string,
+): boolean {
+  if (delivery === undefined) return true
+  if (!isObject(delivery)) return false
+  const { attemptId, status, reservedUntil } = delivery
+  if (
+    typeof attemptId !== 'string' ||
+    !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(
+      attemptId,
+    )
+  )
+    return false
+
+  if (status === 'sending') {
+    return (
+      onlyKeys(delivery, ['attemptId', 'status', 'reservedUntil']) &&
+      isUtcTimestamp(reservedUntil) &&
+      Date.parse(reservedUntil) < Date.parse(expiresAt)
+    )
+  }
+  return (
+    (status === 'sent' || status === 'failed') &&
+    onlyKeys(delivery, ['attemptId', 'status'])
+  )
+}
+
 function validPersonRecord(person: RecordObject): boolean {
   const { invitation, roles } = person
   if (!isStringArray(roles)) return false
@@ -85,12 +113,14 @@ function validPersonRecord(person: RecordObject): boolean {
       'role',
       'expiresAt',
       'consumedAt',
+      'delivery',
     ])
   ) {
     return false
   }
 
-  const { tokenDigest, email, role, expiresAt, consumedAt } = invitation
+  const { tokenDigest, email, role, expiresAt, consumedAt, delivery } =
+    invitation
   if (
     typeof tokenDigest !== 'string' ||
     tokenDigest.length !== 64 ||
@@ -108,11 +138,13 @@ function validPersonRecord(person: RecordObject): boolean {
       person.invitationStatus === 'pending' &&
       person.email === email &&
       roles.length === 1 &&
-      roles[0] === role
+      roles[0] === role &&
+      validInvitationDelivery(delivery, expiresAt)
     )
   }
   return (
     person.invitationStatus === 'active' &&
+    delivery === undefined &&
     isUtcTimestamp(consumedAt) &&
     Date.parse(consumedAt) < Date.parse(expiresAt)
   )

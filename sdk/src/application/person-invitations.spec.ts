@@ -107,7 +107,9 @@ function testDirectory(extraPeople: AdminDirectoryState['people'] = []) {
       const changes = patch.changes.upserts
       state = {
         ...state,
-        people: upsert(state.people, changes?.people),
+        people: upsert(state.people, changes?.people).filter(
+          ({ id }) => !patch.changes.deletes?.people?.includes(id),
+        ),
         planningCourses: upsert(
           state.planningCourses,
           changes?.planningCourses,
@@ -501,5 +503,283 @@ describe('invitaciones de personas', () => {
       takeValue(await sdk.redeemPersonInvitation(redeem(token)))
         .invitationStatus,
     ).toBe('active')
+  })
+})
+
+describe('envío de invitaciones de personas', () => {
+  const administrativeList = {
+    organizationId,
+    includeInvitationDelivery: true,
+  }
+  const retryHistorical = {
+    organizationId,
+    actorEmail: adminEmail,
+    personId: legacyStudent.id,
+    reserveDelivery: true,
+  }
+
+  it('reserva el envío y la huella en la misma revisión y proyecta solo su estado', async () => {
+    const { sdk, newSdk, store, commits } = testDirectory()
+    const issued = takeValue(
+      await sdk.issuePersonInvitation({ ...teacher, reserveDelivery: true }),
+    )
+    const { id, reservedUntil } = issued.deliveryAttempt!
+    const saved = takeValue(await store.read()).state?.people.find(
+      (person) => person.id === issued.person.id,
+    )
+    expect(commits).toHaveLength(1)
+    expect(saved?.invitation).toEqual({
+      tokenDigest: createHash('sha256').update(issued.token).digest('hex'),
+      role: 'teacher',
+      email: teacher.email,
+      expiresAt,
+      consumedAt: null,
+      delivery: { attemptId: id, status: 'sending', reservedUntil },
+    })
+    expect(JSON.stringify(saved)).not.toContain(issued.token)
+
+    const reopened = newSdk()
+    const person = takeValue(
+      await reopened.getPerson({ personId: issued.person.id }),
+    )
+    expect(takeValue(await reopened.listPeople({ organizationId }))).toEqual([
+      administrator,
+      person,
+    ])
+    expect(takeValue(await reopened.listPeople(administrativeList))).toEqual([
+      administrator,
+      { ...person, invitationDeliveryStatus: 'sending' },
+    ])
+    expect(JSON.stringify(person)).not.toContain(id)
+    expect(person).not.toHaveProperty('invitation')
+    expect(person).not.toHaveProperty('invitationDeliveryStatus')
+  })
+
+  it('reserva un solo envío concurrente de una ficha histórica y conserva el envío confirmado', async () => {
+    const { sdk, newSdk, submissions, commits } = testDirectory([legacyStudent])
+    expect(takeValue(await sdk.listPeople(administrativeList))[1]).toEqual({
+      ...legacyStudent,
+      invitationDeliveryStatus: 'unsent',
+    })
+    const attempts = await Promise.all([
+      sdk.reissuePersonInvitation(retryHistorical),
+      newSdk().reissuePersonInvitation(retryHistorical),
+    ])
+    const winner = takeValue(attempts.find(({ ok }) => ok)!)
+    expect(attempts.filter(({ ok }) => ok)).toHaveLength(1)
+    expect(attempts.filter(({ ok }) => !ok)).toMatchObject([
+      { ok: false, error: { code: 'CONFLICT' } },
+    ])
+    expect(submissions.map(({ revision }) => revision)).toEqual([0, 0])
+    expect(commits).toHaveLength(1)
+    const completion = {
+      ...retryHistorical,
+      attemptId: winner.deliveryAttempt!.id,
+      status: 'sent' as const,
+    }
+
+    const reopened = newSdk()
+    const sentPerson = { ...legacyStudent, invitationDeliveryStatus: 'sent' }
+    expect(
+      takeValue(await reopened.completePersonInvitationDelivery(completion)),
+    ).toEqual(sentPerson)
+    expect(
+      takeValue(await sdk.completePersonInvitationDelivery(completion)),
+    ).toEqual(sentPerson)
+    expect(
+      takeValue(
+        await sdk.completePersonInvitationDelivery({
+          ...completion,
+          status: 'failed',
+        }),
+      ),
+    ).toBeNull()
+    expect(
+      await reopened.reissuePersonInvitation(retryHistorical),
+    ).toMatchObject({ ok: false, error: { code: 'CONFLICT' } })
+    expect(takeValue(await reopened.listPeople(administrativeList))).toEqual([
+      administrator,
+      sentPerson,
+    ])
+    expect(commits).toHaveLength(2)
+    expect(
+      takeValue(await sdk.redeemPersonInvitation(redeem(winner.token))).id,
+    ).toBe(legacyStudent.id)
+  })
+
+  it('recupera un fallo en la misma ficha con un enlace nuevo de 48 horas', async () => {
+    const { sdk, newSdk, setTime } = testDirectory([legacyStudent])
+    const failed = takeValue(await sdk.reissuePersonInvitation(retryHistorical))
+    const completion = {
+      ...retryHistorical,
+      attemptId: failed.deliveryAttempt!.id,
+      status: 'failed' as const,
+    }
+    takeValue(await sdk.completePersonInvitationDelivery(completion))
+    const reopened = newSdk()
+    expect(takeValue(await reopened.listPeople(administrativeList))[1]).toEqual(
+      {
+        ...legacyStudent,
+        invitationDeliveryStatus: 'failed',
+      },
+    )
+
+    setTime(startTime + 1_000)
+    const next = takeValue(
+      await reopened.reissuePersonInvitation(retryHistorical),
+    )
+    expect(next.person).toEqual({
+      ...legacyStudent,
+      invitationDeliveryStatus: 'sending',
+    })
+    expect(next.expiresAt).toBe('2026-12-18T17:00:01.000Z')
+    expect(next.token).not.toBe(failed.token)
+    expect(next.deliveryAttempt?.id).not.toBe(completion.attemptId)
+    expect(
+      await reopened.redeemPersonInvitation(redeem(failed.token)),
+    ).toMatchObject({ ok: false, error: { code: 'NOT_FOUND' } })
+    expect(
+      takeValue(await reopened.redeemPersonInvitation(redeem(next.token))).id,
+    ).toBe(legacyStudent.id)
+  })
+
+  it('descarta el resultado anterior si una nueva reserva gana la revisión', async () => {
+    const { sdk, newSdk, store, setTime, submissions, commits } = testDirectory(
+      [legacyStudent],
+    )
+    const first = takeValue(await sdk.reissuePersonInvitation(retryHistorical))
+    const { id, reservedUntil } = first.deliveryAttempt!
+    setTime(Date.parse(reservedUntil) - 1)
+    expect(await sdk.reissuePersonInvitation(retryHistorical)).toMatchObject({
+      ok: false,
+      error: { code: 'CONFLICT' },
+    })
+    setTime(Date.parse(reservedUntil))
+    expect(
+      takeValue(await newSdk().listPeople(administrativeList))[1]
+        ?.invitationDeliveryStatus,
+    ).toBe('failed')
+
+    const delayedCompletion = newSdk({
+      read: store.read,
+      save: async (patch) => {
+        takeValue(await sdk.reissuePersonInvitation(retryHistorical))
+        return store.save(patch)
+      },
+    })
+    expect(
+      takeValue(
+        await delayedCompletion.completePersonInvitationDelivery({
+          ...retryHistorical,
+          attemptId: id,
+          status: 'sent',
+        }),
+      ),
+    ).toBeNull()
+    expect(submissions.map(({ revision }) => revision)).toEqual([0, 1, 1])
+    expect(commits).toHaveLength(2)
+    expect(takeValue(await sdk.listPeople(administrativeList))[1]).toEqual({
+      ...legacyStudent,
+      invitationDeliveryStatus: 'sending',
+    })
+    expect(await sdk.redeemPersonInvitation(redeem(first.token))).toMatchObject(
+      {
+        ok: false,
+        error: { code: 'NOT_FOUND' },
+      },
+    )
+  })
+
+  it('conserva el envío al editar el contacto y lo revoca al cambiar correo o rol', async () => {
+    const historicalTeacher = {
+      ...legacyStudent,
+      email: teacher.email,
+      roles: ['teacher'] as PersonRole[],
+    }
+    const { sdk } = testDirectory([historicalTeacher])
+    const patch = {
+      personId: legacyStudent.id,
+      includeInvitationDelivery: true,
+    }
+    const first = takeValue(await sdk.reissuePersonInvitation(retryHistorical))
+    expect(
+      takeValue(
+        await sdk.patchPerson({
+          ...patch,
+          email: ' PROFESORA@atempo.test ',
+          phone: '+34600123456',
+        }),
+      ).invitationDeliveryStatus,
+    ).toBe('sending')
+    expect(
+      takeValue(
+        await sdk.completePersonInvitationDelivery({
+          ...retryHistorical,
+          attemptId: first.deliveryAttempt!.id,
+          status: 'sent',
+        }),
+      )?.invitationDeliveryStatus,
+    ).toBe('sent')
+    expect(
+      takeValue(await sdk.patchPerson({ ...patch, phone: '+34600123457' }))
+        .invitationDeliveryStatus,
+    ).toBe('sent')
+    expect(
+      takeValue(await sdk.patchPerson({ ...patch, email: 'nueva@atempo.test' }))
+        .invitationDeliveryStatus,
+    ).toBe('unsent')
+    expect(
+      await sdk.redeemPersonInvitation(redeem(first.token, teacher.email)),
+    ).toMatchObject({ ok: false, error: { code: 'NOT_FOUND' } })
+
+    const second = takeValue(await sdk.reissuePersonInvitation(retryHistorical))
+    expect(
+      takeValue(await sdk.patchPerson({ ...patch, roles: ['student'] })),
+    ).toMatchObject({
+      roles: ['student'],
+      invitationDeliveryStatus: 'unsent',
+    })
+    expect(
+      takeValue(
+        await sdk.completePersonInvitationDelivery({
+          ...retryHistorical,
+          attemptId: second.deliveryAttempt!.id,
+          status: 'sent',
+        }),
+      ),
+    ).toBeNull()
+  })
+
+  it('ignora el resultado tardío al activarse o borrarse la ficha', async () => {
+    const { sdk, commits } = testDirectory()
+    const studentInvitation = takeValue(
+      await sdk.issuePersonInvitation({ ...student, reserveDelivery: true }),
+    )
+    const teacherInvitation = takeValue(
+      await sdk.issuePersonInvitation({ ...teacher, reserveDelivery: true }),
+    )
+    const active = takeValue(
+      await sdk.redeemPersonInvitation(redeem(studentInvitation.token)),
+    )
+    takeValue(await sdk.deletePerson({ personId: teacherInvitation.person.id }))
+    for (const invitation of [studentInvitation, teacherInvitation]) {
+      expect(
+        takeValue(
+          await sdk.completePersonInvitationDelivery({
+            organizationId,
+            actorEmail: adminEmail,
+            personId: invitation.person.id,
+            attemptId: invitation.deliveryAttempt!.id,
+            status: 'sent',
+          }),
+        ),
+      ).toBeNull()
+    }
+    expect(takeValue(await sdk.listPeople(administrativeList))).toEqual([
+      administrator,
+      active,
+    ])
+    expect(active).not.toHaveProperty('invitationDeliveryStatus')
+    expect(commits).toHaveLength(4)
   })
 })

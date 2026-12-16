@@ -55,6 +55,11 @@ const invitedGuest = {
     consumedAt: null,
   },
 }
+const reservation = {
+  attemptId: '4c349cfd-5135-46e7-9e54-864bb23b1d02',
+  status: 'sending',
+  reservedUntil: '2026-12-16T17:01:00.000Z',
+}
 
 describe('Directorio admin contra PostgreSQL', () => {
   let app: INestApplication<App> | undefined
@@ -163,6 +168,17 @@ describe('Directorio admin contra PostgreSQL', () => {
       { expiresAt: 'no-es-una-fecha' },
       { consumedAt: '2026-12-17T10:00:00.000Z' },
       { token: 'valor-de-prueba' },
+      { delivery: { ...reservation, attemptId: 'incorrecto' } },
+      { delivery: { ...reservation, status: 'unsent' } },
+      { delivery: { ...reservation, status: 'sent' } },
+      { delivery: { ...reservation, reservedUntil: null } },
+      {
+        delivery: {
+          ...reservation,
+          reservedUntil: invitedGuest.invitation.expiresAt,
+        },
+      },
+      { delivery: { ...reservation, token: 'valor-de-prueba' } },
     ]
     for (const changes of invalidMetadata) {
       await api
@@ -187,6 +203,66 @@ describe('Directorio admin contra PostgreSQL', () => {
       .get(statePath)
       .set(serviceHeaders)
       .expect(200, { revision: 0, state: null })
+  })
+
+  it('recupera una reserva y su resultado tras reiniciar la API sin aplicar revisiones obsoletas', async () => {
+    const initial = { ...directoryState('Academia'), people: [historicalGuest] }
+    const pending = {
+      ...invitedGuest,
+      invitation: { ...invitedGuest.invitation, delivery: reservation },
+    }
+    const original = request(app!.getHttpServer())
+    await original
+      .put(statePath)
+      .set(serviceHeaders)
+      .send({ revision: 0, state: initial })
+      .expect(204)
+    await original
+      .patch(statePath)
+      .set(serviceHeaders)
+      .send({ revision: 1, changes: { upserts: { people: [pending] } } })
+      .expect(204)
+    await app!.close()
+    app = undefined
+    app = await startApp()
+
+    const restarted = request(app.getHttpServer())
+    const versionedPath = statePath + '?format=2'
+    const state = { ...initial, version: 2, planningCourseReceipts: [] }
+    await restarted
+      .get(versionedPath)
+      .set(serviceHeaders)
+      .expect(200, {
+        revision: 2,
+        state: { ...state, people: [historicalGuest, pending] },
+      })
+    const results = ['failed', 'sent'].map((status) => ({
+      ...pending,
+      invitation: {
+        ...invitedGuest.invitation,
+        delivery: { attemptId: reservation.attemptId, status },
+      },
+    }))
+    const responses = await Promise.all(
+      results.map((person) =>
+        restarted
+          .patch(statePath)
+          .set(serviceHeaders)
+          .send({ revision: 2, changes: { upserts: { people: [person] } } }),
+      ),
+    )
+    expect(responses.map(({ status }) => status).sort()).toEqual([204, 409])
+    const winner = results[responses.findIndex(({ status }) => status === 204)]
+    await app.close()
+    app = undefined
+    app = await startApp()
+    await request(app.getHttpServer())
+      .get(versionedPath)
+      .set(serviceHeaders)
+      .expect(200, {
+        revision: 3,
+        state: { ...state, people: [historicalGuest, winner] },
+      })
   })
 
   it('solo permite leer y confirmar el estado con la credencial del servicio', async () => {
