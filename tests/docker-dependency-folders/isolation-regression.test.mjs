@@ -97,6 +97,20 @@ test('acepta una etapa base indentada con plataforma y continuación', () => {
   assert.equal(result.status, 0, result.stdout + result.stderr);
 });
 
+test('rechaza que desktop-gui pierda la herencia de base aunque base siga presente', () => {
+  const result = checkFixture(dockerfile.replace('FROM base AS desktop-gui', 'FROM debian:trixie AS desktop-gui'));
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.match(result.stdout, /La etapa desktop-gui no hereda de base\./);
+});
+
+test('acepta que desktop-gui herede de base a través de una etapa intermedia', () => {
+  const result = checkFixture(dockerfile.replace('FROM base AS desktop-gui', [
+    'FROM base AS preparation',
+    'FROM preparation AS desktop-gui',
+  ].join('\n')));
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+});
+
 test('acepta la preparación de carpetas en un heredoc ejecutado por el shell', () => {
   for (const header of ["RUN <<'SETUP'", "RUN <<-'SETUP' bash", "RUN sh <<'SETUP'"]) {
     const result = checkFixture(dockerfile.replace(`RUN ${setupCommand}`, `${header}\n${setupCommand}\nSETUP`));
@@ -110,6 +124,36 @@ test('acepta comentarios sobre node_modules en un heredoc ejecutado por el shell
     `RUN sh <<'SETUP'\n  # node_modules se prepara desde la lista\n${setupCommand}\nSETUP`,
   ));
   assert.equal(result.status, 0, result.stdout + result.stderr);
+});
+
+test('acepta un comentario al final del comando de preparación en un heredoc de shell', () => {
+  const result = checkFixture(dockerfile.replace(
+    `RUN ${setupCommand}`,
+    `RUN sh <<'SETUP'\n${setupCommand} # La lista incluye /work/node_modules y /work/.venv.\nSETUP`,
+  ));
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+});
+
+test('acepta un comentario al final del comando de preparación en un RUN de shell', () => {
+  const result = checkFixture(dockerfile.replace(
+    `RUN ${setupCommand}`,
+    `RUN ${setupCommand} # La lista incluye /work/node_modules y /work/.venv.`,
+  ));
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+});
+
+test('rechaza rutas reales cuando el signo # forma parte de un argumento de RUN', () => {
+  for (const command of [
+    `mkdir -p '/work/cache #/node_modules'`,
+    'mkdir -p "/work/cache #/node_modules"',
+    'mkdir -p /work/cache#/node_modules',
+    'mkdir -p \\#/work/node_modules',
+    '["mkdir", "-p", "/work/cache #/node_modules"]',
+  ]) {
+    const result = checkFixture(`${dockerfile}RUN ${command}\n`);
+    assert.equal(result.status, 1, `${command}\n${result.stdout}${result.stderr}`);
+    assert.match(result.stdout, /Dockerfile desktop-gui nombra una carpeta node_modules/, command);
+  }
 });
 
 test('rechaza rutas de node_modules en comandos de un heredoc ejecutado por el shell', () => {

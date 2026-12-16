@@ -39,6 +39,45 @@ function codeLines(text) {
   });
 }
 
+// Un # sin comillas solo empieza un comentario al principio de una palabra del shell.
+function withoutShellComments(text) {
+  let code = '';
+  let quote = '';
+  let atWordStart = true;
+  for (let index = 0; index < text.length; index += 1) {
+    const character = text[index];
+    if (character === '\\' && quote !== "'" && index + 1 < text.length) {
+      const escaped = text[index + 1];
+      index += 1;
+      if (escaped === '\n') continue;
+      code += character + escaped;
+      atWordStart = false;
+      continue;
+    }
+    if (!quote && atWordStart && character === '#') {
+      const end = text.indexOf('\n', index);
+      if (end === -1) break;
+      index = end - 1;
+      continue;
+    }
+
+    code += character;
+    if (quote) {
+      if (character === quote) quote = '';
+    } else if (character === '"' || character === "'") {
+      quote = character;
+      atWordStart = false;
+    } else {
+      atWordStart = /[ \t\n;&|()<>]/.test(character);
+    }
+  }
+  return code;
+}
+
+function runCommand(instruction) {
+  return instruction.match(/^RUN\s+(?:--\S+\s+)*(.+)$/i)?.[1];
+}
+
 function heredocDelimiters(instruction) {
   const command = instruction.match(/^(?:ONBUILD\s+)?(?:RUN|COPY|ADD)\s+(.+)$/i)?.[1];
   if (!command || command.startsWith('[')) return [];
@@ -81,11 +120,23 @@ function dockerfileInstructions(text) {
 
     const instruction = (logicalLine + part).trimStart();
     logicalLine = '';
-    instructions.push({ instruction, heredoc: [] });
-    delimiters = heredocDelimiters(instruction);
+    const command = runCommand(instruction);
+    const runArguments = command && jsonArguments(command);
+    const code = command && !runArguments
+      ? `${instruction.slice(0, -command.length)}${withoutShellComments(command)}`.trimEnd()
+      : instruction;
+    instructions.push({ instruction: code, heredoc: [], runArguments });
+    delimiters = heredocDelimiters(code);
   }
   assert.equal(delimiters.length, 0, 'El Dockerfile deja un heredoc sin cerrar.');
   assert.equal(logicalLine, '', 'El Dockerfile deja una instrucción sin terminar.');
+  for (const entry of instructions) {
+    if (entry.heredoc.length && shellHeredoc(entry.instruction)) {
+      const [{ stripTabs }] = heredocDelimiters(entry.instruction);
+      const body = entry.heredoc.join('\n');
+      entry.heredoc = withoutShellComments(stripTabs ? body.replace(/^\t+/gm, '') : body).split('\n');
+    }
+  }
   return instructions;
 }
 
@@ -106,7 +157,7 @@ function dockerfileStages(dockerfile) {
 
 // Incluye el cuerpo cuando Docker o un shell lo ejecutan como script.
 function shellHeredoc(instruction) {
-  const command = instruction.match(/^RUN\s+(?:--\S+\s+)*(.+)$/i)?.[1] ?? '';
+  const command = runCommand(instruction) ?? '';
   const delimiter = String.raw`<<-?(?:'[^']+'|"[^"]+"|[^\s<]+)`;
   const shell = String.raw`(?:/(?:usr/)?bin/)?(?:sh|bash|dash|ash)(?:\s+-s)?`;
   return new RegExp(`^(?:${delimiter}(?:\\s+${shell})?|${shell}\\s+${delimiter})$`).test(command);
@@ -166,20 +217,19 @@ function copyArguments(instruction) {
   return { from, sources: words.slice(0, -1), destination: words.at(-1) };
 }
 
-function runCommands({ instruction, heredoc }) {
-  const command = instruction.match(/^RUN\s+(?:--\S+\s+)*(.+)$/i)?.[1];
+function runCommands({ instruction, heredoc, runArguments }) {
+  const command = runCommand(instruction);
   if (!command) return [];
-  const json = jsonArguments(command);
-  if (json?.length) return [json.map((word) => JSON.stringify(word))];
+  if (runArguments?.length) return [runArguments.map((word) => JSON.stringify(word))];
   const text = shellHeredoc(instruction) ? heredoc.join('\n') : command;
-  const tokens = text.match(/#[^\n]*|(?:[^\s"'\\;&|<>]|"(?:[^"\\]|\\.)*"|'[^']*'|\\.)+|>>?|<<-?|[\n;&|]/g) ?? [];
+  const tokens = text.match(/(?:[^\s"'\\;&|<>]|"(?:[^"\\]|\\.)*"|'[^']*'|\\.)+|>>?|<<-?|[\n;&|]/g) ?? [];
   const commands = [];
   let words = [];
   for (const token of tokens) {
     if (/^[\n;&|]$/.test(token)) {
       if (words.length) commands.push(words);
       words = [];
-    } else if (!token.startsWith('#')) {
+    } else {
       words.push(token);
     }
   }
@@ -292,7 +342,8 @@ function assertDevelopmentDependencies(dockerfile, entrypoint) {
   const stages = dockerfileStages(dockerfile);
   const bases = stages.filter(({ name }) => name === 'base');
   assert.equal(bases.length, 1, 'El Dockerfile debe tener una única etapa base de desarrollo.');
-  const { instructions } = bases[0];
+  const [base] = bases;
+  const { instructions } = base;
   const baseHeaders = instructions.map(({ instruction }) => instruction).join('\n');
   const setupCommands = instructions.flatMap(({ instruction, heredoc }) =>
     heredoc.length && shellHeredoc(instruction) ? [instruction, ...codeLines(heredoc.join('\n'))] : [instruction],
@@ -307,19 +358,12 @@ function assertDevelopmentDependencies(dockerfile, entrypoint) {
   assert.ok(entrypointCode.includes(`dependency_folders=${LIST_IN_IMAGE}`), 'El entrypoint no lee la lista de la imagen.');
   assert.match(entrypointCode, /done < "\$dependency_folders"/);
 
-  const developmentStages = new Set([
-    bases[0],
-    ...inheritedStages(stages, DEVCONTAINER_STAGE),
-    ...inheritedStages(stages, DESKTOP_GUI_STAGE),
-  ]);
+  const desktopGuiStages = inheritedStages(stages, DESKTOP_GUI_STAGE);
+  assert.ok(desktopGuiStages.includes(base), `La etapa ${DESKTOP_GUI_STAGE} no hereda de base.`);
+  const developmentStages = new Set([base, ...inheritedStages(stages, DEVCONTAINER_STAGE), ...desktopGuiStages]);
   const developmentCode = [...developmentStages].map(({ name, instructions }) => [
     `Dockerfile ${name}`,
-    instructions.flatMap(({ instruction, heredoc }) => {
-      const body = heredoc.length && shellHeredoc(instruction)
-        ? heredoc.filter((line) => !line.trimStart().startsWith('#'))
-        : heredoc;
-      return [instruction, ...body];
-    }).join('\n'),
+    instructions.flatMap(({ instruction, heredoc }) => [instruction, ...heredoc]).join('\n'),
   ]);
   for (const [name, code] of [...developmentCode, ['entrypoint', entrypointCode]]) {
     assert.doesNotMatch(code, /node_modules/, `${name} nombra una carpeta node_modules.`);
