@@ -2486,6 +2486,8 @@ test.describe('organization sign-up', () => {
       await expect(adminNavigation(page)).toHaveCount(0)
     } finally {
       pending.release()
+      await page.unrouteAll({ behavior: 'wait' })
+      await context.unrouteAll({ behavior: 'wait' })
       await anotherTab.close()
     }
   })
@@ -2532,6 +2534,8 @@ test.describe('organization sign-up', () => {
         await expect(adminNavigation(page)).toHaveCount(0)
       } finally {
         pending.release()
+        await page.unrouteAll({ behavior: 'wait' })
+        await context.unrouteAll({ behavior: 'wait' })
         await anotherTab.close()
       }
     })
