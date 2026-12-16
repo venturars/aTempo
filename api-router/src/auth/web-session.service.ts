@@ -2,6 +2,7 @@ import { Inject, Injectable, UnauthorizedException } from '@nestjs/common'
 import type { Sdk } from 'atempo-sdk'
 import { ATEMPO_SDK } from '../shared/atempo-sdk.token'
 import { AuthService } from './auth.service'
+import { SignupRetry } from './signup-retry'
 import { WebSessionDto } from './web-session.dto'
 
 type WebIdentity = Pick<WebSessionDto, 'email' | 'profile'>
@@ -17,6 +18,7 @@ type OpenedWebSession = { cookies: WebCookies; user: WebSessionDto }
 export class WebSessionService {
   constructor(
     private readonly authService: AuthService,
+    private readonly signupRetry: SignupRetry,
     @Inject(ATEMPO_SDK) private readonly sdk: Sdk,
   ) {}
 
@@ -99,9 +101,24 @@ export class WebSessionService {
   async register(
     emailInput: string,
     password: string,
+    retryTicket: string | undefined,
+    rememberRetry: (ticket: string) => void,
   ): Promise<OpenedWebSession> {
     const email = this.sdk.normalizeEmail(emailInput)
-    const registered = await this.authService.register(email, password)
+    let createdUserId: string | undefined
+    const registered = await this.authService
+      .register(email, password, {
+        confirmedUserId: this.signupRetry.read(email, retryTicket),
+        onAccountCreated(userId) {
+          createdUserId = userId
+        },
+      })
+      .catch((error: unknown) => {
+        if (createdUserId !== undefined) {
+          rememberRetry(this.signupRetry.issue(email, createdUserId))
+        }
+        throw error
+      })
     const user: WebSessionDto = {
       email,
       profile: this.sdk.getNewAccountWebProfile(),

@@ -28,4 +28,6 @@ export abstract class IdentityProvider {
 
   /** Recibe el access token sin el prefijo «Bearer». */
   abstract verifyAccessToken(accessToken: string): Promise<VerifiedIdentity>
+
+  abstract verifyAccountId(accessToken: string): Promise<string>
 }

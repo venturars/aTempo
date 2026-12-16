@@ -895,6 +895,18 @@ describe('Authentication (e2e)', () => {
     expect(fetchMock).toHaveBeenCalledTimes(rejectedSignUps.length)
   })
 
+  it.each([{}, { code: ' ' }, { name: 'BadRequestError' }])(
+    'POST /auth/register treats Auth0 HTTP 400 without an error code as unavailable (%j)',
+    async (rejection) => {
+      fetchMock.mockResolvedValueOnce(auth0Response(rejection, 400))
+
+      await request(app.getHttpServer())
+        .post('/auth/register')
+        .send({ email: 'nuevo@atempo.test', password: 'SecurePass123!' })
+        .expect(503, { code: 'AUTH_PROVIDER_UNAVAILABLE' })
+    },
+  )
+
   it('POST /auth/register maps an explicit duplicate Auth0 user to 409', async () => {
     fetchMock.mockResolvedValueOnce(
       auth0Response(

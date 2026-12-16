@@ -37,20 +37,9 @@ export class Auth0TokenVerifier {
     config: Auth0Config,
     fetchImpl: typeof fetch = fetch,
   ): Promise<VerifiedIdentity> {
-    const token = this.decode(accessToken)
-    const key = await this.signingKeys.findSigningKey(
-      config.issuer,
-      token.header.kid,
-    )
-    if (key === undefined) throw this.invalidToken()
-
-    const signatureIsValid = this.hasValidSignature(token, key)
-    if (!signatureIsValid || !this.hasValidClaims(token.payload, config)) {
-      throw this.invalidToken()
-    }
-
-    const claimedEmail = readClaimedEmail(token.payload)
-    const claimedVerified = token.payload.email_verified
+    const payload = await this.verifyPayload(accessToken, config)
+    const claimedEmail = readClaimedEmail(payload)
+    const claimedVerified = payload.email_verified
     if (claimedEmail !== undefined && typeof claimedVerified === 'boolean') {
       return {
         email: this.sdk.normalizeEmail(claimedEmail),
@@ -66,6 +55,32 @@ export class Auth0TokenVerifier {
           ? claimedVerified
           : userInfo.email_verified === true,
     }
+  }
+
+  async verifySubject(
+    accessToken: string,
+    config: Auth0Config,
+  ): Promise<string> {
+    const payload = await this.verifyPayload(accessToken, config)
+    return payload.sub
+  }
+
+  private async verifyPayload(
+    accessToken: string,
+    config: Auth0Config,
+  ): Promise<JwtPayload> {
+    const token = this.decode(accessToken)
+    const key = await this.signingKeys.findSigningKey(
+      config.issuer,
+      token.header.kid,
+    )
+    if (key === undefined) throw this.invalidToken()
+
+    const signatureIsValid = this.hasValidSignature(token, key)
+    if (!signatureIsValid || !this.hasValidClaims(token.payload, config)) {
+      throw this.invalidToken()
+    }
+    return token.payload
   }
 
   // Si /userinfo falla o no devuelve un correo válido, el token se rechaza.

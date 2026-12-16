@@ -130,6 +130,10 @@ export class Auth0IdentityProvider extends IdentityProvider {
   async verifyAccessToken(accessToken: string): Promise<VerifiedIdentity> {
     return this.tokenVerifier.verify(accessToken, readAuth0Config())
   }
+
+  async verifyAccountId(accessToken: string): Promise<string> {
+    return this.tokenVerifier.verifySubject(accessToken, readAuth0Config())
+  }
 }
 
 function postToAuth0(
@@ -163,7 +167,11 @@ function signUpFailure(status: number, result: unknown): Error {
   ) {
     return new BadRequestException({ code: 'SIGNUP_WEAK_PASSWORD' })
   }
-  if (status === 400) {
+  if (
+    status === 400 &&
+    typeof result.code === 'string' &&
+    result.code.trim() !== ''
+  ) {
     return new BadRequestException({ code: 'INVALID_SIGNUP' })
   }
   return providerUnavailable()

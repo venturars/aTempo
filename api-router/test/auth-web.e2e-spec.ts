@@ -1,10 +1,12 @@
 import { generateKeyPairSync, sign } from 'node:crypto'
 import { INestApplication } from '@nestjs/common'
 import { Test, TestingModule } from '@nestjs/testing'
+import { AppError, err, type Sdk } from 'atempo-sdk'
 import request from 'supertest'
 import { App } from 'supertest/types'
 import { AppModule } from '../src/app.module'
 import { configureApp } from '../src/configure-app'
+import { ATEMPO_SDK } from '../src/shared/atempo-sdk.token'
 
 const auth0Config = {
   AUTH0_DOMAIN: 'tenant.example.test',
@@ -196,6 +198,122 @@ describe('Web authentication cookies (e2e)', () => {
       'https://tenant.example.test/dbconnections/signup',
     )
   })
+
+  it.each([
+    ['token exchange', 'AUTH_PROVIDER_UNAVAILABLE'],
+    ['directory lookup', 'POSTGRES_API_UNAVAILABLE'],
+  ])(
+    'retries a web signup after a failed %s and completes the organization',
+    async (failure, code) => {
+      const email = 'pendiente@escuela.test'
+      const password = 'test-password'
+      const origin = 'http://localhost:5191'
+      const userId = 'pending-admin'
+      const accessToken = createAccessToken(
+        tokenClaims(`auth0|${userId}`, email),
+      )
+      let signupRequests = 0
+      let failTokenExchange = failure === 'token exchange'
+      if (failure === 'directory lookup') {
+        jest
+          .spyOn(app.get<Sdk>(ATEMPO_SDK), 'afterAuth')
+          .mockResolvedValueOnce(
+            err(new AppError('PERSISTENCE', 'Directory unavailable')),
+          )
+      }
+
+      fetchMock.mockImplementation(
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          const path = new URL(String(input)).pathname
+          if (path === '/dbconnections/signup') {
+            signupRequests += 1
+            return signupRequests === 1
+              ? auth0Response({ _id: userId })
+              : auth0Response({ code: 'invalid_signup' }, 400)
+          }
+          if (path === '/oauth/token') {
+            const credentials = JSON.parse(String(init?.body)) as {
+              password: string
+            }
+            if (credentials.password !== password) {
+              return auth0Response({ error: 'invalid_grant' }, 403)
+            }
+            if (failTokenExchange) {
+              failTokenExchange = false
+              return auth0Response({}, 502)
+            }
+            return auth0Response({
+              access_token: accessToken,
+              refresh_token: 'pending-admin-refresh-token',
+            })
+          }
+          if (path === '/.well-known/jwks.json') {
+            return auth0Response({ keys: [signingKey] })
+          }
+          if (path === '/health') {
+            return auth0Response({ status: 'ok' })
+          }
+          throw new Error(`Unexpected fetch: ${path}`)
+        },
+      )
+
+      const browser = request.agent(app.getHttpServer())
+      const failed = await browser
+        .post('/auth/register')
+        .set('Origin', origin)
+        .send({ email, password })
+        .expect(503)
+        .expect(({ body }) => expect(body.code).toBe(code))
+      const cookies = String(failed.headers['set-cookie'])
+      expect(cookies).toMatch(/atempo_signup_retry=.+;.*HttpOnly/i)
+      expect(cookies).not.toContain('atempo_access=')
+
+      const independent = await request(app.getHttpServer())
+        .post('/auth/register')
+        .set('Origin', origin)
+        .send({ email, password })
+        .expect(400, { code: 'INVALID_SIGNUP' })
+      expect(independent.headers['set-cookie']).toBeUndefined()
+
+      const denied = await browser
+        .post('/auth/register')
+        .set('Origin', origin)
+        .send({ email, password: 'different-password' })
+        .expect(401, { code: 'INVALID_CREDENTIALS' })
+      expect(denied.headers['set-cookie']).toBeUndefined()
+
+      const registered = await browser
+        .post('/auth/register')
+        .set('Origin', origin)
+        .send({ email, password })
+        .expect(201, { email, profile: 'admin', person: null })
+      expect(signupRequests).toBe(2) // Solo el alta inicial y la solicitud independiente.
+      expect(String(registered.headers['set-cookie'])).toContain(
+        'atempo_signup_retry=;',
+      )
+
+      await browser
+        .post('/organizations')
+        .set('Origin', origin)
+        .send({
+          email,
+          name: 'Escuela Nueva',
+          tax_id: 'B12345678',
+          first_name: 'Nora',
+          last_name: 'Vidal',
+          identification_document: 'B12345678',
+        })
+        .expect(201)
+      await browser
+        .get('/auth/me')
+        .expect(200)
+        .expect(({ body }) => {
+          expect(body.email).toBe(email)
+          expect(body.profile).toBe('admin')
+          expect(body.person.roles).toEqual(['organization_admin'])
+        })
+    },
+  )
 
   it('POST /auth/register keeps returning tokens without an Origin, as Electron uses it', async () => {
     const accessToken = createAccessToken(

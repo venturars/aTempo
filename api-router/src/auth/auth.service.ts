@@ -20,6 +20,11 @@ import { MeResponseDto } from './me-response.dto'
 import { RefreshResponseDto } from './refresh-response.dto'
 import { RegisterResponseDto } from './register-response.dto'
 
+type RegistrationProgress = {
+  confirmedUserId?: string
+  onAccountCreated(userId: string): void
+}
+
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name)
@@ -32,8 +37,13 @@ export class AuthService {
   async register(
     email: string,
     password: string,
+    progress?: RegistrationProgress,
   ): Promise<RegisterResponseDto> {
-    const { userId } = await this.identityProvider.signUp({ email, password })
+    const confirmedUserId = progress?.confirmedUserId
+    const userId =
+      confirmedUserId ??
+      (await this.identityProvider.signUp({ email, password })).userId
+    if (confirmedUserId === undefined) progress?.onAccountCreated(userId)
 
     // afterAuth se ejecuta en login, tras el alta en Auth0.
     const { accessToken, refreshToken } = await this.login(email, password)
@@ -41,6 +51,21 @@ export class AuthService {
       throw new ServiceUnavailableException({
         code: 'AUTH_PROVIDER_INVALID_RESPONSE',
       })
+    }
+
+    if (confirmedUserId !== undefined) {
+      try {
+        const accountId =
+          await this.identityProvider.verifyAccountId(accessToken)
+        if (accountId !== confirmedUserId) {
+          throw new UnauthorizedException({ code: 'INVALID_CREDENTIALS' })
+        }
+      } catch (error) {
+        await this.identityProvider
+          .revokeRefreshToken(refreshToken)
+          .catch(() => undefined)
+        throw error
+      }
     }
 
     return { userId, token: accessToken, refreshToken }
