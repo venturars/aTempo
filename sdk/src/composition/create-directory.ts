@@ -5,6 +5,11 @@ import { createDeletePerson } from '../application/delete-person'
 import { createEnrollPersonInCourse } from '../application/enroll-person-in-course'
 import { createGetCourse } from '../application/get-course'
 import { createGetNextScheduledSession } from '../application/get-next-scheduled-session'
+import {
+  createGetTeacherAttendanceContexts,
+  createGetTeacherCourseContext,
+} from '../application/get-teacher-attendance-contexts'
+import { createListStudentPlannedSessions } from '../application/list-student-planned-sessions'
 import { createGetOrganization } from '../application/get-organization'
 import { createGetOrganizationDashboard } from '../application/get-organization-dashboard'
 import { createGetPerson } from '../application/get-person'
@@ -137,6 +142,18 @@ export function createDirectory(input: DirectoryInput) {
       enrollments: courses,
     }),
     getNextScheduledSession: createGetNextScheduledSession({
+      persons,
+      planning,
+    }),
+    listStudentPlannedSessions: createListStudentPlannedSessions({
+      persons,
+      planning,
+    }),
+    getTeacherAttendanceContexts: createGetTeacherAttendanceContexts({
+      persons,
+      planning,
+    }),
+    getTeacherCourseContext: createGetTeacherCourseContext({
       persons,
       planning,
     }),

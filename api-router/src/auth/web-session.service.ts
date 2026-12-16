@@ -7,6 +7,7 @@ import {
 import type { Sdk } from 'atempo-sdk'
 import { ATEMPO_SDK } from '../shared/atempo-sdk.token'
 import { AuthService } from './auth.service'
+import type { MeResponseDto } from './me-response.dto'
 import { WebSessionDto } from './web-session.dto'
 
 type WebIdentity = Pick<WebSessionDto, 'email' | 'profile'>
@@ -25,7 +26,11 @@ export class WebSessionService {
     @Inject(ATEMPO_SDK) private readonly sdk: Sdk,
   ) {}
 
-  async login(emailInput: string, password: string): Promise<OpenedWebSession> {
+  async login(
+    emailInput: string,
+    password: string,
+    previousRefresh?: string,
+  ): Promise<OpenedWebSession> {
     const email = this.sdk.normalizeEmail(emailInput)
     const tokens = await this.authService.login(email, password)
 
@@ -39,7 +44,9 @@ export class WebSessionService {
       }
       return { cookies, user }
     } catch (error) {
-      await this.revoke(tokens.refreshToken)
+      if (tokens.refreshToken !== previousRefresh) {
+        await this.revoke(tokens.refreshToken)
+      }
       throw error
     }
   }
@@ -80,7 +87,7 @@ export class WebSessionService {
       await this.authService.resolveAuthenticatedUser(verifiedIdentity)
     if (
       person === null &&
-      (this.sdk.usesPersistentDirectory ||
+      (this.sdk.usesPersistentDirectory !== false ||
         this.sdk.findDemoWebProfile(email) === undefined ||
         (await this.hasDirectoryPerson(email)))
     ) {
@@ -96,9 +103,22 @@ export class WebSessionService {
     }
   }
 
+  async getWebIdentity(
+    accessToken: string,
+  ): Promise<WebSessionDto | MeResponseDto | null> {
+    if (this.sdk.usesPersistentDirectory) {
+      const verified = await this.authService.verifyAccessToken(
+        `Bearer ${accessToken}`,
+      )
+      if (!verified.emailVerified)
+        return { email: verified.email, person: null }
+    }
+    return this.getWebSession(accessToken)
+  }
+
   async isDemoStudent(email: string): Promise<boolean> {
     return (
-      !this.sdk.usesPersistentDirectory &&
+      this.sdk.usesPersistentDirectory === false &&
       this.sdk.findDemoWebProfile(email) === 'student' &&
       !(await this.hasDirectoryPerson(email))
     )
@@ -134,7 +154,7 @@ export class WebSessionService {
     const profile = this.sdk.findWebProfile({
       email: normalized,
       person,
-      allowDemo: !this.sdk.usesPersistentDirectory,
+      allowDemo: this.sdk.usesPersistentDirectory === false,
     })
     if (profile === undefined) {
       throw this.invalidCredentials()

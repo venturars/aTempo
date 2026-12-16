@@ -76,11 +76,13 @@ export class AuthController {
     if (isWebOrigin(origin)) {
       response.setHeader('Cache-Control', 'no-store')
       const previousRefresh = readCookie(cookieHeader, refreshCookieName)
-      await this.webSessionService.revoke(previousRefresh)
       const result = await this.webSessionService.register(
         body.email,
         body.password,
       )
+      if (result.cookies.refreshToken !== previousRefresh) {
+        await this.webSessionService.revoke(previousRefresh)
+      }
       setAuthCookies(response, request, result.cookies)
       return result.user
     }
@@ -220,11 +222,14 @@ export class AuthController {
     if (isWebOrigin(origin)) {
       response.setHeader('Cache-Control', 'no-store')
       const previousRefresh = readCookie(cookieHeader, refreshCookieName)
-      await this.webSessionService.revoke(previousRefresh)
       const result = await this.webSessionService.login(
         body.email,
         body.password,
+        previousRefresh,
       )
+      if (result.cookies.refreshToken !== previousRefresh) {
+        await this.webSessionService.revoke(previousRefresh)
+      }
       setAuthCookies(response, request, result.cookies)
       return result.user
     }
@@ -249,7 +254,7 @@ export class AuthController {
       return this.authService.getAuthenticatedUser(authorization)
     }
     response.setHeader('Cache-Control', 'no-store')
-    const session = await this.webSessionService.getWebSession(accessToken)
+    const session = await this.webSessionService.getWebIdentity(accessToken)
     if (session === null) {
       // Durante el alta, la cookie ya es válida y la persona se crea después.
       throw new UnauthorizedException({ code: 'WEB_PROFILE_UNAVAILABLE' })

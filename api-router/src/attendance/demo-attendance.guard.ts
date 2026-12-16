@@ -19,6 +19,7 @@ import {
 import { sampleTeacherEmail } from './class-template'
 import type { CourseStudentDto } from './dto'
 import { MOCK_ATTENDANCE_SDK, MOCK_ROSTER } from './mock-roster.token'
+import { mapAttendanceError } from './map-attendance-error'
 
 export function attendanceScopeUnavailable(): ContractException {
   return new ContractException(
@@ -69,11 +70,24 @@ export class DemoAttendanceAccess {
   async assertAllowed(
     authorization: string | undefined,
     role: 'student' | 'teacher',
+    allowPersistent = false,
   ): Promise<void> {
     const email = this.sdk.normalizeEmail(
       await this.auth.requireEmailOwnership(authorization),
     )
-    if (!this.roster || !this.demoSdk || this.sdk.usesPersistentDirectory) {
+    if (this.sdk.usesPersistentDirectory === true && allowPersistent) {
+      const actor =
+        role === 'teacher'
+          ? await this.sdk.getTeacherAttendanceContexts({ actorEmail: email })
+          : await this.sdk.listStudentPlannedSessions({ actorEmail: email })
+      if (!actor.ok) throw mapAttendanceError(actor.error)
+      return
+    }
+    if (
+      !this.roster ||
+      !this.demoSdk ||
+      this.sdk.usesPersistentDirectory !== false
+    ) {
       throw attendanceScopeUnavailable()
     }
     const allowed =
@@ -96,7 +110,26 @@ export class DemoAttendanceGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<Request>()
-    await this.access.assertAllowed(directoryAuthorization(request), 'teacher')
+    await this.access.assertAllowed(
+      directoryAuthorization(request),
+      'teacher',
+      true,
+    )
+    return true
+  }
+}
+
+@Injectable()
+export class ScopedTeacherAttendanceGuard implements CanActivate {
+  constructor(private readonly access: DemoAttendanceAccess) {}
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const request = context.switchToHttp().getRequest<Request>()
+    await this.access.assertAllowed(
+      directoryAuthorization(request),
+      'teacher',
+      true,
+    )
     return true
   }
 }
@@ -107,7 +140,11 @@ export class DemoStudentAttendanceGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<Request>()
-    await this.access.assertAllowed(directoryAuthorization(request), 'student')
+    await this.access.assertAllowed(
+      directoryAuthorization(request),
+      'student',
+      true,
+    )
     return true
   }
 }
@@ -123,7 +160,7 @@ export class DemoCheckInGuard implements CanActivate {
       request.body?.expected_email === undefined
         ? directoryAuthorization(request)
         : checkInCookieBearer(request.headers.cookie, request.headers.origin)
-    await this.access.assertAllowed(authorization, 'student')
+    await this.access.assertAllowed(authorization, 'student', true)
     return true
   }
 }

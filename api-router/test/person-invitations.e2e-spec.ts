@@ -284,14 +284,19 @@ describe('Invitaciones de personas (HTTP)', () => {
         .get('/sessions?date=2026-12-16')
         .set('Authorization', authorization(student.email))
         .expect(403)
-      await api()
+      const notices = await api()
         .get('/students/me/notices')
         .set('Cookie', `atempo_access=${accessToken(student.email)}`)
-        .expect(403)
+        .expect(active ? 200 : 403)
+      if (active) expect(notices.body).toEqual([])
       await api()
         .post('/students/me/notices')
         .set('Authorization', authorization(student.email))
-        .send({})
+        .send({
+          id: '497f515e-7359-423a-bacb-d06037b8c2bd',
+          kind: 'absence',
+          date: '2026-12-17',
+        })
         .expect(403)
     }
   })
@@ -689,6 +694,29 @@ describe('Invitaciones de personas (HTTP)', () => {
       .set('Authorization', `bEaReR ${token}`)
       .send({ token: invitationToken(1) })
       .expect(200)
+  })
+
+  it('returns a neutral identity for an unverified cookie without granting admin permissions', async () => {
+    const cookie = `atempo_access=${accessToken(adminEmail, false)}`
+    await api()
+      .get('/auth/me')
+      .set('Cookie', cookie)
+      .expect(200, { email: adminEmail, person: null })
+    await api()
+      .get('/auth/me')
+      .set('Authorization', authorization(adminEmail, false))
+      .expect(200, { email: adminEmail, person: null })
+    await api().get(peoplePath).set('Cookie', cookie).expect(403)
+    await api()
+      .post('/auth/check-in-session')
+      .set('Cookie', cookie)
+      .set('Origin', configuredWebOrigin())
+      .expect(403)
+    await api()
+      .get('/auth/me')
+      .set('Cookie', `atempo_access=${accessToken(adminEmail)}`)
+      .expect(200)
+      .expect(({ body }) => expect(body.profile).toBe('admin'))
   })
 
   it('does not grant a persistent demo-address student a profile before redemption', async () => {

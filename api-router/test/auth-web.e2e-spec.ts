@@ -382,6 +382,128 @@ describe('Web authentication cookies (e2e)', () => {
       })
   })
 
+  it.each([
+    { endpoint: '/auth/login', failure: 401 },
+    { endpoint: '/auth/register', failure: 409 },
+  ])(
+    'preserves the previous renewable session when $endpoint fails',
+    async ({ endpoint, failure }) => {
+      const token = createAccessToken(
+        tokenClaims('auth0|previous', 'profesor@atempo.test'),
+      )
+      let revoked = false
+      fetchMock.mockImplementation(
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          const url = String(input)
+          if (url.endsWith('/dbconnections/signup'))
+            return auth0Response({ code: 'user_exists' }, 400)
+          if (url.endsWith('/.well-known/jwks.json'))
+            return auth0Response({ keys: [signingKey] })
+          if (url.endsWith('/health')) return auth0Response({ status: 'ok' })
+          if (url.endsWith('/oauth/revoke')) {
+            revoked = true
+            return new Response(null, { status: 200 })
+          }
+          if (url.endsWith('/oauth/token')) {
+            const body = JSON.parse(String(init?.body)) as {
+              grant_type: string
+              refresh_token?: string
+            }
+            if (
+              body.grant_type === 'refresh_token' &&
+              body.refresh_token === 'previous-refresh-token' &&
+              !revoked
+            ) {
+              return auth0Response({
+                access_token: token,
+                refresh_token: 'rotated-refresh-token',
+              })
+            }
+            return auth0Response({ error: 'invalid_grant' }, 403)
+          }
+          throw new Error('Unexpected provider request')
+        },
+      )
+      const cookie = 'atempo_refresh=previous-refresh-token'
+      const failed = await request(app.getHttpServer())
+        .post(endpoint)
+        .set('Origin', 'http://localhost:5191')
+        .set('Cookie', cookie)
+        .send({ email: 'otra@atempo.test', password: 'test-password' })
+        .expect(failure)
+      expect(failed.headers['set-cookie']).toBeUndefined()
+      expect(revoked).toBe(false)
+      await request(app.getHttpServer())
+        .post('/auth/refresh')
+        .set('Origin', 'http://localhost:5191')
+        .set('Cookie', cookie)
+        .send({})
+        .expect(200)
+    },
+  )
+
+  it('revokes the previous refresh only after a new web registration succeeds', async () => {
+    const email = 'new-admin@atempo.test'
+    const accessToken = createAccessToken(tokenClaims('auth0|new-admin', email))
+    const calls: string[] = []
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/dbconnections/signup')) {
+        calls.push('signup')
+        return auth0Response({ _id: 'new-admin' })
+      }
+      if (url.endsWith('/oauth/token')) {
+        calls.push('token')
+        return auth0Response({
+          access_token: accessToken,
+          refresh_token: 'new-refresh-token',
+        })
+      }
+      if (url.endsWith('/.well-known/jwks.json')) {
+        calls.push('verify')
+        return auth0Response({ keys: [signingKey] })
+      }
+      if (url.endsWith('/oauth/revoke')) {
+        calls.push('revoke')
+        return new Response(null, { status: 200 })
+      }
+      if (url.endsWith('/health')) return auth0Response({ status: 'ok' })
+      throw new Error('Unexpected provider request')
+    })
+    await request(app.getHttpServer())
+      .post('/auth/register')
+      .set('Origin', 'http://localhost:5191')
+      .set('Cookie', 'atempo_refresh=previous-refresh-token')
+      .send({ email, password: 'test-password' })
+      .expect(201)
+    expect(calls).toEqual(['signup', 'token', 'verify', 'revoke'])
+  })
+
+  it('does not revoke the previous refresh when an invalid new login returns the same token', async () => {
+    const accessToken = createAccessToken(
+      tokenClaims('auth0|unknown', 'other@atempo.test'),
+    )
+    mockJwks()
+    fetchMock.mockResolvedValueOnce(
+      auth0Response({
+        access_token: accessToken,
+        refresh_token: 'same-refresh-token',
+      }),
+    )
+    const response = await request(app.getHttpServer())
+      .post('/auth/login')
+      .set('Origin', 'http://localhost:5191')
+      .set('Cookie', 'atempo_refresh=same-refresh-token')
+      .send({ email: 'other@atempo.test', password: 'test-password' })
+      .expect(401)
+    expect(response.headers['set-cookie']).toBeUndefined()
+    expect(
+      fetchMock.mock.calls.some(([url]) =>
+        String(url).endsWith('/oauth/revoke'),
+      ),
+    ).toBe(false)
+  })
+
   it('POST /auth/login rejects a disallowed Origin before creating a session', async () => {
     process.env.ATEMPO_WEB_ORIGIN = 'https://web.example.test'
 

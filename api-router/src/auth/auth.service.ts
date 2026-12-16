@@ -117,7 +117,11 @@ export class AuthService {
 
     const person = await this.findPersonAfterAuth(email)
     let demoAccount = false
-    if (person === null && this.sdk.findDemoWebProfile(email) !== undefined) {
+    if (
+      person === null &&
+      this.sdk.usesPersistentDirectory === false &&
+      this.sdk.findDemoWebProfile(email) !== undefined
+    ) {
       const existing = await this.sdk.hasDirectoryPerson({ email })
       assertAfterAuthAvailable(existing, this.logger)
       demoAccount = existing.ok && !existing.value
@@ -130,12 +134,14 @@ export class AuthService {
   }
 
   async getCheckInEmail(authorization?: string): Promise<string> {
-    const email = this.sdk.usesPersistentDirectory
-      ? await this.requireEmailOwnership(authorization)
-      : (await this.verifyAccessToken(authorization)).email
+    const email = await this.getDirectoryEmail(authorization)
     const result = await this.sdk.getAuthenticatedEmail({ email })
     assertAfterAuthAvailable(result, this.logger)
     return email
+  }
+
+  async getDirectoryEmail(authorization?: string): Promise<string> {
+    return this.requireEmailOwnership(authorization)
   }
 
   async getCheckInStudentEmail(authorization: string): Promise<string> {

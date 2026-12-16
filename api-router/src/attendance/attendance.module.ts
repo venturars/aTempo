@@ -7,6 +7,7 @@ import {
   DemoAttendanceGuard,
   DemoCheckInGuard,
   DemoStudentAttendanceGuard,
+  ScopedTeacherAttendanceGuard,
 } from './demo-attendance.guard'
 import { CheckInsController } from './check-ins.controller'
 import { CourseNoticesController } from './course-notices.controller'
@@ -31,6 +32,7 @@ import { StudentNoticesController } from './student-notices.controller'
     DemoAttendanceAccess,
     DemoAttendanceGuard,
     DemoStudentAttendanceGuard,
+    ScopedTeacherAttendanceGuard,
     DemoCheckInGuard,
   ],
 })
