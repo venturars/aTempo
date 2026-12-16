@@ -51,7 +51,10 @@ class AdminRouter {
   holdTodayRead?: () => Promise<void>
   beforeIdentityRead?: () => Promise<void>
 
-  constructor(private readonly email = adminEmail) {
+  constructor(
+    private readonly email = adminEmail,
+    private readonly demoAccount = false
+  ) {
     this.directory.courses = []
     this.directory.sessions = []
     this.directory.organization = {
@@ -89,7 +92,8 @@ class AdminRouter {
   async install(page: Page, configured = true): Promise<void> {
     const identity = (): AuthUser | null => {
       const person = this.directory.sessionPerson(this.email)
-      return this.signedIn && person ? { email: this.email, person } : null
+      if (!this.signedIn || !person) return null
+      return { email: this.email, person, ...(this.demoAccount ? { demoAccount: true } : {}) }
     }
     await page.exposeFunction('desktopReadUser', async () => {
       if (this.failIdentityRead) throw new Error('UNAVAILABLE')
@@ -321,7 +325,7 @@ test('preserves a concurrent enrollment and shows both saved teachers to the sec
 test('keeps Today as the entry point when the demo teacher also administers an organization', async ({
   page
 }) => {
-  const router = new AdminRouter(teacherDemoAccount.email)
+  const router = new AdminRouter(teacherDemoAccount.email, true)
   await router.install(page)
   await page.goto(`${url}?apiTransport=http`)
 
@@ -360,21 +364,24 @@ test('keeps Today as the entry point when the demo teacher also administers an o
   await expect(page.getByText('Organización tras entrar', { exact: true })).toBeVisible()
 })
 
-test('omits the administration action for a teacher without that role', async ({ page }) => {
+test('opens the real teacher account for the demo address without the demo marker', async ({
+  page
+}) => {
   const router = new AdminRouter(teacherDemoAccount.email)
   router.directory.people[0].roles = ['teacher']
   await router.install(page)
   await page.goto(`${url}?apiTransport=http`)
   await login(page, teacherDemoAccount.email)
   await expect(page).toHaveURL(/\/teacher\/panel$/)
-  await page.locator('summary').filter({ hasText: teacherDemoAccount.name }).click()
+  await expect(page.getByRole('heading', { name: 'Panel docente' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Administración', exact: true })).toHaveCount(0)
+  expect(router.todayReads).toBe(0)
 })
 
 test('a directory denial hides records during the role check and returns the dual account to Today', async ({
   page
 }) => {
-  const router = new AdminRouter(teacherDemoAccount.email)
+  const router = new AdminRouter(teacherDemoAccount.email, true)
   await router.install(page)
   await page.goto(`${url}?apiTransport=http`)
   await login(page, teacherDemoAccount.email)
@@ -429,7 +436,7 @@ test('loads the four demo people without the admin HTTP bridge', async ({ page }
 test('a reentry into Administración shows no cached directory until the identity is confirmed', async ({
   page
 }) => {
-  const router = new AdminRouter(teacherDemoAccount.email)
+  const router = new AdminRouter(teacherDemoAccount.email, true)
   await router.install(page)
   await page.goto(`${url}?apiTransport=http`)
   await login(page, teacherDemoAccount.email)
@@ -465,7 +472,7 @@ test('a reentry into Administración shows no cached directory until the identit
 test('a reentry after losing the role returns the dual account to Today with its session', async ({
   page
 }) => {
-  const router = new AdminRouter(teacherDemoAccount.email)
+  const router = new AdminRouter(teacherDemoAccount.email, true)
   await router.install(page)
   await page.goto(`${url}?apiTransport=http`)
   await login(page, teacherDemoAccount.email)
@@ -493,7 +500,7 @@ test('a reentry after losing the role returns the dual account to Today with its
 test('a first opening after losing the role removes the administration action without showing records', async ({
   page
 }) => {
-  const router = new AdminRouter(teacherDemoAccount.email)
+  const router = new AdminRouter(teacherDemoAccount.email, true)
   await router.install(page)
   await page.goto(`${url}?apiTransport=http`)
   await login(page, teacherDemoAccount.email)
@@ -549,7 +556,7 @@ test('a lost single-session response is recovered when the same submission is se
 test('an expired session confirmed in Today clears the renderer session and the cached directory before login', async ({
   page
 }) => {
-  const router = new AdminRouter(teacherDemoAccount.email)
+  const router = new AdminRouter(teacherDemoAccount.email, true)
   await router.install(page)
   await page.goto(`${url}?apiTransport=http`)
   await login(page, teacherDemoAccount.email)
@@ -593,7 +600,7 @@ async function openAdministrationFromToday(page: Page, account: string): Promise
 test('signing out from Administración and signing back in reads Today again from the API', async ({
   page
 }) => {
-  const router = new AdminRouter(teacherDemoAccount.email)
+  const router = new AdminRouter(teacherDemoAccount.email, true)
   router.todayEmpty = true
   await router.install(page)
   await page.goto(`${url}?apiTransport=http`)
@@ -617,7 +624,7 @@ test('signing out from Administración and signing back in reads Today again fro
 test('an expired session confirmed in Administración returns to login and Today is read again after signing in', async ({
   page
 }) => {
-  const router = new AdminRouter(teacherDemoAccount.email)
+  const router = new AdminRouter(teacherDemoAccount.email, true)
   router.todayEmpty = true
   await router.install(page)
   await page.goto(`${url}?apiTransport=http`)
@@ -644,7 +651,7 @@ test('an expired session confirmed in Administración returns to login and Today
 test('a failed identity read on reentry shows no records, keeps the session, and Reintentar shows the directory again', async ({
   page
 }) => {
-  const router = new AdminRouter(teacherDemoAccount.email)
+  const router = new AdminRouter(teacherDemoAccount.email, true)
   router.todayEmpty = true
   await router.install(page)
   await page.goto(`${url}?apiTransport=http`)
@@ -681,7 +688,7 @@ test('a failed identity read on reentry shows no records, keeps the session, and
 test('a session restored while Today is still loading makes Today read again and show its content', async ({
   page
 }) => {
-  const router = new AdminRouter(teacherDemoAccount.email)
+  const router = new AdminRouter(teacherDemoAccount.email, true)
   router.todayEmpty = true
   router.signedIn = true
   const todayStarted = Promise.withResolvers<void>()

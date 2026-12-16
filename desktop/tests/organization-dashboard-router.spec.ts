@@ -182,7 +182,7 @@ function administrator(email: string, organizationId: string): AuthUser {
 
 const adminA = administrator('admin-a@example.test', 'org-a')
 const adminB = administrator('admin-b@example.test', 'org-b')
-const studentAccount: AuthUser = { email: exampleStudent.email }
+const studentAccount: AuthUser = { email: exampleStudent.email, demoAccount: true }
 const tokens: Record<string, string> = {
   [adminA.email]: 'token-admin-a',
   [adminB.email]: 'token-admin-b'

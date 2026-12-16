@@ -44,7 +44,12 @@ export async function startRouterStub(
         return
       }
       if (path === '/auth/me') {
-        send(outgoing, { status: 200, body: { email: signedInEmail } })
+        const isDemo =
+          signedInEmail === noticeStudentEmail || signedInEmail === 'profesor@atempo.test'
+        send(outgoing, {
+          status: 200,
+          body: { email: signedInEmail, ...(isDemo ? { demoAccount: true } : {}) }
+        })
         return
       }
       if (incoming.headers.authorization !== `Bearer ${noticeStudentToken}`) {

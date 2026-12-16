@@ -233,7 +233,7 @@ test('loads student history through the Electron main session, refreshes on focu
       }
     }
     if (url === '/auth/me' && authorization === `Bearer ${studentToken}`) {
-      return { status: 200, body: { email: exampleStudent.email } }
+      return { status: 200, body: { email: exampleStudent.email, demoAccount: true } }
     }
     if (url === studentHistoryPath && authorization === `Bearer ${studentToken}`) return history
     return { status: 401, body: {} }
@@ -265,8 +265,8 @@ test('loads student history through the Electron main session, refreshes on focu
 test('HTTP login checks identity and refresh failures preserve the admin form until rejection is confirmed', async ({
   page
 }, testInfo) => {
-  const adminEmail = 'admin@organizacion.test'
-  const unsupportedEmail = 'sin-perfil@organizacion.test'
+  const adminEmail = teacherDemoAccount.email
+  const unsupportedEmail = exampleStudent.email
   const coursePath = '/organizations/org-neoland/courses/course-web?view=planning'
   const directory = new FakeAdminServer()
   directory.people[0] = { ...directory.people[0], email: adminEmail, roles: ['organization_admin'] }
@@ -288,7 +288,7 @@ test('HTTP login checks identity and refresh failures preserve the admin form un
     }
     if (url === '/auth/me') {
       if (authorization === 'Bearer unsupported') {
-        return { status: 200, body: { email: unsupportedEmail, person: null } }
+        return { status: 200, body: { email: unsupportedEmail, person: null, demoAccount: 'true' } }
       }
       if (authorization === 'Bearer admin' || authorization === 'Bearer renewed') {
         return {
@@ -413,7 +413,8 @@ test('opens the next scheduled class through main and preload in hidden Electron
   const stub = await startStub(({ url, authorization }) => {
     if (url === '/auth/login') return { status: 200, body: { accessToken: studentToken } }
     if (authorization !== `Bearer ${studentToken}`) return { status: 401, body: {} }
-    if (url === '/auth/me') return { status: 200, body: { email: exampleStudent.email } }
+    if (url === '/auth/me')
+      return { status: 200, body: { email: exampleStudent.email, demoAccount: true } }
     if (url === `${nextClassPath}?time_zone=Europe%2FMadrid`) {
       return { status: 200, body: { session: nextClass } }
     }
@@ -547,7 +548,7 @@ async function openScheduledClassRenderer(
   let logins = 0
   await page.exposeFunction('startSessionForTest', () => {
     session.accessToken = logins++ === 0 ? studentToken : secondStudentToken
-    return { email: exampleStudent.email }
+    return { email: exampleStudent.email, demoAccount: true }
   })
   await page.exposeFunction('endSessionForTest', () => {
     session.accessToken = null

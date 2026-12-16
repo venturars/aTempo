@@ -96,7 +96,13 @@ export class AuthService {
   async getAuthenticatedUser(authorization?: string): Promise<MeResponseDto> {
     const { email } = await this.verifyAccessToken(authorization)
     const person = await this.findPersonAfterAuth(email)
-    return { email, person: person === null ? null : toPersonJson(person) }
+    return {
+      email,
+      person: person === null ? null : toPersonJson(person),
+      ...(this.sdk.findDemoWebProfile(email) !== undefined
+        ? { demoAccount: true }
+        : {}),
+    }
   }
 
   async getCheckInEmail(authorization?: string): Promise<string> {
