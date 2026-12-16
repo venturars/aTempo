@@ -1,5 +1,10 @@
 import { expect, test } from '@playwright/test'
+import { existsSync, readFileSync } from 'node:fs'
+import path from 'node:path'
 import { assertHidden, launchHiddenElectron } from './helpers/electron'
+
+test.describe.configure({ mode: 'serial' })
+let smokePassed = false
 
 test('real build renders and accepts input without native visibility or focus', async () => {
   test.setTimeout(30000)
@@ -48,4 +53,41 @@ test('real build renders and accepts input without native visibility or focus', 
   } finally {
     await app.close()
   }
+  smokePassed = true
+})
+
+test('removes its isolated downloads after the owned Electron process is killed', async () => {
+  test.skip(!smokePassed, 'The hidden smoke must pass before testing SIGKILL cleanup.')
+  const app = await launchHiddenElectron()
+  let downloadDirectory!: string
+  let auditFile!: string
+  const errors: unknown[] = []
+  try {
+    const paths = await app.evaluate(() => ({
+      downloadDirectory: process.env.ATEMPO_HIDDEN_DOWNLOADS,
+      auditFile: process.env.ATEMPO_NATIVE_AUDIT
+    }))
+    if (!paths.downloadDirectory || !paths.auditFile)
+      throw new Error('Hidden Electron did not provide its audit and download paths')
+    downloadDirectory = paths.downloadDirectory
+    auditFile = paths.auditFile
+    expect(path.relative(path.resolve(__dirname, '../..'), downloadDirectory)).not.toMatch(/^\.\./)
+    expect(existsSync(downloadDirectory)).toBe(true)
+  } catch (error) {
+    errors.push(error)
+  } finally {
+    try {
+      await app.close(errors.length ? undefined : { signal: 'SIGKILL' })
+    } catch (error) {
+      errors.push(error)
+    }
+  }
+  if (errors.length === 1) throw errors[0]
+  if (errors.length > 1)
+    throw new AggregateError(errors, errors.map(String).join('\n'), { cause: errors[0] })
+  expect(existsSync(downloadDirectory)).toBe(false)
+  const auditDirectory = path.dirname(auditFile)
+  expect(existsSync(path.join(auditDirectory, 'failure'))).toBe(false)
+  const lifecycle = readFileSync(path.join(auditDirectory, 'lifecycle.jsonl'), 'utf8')
+  expect(lifecycle).toContain('cleanup-confirmed')
 })

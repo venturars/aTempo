@@ -1,13 +1,27 @@
 import { _electron as electron, type ElectronApplication } from '@playwright/test'
 import { spawn, execFileSync } from 'node:child_process'
-import { appendFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import {
+  appendFileSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs'
 import { createRequire } from 'node:module'
-import path from 'node:path'
 import { tmpdir } from 'node:os'
+import path from 'node:path'
 
 const requireLocal = createRequire(__filename)
 const appRoot = path.resolve(__dirname, '../..')
 const pause = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 25))
+type HiddenElectronApplication = ElectronApplication & {
+  close(options?: { signal: 'SIGKILL' }): Promise<void>
+}
+type Shutdown = { kind: 'graceful' | 'sigkill' } | { kind: 'startup-failure'; error: unknown }
+
 function alive(pid: number): boolean {
   try {
     process.kill(pid, 0)
@@ -17,11 +31,27 @@ function alive(pid: number): boolean {
     throw error
   }
 }
-export async function launchHiddenElectron(flags: string[] = []): Promise<ElectronApplication> {
+export async function launchHiddenElectron(
+  flags: string[] = []
+): Promise<HiddenElectronApplication> {
   if (process.platform !== 'darwin') throw new Error('Hidden foreground audit requires macOS')
   requireLocal('./hidden-preflight.cjs').preflight()
-  const directory = mkdtempSync(path.join(tmpdir(), 'atempo-hidden-'))
+  const workspace = realpathSync(path.resolve(appRoot, '..'))
+  const temporaryDirectory = realpathSync(tmpdir())
+  const relativeTemporaryDirectory = path.relative(workspace, temporaryDirectory)
+  const temporaryDirectoryIsInsideWorkspace =
+    relativeTemporaryDirectory !== '..' &&
+    !relativeTemporaryDirectory.startsWith(`..${path.sep}`) &&
+    !path.isAbsolute(relativeTemporaryDirectory)
+  const evidenceParent = temporaryDirectoryIsInsideWorkspace ? temporaryDirectory : workspace
+  const directory = mkdtempSync(path.join(evidenceParent, 'atempo-hidden-'))
+  const ownershipToken = randomUUID()
+  writeFileSync(path.join(directory, 'ownership-token'), ownershipToken, {
+    mode: 0o600,
+    flag: 'wx'
+  })
   const wrapper = path.join(directory, 'electron-wrapper')
+  const nativeAudit = path.join(directory, 'native.jsonl')
   writeFileSync(
     wrapper,
     '#!/bin/sh\nset -eu\nprintf "%s\\n" "$$" > "$ATEMPO_PID_FILE"\nexec "$ATEMPO_ELECTRON_BINARY" "$@"\n',
@@ -31,6 +61,7 @@ export async function launchHiddenElectron(flags: string[] = []): Promise<Electr
   const executable = requireLocal('electron') as string
   if (!path.isAbsolute(executable) || !existsSync(executable))
     throw new Error('Missing Electron executable')
+  const downloadDirectory = mkdtempSync(path.join(appRoot, '../.atempo-hidden-downloads-'))
   console.log(`Hidden Electron evidence: ${directory}`)
   const watchdog = spawn(
     process.execPath,
@@ -66,11 +97,43 @@ export async function launchHiddenElectron(flags: string[] = []): Promise<Electr
     while (watchdog.exitCode === null && Date.now() < watchDeadline) await pause()
     if (watchdog.exitCode === null)
       throw new Error('Watchdog cleanup not confirmed; observer remains active')
+    if (watchdog.exitCode !== 0) {
+      violation()
+      throw new Error('Watchdog failed; hidden Electron evidence retained')
+    }
+    requireLocal('./hidden-profile-cleanup.cjs').cleanupHiddenProfile(
+      workspace,
+      directory,
+      ownershipToken,
+      owned,
+      watchdog.exitCode,
+      alive
+    )
     appendFileSync(
       path.join(directory, 'lifecycle.jsonl'),
       JSON.stringify({ time: Date.now(), event: 'cleanup-confirmed', pid: owned }) + '\n'
     )
+    rmSync(downloadDirectory, { recursive: true, force: true })
     cleaned = true
+  }
+  const finish = async (
+    shutdown: Shutdown,
+    operation: () => void | Promise<void>
+  ): Promise<void> => {
+    const errors = shutdown.kind === 'startup-failure' ? [shutdown.error] : []
+    const terminalNativeAudit = (): void => {
+      requireLocal('./hidden-native-audit.cjs').assertNativeShutdown(nativeAudit, shutdown.kind)
+    }
+    for (const step of [operation, cleanup, terminalNativeAudit]) {
+      try {
+        await step()
+      } catch (error) {
+        errors.push(error)
+      }
+    }
+    if (errors.length === 1) throw errors[0]
+    if (errors.length > 1)
+      throw new AggregateError(errors, errors.map(String).join('\n'), { cause: errors[0] })
   }
   try {
     const readyDeadline = Date.now() + 5000
@@ -83,12 +146,15 @@ export async function launchHiddenElectron(flags: string[] = []): Promise<Electr
     violation()
     app = await electron.launch({
       executablePath: wrapper,
+      acceptDownloads: true,
+      artifactsDir: downloadDirectory,
       env: {
         ...process.env,
         TZ: 'Europe/Madrid',
         ATEMPO_PID_FILE: path.join(directory, 'pid'),
         ATEMPO_ELECTRON_BINARY: executable,
-        ATEMPO_NATIVE_AUDIT: path.join(directory, 'native.jsonl')
+        ATEMPO_HIDDEN_DOWNLOADS: downloadDirectory,
+        ATEMPO_NATIVE_AUDIT: nativeAudit
       } as Record<string, string>,
       args: [
         '--force-device-scale-factor=1',
@@ -103,31 +169,37 @@ export async function launchHiddenElectron(flags: string[] = []): Promise<Electr
       .stderr?.on('data', (data) => appendFileSync(path.join(directory, 'stderr.log'), data))
     const runningApp = app
     const originalClose = app.close.bind(app)
-    app.close = async () => {
-      try {
-        violation()
-        await assertHidden(runningApp)
-        await Promise.race([
-          originalClose(),
-          new Promise<never>((_, reject) =>
-            setTimeout(() => reject(new Error('Close deadline')), 5000)
-          )
-        ])
-      } finally {
-        await cleanup()
-      }
-      violation()
-    }
     await app.firstWindow({ timeout: 10000 })
     violation()
     await assertHidden(app)
-    return app
+    return Object.assign(runningApp, {
+      close: (options?: { signal: 'SIGKILL' }): Promise<void> => {
+        const shutdown = options?.signal === 'SIGKILL' ? 'sigkill' : 'graceful'
+        return finish({ kind: shutdown }, async () => {
+          await assertHidden(runningApp)
+          if (shutdown === 'sigkill') {
+            const owned = runningApp.process()
+            const ownedPid = pid()
+            if (!ownedPid || owned.pid !== ownedPid || !owned.kill('SIGKILL'))
+              throw new Error('Could not send SIGKILL to owned Electron')
+            return
+          }
+          await Promise.race([
+            originalClose(),
+            new Promise<never>((_, reject) =>
+              setTimeout(() => reject(new Error('Close deadline')), 5000)
+            )
+          ])
+        })
+      }
+    })
   } catch (error) {
-    appendFileSync(
-      path.join(directory, 'lifecycle.jsonl'),
-      JSON.stringify({ time: Date.now(), event: 'failure', error: String(error) }) + '\n'
+    await finish({ kind: 'startup-failure', error }, () =>
+      appendFileSync(
+        path.join(directory, 'lifecycle.jsonl'),
+        JSON.stringify({ time: Date.now(), event: 'failure', error: String(error) }) + '\n'
+      )
     )
-    await cleanup()
     throw error
   }
 }

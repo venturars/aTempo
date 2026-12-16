@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { StudentJustifications } from '../src/renderer/src/panel/StudentJustifications'
@@ -172,6 +173,10 @@ test('downloads a sample file from a justification row', async () => {
     await section.getByRole('button', { name: /^Descargar: Visita médica, / }).click()
     const download = await downloadPromise
     expect(download.suggestedFilename()).toMatch(/^justificante-.+\.txt$/)
+    expect(await download.failure()).toBeNull()
+    const downloadedPath = await download.path()
+    expect(downloadedPath).not.toBeNull()
+    expect(await readFile(downloadedPath!, 'utf8')).toContain('Meghan Martin')
   } finally {
     await app.close()
   }
