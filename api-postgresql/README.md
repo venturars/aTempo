@@ -63,6 +63,8 @@ La ruta `/internal/admin-directory-state` sirve tres métodos sobre la misma rev
 
 Una fila de `people` puede llevar `invitation` con `tokenDigest`, `email`, `role`, `expiresAt` y `consumedAt`. La huella SHA‑256 es de 64 caracteres hexadecimales en minúsculas. El correo está normalizado y el rol es `student` o `teacher`. Las fechas usan ISO UTC. Con `consumedAt: null`, el correo y el rol coinciden con la ficha pendiente. Al canjear, la misma fila guarda la ficha activa y la fecha de consumo, anterior a la caducidad. La API sigue aceptando filas sin `invitation`.
 
+Una invitación pendiente puede llevar `delivery` con `attemptId` y el `status` del intento. `sending` exige un `reservedUntil` en ISO UTC anterior a `expiresAt`. `sent` y `failed` guardan el resultado sin `reservedUntil`. Al canjear, la fila borra los metadatos de envío junto con la activación. El directorio sigue aceptando las invitaciones anteriores sin `delivery`.
+
 `PUT` y `PATCH` confirman los registros y la nueva revisión juntos y responden 204. Si la revisión está obsoleta, responden 409 y conservan el estado vigente. La SDK vuelve a leer y reintenta ante ese conflicto. El límite del cuerpo es de 10 MiB por petición.
 
 Los tres métodos requieren `Authorization: Bearer` con el valor de `ATEMPO_ADMIN_STATE_TOKEN` y quedan fuera de Swagger. Una credencial incorrecta devuelve 401. Una credencial sin configurar o la base no disponible devuelven 503. Mantén el servicio y sus copias de seguridad en infraestructura privada.
