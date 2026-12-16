@@ -14,6 +14,8 @@ const { values } = parseArgs({
     'max-failures': { type: 'string', multiple: true },
     'no-deps': { type: 'boolean' },
     ui: { type: 'boolean' },
+    'ui-host': { type: 'string' },
+    'ui-port': { type: 'string' },
     debug: { type: 'boolean' },
     headed: { type: 'boolean' }
   }
@@ -23,6 +25,9 @@ if (
   values.config !== undefined ||
   values['no-deps'] ||
   values.ui ||
+  values['ui-host'] !== undefined ||
+  values['ui-port'] !== undefined ||
+  process.env.PWTEST_WATCH ||
   values.debug ||
   values.headed ||
   (process.env.PWDEBUG && process.env.PWDEBUG !== '0') ||

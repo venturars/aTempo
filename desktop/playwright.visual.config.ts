@@ -12,7 +12,7 @@ export default defineConfig(desktopConfig, {
     {
       name: 'visual',
       dependencies: ['hidden-smoke'],
-      testIgnore: [...desktopTestIgnore, '**/hidden-*.test.cjs', hiddenSmokeSpec]
+      testIgnore: [...desktopTestIgnore, hiddenSmokeSpec]
     }
   ]
 })

@@ -7,6 +7,7 @@ import { join } from 'node:path';
 
 const ROOT = new URL('../../', import.meta.url);
 const checkName = 'Dockerfile y entrypoint preparan las carpetas desde la lista';
+const setupCommand = /^RUN (xargs mkdir -p [^\r\n]+?)[ \t]*\\\r?$/m;
 
 function readDockerfile() {
   return readFileSync(new URL('Dockerfile', ROOT), 'utf8');
@@ -68,6 +69,25 @@ test('acepta una etapa base indentada con plataforma y continuación', () => {
   );
   const result = checkFixture(dockerfile);
   assert.equal(result.status, 0, result.stdout + result.stderr);
+});
+
+test('acepta la preparación de carpetas en un heredoc ejecutado por el shell', () => {
+  const dockerfile = readDockerfile();
+  assert.match(dockerfile, setupCommand);
+  for (const header of ["RUN <<'SETUP'", "RUN <<-'SETUP' bash", "RUN sh <<'SETUP'"]) {
+    const result = checkFixture(dockerfile.replace(setupCommand, `${header}\n$1\nSETUP\nRUN true \\`));
+    assert.equal(result.status, 0, `${header}\n${result.stdout}${result.stderr}`);
+  }
+});
+
+test('un heredoc que guarda texto no sustituye al comando de preparación', () => {
+  const dockerfile = readDockerfile();
+  assert.match(dockerfile, setupCommand);
+  for (const header of ["COPY <<'SETUP' /tmp/setup.txt", "RUN cat <<'SETUP' >/tmp/setup.txt"]) {
+    const result = checkFixture(dockerfile.replace(setupCommand, `${header}\n$1\nSETUP\nRUN true \\`));
+    assert.equal(result.status, 1, `${header}\n${result.stdout}${result.stderr}`);
+    assert.match(result.stdout, /xargs mkdir/);
+  }
 });
 
 test('ignora encabezados FROM escritos dentro de heredocs', () => {
