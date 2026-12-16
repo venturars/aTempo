@@ -11,6 +11,7 @@ type CookieWrite = { operation: Authentication | 'logout'; access: string | unde
 type LanCookieOptions = {
   holdLogoutBody?: boolean
   holdAuthenticationBody?: Authentication
+  holdRegistrationError?: 400 | 409
   rejectLogin?: boolean
   registeredSessionPerson?: () => unknown
 }
@@ -47,6 +48,7 @@ export async function startLanCookieServer(
   {
     holdLogoutBody,
     holdAuthenticationBody,
+    holdRegistrationError,
     rejectLogin,
     registeredSessionPerson
   }: LanCookieOptions = {}
@@ -92,6 +94,12 @@ export async function startLanCookieServer(
           return
         }
         const registration = operation === 'register'
+        if (registration && holdRegistrationError !== undefined) {
+          response.writeHead(holdRegistrationError, { 'Content-Type': 'application/json' })
+          response.write('{')
+          heldAuthentication.resolve(response)
+          return
+        }
         const status = registration ? 201 : 200
         const account = registration ? 'registered' : 'student'
         const cookies = [

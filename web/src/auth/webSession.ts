@@ -216,9 +216,13 @@ async function readRegistrationFailure(response: Response): Promise<WebRegistrat
     return { kind: status === 408 || status === 429 || status >= 500 ? 'unavailable' : 'rejected' }
   }
 
-  const body = (await response.json().catch(() => null)) as
-    | { code?: unknown; details?: unknown }
-    | null
+  const bodyText = await response.text()
+  let body: { code?: unknown; details?: unknown } | null
+  try {
+    body = JSON.parse(bodyText)
+  } catch {
+    return { kind: 'rejected' }
+  }
   if (status === 409) return { kind: body?.code === 'USER_EXISTS' ? 'existingAccount' : 'rejected' }
 
   switch (body?.code) {
