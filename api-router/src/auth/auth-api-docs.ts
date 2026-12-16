@@ -5,6 +5,13 @@ export const registerOperation = {
     'Crea un usuario Auth0 y devuelve tokens, o abre la sesión con cookies HttpOnly en la web',
 }
 
+export const registerIdempotencyHeader = {
+  name: 'Idempotency-Key',
+  required: false,
+  description: 'UUID v4 para reintentar la misma alta web durante 30 minutos.',
+  schema: { type: 'string', format: 'uuid' },
+}
+
 export const registerBadRequestResponse = {
   status: 400,
   description:
@@ -25,7 +32,8 @@ export const registerUnavailableResponse = {
   description:
     'El proveedor de identidad o el servicio de directorio no está disponible. ' +
     'Códigos posibles `AUTH_PROVIDER_NOT_CONFIGURED`, `AUTH_PROVIDER_UNAVAILABLE`, ' +
-    '`AUTH_PROVIDER_INVALID_RESPONSE` y `POSTGRES_API_UNAVAILABLE`.',
+    '`AUTH_PROVIDER_INVALID_RESPONSE`, `POSTGRES_API_UNAVAILABLE` y ' +
+    '`SIGNUP_RETRY_UNAVAILABLE` si el intento sigue en curso o no hay espacio para iniciarlo.',
 }
 
 export const loginOperation = {

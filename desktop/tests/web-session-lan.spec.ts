@@ -41,7 +41,11 @@ test.describe('session cookies on HTTP LAN without Web Locks', () => {
 
         const received = page.waitForResponse('**/api/auth/register')
         await submit.click()
-        expect((await received).status()).toBe(status)
+        const registration = await received
+        expect(registration.status()).toBe(status)
+        expect(await registration.request().headerValue('idempotency-key')).toMatch(
+          /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+        )
         const response = await server.authenticationRequested
         expect(response.writableEnded).toBe(false)
         response.destroy()

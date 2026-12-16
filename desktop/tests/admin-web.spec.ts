@@ -1703,18 +1703,21 @@ test.describe('organization sign-up', () => {
   type RegistrationFailure = { status: number; json?: unknown; body?: string } | 'network'
   let registrationFailure: RegistrationFailure | null
   let registrations: string[]
+  let registrationKeys: (string | null)[]
   let signedUp: string | null
 
   // Va después del router de auth de arriba, así que estas rutas tienen prioridad.
   test.beforeEach(async ({ context }) => {
     registrationFailure = null
     registrations = []
+    registrationKeys = []
     signedUp = null
     await context.route(/\/api\/auth\/(register|me)$/, async (route) => {
       const pathname = new URL(route.request().url()).pathname
       if (pathname.endsWith('/register')) {
         const { email } = route.request().postDataJSON() as { email: string }
         registrations.push(email)
+        registrationKeys.push(await route.request().headerValue('idempotency-key'))
         if (registrationFailure === 'network') {
           await route.abort()
           return
@@ -1828,6 +1831,55 @@ test.describe('organization sign-up', () => {
     await adminNav(page, 'Personas')
     await expect(page.getByRole('row')).toHaveCount(2)
     await expect(page.getByText('nora@escuela.example', { exact: true })).toBeVisible()
+  })
+
+  test('another tab completing its sign-up preserves a pending sign-up and its retry key', async ({
+    context,
+    page
+  }) => {
+    const anotherTab = await context.newPage()
+    const firstEmail = 'primera@escuela.example'
+    const secondEmail = 'segunda@escuela.example'
+    const recoverable = adminEs.signUp.errors.connection
+
+    await openSignUp(page)
+    await fillSignUp(page, { email: firstEmail })
+    await openSignUp(anotherTab)
+    await fillSignUp(anotherTab, {
+      email: secondEmail,
+      organization: 'Otra Escuela',
+      document: 'X1234567L'
+    })
+
+    registrationFailure = 'network'
+    for (const tab of [page, anotherTab]) {
+      await submit(tab)
+      await expect(tab.getByRole('alert')).toHaveText(recoverable)
+    }
+
+    const [firstKey, secondKey] = registrationKeys
+    const uuidV4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+    expect(firstKey).toMatch(uuidV4)
+    expect(secondKey).toMatch(uuidV4)
+    expect(secondKey).not.toBe(firstKey)
+
+    registrationFailure = null
+    const otherSession = page.waitForEvent('requestfinished', async (request) => {
+      if (new URL(request.url()).pathname !== '/api/auth/me') return false
+      return (await request.response())?.status() === 200
+    })
+    await submit(anotherTab)
+    await expect(adminNavigation(anotherTab)).toBeVisible()
+    await expect(anotherTab.getByText('Otra Escuela', { exact: true })).toBeVisible()
+    await otherSession
+    await expect(page.getByLabel(adminEs.signUp.email, { exact: true })).toHaveValue(firstEmail)
+    await expect(page.getByRole('alert')).toHaveText(recoverable)
+
+    await submit(page)
+    await expect(adminNavigation(page)).toBeVisible()
+    await expect(page.getByText('Escuela Nueva', { exact: true })).toBeVisible()
+    expect(registrations).toEqual([firstEmail, secondEmail, secondEmail, firstEmail])
+    expect(registrationKeys).toEqual([firstKey, secondKey, secondKey, firstKey])
   })
 
   test('tabs already open and opened during sign-up preserve the account until its organization is created', async ({

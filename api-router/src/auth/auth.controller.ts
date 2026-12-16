@@ -34,12 +34,10 @@ import { RefreshRequestDto } from './refresh-request.dto'
 import { RefreshResponseDto } from './refresh-response.dto'
 import { RegisterRequestDto } from './register-request.dto'
 import { RegisterResponseDto } from './register-response.dto'
-import { signupRetryCookieName, signupRetryMaxAgeMs } from './signup-retry'
 import { CheckInSessionDto, WebSessionDto } from './web-session.dto'
 import { WebSessionService } from './web-session.service'
 import {
   accessCookieName,
-  authCookieOptions,
   clearAuthCookies,
   refreshCookieName,
   readCookie,
@@ -58,6 +56,7 @@ export class AuthController {
   @Post('register')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation(apiDocs.registerOperation)
+  @ApiHeader(apiDocs.registerIdempotencyHeader)
   @ApiBody({ type: RegisterRequestDto })
   @ApiCreatedResponse({ type: RegisterResponseDto })
   @ApiResponse(apiDocs.registerBadRequestResponse)
@@ -67,6 +66,7 @@ export class AuthController {
     @Body() body: RegisterRequestDto,
     @Headers('origin') origin: string | undefined,
     @Headers('cookie') cookieHeader: string | undefined,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ): Promise<RegisterResponseDto | WebSessionDto> {
@@ -75,22 +75,11 @@ export class AuthController {
       response.setHeader('Cache-Control', 'no-store')
       const previousRefresh = readCookie(cookieHeader, refreshCookieName)
       await this.webSessionService.revoke(previousRefresh)
-      const retryTicket = readCookie(cookieHeader, signupRetryCookieName)
-      const cookieOptions = authCookieOptions(request)
       const result = await this.webSessionService.register(
         body.email,
         body.password,
-        retryTicket,
-        (ticket) => {
-          response.cookie(signupRetryCookieName, ticket, {
-            ...cookieOptions,
-            maxAge: signupRetryMaxAgeMs,
-          })
-        },
+        idempotencyKey,
       )
-      if (retryTicket !== undefined) {
-        response.clearCookie(signupRetryCookieName, cookieOptions)
-      }
       setAuthCookies(response, request, result.cookies)
       return result.user
     }
@@ -116,7 +105,6 @@ export class AuthController {
       const refreshToken = readCookie(cookieHeader, refreshCookieName)
       await this.webSessionService.revoke(refreshToken)
       clearAuthCookies(response, request)
-      response.clearCookie(signupRetryCookieName, authCookieOptions(request))
       return { success: true }
     }
     return this.authService.logout(this.readBodyRefreshToken(body))

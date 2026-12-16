@@ -7,6 +7,7 @@ import {
 } from '../auth/webSession'
 import { invalidateWebSession, useSessionStore } from '../session/sessionStore'
 import { isValidDocument, isValidEmail, normalizeDocument } from '../shared/identity'
+import { newCreationKey } from '../shared/newCreationKey'
 import { createOrganization } from './adminApi'
 import type { AdminError, AdminTextKey } from './adminText'
 
@@ -21,8 +22,7 @@ type SignUpState = {
   errors: SignUpErrors
   formError: AdminError | null
   isSubmitting: boolean
-  // Correo con acceso ya creado: si falla la organización, el reintento no vuelve a registrarlo.
-  registration: { email: string; sessionRevision: string } | null
+  registration: { email: string; key: string; sessionRevision?: string } | null
   setValue: (field: SignUpField, value: string) => void
   reset: () => void
   submit: () => Promise<boolean>
@@ -96,7 +96,8 @@ export const useSignUpStore = create<SignUpState>((set, get) => ({
       registration: null
     }),
   submit: async () => {
-    const { values } = get()
+    const { values, registration, isSubmitting } = get()
+    if (isSubmitting) return false
     const errors = validate(values)
     if (Object.keys(errors).length > 0) {
       set({ errors, formError: null })
@@ -105,18 +106,19 @@ export const useSignUpStore = create<SignUpState>((set, get) => ({
 
     const email = values.email.trim().toLowerCase()
     const document = normalizeDocument(values.document)
-    set({ errors: {}, formError: null, isSubmitting: true })
+    const attempt = registration?.email === email ? registration : { email, key: newCreationKey() }
+    set({ errors: {}, formError: null, isSubmitting: true, registration: attempt })
 
-    const registration = get().registration
-    let sessionRevision = registration?.email === email ? registration.sessionRevision : undefined
+    let { sessionRevision } = attempt
     if (sessionRevision !== webSessionRevision()) {
-      const result = await registerWebSession(email, values.password)
+      const result = await registerWebSession(email, values.password, attempt.key)
+      if (get().registration?.key !== attempt.key) return false
       if (!result.ok) {
         set({ ...registrationErrors(result.error), isSubmitting: false })
         return false
       }
       sessionRevision = result.revision
-      set({ registration: { email, sessionRevision } })
+      set({ registration: { ...attempt, sessionRevision } })
     }
 
     if (sessionRevision !== webSessionRevision() || useSessionStore.getState().isLoggingOut) {
@@ -133,6 +135,7 @@ export const useSignUpStore = create<SignUpState>((set, get) => ({
       identification_document: document,
       email
     })
+    if (get().registration?.key !== attempt.key) return false
     if (!result.ok) {
       // Los 409 de la SDK: «El tax_id ya existe.», «El documento ya existe.» o «El correo ya existe.».
       const serverText = typeof result.error === 'string' ? '' : result.error.server

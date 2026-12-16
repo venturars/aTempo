@@ -19,11 +19,7 @@ import { LogoutResponseDto } from './logout-response.dto'
 import { MeResponseDto } from './me-response.dto'
 import { RefreshResponseDto } from './refresh-response.dto'
 import { RegisterResponseDto } from './register-response.dto'
-
-type RegistrationProgress = {
-  confirmedUserId?: string
-  onAccountCreated(userId: string): void
-}
+import type { RegistrationProgress } from './signup-retry'
 
 @Injectable()
 export class AuthService {

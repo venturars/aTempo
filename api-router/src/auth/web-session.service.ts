@@ -97,28 +97,19 @@ export class WebSessionService {
   }
 
   // Crear cuenta en la web es el alta de una organización: quien se registra será su admin.
-  // La persona aún no existe; la crea POST /organizations justo después (#238).
+  // La persona aún no existe; la crea POST /organizations justo después.
   async register(
     emailInput: string,
     password: string,
-    retryTicket: string | undefined,
-    rememberRetry: (ticket: string) => void,
+    idempotencyKey?: string,
   ): Promise<OpenedWebSession> {
     const email = this.sdk.normalizeEmail(emailInput)
-    let createdUserId: string | undefined
-    const registered = await this.authService
-      .register(email, password, {
-        confirmedUserId: this.signupRetry.read(email, retryTicket),
-        onAccountCreated(userId) {
-          createdUserId = userId
-        },
-      })
-      .catch((error: unknown) => {
-        if (createdUserId !== undefined) {
-          rememberRetry(this.signupRetry.issue(email, createdUserId))
-        }
-        throw error
-      })
+    const registered =
+      idempotencyKey === undefined
+        ? await this.authService.register(email, password)
+        : await this.signupRetry.register(idempotencyKey, email, (progress) =>
+            this.authService.register(email, password, progress),
+          )
     const user: WebSessionDto = {
       email,
       profile: this.sdk.getNewAccountWebProfile(),

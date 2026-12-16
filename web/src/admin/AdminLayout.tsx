@@ -9,6 +9,7 @@ import { ThemeToggle } from '../shared/ThemeToggle'
 import { AdminEntry } from './AdminEntry'
 import { adminText, AdminLocaleProvider, useAdminText, type AdminTextKey } from './adminText'
 import { useAdminStore } from './adminStore'
+import { useSignUpStore } from './signUpStore'
 import { Alert, Button, Spinner } from 'atempo-ui'
 
 const pageWidth = 'mx-auto w-full max-w-5xl px-4 sm:px-6'
@@ -19,6 +20,7 @@ export function AdminLayout(): React.JSX.Element {
   const currentPersonId = useAdminStore((state) => state.currentPersonId)
   const loadState = useAdminStore((state) => state.loadState)
   const clearAdmin = useAdminStore((state) => state.clear)
+  const hasPendingSignUp = useSignUpStore((state) => state.registration !== null)
   const profile = useSessionStore((state) => state.profile)
   const clearSession = useSessionStore((state) => state.clearSession)
   const endStudentSession = useSessionStore((state) => state.endStudentSession)
@@ -36,13 +38,14 @@ export function AdminLayout(): React.JSX.Element {
   useEffect(() => clearAdmin, [clearAdmin])
 
   useEffect(() => {
+    if (hasPendingSignUp) return
     if (profile === 'admin' && loadState === 'idle') {
       void useAdminStore.getState().load()
     }
     if (loadState === 'signed-out') {
       clearSession()
     }
-  }, [clearSession, loadState, profile])
+  }, [clearSession, hasPendingSignUp, loadState, profile])
 
   function onTheme(): void {
     const next = theme === 'atempo-claro' ? 'atempo-oscuro' : 'atempo-claro'
@@ -54,6 +57,13 @@ export function AdminLayout(): React.JSX.Element {
     if (!(await endStudentSession())) return
     void navigate({ to: '/admin' })
   }
+
+  const entry = (
+    <AdminLocaleProvider value={locale}>
+      <AdminEntry dark={theme === 'atempo-oscuro'} onTheme={onTheme} />
+    </AdminLocaleProvider>
+  )
+  if (hasPendingSignUp) return entry
 
   if (
     profile === 'admin' &&
@@ -105,11 +115,7 @@ export function AdminLayout(): React.JSX.Element {
     currentPerson.organizationId !== organization.id ||
     currentPerson.state !== 'active'
   ) {
-    return (
-      <AdminLocaleProvider value={locale}>
-        <AdminEntry dark={theme === 'atempo-oscuro'} onTheme={onTheme} />
-      </AdminLocaleProvider>
-    )
+    return entry
   }
 
   return (

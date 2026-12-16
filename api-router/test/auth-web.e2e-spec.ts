@@ -1,10 +1,11 @@
-import { generateKeyPairSync, sign } from 'node:crypto'
+import { generateKeyPairSync, randomUUID, sign } from 'node:crypto'
 import { INestApplication } from '@nestjs/common'
 import { Test, TestingModule } from '@nestjs/testing'
 import { AppError, err, type Sdk } from 'atempo-sdk'
 import request from 'supertest'
 import { App } from 'supertest/types'
 import { AppModule } from '../src/app.module'
+import { SignupRetry } from '../src/auth/signup-retry'
 import { configureApp } from '../src/configure-app'
 import { ATEMPO_SDK } from '../src/shared/atempo-sdk.token'
 
@@ -200,21 +201,23 @@ describe('Web authentication cookies (e2e)', () => {
   })
 
   it.each([
-    ['token exchange', 'AUTH_PROVIDER_UNAVAILABLE'],
-    ['directory lookup', 'POSTGRES_API_UNAVAILABLE'],
-  ])(
-    'retries a web signup after a failed %s and completes the organization',
-    async (failure, code) => {
+    ['token exchange failure', 'AUTH_PROVIDER_UNAVAILABLE'],
+    ['directory lookup failure', 'POSTGRES_API_UNAVAILABLE'],
+    ['successful registration', undefined],
+  ] as const)(
+    'completes the organization after losing the response to a %s',
+    async (scenario, errorCode) => {
       const email = 'pendiente@escuela.test'
       const password = 'test-password'
       const origin = 'http://localhost:5191'
+      const idempotencyKey = randomUUID()
       const userId = 'pending-admin'
       const accessToken = createAccessToken(
         tokenClaims(`auth0|${userId}`, email),
       )
       let signupRequests = 0
-      let failTokenExchange = failure === 'token exchange'
-      if (failure === 'directory lookup') {
+      let failTokenExchange = scenario === 'token exchange failure'
+      if (scenario === 'directory lookup failure') {
         jest
           .spyOn(app.get<Sdk>(ATEMPO_SDK), 'afterAuth')
           .mockResolvedValueOnce(
@@ -257,27 +260,34 @@ describe('Web authentication cookies (e2e)', () => {
         },
       )
 
-      const browser = request.agent(app.getHttpServer())
-      const failed = await browser
+      const first = await request(app.getHttpServer())
         .post('/auth/register')
         .set('Origin', origin)
+        .set('Idempotency-Key', idempotencyKey)
         .send({ email, password })
-        .expect(503)
-        .expect(({ body }) => expect(body.code).toBe(code))
-      const cookies = String(failed.headers['set-cookie'])
-      expect(cookies).toMatch(/atempo_signup_retry=.+;.*HttpOnly/i)
-      expect(cookies).not.toContain('atempo_access=')
+        .expect(errorCode === undefined ? 201 : 503)
+      if (errorCode === undefined) {
+        expect(first.body).toEqual({ email, profile: 'admin', person: null })
+        expect(String(first.headers['set-cookie'])).toContain('atempo_access=')
+      } else {
+        expect(first.body).toEqual({ code: errorCode })
+        expect(first.headers['set-cookie']).toBeUndefined()
+      }
 
       const independent = await request(app.getHttpServer())
         .post('/auth/register')
         .set('Origin', origin)
+        .set('Idempotency-Key', randomUUID())
         .send({ email, password })
         .expect(400, { code: 'INVALID_SIGNUP' })
       expect(independent.headers['set-cookie']).toBeUndefined()
 
+      // The retry only knows the key sent before the response was lost.
+      const browser = request.agent(app.getHttpServer())
       const denied = await browser
         .post('/auth/register')
         .set('Origin', origin)
+        .set('Idempotency-Key', idempotencyKey)
         .send({ email, password: 'different-password' })
         .expect(401, { code: 'INVALID_CREDENTIALS' })
       expect(denied.headers['set-cookie']).toBeUndefined()
@@ -285,11 +295,12 @@ describe('Web authentication cookies (e2e)', () => {
       const registered = await browser
         .post('/auth/register')
         .set('Origin', origin)
+        .set('Idempotency-Key', idempotencyKey)
         .send({ email, password })
         .expect(201, { email, profile: 'admin', person: null })
       expect(signupRequests).toBe(2) // Solo el alta inicial y la solicitud independiente.
-      expect(String(registered.headers['set-cookie'])).toContain(
-        'atempo_signup_retry=;',
+      expect(String(registered.headers['set-cookie'])).not.toContain(
+        'atempo_signup_retry=',
       )
 
       await browser
@@ -314,6 +325,120 @@ describe('Web authentication cookies (e2e)', () => {
         })
     },
   )
+
+  it('keeps web signup attempts independent while preventing a duplicate signup for the same key', async () => {
+    const firstEmail = 'primera@escuela.test'
+    const secondEmail = 'segunda@escuela.test'
+    const firstKey = randomUUID()
+    const secondKey = randomUUID()
+    let signalSignupStarted!: () => void
+    const signupStarted = new Promise<void>((resolve) => {
+      signalSignupStarted = resolve
+    })
+    let finishFirstSignup!: () => void
+    const firstSignupReleased = new Promise<void>((resolve) => {
+      finishFirstSignup = resolve
+    })
+    const signedUp: string[] = []
+    fetchMock.mockImplementation(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = new URL(String(input)).pathname
+        if (path === '/dbconnections/signup') {
+          const { email } = JSON.parse(String(init?.body)) as { email: string }
+          signedUp.push(email)
+          if (email === firstEmail && signedUp.length === 1) {
+            signalSignupStarted()
+            await firstSignupReleased
+          }
+          return auth0Response({ _id: email })
+        }
+        if (path === '/oauth/token') {
+          const { username } = JSON.parse(String(init?.body)) as {
+            username: string
+          }
+          return auth0Response({
+            access_token: createAccessToken(
+              tokenClaims(`auth0|${username}`, username),
+            ),
+            refresh_token: 'signup-refresh-token',
+          })
+        }
+        if (path === '/.well-known/jwks.json')
+          return auth0Response({ keys: [signingKey] })
+        if (path === '/health') return auth0Response({ status: 'ok' })
+        throw new Error(`Unexpected fetch: ${path}`)
+      },
+    )
+
+    const register = (email: string, key: string) =>
+      request(app.getHttpServer())
+        .post('/auth/register')
+        .set('Origin', 'http://localhost:5191')
+        .set('Idempotency-Key', key)
+        .send({ email, password: 'test-password' })
+
+    const firstSignup = register(firstEmail, firstKey).then(
+      (response) => response,
+    )
+    try {
+      await Promise.race([signupStarted, firstSignup])
+      await register(firstEmail, firstKey).expect(503, {
+        code: 'SIGNUP_RETRY_UNAVAILABLE',
+      })
+      await register(secondEmail, secondKey).expect(201, {
+        email: secondEmail,
+        profile: 'admin',
+        person: null,
+      })
+    } finally {
+      finishFirstSignup()
+      await firstSignup
+    }
+
+    expect((await firstSignup).status).toBe(201)
+    await register(firstEmail, 'invalid-key').expect(400, {
+      code: 'VALIDATION',
+    })
+    await register(secondEmail, firstKey).expect(400, {
+      code: 'INVALID_SIGNUP',
+    })
+    await register(firstEmail, firstKey).expect(201, {
+      email: firstEmail,
+      profile: 'admin',
+      person: null,
+    })
+    await register(secondEmail, secondKey).expect(201, {
+      email: secondEmail,
+      profile: 'admin',
+      person: null,
+    })
+    expect(signedUp).toEqual([firstEmail, secondEmail])
+  })
+
+  it('expires the account confirmation after 30 minutes', async () => {
+    const retry = app.get(SignupRetry)
+    const email = 'pendiente@escuela.test'
+    const idempotencyKey = randomUUID()
+    const userId = 'auth0|pending-admin'
+    const readConfirmation = () =>
+      retry.register(idempotencyKey, email, ({ confirmedUserId }) =>
+        Promise.resolve(confirmedUserId),
+      )
+    const now = Date.now()
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(now)
+    try {
+      await retry.register(idempotencyKey, email, ({ onAccountCreated }) => {
+        onAccountCreated(userId)
+        return Promise.resolve()
+      })
+      clock.mockReturnValue(now + 30 * 60 * 1000 - 1)
+      await expect(readConfirmation()).resolves.toBe(userId)
+      clock.mockReturnValue(now + 30 * 60 * 1000)
+      await expect(readConfirmation()).resolves.toBeUndefined()
+    } finally {
+      clock.mockRestore()
+    }
+  })
 
   it('POST /auth/register keeps returning tokens without an Origin, as Electron uses it', async () => {
     const accessToken = createAccessToken(

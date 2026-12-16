@@ -94,7 +94,8 @@ function jsonRequest(
   path: string,
   method: 'POST' | 'GET',
   body?: unknown,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  headers?: Record<string, string>
 ): Promise<Response> {
   return fetch(apiUrl(path), {
     method,
@@ -102,7 +103,7 @@ function jsonRequest(
     cache: 'no-store',
     keepalive: false,
     signal,
-    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    headers: body === undefined ? headers : { 'Content-Type': 'application/json', ...headers },
     body: body === undefined ? undefined : JSON.stringify(body)
   })
 }
@@ -240,7 +241,8 @@ async function readRegistrationFailure(response: Response): Promise<WebRegistrat
 // Crear cuenta: Auth0 crea el acceso y el router deja la sesión web abierta, como en el login.
 export async function registerWebSession(
   email: string,
-  password: string
+  password: string,
+  idempotencyKey: string
 ): Promise<WebRegistrationResult> {
   await pendingLogout?.catch(() => undefined)
   try {
@@ -249,7 +251,8 @@ export async function registerWebSession(
         '/auth/register',
         'POST',
         { email: email.trim().toLowerCase(), password },
-        signal
+        signal,
+        { 'Idempotency-Key': idempotencyKey }
       )
       if (!response.ok) return { ok: false, error: await readRegistrationFailure(response) }
       const revision = publishWebSessionChange()
