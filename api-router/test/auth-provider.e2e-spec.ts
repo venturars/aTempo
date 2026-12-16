@@ -116,17 +116,36 @@ describe('Auth0 identity provider (e2e)', () => {
     },
   )
 
-  it('keeps GET /auth/me available to an identity with an unverified email', async () => {
+  it('keeps GET /auth/me available to an unverified Bearer identity without resolving a person', async () => {
     fetchMock.mockResolvedValueOnce(auth0JwksResponse('first-key'))
 
     await getMe('first-key', {
       ...identityClaims,
       email_verified: false,
     }).expect(200, { email: canonicalEmail, person: null })
-    expect(afterAuth).toHaveBeenCalledWith({ email: canonicalEmail })
+    expect(afterAuth).not.toHaveBeenCalled()
   })
 
-  it('answers GET /auth/me from /userinfo when the access token has no email claims', async () => {
+  it('keeps the web cookie for an unverified identity without assigning a profile', async () => {
+    fetchMock.mockResolvedValueOnce(auth0JwksResponse('first-key'))
+    const token = auth0AccessToken('first-key', {
+      ...identityClaims,
+      email: 'pendiente@escuela.test',
+      email_verified: false,
+    })
+
+    await request(app.getHttpServer())
+      .get('/auth/me')
+      .set('Cookie', `atempo_access=${token}`)
+      .expect(401)
+      .expect(({ body, headers }) => {
+        expect(body.code).toBe('WEB_PROFILE_UNAVAILABLE')
+        expect(headers['set-cookie']).toBeUndefined()
+      })
+    expect(afterAuth).not.toHaveBeenCalled()
+  })
+
+  it('keeps the identity from /userinfo without resolving a person for an unverified email', async () => {
     fetchMock
       .mockResolvedValueOnce(auth0JwksResponse('first-key'))
       .mockResolvedValueOnce(Response.json(userInfoBody))
@@ -139,7 +158,64 @@ describe('Auth0 identity provider (e2e)', () => {
       auth0JwksUrl,
       'https://tenant.example.test/userinfo',
     ])
+    expect(afterAuth).not.toHaveBeenCalled()
+  })
+
+  it('resolves a person when /userinfo supplies a verified email', async () => {
+    fetchMock
+      .mockResolvedValueOnce(auth0JwksResponse('first-key'))
+      .mockResolvedValueOnce(
+        Response.json({ ...userInfoBody, email_verified: true }),
+      )
+
+    await getMe('first-key', { sub: subject }).expect(200, {
+      email: canonicalEmail,
+      person: null,
+    })
     expect(afterAuth).toHaveBeenCalledWith({ email: canonicalEmail })
+  })
+
+  it('does not combine an email from the token with verification absent from userinfo', async () => {
+    fetchMock
+      .mockResolvedValueOnce(auth0JwksResponse('first-key'))
+      .mockResolvedValueOnce(
+        Response.json({ sub: subject, email: canonicalEmail }),
+      )
+
+    await getMe('first-key', {
+      sub: subject,
+      email: canonicalEmail,
+    }).expect(200, { email: canonicalEmail, person: null })
+    expect(afterAuth).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['a different subject', { sub: 'auth0|other' }],
+    ['a different email', { email: 'other@atempo.test' }],
+  ])('rejects userinfo with %s', async (_label, difference) => {
+    fetchMock
+      .mockResolvedValueOnce(auth0JwksResponse('first-key'))
+      .mockResolvedValueOnce(
+        Response.json({ ...userInfoBody, email_verified: true, ...difference }),
+      )
+
+    await getMe('first-key', {
+      sub: subject,
+      email: canonicalEmail,
+    }).expect(401, { code: 'INVALID_TOKEN' })
+    expect(afterAuth).not.toHaveBeenCalled()
+  })
+
+  it('rejects conflicting verification claims instead of combining sources', async () => {
+    fetchMock
+      .mockResolvedValueOnce(auth0JwksResponse('first-key'))
+      .mockResolvedValueOnce(Response.json(userInfoBody))
+
+    await getMe('first-key', { sub: subject, email_verified: true }).expect(
+      401,
+      { code: 'INVALID_TOKEN' },
+    )
+    expect(afterAuth).not.toHaveBeenCalled()
   })
 
   it('answers 401 INVALID_TOKEN when /userinfo fails for a token without email claims', async () => {
