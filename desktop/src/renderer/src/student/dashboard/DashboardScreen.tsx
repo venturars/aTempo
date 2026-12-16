@@ -66,7 +66,7 @@ export function DashboardScreen(): React.JSX.Element {
             <button
               key={action.id}
               id={action.id}
-              // eslint-disable-next-line no-restricted-syntax -- #311 lo cambia por FieldButton
+              // eslint-disable-next-line atempo-ui/no-daisy-classes -- pendiente de migrar a FieldButton
               className="btn input login-field h-auto min-h-16 w-full flex-col gap-0 bg-base-100 font-normal"
               type="button"
               data-action={action.id}

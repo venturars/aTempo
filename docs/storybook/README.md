@@ -54,6 +54,8 @@ export const ManyPages: Story = {
 
 Si el `meta` trae `parameters.docs.description.component`, ese texto va en la página, antes de los ejemplos. Sirve para lo que la tabla de props no dice, como que `className` de `PasswordInput` va al contenedor.
 
+Si `children` usa una referencia local que no está disponible en el ejemplo, la guía muestra `children={…}`. Sustituye el marcador por un valor adecuado antes de usar el ejemplo.
+
 Solo cuenta como historia de componente la que importa `component` de `atempo-ui`. Las exportaciones que quita `excludeStories` (o que no recoge `includeStories`) no salen en la guía.
 
 `pnpm guide` falla si una historia de componente no tiene `name` o `args`, si su `meta` usa `...`, o si `ui/src` no define `<Componente>Props` o define dos veces un tipo que usan sus props.

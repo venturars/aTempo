@@ -135,20 +135,37 @@ export function prepareDependencies({
   exists = existsSync,
   install = installDependencies,
   uiIsCurrent = uiPackageIsCurrent,
+  lockWaitMs = 30000,
   applications = [['web', webRoot, webVite], ['desktop', desktopRoot, electronVite]]
 } = {}) {
   // Comprueba cada copia del paquete: pnpm no la actualiza solo porque cambie su fuente.
   for (const [name, root, executable] of applications) {
     const pendingFile = join(root, '.cache', 'atempo-install-pending')
+    const lockPath = join(root, '.cache', 'atempo-install-lock')
+    mkdirSync(dirname(pendingFile), { recursive: true })
+    const deadline = Date.now() + lockWaitMs
+    while (true) {
+      try {
+        mkdirSync(lockPath)
+        break
+      } catch (error) {
+        if (error.code !== 'EEXIST') throw error
+        if (Date.now() >= deadline) {
+          throw new Error(`La preparación de ${name}/ sigue bloqueada en ${lockPath}. Comprueba y detén todos los procesos de instalación asociados antes de eliminar manualmente ese directorio y volver a intentar.`)
+        }
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.min(100, deadline - Date.now()))
+      }
+    }
     const alreadyInstalled = exists(executable)
     const current = alreadyInstalled && !existsSync(pendingFile) && uiIsCurrent(root)
-    if (current) continue
-    console.log(`Instalando dependencias de ${name}/.`)
-    mkdirSync(dirname(pendingFile), { recursive: true })
-    writeFileSync(pendingFile, '')
-    install(root, { force: alreadyInstalled })
-    if (!uiIsCurrent(root)) throw new Error(`La instalación de ${name}/ no actualizó atempo-ui.`)
-    rmSync(pendingFile)
+    if (!current) {
+      console.log(`Instalando dependencias de ${name}/.`)
+      writeFileSync(pendingFile, '')
+      install(root, { force: alreadyInstalled })
+      if (!uiIsCurrent(root)) throw new Error(`La instalación de ${name}/ no actualizó atempo-ui.`)
+      rmSync(pendingFile)
+    }
+    rmSync(lockPath, { recursive: true })
   }
 }
 

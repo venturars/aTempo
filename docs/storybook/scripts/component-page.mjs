@@ -25,14 +25,57 @@ export function readComponentStory(file, source) {
     if (!ownArgs) fail(`La historia ${entry.exportName} no tiene args`)
     const args = mergeArgs(ownArgs, sharedArgs)
     const children = args.find((arg) => arg.name === 'children')
-    if (children && childrenText(unwrap(children.value)) !== null) {
+    if (children && hasUnavailableReference(unwrap(children.value), importedComponents)) {
+      children.unavailable = true
+    }
+    if (children && !children.unavailable && childrenText(unwrap(children.value)) !== null) {
       addExpressionImports(unwrap(children.value), importedComponents, usedImports)
     }
     return { name: name.text, jsx: printJsx(component.text, args) }
   })
   if (examples.length === 0) fail('La historia de componente no exporta ninguna historia')
 
-  return { title: title.text, component: componentName, imports: [...usedImports], description: readDescription(meta), examples }
+  return {
+    title: title.text,
+    component: componentName,
+    imports: [...usedImports],
+    description: readDescription(meta),
+    examples
+  }
+}
+
+function hasUnavailableReference(node, imports) {
+  let unavailable = false
+  function isParameter(child) {
+    for (let scope = child; scope && scope !== node.parent; scope = scope.parent) {
+      if (
+        scope.body &&
+        Array.isArray(scope.parameters) &&
+        scope.parameters.some((parameter) => ts.isIdentifier(parameter.name) && parameter.name.text === child.text)
+      )
+        return true
+    }
+    return false
+  }
+  function visit(child) {
+    if (ts.isIdentifier(child)) {
+      const parent = child.parent
+      const property =
+        (ts.isPropertyAccessExpression(parent) && parent.name === child) ||
+        (ts.isQualifiedName(parent) && parent.right === child) ||
+        (ts.isJsxAttribute(parent) && parent.name === child) ||
+        (ts.isPropertyAssignment(parent) && parent.name === child)
+      const intrinsicTag =
+        (ts.isJsxOpeningElement(parent) || ts.isJsxClosingElement(parent) || ts.isJsxSelfClosingElement(parent)) &&
+        parent.tagName === child &&
+        /^[a-z]/.test(child.text)
+      if (!property && !intrinsicTag && !imports.has(child.text) && !isParameter(child) && child.text !== 'undefined')
+        unavailable = true
+    }
+    if (!unavailable) ts.forEachChild(child, visit)
+  }
+  visit(node)
+  return unavailable
 }
 
 function readDescription(meta) {
@@ -155,7 +198,8 @@ function addExpressionImports(node, imports, used, inType = false) {
   const typePosition = inType || ts.isTypeNode(node)
   if (ts.isIdentifier(node) && imports.has(node.text)) {
     const parent = node.parent
-    const isPropertyName = (ts.isPropertyAccessExpression(parent) && parent.name === node) ||
+    const isPropertyName =
+      (ts.isPropertyAccessExpression(parent) && parent.name === node) ||
       (ts.isQualifiedName(parent) && parent.right === node) ||
       (ts.isJsxAttribute(parent) && parent.name === node) ||
       (ts.isPropertyAssignment(parent) && parent.name === node)
@@ -210,7 +254,10 @@ function findStories(story, isStory) {
       if (!isStory(declaration.name.getText())) continue
       const object = declaration.initializer && unwrap(declaration.initializer)
       if (!object || !ts.isObjectLiteralExpression(object)) continue
-      stories.push({ exportName: declaration.name.getText(), fields: fieldsOf(object) })
+      stories.push({
+        exportName: declaration.name.getText(),
+        fields: fieldsOf(object)
+      })
     }
   }
   return stories
@@ -218,11 +265,7 @@ function findStories(story, isStory) {
 
 function unwrap(node) {
   let current = node
-  while (
-    ts.isSatisfiesExpression(current) ||
-    ts.isAsExpression(current) ||
-    ts.isParenthesizedExpression(current)
-  ) {
+  while (ts.isSatisfiesExpression(current) || ts.isAsExpression(current) || ts.isParenthesizedExpression(current)) {
     current = current.expression
   }
   return current
@@ -253,20 +296,23 @@ function mergeArgs(ownArgs, sharedArgs) {
 function printJsx(component, args) {
   const childrenArg = args.find((arg) => arg.name === 'children')
   const childrenValue = childrenArg ? unwrap(childrenArg.value) : null
-  const content = childrenValue ? childrenText(childrenValue) : null
+  const content = childrenValue && !childrenArg.unavailable ? childrenText(childrenValue) : null
   const propArgs = content === null ? args : args.filter((arg) => arg !== childrenArg)
   const props = propArgs.map((arg) => printProp(arg.name, unwrap(arg.value)))
   const oneLineProps = props.map((prop) => ` ${prop}`).join('')
   // Sin children la etiqueta se cierra con ` />`; con children, con `>`.
   const closing = content === null ? ' />' : '>'
   const fitsOneLine = `<${component}${oneLineProps}${closing}`.length <= 100
-  const openTag = fitsOneLine ? `<${component}${oneLineProps}` : [`<${component}`, ...props.map((prop) => `  ${prop}`)].join('\n')
+  const openTag = fitsOneLine
+    ? `<${component}${oneLineProps}`
+    : [`<${component}`, ...props.map((prop) => `  ${prop}`)].join('\n')
 
   if (content === null) return fitsOneLine ? `${openTag} />` : `${openTag}\n/>`
   const oneLine = `${openTag}>${content}</${component}>`
   if (fitsOneLine && !content.includes('\n') && oneLine.length <= 100) return oneLine
   // El espacio que se añade al indentar forma parte de los literales multilínea.
-  if (childrenValue && (!isJsx(childrenValue) || preserveChildrenSource(childrenValue))) return `${openTag}>${content}</${component}>`
+  if (childrenValue && (!isJsx(childrenValue) || preserveChildrenSource(childrenValue)))
+    return `${openTag}>${content}</${component}>`
   const body = content.split('\n').map((line) => `  ${line}`)
   return [fitsOneLine ? `${openTag}>` : `${openTag}\n>`, ...body, `</${component}>`].join('\n')
 }
@@ -275,9 +321,7 @@ function printJsx(component, args) {
 function childrenText(value) {
   if (ts.isStringLiteral(value) || ts.isNoSubstitutionTemplateLiteral(value)) {
     const text = value.text
-    return text === '' || /[{}<>&\r\n\t]/.test(text) || text.trim() !== text
-      ? `{${JSON.stringify(text)}}`
-      : text
+    return text === '' || /[{}<>&\r\n\t]/.test(text) || text.trim() !== text ? `{${JSON.stringify(text)}}` : text
   }
   if (ts.isJsxFragment(value)) {
     if (fragmentHasSignificantWhitespace(value)) return value.getText()
@@ -286,7 +330,12 @@ function childrenText(value) {
     return preserveChildrenSource(value) ? value.getText() : text
   }
   if (ts.isJsxElement(value) || ts.isJsxSelfClosingElement(value)) return value.getText()
-  if (ts.isConditionalExpression(value) || ts.isTemplateExpression(value) || ts.isCallExpression(value) || ts.isBinaryExpression(value)) {
+  if (
+    ts.isConditionalExpression(value) ||
+    ts.isTemplateExpression(value) ||
+    ts.isCallExpression(value) ||
+    ts.isBinaryExpression(value)
+  ) {
     return `{${value.getText()}}`
   }
   return null
@@ -299,8 +348,11 @@ function isJsx(node) {
 function fragmentHasSignificantWhitespace(fragment) {
   const first = fragment.children[0]
   const last = fragment.children.at(-1)
-  return (first && ts.isJsxText(first) && !/[\r\n]/.test(first.text) && /^\s/.test(first.text)) ||
-    (last && ts.isJsxText(last) && !/[\r\n]/.test(last.text) && /\s$/.test(last.text))
+  return (
+    (first && ts.isJsxText(first) && /^[ \t]+\S/.test(first.text)) ||
+    (last && ts.isJsxText(last) && /\S[ \t]+$/.test(last.text)) ||
+    (first === last && first && ts.isJsxText(first) && /^[ \t]+$/.test(first.text))
+  )
 }
 
 // Los hijos con expresiones multilínea o líneas vacías se conservan sin reindentar.

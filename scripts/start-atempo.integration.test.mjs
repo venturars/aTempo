@@ -1,11 +1,161 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
+import { setTimeout as delay } from 'node:timers/promises'
 import fs from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { installDependencies, prepareDependencies, uiPackageIsCurrent } from './start-atempo.mjs'
+
+function runPreparation(root, holdMs = 0, lockWaitMs = 5000) {
+  const script = `
+    import { prepareDependencies } from ${JSON.stringify(new URL('./start-atempo.mjs', import.meta.url).href)};
+    import { existsSync, appendFileSync, writeFileSync } from 'node:fs';
+    import { spawnSync } from 'node:child_process';
+    import { join } from 'node:path';
+    const root = process.argv[1];
+    const executable = join(root, 'vite');
+    prepareDependencies({applications: [['web', root, executable]], lockWaitMs: Number(process.argv[3]),
+      uiIsCurrent: () => existsSync(executable),
+      install: () => { appendFileSync(join(root, 'installs'), '1');
+        if (Number(process.argv[2]) < 0) {
+          spawnSync(process.execPath, ['-e', "const fs=require('node:fs'); fs.writeFileSync(process.argv[1], ''); setTimeout(() => fs.writeFileSync(process.argv[2], ''), 1000)", join(root, 'child-running'), join(root, 'child-finished')]);
+        } else Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(process.argv[2]));
+        writeFileSync(executable, ''); }});
+  `
+  const child = spawn(process.execPath, ['--input-type=module', '-e', script, root, String(holdMs), String(lockWaitMs)], { stdio: 'ignore' })
+  const closed = new Promise((resolve) => child.once('close', (code, signal) => resolve({ code, signal })))
+  return { child, closed }
+}
+
+async function waitForFile(path) {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    if (fs.existsSync(path)) return
+    await delay(20)
+  }
+  throw new Error(`No apareció ${path}`)
+}
+
+function runControlledPreparation(root, id) {
+  const script = `
+    import fs from 'node:fs';
+    import { syncBuiltinESMExports } from 'node:module';
+    import { join } from 'node:path';
+    const [root, id] = process.argv.slice(1);
+    const mkdir = fs.mkdirSync;
+    fs.mkdirSync = (...args) => {
+      try { return mkdir(...args); }
+      catch (error) {
+        if (error.code === 'EEXIST' && String(args[0]).endsWith('atempo-install-lock')) {
+          fs.writeFileSync(join(root, 'blocked-' + id), '');
+        }
+        throw error;
+      }
+    };
+    syncBuiltinESMExports();
+    const { prepareDependencies } = await import(${JSON.stringify(new URL('./start-atempo.mjs', import.meta.url).href)});
+    const executable = join(root, 'vite');
+    prepareDependencies({ applications: [['web', root, executable]], lockWaitMs: 10000,
+      uiIsCurrent: () => fs.existsSync(executable),
+      install: () => {
+        fs.appendFileSync(join(root, 'installs'), id);
+        fs.writeFileSync(join(root, 'installing-' + id), '');
+        while (!fs.existsSync(join(root, 'release-' + id))) {
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+        }
+        fs.writeFileSync(executable, '');
+      }
+    });
+    fs.writeFileSync(join(root, 'finished-' + id), '');
+  `
+  const child = spawn(process.execPath, ['--input-type=module', '-e', script, root, id], { stdio: 'ignore' })
+  const closed = new Promise((resolve) => child.once('close', (code, signal) => resolve({ code, signal })))
+  return { child, closed }
+}
+
+for (const [firstId, secondId] of [['A', 'B'], ['B', 'A']]) {
+  test(`preparación ${firstId} precede a ${secondId} para la misma aplicación`, async (t) => {
+    const root = fs.mkdtempSync(join(tmpdir(), 'atempo-ordered-'))
+    const processes = []
+    t.after(async () => {
+      for (const process of processes) process.child.kill()
+      await Promise.all(processes.map((process) => process.closed))
+      fs.rmSync(root, { recursive: true, force: true })
+    })
+    const first = runControlledPreparation(root, firstId)
+    processes.push(first)
+    await waitForFile(join(root, `installing-${firstId}`))
+    const second = runControlledPreparation(root, secondId)
+    processes.push(second)
+    await waitForFile(join(root, `blocked-${secondId}`))
+    assert.equal(fs.existsSync(join(root, `finished-${firstId}`)), false)
+    assert.equal(fs.existsSync(join(root, `finished-${secondId}`)), false)
+    assert.equal(fs.readFileSync(join(root, 'installs'), 'utf8'), firstId)
+    fs.writeFileSync(join(root, `release-${firstId}`), '')
+    assert.equal((await first.closed).code, 0)
+    assert.equal((await second.closed).code, 0)
+    assert.equal(fs.readFileSync(join(root, 'installs'), 'utf8'), firstId)
+    assert.equal(fs.existsSync(join(root, `finished-${secondId}`)), true)
+  })
+}
+
+test('una aplicación prepara sus dependencias mientras otra conserva su bloqueo', async (t) => {
+  const root = fs.mkdtempSync(join(tmpdir(), 'atempo-independent-'))
+  const web = join(root, 'web')
+  const desktop = join(root, 'desktop')
+  fs.mkdirSync(web)
+  fs.mkdirSync(desktop)
+  const processes = []
+  t.after(async () => {
+    for (const process of processes) process.child.kill()
+    await Promise.all(processes.map((process) => process.closed))
+    fs.rmSync(root, { recursive: true, force: true })
+  })
+  const first = runControlledPreparation(web, 'A')
+  processes.push(first)
+  await waitForFile(join(web, 'installing-A'))
+  const second = runControlledPreparation(desktop, 'B')
+  processes.push(second)
+  await waitForFile(join(desktop, 'installing-B'))
+  fs.writeFileSync(join(desktop, 'release-B'), '')
+  assert.equal((await second.closed).code, 0)
+  assert.equal(fs.existsSync(join(web, '.cache', 'atempo-install-lock')), true)
+  assert.equal(fs.existsSync(join(web, 'finished-A')), false)
+  fs.writeFileSync(join(web, 'release-A'), '')
+  assert.equal((await first.closed).code, 0)
+})
+
+test('dos preparaciones comparten la exclusión y comprueban de nuevo el estado', async (t) => {
+  const root = fs.mkdtempSync(join(tmpdir(), 'atempo-lock-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const first = runPreparation(root, 500)
+  await waitForFile(join(root, 'installs'))
+  const second = runPreparation(root)
+  assert.equal((await first.closed).code, 0)
+  assert.equal((await second.closed).code, 0)
+  assert.equal(fs.readFileSync(join(root, 'installs'), 'utf8'), '1')
+})
+
+test('un bloqueo interrumpido impide que dos recuperadores reinstalen', async (t) => {
+  const root = fs.mkdtempSync(join(tmpdir(), 'atempo-lock-interrupted-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const first = runPreparation(root, -1)
+  await waitForFile(join(root, 'child-running'))
+  first.child.kill('SIGKILL')
+  await first.closed
+  const second = runPreparation(root, 0, 50)
+  const third = runPreparation(root, 0, 50)
+  assert.notEqual((await second.closed).code, 0)
+  assert.notEqual((await third.closed).code, 0)
+  assert.equal(fs.readFileSync(join(root, 'installs'), 'utf8'), '1')
+  assert.equal(fs.existsSync(join(root, '.cache', 'atempo-install-pending')), true)
+  await waitForFile(join(root, 'child-finished'))
+  fs.rmSync(join(root, '.cache', 'atempo-install-lock'), { recursive: true })
+  const recovered = runPreparation(root)
+  assert.equal((await recovered.closed).code, 0)
+  assert.equal(fs.readFileSync(join(root, 'installs'), 'utf8'), '11')
+})
 
 function prepareLockfile(cwd, { run = spawnSync, platform = process.platform, env = process.env } = {}) {
   const command = platform === 'win32' ? (process.env.ComSpec ?? 'cmd.exe') : 'pnpm'

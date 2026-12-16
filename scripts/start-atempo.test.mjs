@@ -172,6 +172,8 @@ test('una instalación fallida no se considera actualizada y se reintenta', (t) 
   try {
     assert.throws(() => prepareDependencies({ applications: applicationList(roots), exists: (path) => path.includes('desktop'), uiIsCurrent, install }), /instalación fallida/)
     assert.equal(uiPackageIsCurrent(roots.web), false)
+    assert.throws(() => prepareDependencies({ applications: applicationList(roots), lockWaitMs: 0 }), /detén todos los procesos de instalación asociados/)
+    fs.rmSync(join(roots.web, '.cache', 'atempo-install-lock'), { recursive: true })
     prepareDependencies({ applications: applicationList(roots), exists: (path) => path.includes('desktop'), uiIsCurrent, install })
   } finally {
     console.log = originalLog
@@ -204,6 +206,7 @@ test('reintenta solo desktop tras un fallo tardío y reutiliza ambas instalacion
     assert.equal(fs.existsSync(join(roots.desktop, 'vite')), true)
     assert.equal(fs.existsSync(pending), true)
     assert.equal(fs.existsSync(join(roots.web, '.cache', 'atempo-install-pending')), false)
+    fs.rmSync(join(roots.desktop, '.cache', 'atempo-install-lock'), { recursive: true })
     prepareDependencies(options)
     assert.equal(fs.existsSync(pending), false)
     prepareDependencies(options)
@@ -259,6 +262,7 @@ test('conserva la marca si falla la comprobación de UI y reintenta después', (
   try {
     assert.throws(() => prepareDependencies(options), /no actualizó atempo-ui/)
     assert.equal(fs.existsSync(pending), true)
+    fs.rmSync(join(roots.web, '.cache', 'atempo-install-lock'), { recursive: true })
     prepareDependencies(options)
     assert.equal(fs.existsSync(pending), false)
     prepareDependencies(options)
