@@ -1,6 +1,6 @@
 import { Inject, Injectable, Optional } from '@nestjs/common'
-import type { ClassStudent, Result, Sdk } from 'atempo-sdk'
-import { notFound } from '../contract/contract-exception'
+import type { ClassStudent, Person, Result, Sdk } from 'atempo-sdk'
+import { ContractException, notFound } from '../contract/contract-exception'
 import { ATEMPO_SDK } from '../shared/atempo-sdk.token'
 import type {
   AttendanceCorrectionDto,
@@ -29,6 +29,14 @@ function unwrapAttendance<T>(result: Result<T>): T {
   throw mapAttendanceError(result.error)
 }
 
+function toClassStudent(person: Person): ClassStudent {
+  return {
+    studentId: person.id,
+    name: `${person.firstName} ${person.lastName}`,
+    email: person.email,
+  }
+}
+
 const sampleNoticeClass = {
   id: sampleCourse.id,
   courseName: sampleCourse.name,
@@ -46,19 +54,41 @@ export class AttendanceService {
     private readonly mockRoster?: CourseStudentDto[],
   ) {}
 
-  // El roster es el alumnado del directorio persistente; con el mock activo, la lista de ejemplo.
-  private async roster(): Promise<ClassStudent[]> {
+  private async samplePanelRoster(): Promise<ClassStudent[]> {
+    if (this.sdk.usesPersistentDirectory) {
+      throw new ContractException(
+        403,
+        'Forbidden',
+        'FORBIDDEN',
+        'La lista de la clase de ejemplo solo está disponible en modo demo.',
+      )
+    }
     if (this.mockRoster) {
       return this.mockRoster.map((student) => ({ ...student }))
     }
-    const people = unwrapAttendance(
-      await this.sdk.listRosterStudents(undefined),
+    return unwrapAttendance(await this.sdk.listRosterStudents(undefined)).map(
+      toClassStudent,
     )
-    return people.map((person) => ({
-      studentId: person.id,
-      name: `${person.firstName} ${person.lastName}`,
-      email: person.email,
-    }))
+  }
+
+  private async activeStudentRoster(): Promise<ClassStudent[]> {
+    if (this.mockRoster && !this.sdk.usesPersistentDirectory) {
+      return this.mockRoster.map((student) => ({ ...student }))
+    }
+    const activeStudents = unwrapAttendance(
+      await this.sdk.listRosterStudents(undefined),
+    ).filter((person) => person.invitationStatus === 'active')
+    if (!this.mockRoster) {
+      return activeStudents.map(toClassStudent)
+    }
+    const activeEmails = new Set(
+      activeStudents.map((person) => this.sdk.normalizeEmail(person.email)),
+    )
+    return this.mockRoster
+      .filter((student) =>
+        activeEmails.has(this.sdk.normalizeEmail(student.email)),
+      )
+      .map((student) => ({ ...student }))
   }
 
   async listSessions(date: string): Promise<SessionDto[]> {
@@ -84,7 +114,7 @@ export class AttendanceService {
       await this.sdk.teacherSessions.listAttendances({
         sessionId,
         dailySession: sampleSession(sampleDay()),
-        students: await this.roster(),
+        students: await this.samplePanelRoster(),
       }),
     )
   }
@@ -93,7 +123,7 @@ export class AttendanceService {
     return unwrapAttendance(
       await this.sdk.teacherSessions.listStudentAttendances({
         email,
-        students: await this.roster(),
+        students: await this.activeStudentRoster(),
       }),
     )
   }
@@ -106,7 +136,7 @@ export class AttendanceService {
         sessionId,
         dailySession: sampleSession(today),
         today,
-        students: await this.roster(),
+        students: await this.samplePanelRoster(),
         now,
       }),
     )
@@ -149,7 +179,7 @@ export class AttendanceService {
         email,
         code,
         attemptId,
-        students: await this.roster(),
+        students: await this.activeStudentRoster(),
         now: Date.now(),
       }),
     )
@@ -165,7 +195,7 @@ export class AttendanceService {
         email,
         attemptId,
         sessionId,
-        students: await this.roster(),
+        students: await this.activeStudentRoster(),
       }),
     )
     if (receipt === null) {
@@ -188,7 +218,7 @@ export class AttendanceService {
         sessionId,
         dailySession: sampleSession(sampleDay(now)),
         studentId,
-        students: await this.roster(),
+        students: await this.samplePanelRoster(),
         correction: {
           status: correctionDto.status,
           checkedInAt: correctionDto.checkedInAt,
@@ -202,7 +232,7 @@ export class AttendanceService {
 
   async listCourseStudents(courseId: string): Promise<CourseStudentDto[]> {
     this.requireSampleCourse(courseId)
-    return this.roster()
+    return this.samplePanelRoster()
   }
 
   async submitNotice(
@@ -213,7 +243,7 @@ export class AttendanceService {
     return unwrapAttendance(
       await this.sdk.submitNotice({
         email,
-        students: await this.roster(),
+        students: await this.activeStudentRoster(),
         course: sampleNoticeClass,
         submission,
         today: sampleDay(now),
@@ -226,7 +256,7 @@ export class AttendanceService {
     return unwrapAttendance(
       await this.sdk.listStudentNotices({
         email,
-        students: await this.roster(),
+        students: await this.activeStudentRoster(),
         course: sampleNoticeClass,
       }),
     )
@@ -240,7 +270,7 @@ export class AttendanceService {
     return unwrapAttendance(
       await this.sdk.listCourseNotices({
         email,
-        students: await this.roster(),
+        students: await this.samplePanelRoster(),
         course: sampleNoticeClass,
       }),
     )

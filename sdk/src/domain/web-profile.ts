@@ -18,8 +18,10 @@ export function findDemoWebProfile(email: string): WebProfile | undefined {
 export function findWebProfile(input: {
   email: string
   person: { roles: readonly PersonRole[] } | null
+  allowDemo?: boolean
 }): WebProfile | undefined {
-  const demoProfile = findDemoWebProfile(input.email)
+  const demoProfile =
+    input.allowDemo === false ? undefined : findDemoWebProfile(input.email)
   if (demoProfile !== undefined) {
     return demoProfile
   }

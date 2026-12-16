@@ -187,8 +187,10 @@ export function createSdk(input: CreateSdkInput = {}) {
     listStudentNotices: createListStudentNotices({ notices }),
     persons,
     normalizeEmail,
-    findDemoWebProfile,
-    findWebProfile,
+    findDemoWebProfile: (email: string) =>
+      input.adminState ? undefined : findDemoWebProfile(email),
+    findWebProfile: (profile: Parameters<typeof findWebProfile>[0]) =>
+      findWebProfile({ ...profile, allowDemo: !input.adminState }),
     getNewAccountWebProfile,
     // Reglas de sesión y asistencia: funciones puras sin estado.
     openSession,
