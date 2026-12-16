@@ -72,7 +72,10 @@ export class AuthService {
       email,
       password,
     })
-    await this.findPersonAfterAuth(email)
+    const identity = await this.verifyAccessToken(
+      `Bearer ${tokens.accessToken}`,
+    )
+    if (identity.emailVerified) await this.findPersonAfterAuth(identity.email)
     return tokens
   }
 
@@ -95,6 +98,8 @@ export class AuthService {
 
   async getAuthenticatedUser(authorization?: string): Promise<MeResponseDto> {
     const { email, emailVerified } = await this.verifyAccessToken(authorization)
+    if (!emailVerified) return { email, person: null }
+
     const person = await this.findPersonAfterAuth(email)
     let demoAccount = false
     if (
@@ -119,7 +124,7 @@ export class AuthService {
   }
 
   async getCheckInEmail(authorization?: string): Promise<string> {
-    const { email } = await this.verifyAccessToken(authorization)
+    const email = await this.requireEmailOwnership(authorization)
     const result = await this.sdk.getAuthenticatedEmail({ email })
     assertAfterAuthAvailable(result, this.logger)
     return email

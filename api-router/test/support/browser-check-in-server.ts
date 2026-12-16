@@ -29,7 +29,10 @@ async function start() {
         return testStudentEmail(bearer)
       },
       async verifyAccessToken(bearer: string) {
-        return { email: testStudentEmail(bearer) }
+        return { email: testStudentEmail(bearer), emailVerified: true }
+      },
+      async requireEmailOwnership(bearer: string) {
+        return testStudentEmail(bearer)
       },
     })
     .compile()
