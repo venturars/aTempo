@@ -43,6 +43,9 @@ const identity = {
     if (token === 'admin-token') {
       return { email: adminEmail, emailVerified: true }
     }
+    if (token === 'unverified-admin-token') {
+      return { email: adminEmail, emailVerified: false }
+    }
     if (token === 'stranger-token') {
       return { email: 'nadie@atempo.test', emailVerified: true }
     }
@@ -100,6 +103,26 @@ describe('Organization dashboard HTTP (e2e)', () => {
         expect(body).not.toHaveProperty('organization')
       })
   })
+
+  it.each([
+    ['Authorization', 'Bearer unverified-admin-token'],
+    ['Cookie', 'atempo_access=unverified-admin-token'],
+  ])(
+    'rejects an unverified administrator through %s before reading the dashboard',
+    async (header, value) => {
+      const dashboard = jest
+        .spyOn(sdk, 'getOrganizationDashboard')
+        .mockResolvedValue(ok(summary))
+
+      await request(app.getHttpServer())
+        .get(path)
+        .set(header, value)
+        .expect(403)
+        .expect(({ body }) => expect(body.code).toBe('FORBIDDEN'))
+
+      expect(dashboard).not.toHaveBeenCalled()
+    },
+  )
 
   it.each([
     ['no time zone', '/organization/dashboard'],

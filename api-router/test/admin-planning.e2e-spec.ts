@@ -43,6 +43,8 @@ function credentials(email = adminEmail) {
 }
 
 async function verifyAccessToken(token: string): Promise<VerifiedIdentity> {
+  if (token === 'unverified-admin-token')
+    return { email: adminEmail, emailVerified: false }
   if (
     [adminEmail, teacherEmail, studentEmail, foreignAdminEmail].includes(token)
   )
@@ -290,6 +292,30 @@ describe('Planificación de cursos y sesiones (HTTP)', () => {
   afterEach(async () => {
     while (apps.length > 0) await apps.pop()?.close()
   })
+
+  it.each([
+    ['Authorization', 'Bearer unverified-admin-token'],
+    ['Cookie', 'atempo_access=unverified-admin-token'],
+  ])(
+    'deniega directorio y planificación al administrador sin correo verificado por %s',
+    async (header, value) => {
+      const api = request(app.getHttpServer())
+      const course = await createCourse()
+      const paths = [
+        `/organizations/${organizationId}/people`,
+        `${coursesPath}?view=planning`,
+        `${coursesPath}/${course.id}/sessions`,
+      ]
+
+      for (const path of paths) {
+        await api
+          .get(path)
+          .set(header, value)
+          .expect(403)
+          .expect(({ body }) => expect(body.code).toBe('FORBIDDEN'))
+      }
+    },
+  )
 
   it('conserva docentes y matrículas concurrentes con un PATCH parcial de planificación', async () => {
     const api = request(app.getHttpServer())

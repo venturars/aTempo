@@ -62,7 +62,10 @@ export class AuthService {
       email,
       password,
     })
-    await this.findPersonAfterAuth(email)
+    const identity = await this.verifyAccessToken(
+      `Bearer ${tokens.accessToken}`,
+    )
+    if (identity.emailVerified) await this.findPersonAfterAuth(identity.email)
     return tokens
   }
 
@@ -84,13 +87,17 @@ export class AuthService {
   }
 
   async getAuthenticatedUser(authorization?: string): Promise<MeResponseDto> {
-    const { email } = await this.verifyAccessToken(authorization)
+    const { email, emailVerified } = await this.verifyAccessToken(authorization)
+    if (!emailVerified) return { email, person: null }
+
     const person = await this.findPersonAfterAuth(email)
     return { email, person: person === null ? null : toPersonJson(person) }
   }
 
   async getCheckInEmail(authorization?: string): Promise<string> {
-    const { email } = await this.verifyAccessToken(authorization)
+    const email = this.sdk.usesPersistentDirectory
+      ? await this.requireEmailOwnership(authorization)
+      : (await this.verifyAccessToken(authorization)).email
     const result = await this.sdk.getAuthenticatedEmail({ email })
     assertAfterAuthAvailable(result, this.logger)
     return email
