@@ -304,19 +304,25 @@ test('la marca de una instalación interrumpida obliga a reintentar solo esa apl
   assert.deepEqual(calls, [{ root: roots.web, args: { force: true } }])
 })
 
-test('conserva la marca si falla la comprobación de UI y reintenta después', (t) => {
+test('conserva la marca y libera el bloqueo si el instalador termina con una copia desfasada', (t) => {
   const roots = temporaryApplications(t)
   makeInstalledUi(roots.desktop)
   fs.writeFileSync(join(roots.desktop, 'vite'), '')
   const pending = join(roots.web, '.cache', 'atempo-install-pending')
+  const lock = join(roots.web, '.cache', 'atempo-install-lock')
   const calls = []
   const options = {
     applications: applicationList(roots),
+    lockWaitMs: 0,
+    stateRoot: '',
     install: (root, { force }) => {
       assert.equal(root, roots.web)
       calls.push(force)
       fs.writeFileSync(join(root, 'vite'), '')
-      if (calls.length > 1) makeInstalledUi(root)
+      makeInstalledUi(root)
+      if (calls.length === 1) {
+        fs.appendFileSync(join(root, 'node_modules', 'atempo-ui', 'src', 'classNames.ts'), '\n// copia anterior\n')
+      }
     }
   }
   const originalLog = console.log
@@ -324,9 +330,10 @@ test('conserva la marca si falla la comprobación de UI y reintenta después', (
   try {
     assert.throws(() => prepareDependencies(options), /no actualizó atempo-ui/)
     assert.equal(fs.existsSync(pending), true)
-    fs.rmSync(join(roots.web, '.cache', 'atempo-install-lock'), { recursive: true })
+    assert.equal(fs.existsSync(lock), false)
     prepareDependencies(options)
     assert.equal(fs.existsSync(pending), false)
+    assert.equal(fs.existsSync(lock), false)
     prepareDependencies(options)
   } finally {
     console.log = originalLog

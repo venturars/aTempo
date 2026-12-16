@@ -392,4 +392,37 @@ test('el arranque compara con pnpm el contenido distribuido de la UI', async (t)
     assert.equal(fs.readFileSync(join(app, 'node_modules', 'atempo-ui', 'README.md'), 'utf8'), 'Contenido distribuido actualizado')
     assert.deepEqual(fs.readdirSync(join(app, '.cache')), [])
   }
+
+  await t.test('verifica los archivos añadidos y borrados durante la instalación', () => {
+    const executable = join(apps.web, 'vite')
+    const extra = join(ui, 'src', 'extra.ts')
+    const installedExtra = join(apps.web, 'node_modules', 'atempo-ui', 'src', 'extra.ts')
+    const extraContent = 'export const extra = true\n'
+    fs.writeFileSync(executable, '')
+
+    for (const addFile of [true, false]) {
+      fs.rmSync(installedFile)
+      fs.writeFileSync(installedFile, '// versión antigua de la copia instalada\n')
+      const installs = []
+      const launch = {
+        applications: [['web', apps.web, executable]],
+        lockWaitMs: 0,
+        stateRoot: '',
+        install: (app, { force }) => {
+          installs.push(force)
+          // La comprobación inicial ya terminó y pnpm todavía no ha copiado la UI.
+          if (addFile) fs.writeFileSync(extra, extraContent)
+          else fs.rmSync(extra)
+          installDependencies(app, { run, force })
+        }
+      }
+
+      prepareDependencies(launch)
+      assert.equal(fs.existsSync(installedExtra), addFile)
+      if (addFile) assert.equal(fs.readFileSync(installedExtra, 'utf8'), extraContent)
+      assert.deepEqual(fs.readdirSync(join(apps.web, '.cache')), [])
+      prepareDependencies(launch)
+      assert.deepEqual(installs, [true])
+    }
+  })
 })

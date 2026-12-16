@@ -166,8 +166,7 @@ export function prepareDependencies({
   fullInstall = false,
   applications = [webApplication, desktopApplication]
 } = {}) {
-  let distributedPaths
-  const checkUi = uiIsCurrent ?? ((root) => uiPackageIsCurrent(root, distributedPaths ??= distributedUiPaths()))
+  const checkUi = uiIsCurrent ?? uiPackageIsCurrent
   for (const [name, root, executable] of applications) {
     const stateDirectory = stateRoot ? resolve(stateRoot, name) : join(root, '.cache')
     const pendingFile = join(stateDirectory, 'atempo-install-pending')
@@ -189,17 +188,17 @@ export function prepareDependencies({
     let canReleaseLock = true
     try {
       const alreadyInstalled = exists(executable)
-      const currentUi = checkUi(root)
-      const needsRepair = !alreadyInstalled || existsSync(pendingFile) || !currentUi
+      const needsRepair = !alreadyInstalled || existsSync(pendingFile) || !checkUi(root)
       if (needsRepair || fullInstall) {
         console.log(`Instalando dependencias de ${name}/.`)
         writeFileSync(pendingFile, '')
         // Desde aquí un fallo puede dejar procesos de instalación activos.
         canReleaseLock = false
         install(root, { force: alreadyInstalled && needsRepair })
+        // El instalador terminó; si falla la comprobación, basta con la marca de reintento.
+        canReleaseLock = true
         if (!checkUi(root)) throw new Error(`La instalación de ${name}/ no actualizó atempo-ui.`)
         rmSync(pendingFile)
-        canReleaseLock = true
       }
     } catch (error) {
       // Si no llegó a arrancar el instalador, se puede reintentar con la marca pendiente.

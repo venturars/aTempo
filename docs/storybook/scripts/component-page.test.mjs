@@ -364,6 +364,22 @@ ${result.examples.map(({ jsx }, index) => `const example${index} = (${jsx})`).jo
     }
   })
 
+  it('preserves and renders children that use a browser global', () => {
+    const imports = "import { Button } from 'atempo-ui'"
+    const children = "new URLSearchParams('label=Guardar').get('label')"
+    const result = story(
+      `
+const meta = { title: 'A/Button', component: Button }
+export const Example = { name: 'Etiqueta', args: { children: ${children} } }
+`,
+      imports
+    )
+    const { jsx } = result.examples[0]
+    assert.equal(jsx, `<Button>{${children}}</Button>`)
+    assertCompiles(`${imports}\nconst example = (${jsx})`)
+    assert.equal(renderExample(jsx, { Button: 'button' }), '<button>Guardar</button>')
+  })
+
   it('keeps the placeholder when a story-local value shadows a standard global', () => {
     const result = story(`
 const String = (value: string) => value.toUpperCase()

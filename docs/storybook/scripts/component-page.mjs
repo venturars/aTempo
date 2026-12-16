@@ -57,7 +57,7 @@ function createStoryProgram(story) {
   const options = {
     target: ts.ScriptTarget.ES2022,
     jsx: ts.JsxEmit.Preserve,
-    lib: ['lib.es2022.d.ts'],
+    lib: ['lib.es2022.d.ts', 'lib.dom.d.ts', 'lib.dom.iterable.d.ts'],
     types: [],
     noResolve: true
   }
@@ -107,7 +107,7 @@ function expressionImports(expression, program, imports) {
         ? checker.getShorthandAssignmentValueSymbol(node.parent)
         : checker.getSymbolAtLocation(node)
       const declarations = symbol?.declarations ?? []
-      // El comprobador resuelve las declaraciones locales antes que los globales de ES2022.
+      // El comprobador resuelve las declaraciones locales antes que los globales de las bibliotecas estándar.
       const available =
         declarations.some((declaration) =>
           declaredWithin(declaration, expression) || program.isSourceFileDefaultLibrary(declaration.getSourceFile())
