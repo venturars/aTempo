@@ -31,6 +31,9 @@ describe('findWebProfile', () => {
       findWebProfile({ email, person: person(['student']), allowDemo: false }),
     ).toBe('student')
     expect(
+      findWebProfile({ email, person: person(['teacher']), allowDemo: false }),
+    ).toBe('teacher')
+    expect(
       findWebProfile({
         email,
         person: person(['organization_admin']),
@@ -48,11 +51,17 @@ describe('findWebProfile', () => {
     ).toBe('admin')
   })
 
-  it.each(['teacher', 'student'] as const)('gives %s to the corresponding person', (role) => {
-    expect(
-      findWebProfile({ email: `${role}@example.test`, person: person([role]) }),
-    ).toBe(role)
-  })
+  it.each(['teacher', 'student'] as const)(
+    'gives %s to the corresponding person',
+    (role) => {
+      expect(
+        findWebProfile({
+          email: `${role}@example.test`,
+          person: person([role]),
+        }),
+      ).toBe(role)
+    },
+  )
 
   it('gives no profile when the directory supplies no active person', () => {
     expect(

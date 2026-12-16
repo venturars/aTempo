@@ -342,8 +342,8 @@ describe('Invitaciones de personas (HTTP)', () => {
     expect(directory.revision()).toBe(1)
   })
 
-  it.each([student, teacher])(
-    'abre una sesión web de canje y resuelve el perfil $role después de activar',
+  it.each([student, teacher, { ...teacher, email: 'ada.lopez@clase.test' }])(
+    'abre una sesión web de canje y resuelve el perfil $role de $email después de activar',
     async (invitee) => {
       const { body: pending } = await issue(invitee).expect(201)
       const origin = configuredWebOrigin()
@@ -416,14 +416,21 @@ describe('Invitaciones de personas (HTTP)', () => {
           profile: invitee.role,
           person: active,
         })
-      await api()
+      const checkIn = api()
         .post('/auth/check-in-session')
         .set('Origin', origin)
         .set('Cookie', cookie)
-        .expect(403)
-        .expect(({ body }) => {
+      if (invitee.role === 'student') {
+        await checkIn.expect(200, {
+          email: invitee.email,
+          profile: 'student',
+          person: null,
+        })
+      } else {
+        await checkIn.expect(403).expect(({ body }) => {
           expect(body.code).toBe('CHECK_IN_STUDENT_REQUIRED')
         })
+      }
     },
   )
 
