@@ -105,7 +105,7 @@ describe('Authentication (e2e)', () => {
     Object.assign(process.env, originalEnvironment)
   })
 
-  function mockJwks(): void {
+  function mockJwks(userInfoWithoutEmail = false): void {
     fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
       const url = String(input)
       if (url.includes('/.well-known/jwks.json')) {
@@ -113,6 +113,9 @@ describe('Authentication (e2e)', () => {
       }
       if (url.includes('/health')) {
         return auth0Response({ status: 'ok' })
+      }
+      if (userInfoWithoutEmail && url.endsWith('/userinfo')) {
+        return auth0Response({ email_verified: true })
       }
       if (url.endsWith('/oauth/revoke')) {
         return new Response(null, { status: 200 })
@@ -707,8 +710,8 @@ describe('Authentication (e2e)', () => {
       .expect({ email: 'nadie@atempo.test', person: null })
   })
 
-  it('GET /auth/me rejects a signed token without an email claim', async () => {
-    mockJwks()
+  it('GET /auth/me rejects a token when neither claims nor userinfo have an email', async () => {
+    mockJwks(true)
     const token = createAccessToken({
       iss: 'https://tenant.example.test/',
       aud: auth0Config.AUTH0_AUDIENCE,
@@ -722,6 +725,10 @@ describe('Authentication (e2e)', () => {
       .set('Authorization', `Bearer ${token}`)
       .expect(401)
       .expect(({ body }) => expect(body.code).toBe('INVALID_TOKEN'))
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://tenant.example.test/userinfo',
+      expect.any(Object),
+    )
   })
 
   it('afterAuth VALIDATION is 400 not POSTGRES_API_UNAVAILABLE', async () => {
@@ -753,8 +760,8 @@ describe('Authentication (e2e)', () => {
     }
   })
 
-  it('me without email does not call sdk', async () => {
-    mockJwks()
+  it('me without email in claims or userinfo does not call sdk', async () => {
+    mockJwks(true)
     const afterAuth = spyAfterAuth(app)
     const token = createAccessToken({
       iss: 'https://tenant.example.test/',
@@ -772,6 +779,10 @@ describe('Authentication (e2e)', () => {
         .expect(({ body }) => expect(body.code).toBe('INVALID_TOKEN'))
 
       expect(afterAuth).not.toHaveBeenCalled()
+      expect(fetchMock).toHaveBeenCalledWith(
+        'https://tenant.example.test/userinfo',
+        expect.any(Object),
+      )
     } finally {
       afterAuth.mockRestore()
     }
