@@ -60,7 +60,7 @@ Ante `401`, el proceso principal comparte la renovación en curso (`POST /auth/r
 
 ## Administración HTTP
 
-Con `--api-transport=http`, Personas, Cursos y Mis clases usan el mismo directorio y planificación en PostgreSQL que la web. Las sesiones de asistencia y los fichajes de Hoy solo están disponibles para la demo aislada y usan memoria transitoria del router, separada de SQLite.
+Con `--api-transport=http`, Personas, Cursos y Mis clases usan el mismo directorio y planificación en PostgreSQL que la web. En la interfaz de Hoy, las sesiones de asistencia y los fichajes solo están disponibles para la demo aislada y usan memoria transitoria del router, separada de SQLite. La API ofrece operaciones persistentes sujetas al rol, la organización y la inscripción, pero este panel aún no las conecta.
 
 ### Acceso y sesión
 

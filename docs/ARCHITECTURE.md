@@ -69,17 +69,17 @@ En `api-router/src/auth/`, `AuthService` orquesta los casos de uso de Auth0 a tr
 - `GET /auth/me` valida el Bearer mediante JWKS, emisor, audiencia y caducidad, o la cookie de acceso de la web. Las claves del JWKS se guardan 5 minutos, y un `kid` desconocido provoca una sola petición más.
 - El router toma juntos el correo y su estado de verificación del JWT firmado cuando el par está completo, o del perfil `/userinfo` cuando el sujeto y los datos comunes concuerdan. [Correo verificado](../api-router/README.md#correo-verificado).
 - En la web, con origen `ATEMPO_WEB_ORIGIN` (obligatorio; en producción debe ser `https://`), los tokens van en cookies HttpOnly y el JSON no los devuelve. Las funciones de cookie viven en `api-router/src/shared/`.
-- Tras un login, registro o consulta `me` correctos, el router llama a [`afterAuth`](#sdk-de-dominio). Al renovar la sesión web, vuelve a resolver el perfil de la identidad verificada.
+- El router solo consulta la ficha mediante [`afterAuth`](#sdk-de-dominio) cuando la identidad tiene el correo verificado. Al renovar la sesión web, vuelve a resolver el perfil de esa identidad verificada.
 
 El contrato de cada ruta `/auth`, las cookies y las respuestas de error están en [Sesión y autenticación](../api-router/README.md#sesión-y-autenticación) y [Auth0](../api-router/README.md#auth0).
 
 ### Mock del panel y fichaje
 
-Las rutas de asistencia del panel, el autoservicio del alumno y los avisos viven en `api-router/src/attendance/`. `AttendanceService` delega en una SDK de demo con repositorios de sesiones y avisos separados en memoria. Sus datos desaparecen al reiniciar el router y no se comparten entre instancias; no se leen los históricos de SQLite. Las rutas de asistencia real se deniegan hasta disponer de una consulta acotada por organización. El router traduce los errores con `mapAttendanceError`. [Rutas de asistencia](../api-router/README.md#rutas-de-asistencia-contrato-api-v1).
+Las rutas de asistencia del panel, el autoservicio del alumno y los avisos viven en `api-router/src/attendance/`. `AttendanceService` usa la SDK persistente para las operaciones reales autorizadas por rol, organización, curso e inscripción. Para la demo usa otra SDK con repositorios de sesiones y avisos separados en memoria. Los datos de demo desaparecen al reiniciar el router y no se comparten entre instancias; no se leen los históricos de SQLite. El router traduce los errores con `mapAttendanceError`. [Rutas de asistencia](../api-router/README.md#rutas-de-asistencia-contrato-api-v1).
 
-`class-template.ts` fija curso, horario, aula y profesor hasta que la clase se programe desde el directorio.
+En la demo, `class-template.ts` fija el curso, el horario, el aula y el profesor de ejemplo. En el directorio persistente se usa la planificación autorizada de cada cuenta.
 
-Los endpoints de asistencia pasan por `DemoAttendanceGuard`: comprueba la credencial y su origen, verifica la identidad y exige un directorio no persistente, la cuenta de ejemplo que corresponda a la ruta y el roster aislado. Una ficha real, incluso pendiente, no hereda ese acceso; si no se puede comprobar la ficha, se deniega. El contrato está en [Mock del contrato API v1](../api-router/README.md#mock-del-contrato-api-v1) y [Avisos de retraso y ausencia](../api-router/README.md#avisos-de-retraso-y-ausencia).
+`DemoAttendanceGuard` comprueba la credencial, su origen y la identidad. Con directorio persistente exige una ficha activa con el rol correspondiente; cada operación comprueba además el ámbito del recurso. En la demo exige un directorio explícitamente no persistente, la cuenta de ejemplo correspondiente y el roster aislado. Una ficha real, incluso pendiente, no hereda el acceso de demo; si no se puede comprobar la ficha o el modo del directorio, se deniega. El contrato está en [Rutas de asistencia](../api-router/README.md#rutas-de-asistencia-contrato-api-v1) y [Avisos de retraso y ausencia](../api-router/README.md#avisos-de-retraso-y-ausencia).
 
 Hoy y Administración llaman al router desde el proceso principal solo con `--api-transport=http`; sin ese flag usan los clientes locales descritos en [Renderer](#renderer).
 
@@ -171,7 +171,7 @@ El paquete `web/` contiene el portal del alumno y el panel de administración ba
 
 **Crear cuenta** (`admin/SignUpForm.tsx` y `signUpStore.ts`) llama a `/api/auth/register`, que abre la sesión con perfil admin, y después a `POST /api/organizations`, que crea la organización y a esa persona como su admin. Si falla la organización, el reintento no vuelve a registrar el correo. `shared/identity.ts` tiene el patrón de correo y la normalización del documento que usan el login, el alta e **Invitar persona**.
 
-El correo de invitación abre `/#invite=<token>`. La web retira el fragmento al abrir la pantalla. La app instalada recibe `atempo://invite#token=<token>` en el proceso principal. La persona puede entrar con su cuenta de Auth0 o crear una mediante `POST /auth/invitations/register` y verificar su correo. `POST /auth/invitations/login` permite abrir las cookies de aceptación desde el origen web configurado mientras la ficha está pendiente. Electron obtiene su sesión Bearer con `/auth/login`. Ambos envían `{ token }` a `/auth/invitations/redeem` y abren el perfil a partir de la ficha activa devuelta por el servidor.
+El correo de invitación abre `/#invite=<token>`. La web retira el fragmento al abrir la pantalla. La app instalada recibe `atempo://invite#token=<token>` en el proceso principal. La persona puede entrar con su cuenta de Auth0 o crear una mediante `POST /auth/invitations/register` y verificar su correo. `POST /auth/invitations/login` permite abrir las cookies de aceptación desde el origen web configurado mientras la ficha está pendiente. Electron obtiene su sesión Bearer con `/auth/login`. La web envía `{ token, expected_email }` con la cookie; Electron usa Bearer y puede enviar `{ token }`. El servidor compara el correo esperado cuando se proporciona y exige el destinatario verificado antes de consumir el enlace. Ambos abren el perfil a partir de la ficha activa devuelta.
 
 `web/src/admin/adminStore.ts` toma la organización de la persona de `GET /auth/me` y carga su directorio, cursos y sesiones a través del cliente `AdminApi` de cada aplicación: `adminApi.ts` en la web y `desktop/src/renderer/src/admin/routerAdminApi.ts` en Electron con HTTP. Mantiene en memoria los datos de presentación y los actualiza al recibir una respuesta confirmada. Una caducidad confirmada, una salida o un cambio de cuenta invalidan las respuestas pendientes de la sesión anterior. Las invitaciones preparan fichas pendientes. El enlace abre el flujo de Auth0 y el canje en el portal web o Electron. El router conserva la ficha y cambia su estado a activa al verificar el correo del destinatario y consumir el token. Administración muestra ese estado en la siguiente lectura del directorio. Cada sesión muestra el alumnado del curso como pendiente. **Mis clases** reutiliza los detalles en modo lectura para los cursos donde la persona figura como docente principal o adicional.
 
@@ -558,14 +558,14 @@ El paquete escribe con `console.error` la línea `postgres: se ha roto una conex
 
 En cada 503 `POSTGRES_API_UNAVAILABLE`, `api-router` escribe el código del `AppError` (`CONFIGURATION` o `PERSISTENCE`), el servicio `api-postgresql` y la causa. En administración lo escribe `mapAppError` (`src/contract/map-app-error.ts`). `AuthService` usa su `Logger` al traducir los fallos de sesión y fichaje en `src/auth/after-auth-result.ts`. En las rutas del panel y de avisos, un 503 `SERVICE_UNAVAILABLE` lo escribe `mapAttendanceError` con el código del `AppError`, `api-sqlite` y su `reason` o `sin código`. En el Resumen de la organización, `OrganizationDashboardService` escribe para su 503 `SERVICE_UNAVAILABLE` el código del `AppError`, `api-sqlite` y el `reason`.
 
-Pasan por `afterAuth` estas rutas:
+Cuando la identidad tiene el correo verificado y se resuelve su ficha, usan `afterAuth` estas rutas:
 
 - `POST /auth/login`.
 - `POST /auth/register`, que tras el alta en Auth0 abre la sesión con `login`, desde la app y desde la web.
 - `GET /auth/me`.
 - `POST /auth/refresh`, desde la web con una cuenta fuera de la demo.
 
-`POST /check-ins` verifica el JWT, comprueba el correo y la salud de PostgreSQL, y busca al alumno por correo en la lista abierta de la clase. La escritura depende de SQLite y puede confirmarse aunque falle el directorio de administración.
+`POST /check-ins` verifica la identidad y el ámbito antes de registrar la llegada. Con directorio persistente comprueba la ficha activa, la matrícula y la sesión autorizada, y guarda la marca en SQLite; si falla la comprobación de identidad o del ámbito, no confirma la escritura. La demo autorizada usa sus repositorios separados en memoria.
 
 En un 500 `INTERNAL_ERROR`, `ContractExceptionFilter` escribe el tipo de la excepción y la causa, con las líneas `at …` de la traza. Antes de quedarse con ellas quita el nombre y el mensaje del error, aunque el mensaje ocupe varias líneas; si no encuentra el mensaje en la traza, no escribe líneas de traza. Si lo lanzado no es un `Error`, escribe solo `sin código`, sin su contenido ni traza: la fila del número vale solo para la causa de un `AppError`.
 
