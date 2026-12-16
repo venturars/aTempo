@@ -328,6 +328,7 @@ describe('Invitaciones de personas (HTTP)', () => {
 
   it('crea el acceso de Auth0 sin emitir sesión ni cambiar la ficha pendiente', async () => {
     await issue(teacher).expect(201)
+    const revision = directory.revision()
     const signupUrl = `https://${auth0Config.AUTH0_DOMAIN}/dbconnections/signup`
     fetchMock.mockImplementation(async (input) => {
       if (input === signupUrl) return Response.json({ _id: 'teacher-invited' })
@@ -350,13 +351,14 @@ describe('Invitaciones de personas (HTTP)', () => {
     expect(
       fetchMock.mock.calls.filter(([url]) => url === signupUrl),
     ).toHaveLength(2)
-    expect(directory.revision()).toBe(1)
+    expect(directory.revision()).toBe(revision)
   })
 
   it.each([student, teacher])(
     'abre una sesión web de canje y resuelve el perfil $role después de activar',
     async (invitee) => {
       const { body: pending } = await issue(invitee).expect(201)
+      const revision = directory.revision()
       const origin = configuredWebOrigin()
       const logIn = '/auth/invitations/login'
       const credentials = {
@@ -404,15 +406,16 @@ describe('Invitaciones de personas (HTTP)', () => {
         .join('; ')
       await api().get('/auth/me').set('Cookie', cookie).expect(401)
       await api().get(peoplePath).set('Cookie', cookie).expect(403)
-      expect(directory.revision()).toBe(1)
+      expect(directory.revision()).toBe(revision)
 
-      const active = { ...pending, invitation_status: 'active' }
+      const active = activatedPerson(pending)
       await api()
         .post(redeemPath)
         .set('Cookie', cookie)
         .set('Origin', origin)
         .send({ token: invitationToken(1) })
         .expect(200, active)
+      expect(directory.revision()).toBe(revision + 1)
       await api().get('/auth/me').set('Cookie', cookie).expect(200, {
         email: invitee.email,
         profile: invitee.role,
