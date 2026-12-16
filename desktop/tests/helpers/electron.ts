@@ -117,10 +117,13 @@ export async function launchHiddenElectron(
   }
   const finish = async (
     operation: () => void | Promise<void>,
-    errors: unknown[] = []
+    startupFailure?: { error: unknown }
   ): Promise<void> => {
+    const errors = startupFailure ? [startupFailure.error] : []
     const terminalNativeAudit = (): void => {
-      requireLocal('./hidden-native-audit.cjs').assertNoNativeAbort(nativeAudit)
+      requireLocal('./hidden-native-audit.cjs').assertNoNativeAbort(nativeAudit, {
+        allowIncomplete: startupFailure !== undefined
+      })
     }
     for (const step of [operation, cleanup, terminalNativeAudit]) {
       try {
@@ -196,7 +199,7 @@ export async function launchHiddenElectron(
           path.join(directory, 'lifecycle.jsonl'),
           JSON.stringify({ time: Date.now(), event: 'failure', error: String(error) }) + '\n'
         ),
-      [error]
+      { error }
     )
     throw error
   }
