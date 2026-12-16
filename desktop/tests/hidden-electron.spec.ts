@@ -59,31 +59,35 @@ test('real build renders and accepts input without native visibility or focus', 
 test('removes its isolated downloads after the owned Electron process is killed', async () => {
   test.skip(!smokePassed, 'The hidden smoke must pass before testing SIGKILL cleanup.')
   const app = await launchHiddenElectron()
-  const { downloadDirectory, auditFile } = await app.evaluate(() => ({
-    downloadDirectory: process.env.ATEMPO_HIDDEN_DOWNLOADS,
-    auditFile: process.env.ATEMPO_NATIVE_AUDIT
-  }))
-  expect(downloadDirectory).toBeTruthy()
-  expect(auditFile).toBeTruthy()
-  expect(path.relative(path.resolve(__dirname, '../..'), downloadDirectory!)).not.toMatch(/^\.\./)
-  expect(existsSync(downloadDirectory!)).toBe(true)
-  await assertHidden(app)
-  const owned = app.process()
-  expect(owned.pid).toBeGreaterThan(1)
-  expect(owned.kill('SIGKILL')).toBe(true)
+  let downloadDirectory!: string
+  let auditFile!: string
+  const errors: unknown[] = []
   try {
-    await app.close()
+    const paths = await app.evaluate(() => ({
+      downloadDirectory: process.env.ATEMPO_HIDDEN_DOWNLOADS,
+      auditFile: process.env.ATEMPO_NATIVE_AUDIT
+    }))
+    if (!paths.downloadDirectory || !paths.auditFile)
+      throw new Error('Hidden Electron did not provide its audit and download paths')
+    downloadDirectory = paths.downloadDirectory
+    auditFile = paths.auditFile
+    expect(path.relative(path.resolve(__dirname, '../..'), downloadDirectory)).not.toMatch(/^\.\./)
+    expect(existsSync(downloadDirectory)).toBe(true)
   } catch (error) {
-    expect(String(error)).toMatch(/closed|exited|terminated/i)
+    errors.push(error)
+  } finally {
+    try {
+      await app.close(errors.length ? undefined : { signal: 'SIGKILL' })
+    } catch (error) {
+      errors.push(error)
+    }
   }
-  expect(existsSync(downloadDirectory!)).toBe(false)
-  const auditDirectory = path.dirname(auditFile!)
+  if (errors.length === 1) throw errors[0]
+  if (errors.length > 1)
+    throw new AggregateError(errors, errors.map(String).join('\n'), { cause: errors[0] })
+  expect(existsSync(downloadDirectory)).toBe(false)
+  const auditDirectory = path.dirname(auditFile)
   expect(existsSync(path.join(auditDirectory, 'failure'))).toBe(false)
-  const events = readFileSync(auditFile!, 'utf8')
-    .trim()
-    .split('\n')
-    .map((line) => JSON.parse(line) as { event: string })
-  expect(events.filter(({ event }) => event === 'abort')).toEqual([])
   const lifecycle = readFileSync(path.join(auditDirectory, 'lifecycle.jsonl'), 'utf8')
   expect(lifecycle).toContain('cleanup-confirmed')
 })

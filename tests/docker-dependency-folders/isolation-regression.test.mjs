@@ -53,9 +53,53 @@ function checkFixture(dockerfileText, entrypointText = readEntrypoint()) {
 
 test('acepta rutas de dependencias en etapas posteriores de producción', () => {
   const result = checkFixture(
-    readDockerfile() + '\nFROM base AS production-test\nRUN mkdir /work/node_modules /work/.venv\n',
+    readDockerfile().replace(
+      /^FROM (\S+) AS node-base$/m,
+      '  FROM --platform=$TARGETPLATFORM $1 AS node-base\nRUN mkdir /work/node_modules /work/.venv',
+    ),
   );
   assert.equal(result.status, 0, result.stdout + result.stderr);
+});
+
+test('acepta una etapa base indentada con plataforma y continuación', () => {
+  const dockerfile = readDockerfile().replace(
+    /^FROM (\S+) AS base$/m,
+    '  FROM --platform=$BUILDPLATFORM \\\n    $1 AS base',
+  );
+  const result = checkFixture(dockerfile);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+});
+
+test('ignora encabezados FROM escritos dentro de heredocs', () => {
+  const dockerfile = readDockerfile().replace(
+    /^FROM .* AS base$/m,
+    [
+      '$&',
+      "RUN cat <<-'SCRIPT' >/tmp/script && cat <<TEXT >/tmp/text",
+      'FROM alpine AS production-test',
+      '\tSCRIPT',
+      'FROM alpine AS base',
+      'TEXT',
+    ].join('\n'),
+  );
+  const result = checkFixture(dockerfile);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+});
+
+test('comprueba las rutas después de un FROM aparente dentro de un heredoc', () => {
+  const dockerfile = readDockerfile().replace(
+    /^FROM .* AS node-base$/m,
+    [
+      'COPY <<TEXT /tmp/text',
+      'FROM alpine AS production-test',
+      'TEXT',
+      'RUN mkdir /work/node_modules',
+      '$&',
+    ].join('\n'),
+  );
+  const result = checkFixture(dockerfile);
+  assert.notEqual(result.status, 0, result.stdout);
+  assert.match(result.stdout, /Dockerfile base nombra una carpeta node_modules/);
 });
 
 test('rechaza rutas de dependencias en la etapa base', () => {
@@ -81,7 +125,7 @@ test('rechaza rutas de dependencias en el entrypoint', () => {
 test('rechaza una etapa base ausente o duplicada', () => {
   const dockerfile = readDockerfile();
   const missing = dockerfile.replace(/^(FROM .* AS )base$/m, '$1renamed');
-  const duplicated = `${dockerfile}\nFROM node:24 AS base\n`;
+  const duplicated = `${dockerfile}\n  FROM --platform=$BUILDPLATFORM node:24 AS base\n`;
   for (const altered of [missing, duplicated]) {
     const result = checkFixture(altered);
     assert.notEqual(result.status, 0);
