@@ -197,9 +197,7 @@ describe('Authentication (e2e)', () => {
         .set('Authorization', `Bearer ${unverifiedToken}`)
         .send({ code: codeForPeriod(codePeriodOf(now)) })
         .expect(403)
-        .expect(({ body }) =>
-          expect(body.code).toBe('ATTENDANCE_SCOPE_UNAVAILABLE'),
-        )
+        .expect(({ body }) => expect(body.code).toBe('FORBIDDEN'))
       expect(directory).not.toHaveBeenCalled()
 
       await api
@@ -250,9 +248,23 @@ describe('Authentication (e2e)', () => {
         .post('/auth/check-in-session')
         .set('Cookie', unverifiedCookie)
         .set('Origin', origin)
-        .expect('Cache-Control', 'no-store')
         .expect(403)
         .expect(({ body }) => expect(body.code).toBe('FORBIDDEN'))
+      directory.mockImplementation(() =>
+        auth0Response({ revision: 0, state: null }),
+      )
+
+      await api
+        .post('/auth/check-in-session')
+        .set('Cookie', cookie)
+        .set('Origin', origin)
+        .expect('Cache-Control', 'no-store')
+        .expect(200, {
+          email: 'ada.lopez@clase.test',
+          profile: 'student',
+          person: null,
+          demoStudent: true,
+        })
       for (const foreignOrigin of ['https://other.example.test', null]) {
         const check = api.post('/auth/check-in-session').set('Cookie', cookie)
         if (foreignOrigin !== null) check.set('Origin', foreignOrigin)

@@ -25,6 +25,7 @@ import {
   type AssignedCourseCount,
 } from '../domain/assigned-course-count'
 import type { CourseRepository } from '../domain/course-repository'
+import { normalizeEmail } from '../domain/email'
 import type { EnrollmentRepository } from '../domain/enrollment-repository'
 import type { OperationalSessionRepository } from '../domain/operational-session-repository'
 import type { OrganizationRepository } from '../domain/organization-repository'
@@ -87,7 +88,7 @@ export function createDirectory(input: DirectoryInput) {
   return {
     afterAuth,
     hasDirectoryPerson: async ({ email }: { email: string }) =>
-      ok((await persons.findByEmail(email)) !== null),
+      ok((await persons.findByEmail(normalizeEmail(email))) !== null),
     createOrganization: createCreateOrganization(directory),
     getOrganization: createGetOrganization({ organizations }),
     patchOrganization: createPatchOrganization({ organizations }),

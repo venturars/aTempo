@@ -54,6 +54,13 @@ class InvitationRouter {
           headers: { 'Set-Cookie': 'atempo_access=fixture; Path=/; HttpOnly; SameSite=Lax' }
         })
       }
+      if (operation === 'invitations/identity') {
+        if (headers.cookie?.includes('atempo_access=other')) {
+          return route.fulfill({ json: { email: 'other@invitation.test' } })
+        }
+        if (signedIn && this.verified) return route.fulfill({ json: { email: this.email } })
+        return route.fulfill({ status: 403, json: { code: 'FORBIDDEN' } })
+      }
       if (operation === 'invitations/redeem' && signedIn) {
         if (this.active) {
           return route.fulfill({ status: 409, json: { code: 'INVITATION_ALREADY_USED' } })
@@ -70,7 +77,10 @@ class InvitationRouter {
   }
 
   invitationRequests(): { operation: string; body: unknown }[] {
-    return this.requests.filter(({ operation }) => operation.startsWith('invitations/'))
+    return this.requests.filter(
+      ({ operation }) =>
+        operation.startsWith('invitations/') && operation !== 'invitations/identity'
+    )
   }
 }
 
@@ -148,6 +158,28 @@ test('a new teacher verifies the Auth0 account and opens the desktop handoff', a
   await page.goto('/admin')
   await expect(page).toHaveURL('/')
   await expect(page.getByRole('heading', { name: 'Panel docente' })).toBeVisible()
+})
+
+test('an active student without enrollment cannot submit a demo notice', async ({
+  context,
+  page
+}) => {
+  const router = new InvitationRouter('student')
+  const noticeRequests: string[] = []
+  context.on('request', (request) => {
+    if (new URL(request.url()).pathname === '/api/students/me/notices') {
+      noticeRequests.push(request.method())
+    }
+  })
+  await router.install(context)
+  await page.goto(link)
+  await accept(page, router.email)
+  await expect(page).toHaveURL('/student/dashboard')
+  await expect(page.getByText('Hoy no tienes clase')).toBeVisible()
+  await page.goto('/student/notice')
+  await expect(page.getByText('Hoy no tienes clase')).toBeVisible()
+  await expect(page.locator('form')).toHaveCount(0)
+  expect(noticeRequests).toEqual([])
 })
 
 test('does not consume an invitation when another tab changes the account', async ({

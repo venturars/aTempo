@@ -9,7 +9,7 @@ import {
 import { LanguagePicker } from '../lang/LanguagePicker'
 import type { TextKey } from '../lang/messages'
 import { useText } from '../lang/useText'
-import { useSessionStore } from '../session/sessionStore'
+import { invalidateWebSession, useSessionStore } from '../session/sessionStore'
 import { validateLogin } from './validateLogin'
 
 const errors: Readonly<Record<string, TextKey>> = {
@@ -69,7 +69,8 @@ export function InvitationScreen({
   }
 
   async function run(credentials?: { email: string; password: string }): Promise<void> {
-    if (token === null || closed || busy) return
+    const confirmedEmail = credentials?.email ?? currentEmail
+    if (token === null || confirmedEmail === null || closed || busy) return
     setBusy(true)
     setError('')
     setNotice('')
@@ -79,15 +80,22 @@ export function InvitationScreen({
         setSignup(false)
         setNotice('invitation.verifyEmail')
       } else {
-        const session = await acceptWebInvitation(token, credentials, () => {
-          useSessionStore.getState().clearSession()
-        }, () => active.current, currentEmail)
+        const session = await acceptWebInvitation(
+          token,
+          confirmedEmail,
+          credentials,
+          () => useSessionStore.getState().clearSession(),
+          () => active.current
+        )
         if (active.current) onAccepted(session)
       }
     } catch (failure) {
       const message = failure instanceof WebInvitationError && Object.hasOwn(errors, failure.code)
         ? errors[failure.code]
         : undefined
+      if (failure instanceof WebInvitationError && failure.code === 'WEB_SESSION_CHANGED') {
+        invalidateWebSession({ refresh: false })
+      }
       if (message === 'invitation.accountExists') setSignup(false)
       setError(message ?? 'invitation.unavailable')
     } finally {

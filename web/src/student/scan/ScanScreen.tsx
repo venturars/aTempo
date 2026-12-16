@@ -1,5 +1,5 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react'
-import { Link, useNavigate } from '@tanstack/react-router'
+import { Link, Navigate, useNavigate } from '@tanstack/react-router'
 import type { TextKey } from '../../lang/messages'
 import { useText } from '../../lang/useText'
 import { RequireStudent } from '../../session/RequireStudent'
@@ -58,9 +58,14 @@ export function ScanScreen({
   startWithCode?: boolean
 }): React.JSX.Element {
   const sessionVersion = useSessionStore((state) => state.sessionVersion)
+  const demoStudent = useSessionStore((state) => state.demoStudent)
   return (
     <RequireStudent>
-      <ScanView key={sessionVersion} startWithCode={startWithCode} />
+      {demoStudent ? (
+        <ScanView key={sessionVersion} startWithCode={startWithCode} />
+      ) : (
+        <Navigate to="/student/dashboard" replace />
+      )}
     </RequireStudent>
   )
 }

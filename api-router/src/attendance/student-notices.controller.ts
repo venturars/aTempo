@@ -1,6 +1,12 @@
-import { UseGuards } from '@nestjs/common'
-import { DemoAttendanceGuard } from './demo-attendance.guard'
-import { Body, Controller, Get, Headers, Post, Res } from '@nestjs/common'
+import {
+  Body,
+  Controller,
+  Get,
+  Headers,
+  Post,
+  Res,
+  UseGuards,
+} from '@nestjs/common'
 import {
   ApiBearerAuth,
   ApiCreatedResponse,
@@ -19,12 +25,14 @@ import {
 } from '../contract/contract-exception'
 import { accessCookieName, readCookie } from '../shared/cookies'
 import { NoticeDto, SubmitNoticeRequestDto } from './dto'
+import { BearerGuard } from '../shared/bearer.guard'
+import { DemoStudentAttendanceGuard } from './demo-attendance.guard'
 import { AttendanceService } from './attendance.service'
 
 // Vale el Bearer de Electron o la cookie de la web. El alumno sale del correo verificado.
 @ApiTags('class notices (mock)')
 @ApiBearerAuth()
-@UseGuards(DemoAttendanceGuard)
+@UseGuards(BearerGuard, DemoStudentAttendanceGuard)
 @Controller('students/me/notices')
 export class StudentNoticesController {
   constructor(
@@ -61,7 +69,7 @@ export class StudentNoticesController {
     response.setHeader('Cache-Control', 'no-store')
     // La cookie viaja sola en cualquier petición del navegador: solo vale desde la web (CSRF).
     const bearer =
-      authorization ||
+      authorization ??
       this.cookieBearer(cookieHeader, () => isWebOrigin(origin))
     const email = await this.authService.requireEmailOwnership(bearer)
     if (!authorization && body.expected_email === undefined) {
@@ -107,7 +115,7 @@ export class StudentNoticesController {
     response.setHeader('Cache-Control', 'no-store')
     // En una lectura del mismo origen, el navegador no envía Origin.
     const bearer =
-      authorization ||
+      authorization ??
       this.cookieBearer(
         cookieHeader,
         () => origin === undefined || isWebOrigin(origin),

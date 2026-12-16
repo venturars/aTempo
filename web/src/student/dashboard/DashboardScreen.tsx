@@ -71,15 +71,15 @@ function DashboardContent(): React.JSX.Element {
   const status = useStudentAttendancesStore((state) => state.status)
   const loadAttendances = useStudentAttendancesStore((state) => state.loadAttendances)
   useEffect(() => {
-    if (status === 'idle') void loadAttendances()
-  }, [loadAttendances, status])
+    if (demoStudent && status === 'idle') void loadAttendances()
+  }, [demoStudent, loadAttendances, status])
   const firstName = student.name.trim().split(/\s+/)[0] ?? ''
   const notices = useStudentNoticesStore((state) => state.notices)
   const noticesStatus = useStudentNoticesStore((state) => state.status)
   const loadNotices = useStudentNoticesStore((state) => state.loadNotices)
   useEffect(() => {
-    if (noticesStatus === 'idle') void loadNotices()
-  }, [loadNotices, noticesStatus])
+    if (demoStudent && noticesStatus === 'idle') void loadNotices()
+  }, [demoStudent, loadNotices, noticesStatus])
   const today = dateKey(now)
   const confirmedArrival =
     receipt?.classId === todayClass.id && receipt.date === today ? receipt.arrival : null

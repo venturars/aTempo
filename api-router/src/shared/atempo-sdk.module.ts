@@ -27,10 +27,17 @@ export function createDemoAttendanceSdk() {
         const production = isProductionPersistence()
         const readApiUrl = () => process.env.API_POSTGRESQL_URL
         const readToken = () => process.env.ATEMPO_ADMIN_STATE_TOKEN
-        const adminState =
-          !production && process.env.NODE_ENV === 'test' && !readToken()
-            ? undefined
-            : createPostgresAdminDirectoryStore({ readApiUrl, readToken })
+        const isLocalDemo =
+          !production &&
+          process.env.API_MOCK === 'true' &&
+          (process.env.ATEMPO_PERSISTENCE ?? 'development') === 'development'
+        const useMemoryDirectory =
+          !production &&
+          (isLocalDemo || process.env.NODE_ENV === 'test') &&
+          !readToken()?.trim()
+        const adminState = useMemoryDirectory
+          ? undefined
+          : createPostgresAdminDirectoryStore({ readApiUrl, readToken })
         return createSdk({
           readGroqConfig,
           adminState,

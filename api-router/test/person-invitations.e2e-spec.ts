@@ -227,6 +227,33 @@ describe('Invitaciones de personas (HTTP)', () => {
       .set('Authorization', authorization(student.email))
   }
 
+  it('exige el correo confirmado con cookie y no consume el enlace si falta o difiere', async () => {
+    await issue().expect(201)
+    const cookie = `atempo_access=${accessToken(student.email)}`
+    const webRedeem = (body: object) =>
+      api()
+        .post(redeemPath)
+        .set('Origin', configuredWebOrigin())
+        .set('Cookie', cookie)
+        .send(body)
+
+    await webRedeem({ token: invitationToken(1) })
+      .expect(400)
+      .expect(({ body }) => expect(body.code).toBe('VALIDATION'))
+    await webRedeem({
+      token: invitationToken(1),
+      expected_email: teacher.email,
+    })
+      .expect(409)
+      .expect(({ body }) => expect(body.code).toBe('WEB_SESSION_CHANGED'))
+    expect(directory.revision()).toBe(1)
+    await webRedeem({
+      token: invitationToken(1),
+      expected_email: student.email,
+    }).expect(200)
+    expect(directory.revision()).toBe(2)
+  })
+
   it('no consume la invitación si la cuenta confirmada cambió', async () => {
     await issue().expect(201)
     await api()
@@ -352,7 +379,7 @@ describe('Invitaciones de personas (HTTP)', () => {
       .post(redeemPath)
       .set('Cookie', `atempo_access=${accessToken(teacher.email)}`)
       .set('Origin', configuredWebOrigin())
-      .send({ token: invitationToken(2) })
+      .send({ token: invitationToken(2), expected_email: teacher.email })
       .expect('Cache-Control', 'no-store')
       .expect(200, teacherResult)
     expect(teacherResponse.headers['set-cookie']).toBeUndefined()
@@ -482,7 +509,7 @@ describe('Invitaciones de personas (HTTP)', () => {
         .post(redeemPath)
         .set('Cookie', cookie)
         .set('Origin', origin)
-        .send({ token: invitationToken(1) })
+        .send({ token: invitationToken(1), expected_email: invitee.email })
         .expect(200, active)
       await api().get('/auth/me').set('Cookie', cookie).expect(200, {
         email: invitee.email,

@@ -20,10 +20,11 @@ export function findWebProfile(input: {
   person: { roles: readonly PersonRole[] } | null
   allowDemo?: boolean
 }): WebProfile | undefined {
-  if (input.person === null)
+  if (input.person === null) {
     return input.allowDemo === false
       ? undefined
       : findDemoWebProfile(input.email)
+  }
   const { roles } = input.person
   if (isOrganizationAdmin(roles)) return 'admin'
   if (isStudent(roles)) return 'student'

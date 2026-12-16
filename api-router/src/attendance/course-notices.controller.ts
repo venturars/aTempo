@@ -1,6 +1,4 @@
-import { UseGuards } from '@nestjs/common'
-import { DemoAttendanceGuard } from './demo-attendance.guard'
-import { Controller, Get, Headers, Param, Res } from '@nestjs/common'
+import { Controller, Get, Headers, Param, Res, UseGuards } from '@nestjs/common'
 import {
   ApiBearerAuth,
   ApiOkResponse,
@@ -11,12 +9,14 @@ import {
 import type { Response } from 'express'
 import { AuthService } from '../auth/auth.service'
 import { NoticeDto } from './dto'
+import { BearerGuard } from '../shared/bearer.guard'
+import { DemoAttendanceGuard } from './demo-attendance.guard'
 import { AttendanceService } from './attendance.service'
 
 // Solo Bearer: la cookie de la web no sirve para leer los avisos de toda la clase.
 @ApiTags('class notices (mock)')
 @ApiBearerAuth()
-@UseGuards(DemoAttendanceGuard)
+@UseGuards(BearerGuard, DemoAttendanceGuard)
 @Controller('courses/:courseId/notices')
 export class CourseNoticesController {
   constructor(

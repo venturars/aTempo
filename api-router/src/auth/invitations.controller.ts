@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Get,
   Header,
   HttpCode,
   HttpStatus,
@@ -20,9 +21,8 @@ import {
 } from '@nestjs/swagger'
 import type { Sdk } from 'atempo-sdk'
 import type { Request } from 'express'
-import { ContractException } from '../contract/contract-exception'
+import { conflict, ContractException } from '../contract/contract-exception'
 import { unwrapSdk } from '../contract/map-app-error'
-import { conflict } from '../contract/contract-exception'
 import { PersonResponseDto, toPersonJson } from '../person/person-response.dto'
 import { ATEMPO_SDK } from '../shared/atempo-sdk.token'
 import { BearerGuard } from '../shared/bearer.guard'
@@ -30,8 +30,9 @@ import { AuthService } from './auth.service'
 import { directoryAuthorization } from './directory-authorization'
 import {
   RedeemInvitationDto,
-  readInvitationToken,
+  readInvitationRedemption,
 } from './redeem-invitation.dto'
+import { InvitationIdentityDto } from './web-session.dto'
 
 @ApiTags('auth')
 @ApiBearerAuth()
@@ -42,6 +43,24 @@ export class InvitationsController {
     private readonly auth: AuthService,
     @Inject(ATEMPO_SDK) private readonly sdk: Sdk,
   ) {}
+
+  @Get('identity')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'Comprueba el correo verificado antes del canje' })
+  @ApiOkResponse({ type: InvitationIdentityDto })
+  @ApiResponse({ status: 401, description: 'UNAUTHENTICATED o INVALID_TOKEN' })
+  @ApiResponse({
+    status: 403,
+    description: 'FORBIDDEN o WEB_ORIGIN_NOT_ALLOWED',
+  })
+  async getInvitationIdentity(
+    @Req() request: Request,
+  ): Promise<InvitationIdentityDto> {
+    const email = await this.auth.requireEmailOwnership(
+      directoryAuthorization(request),
+    )
+    return { email: this.sdk.normalizeEmail(email) }
+  }
 
   @Post('redeem')
   @HttpCode(HttpStatus.OK)
@@ -70,7 +89,8 @@ export class InvitationsController {
   @ApiResponse({ status: 404, description: 'NOT_FOUND' })
   @ApiResponse({
     status: 409,
-    description: 'INVITATION_EXPIRED o INVITATION_ALREADY_USED',
+    description:
+      'INVITATION_EXPIRED, INVITATION_ALREADY_USED o WEB_SESSION_CHANGED',
   })
   @ApiResponse({
     status: HttpStatus.UNSUPPORTED_MEDIA_TYPE,
@@ -96,13 +116,21 @@ export class InvitationsController {
         'El canje de la invitación requiere un cuerpo JSON.',
       )
     }
-    const token = readInvitationToken(body)
+    const { token, expectedEmail } = readInvitationRedemption(body)
     if (
-      typeof body === 'object' &&
-      body !== null &&
-      'expected_email' in body &&
-      typeof body.expected_email === 'string' &&
-      this.sdk.normalizeEmail(body.expected_email) !==
+      request.headers.authorization === undefined &&
+      expectedEmail === undefined
+    ) {
+      throw new ContractException(
+        400,
+        'Bad Request',
+        'VALIDATION',
+        'El correo confirmado es obligatorio para el canje web.',
+      )
+    }
+    if (
+      expectedEmail !== undefined &&
+      this.sdk.normalizeEmail(expectedEmail) !==
         this.sdk.normalizeEmail(actorEmail)
     ) {
       throw conflict('WEB_SESSION_CHANGED', 'La sesión web ha cambiado.')

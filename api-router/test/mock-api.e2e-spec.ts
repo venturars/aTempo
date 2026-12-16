@@ -102,6 +102,90 @@ describe('Mock API v1 (e2e)', () => {
     expect(readAttendance).not.toHaveBeenCalled()
   })
 
+  it('keeps demo sessions and notices separate between instances and after restart', async () => {
+    jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-11-30T08:05:00Z'))
+    const lifecycleDay = sampleDay()
+    const lifecycleSessionId = `session-${lifecycleDay}`
+    async function startDemo(): Promise<INestApplication<App>> {
+      const fixture = await Test.createTestingModule({
+        imports: [MockApiModule],
+      })
+        .overrideProvider(ATEMPO_SDK)
+        .useValue(createSdk())
+        .overrideProvider(AuthService)
+        .useValue({
+          requireEmailOwnership: async (authorization?: string) =>
+            authorization === 'Bearer ada-token'
+              ? 'ada.lopez@clase.test'
+              : 'profesor@atempo.test',
+        })
+        .compile()
+      const instance = fixture.createNestApplication<INestApplication<App>>()
+      configureApp(instance)
+      await instance.init()
+      return instance
+    }
+    const first = await startDemo()
+    let second = await startDemo()
+    try {
+      await request(first.getHttpServer())
+        .post(`/sessions/${lifecycleSessionId}/open`)
+        .set(auth)
+        .expect(200)
+      await request(first.getHttpServer())
+        .post('/students/me/notices')
+        .set('Authorization', 'Bearer ada-token')
+        .send({
+          id: '5b1f0c2e-8d4a-4f6b-9a3e-2c7d1e0f4a11',
+          kind: 'absence',
+          date: '2026-12-01',
+        })
+        .expect(201)
+      const assertEmpty = async (instance: INestApplication<App>) => {
+        const sessions = await request(instance.getHttpServer())
+          .get(`/sessions?date=${lifecycleDay}`)
+          .set(auth)
+          .expect(200)
+        expect(sessions.body[0].state).toBe('scheduled')
+        const notices = await request(instance.getHttpServer())
+          .get('/courses/course-ai-engineering/notices')
+          .set(auth)
+          .expect(200)
+        expect(notices.body).toEqual([])
+      }
+      await assertEmpty(second)
+      await request(second.getHttpServer())
+        .post(`/sessions/${lifecycleSessionId}/open`)
+        .set(auth)
+        .expect(200)
+      await request(second.getHttpServer())
+        .post('/students/me/notices')
+        .set('Authorization', 'Bearer ada-token')
+        .send({
+          id: 'b7e2a9d4-1c3f-4e8a-8b5d-6f0a2c9e1d37',
+          kind: 'absence',
+          date: '2026-12-01',
+        })
+        .expect(201)
+      await second.close()
+      second = await startDemo()
+      await assertEmpty(second)
+      const firstSessions = await request(first.getHttpServer())
+        .get(`/sessions?date=${lifecycleDay}`)
+        .set(auth)
+        .expect(200)
+      expect(firstSessions.body[0].state).toBe('open')
+      const firstNotices = await request(first.getHttpServer())
+        .get('/courses/course-ai-engineering/notices')
+        .set(auth)
+        .expect(200)
+      expect(firstNotices.body).toHaveLength(1)
+    } finally {
+      await first.close()
+      await second.close()
+    }
+  })
+
   it('denies demo access to directory accounts and when directory lookup fails', async () => {
     const sdk = app.get<ReturnType<typeof createSdk>>(ATEMPO_SDK)
     jest
@@ -142,6 +226,23 @@ describe('Mock API v1 (e2e)', () => {
       }
     }
     expect(lookup).not.toHaveBeenCalled()
+  })
+
+  it('reserves teacher sessions and student notices to their demo roles', async () => {
+    for (const kind of ['bearer', 'cookie'] as const) {
+      const callAs = (path: string, token: string) => {
+        const call = request(app.getHttpServer()).get(path)
+        return kind === 'bearer'
+          ? call.set('Authorization', `Bearer ${token}`)
+          : call
+              .set('Cookie', `atempo_access=${token}`)
+              .set('Origin', 'http://localhost:5191')
+      }
+      await callAs(`/sessions?date=${today}`, 'teacher-token').expect(200)
+      await callAs(`/sessions?date=${today}`, 'ada-token').expect(403)
+      await callAs('/students/me/notices', 'ada-token').expect(200)
+      await callAs('/students/me/notices', 'teacher-token').expect(403)
+    }
   })
 
   it('denies every attendance read and write to directory accounts using bearer or web cookies', async () => {

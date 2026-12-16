@@ -8,6 +8,7 @@ export type WebSession = {
   email: string
   profile: WebProfile
   person: ApiPerson | null
+  demoStudent?: true
 }
 
 export const invalidLoginErrorCode = 'WEB_LOGIN_INVALID_CREDENTIALS'
@@ -240,19 +241,21 @@ export async function registerInvitedWebAccount(credentials: InvitationCredentia
 
 export async function acceptWebInvitation(
   token: string,
+  confirmedEmail: string,
   credentials: InvitationCredentials | undefined,
   onCookieChange: () => void,
-  isInvitationCurrent: () => boolean,
-  confirmedEmail: string | null
+  isInvitationCurrent: () => boolean
 ): Promise<WebSession> {
   await pendingLogout?.catch(() => undefined)
   return withSessionCookieLock(async (signal) => {
     if (!isInvitationCurrent()) throw sessionCheckError()
     if (credentials !== undefined) {
-      const login = await jsonRequest('/auth/invitations/login', 'POST', {
-        ...credentials,
-        email: credentials.email.trim().toLowerCase()
-      }, signal)
+      const login = await jsonRequest(
+        '/auth/invitations/login',
+        'POST',
+        { ...credentials, email: credentials.email.trim().toLowerCase() },
+        signal
+      )
       if (login.status === 401) throw new WebInvitationError('INVALID_CREDENTIALS')
       if (!login.ok) throw new WebInvitationError('INVITATION_UNAVAILABLE')
       publishWebSessionChange()
@@ -260,13 +263,19 @@ export async function acceptWebInvitation(
     }
 
     if (!isInvitationCurrent()) throw sessionCheckError()
-    const expectedEmail = credentials?.email ?? confirmedEmail
-    if (!expectedEmail) throw sessionCheckError()
-    const redeem = await jsonRequest('/auth/invitations/redeem', 'POST', { token, expected_email: expectedEmail }, signal)
-    if (!redeem.ok) {
-      const code = await errorCode(redeem)
-      throw new WebInvitationError(typeof code === 'string' ? code : 'INVITATION_UNAVAILABLE')
-    }
+    const expectedEmail = confirmedEmail.trim().toLowerCase()
+    const identity = await jsonRequest('/auth/invitations/identity', 'GET', undefined, signal)
+    if (!identity.ok) await throwInvitationResponseError(identity)
+    const { email } = (await identity.json()) as { email?: unknown }
+    if (email !== expectedEmail) throw new WebInvitationError('WEB_SESSION_CHANGED')
+    if (!isInvitationCurrent()) throw sessionCheckError()
+    const redeem = await jsonRequest(
+      '/auth/invitations/redeem',
+      'POST',
+      { token, expected_email: expectedEmail },
+      signal
+    )
+    if (!redeem.ok) await throwInvitationResponseError(redeem)
 
     // Las otras pestañas vuelven a verificar su sesión cuando se confirma el canje.
     const revision = publishWebSessionChange()
@@ -277,6 +286,7 @@ export async function acceptWebInvitation(
     assertCurrentRevision(revision)
     if (
       !isWebSession(session) ||
+      session.email !== expectedEmail ||
       (session.profile !== 'student' && session.profile !== 'teacher') ||
       person?.invitation_status !== 'active' ||
       session.person?.invitation_status !== 'active' ||
@@ -288,6 +298,11 @@ export async function acceptWebInvitation(
     }
     return session
   })
+}
+
+async function throwInvitationResponseError(response: Response): Promise<never> {
+  const code = await errorCode(response)
+  throw new WebInvitationError(typeof code === 'string' ? code : 'INVITATION_UNAVAILABLE')
 }
 
 function sessionCheckError(): Error {

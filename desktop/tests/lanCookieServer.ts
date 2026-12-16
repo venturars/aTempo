@@ -58,7 +58,7 @@ export async function startLanCookieServer(
   let refreshRequests = 0
   const writes: CookieWrite[] = []
   const admin = { email: lanAdminEmail, profile: 'admin', person: adminPerson }
-  const student = { email: lanStudentEmail, profile: 'student', person: null }
+  const student = { email: lanStudentEmail, profile: 'student', person: null, demoStudent: true }
   const server = createServer((request, response) => {
     const url = new URL(request.url!, webUrl)
     const access = /(?:^|;\s*)atempo_access=([^;]+)/.exec(request.headers.cookie ?? '')?.[1]

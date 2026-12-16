@@ -1,5 +1,6 @@
-const ok = <T>(value: T) => ({ ok: true as const, value })
 import type { ClassNotice, ClassNoticeRepository } from 'atempo-sdk'
+
+const ok = <T>(value: T) => ({ ok: true as const, value })
 
 // Un almacén en memoria con la regla de la base: un identificador guardado no se reescribe.
 export function createDemoClassNoticeRepository(): ClassNoticeRepository {

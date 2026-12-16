@@ -1,9 +1,10 @@
-const ok = <T>(value: T) => ({ ok: true as const, value })
 import type {
   StoredCheckInReceipt,
   StoredTeacherSession,
   TeacherSessionRepository,
 } from 'atempo-sdk'
+
+const ok = <T>(value: T) => ({ ok: true as const, value })
 
 export function createDemoTeacherSessionRepository(): TeacherSessionRepository {
   const sessions = new Map<string, StoredTeacherSession>()
@@ -40,8 +41,9 @@ export function createDemoTeacherSessionRepository(): TeacherSessionRepository {
     },
     async findCheckInReceipt({ attemptId, studentId, sessionId }) {
       const receipt = receipts.get(JSON.stringify([studentId, attemptId]))
-      if (sessionId !== undefined && sessionId !== receipt?.sessionId)
+      if (sessionId !== undefined && sessionId !== receipt?.sessionId) {
         return ok(null)
+      }
       return ok(receipt ?? null)
     },
     async save({ receipt, ...write }) {
