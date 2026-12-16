@@ -1,6 +1,4 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { PanelScreen } from '../../panel/PanelScreen'
+import { TeacherPanel } from '../../panel/TeacherPanel'
 
-export const Route = createFileRoute('/teacher/panel')({
-  component: PanelScreen
-})
+export const Route = createFileRoute('/teacher/panel')({ component: TeacherPanel })

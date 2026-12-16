@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { useNavigate, useSearch } from '@tanstack/react-router'
+import { useNavigate } from '@tanstack/react-router'
 import { Alert, Button, PasswordInput } from 'atempo-ui'
 import { hasPendingCheckIn, startCheckIn, takePendingCheckIn } from '../student/checkIn/pendingCheckIn'
 import { LanguagePicker } from '../lang/LanguagePicker'
@@ -8,10 +8,8 @@ import { ThemeToggle } from '../shared/ThemeToggle'
 import { applyTheme, readTheme, useSessionStore, type ThemeName } from '../session/sessionStore'
 import { useLoginStore } from './loginStore'
 
-// Auth0 gestiona las invitaciones y altas fuera de este prototipo.
 export function LoginScreen(): React.JSX.Element {
   const t = useText()
-  const { invitation } = useSearch({ strict: false })
   const email = useLoginStore((state) => state.email)
   const password = useLoginStore((state) => state.password)
   const emailError = useLoginStore((state) => state.emailError)
@@ -35,7 +33,7 @@ export function LoginScreen(): React.JSX.Element {
     event.preventDefault()
     if (!(await submitWithAuth())) return
     if (useSessionStore.getState().profile === 'admin') void navigate({ to: '/admin' })
-    else {
+    else if (useSessionStore.getState().profile === 'student') {
       // Si venía del QR de clase, la pantalla del QR manda el código ya con la sesión abierta.
       const pending = takePendingCheckIn()
       if (pending === null) void navigate({ to: '/student/dashboard' })
@@ -68,11 +66,6 @@ export function LoginScreen(): React.JSX.Element {
             ) : null}
           </div>
         </div>
-        {invitation !== undefined ? (
-          <Alert variant="soft" tone="info" role="status">
-            <span>{t('login.invitationUnavailable')}</span>
-          </Alert>
-        ) : null}
         <form className="flex flex-col gap-5" noValidate onSubmit={(event) => void onSubmit(event)}>
           <div className="field">
             <label htmlFor="email">{t('login.email')}</label>
@@ -112,7 +105,7 @@ export function LoginScreen(): React.JSX.Element {
           ) : null}
         </form>
         <p className="text-center text-sm text-base-content/60">
-          {t('login.newAccountsUnavailable')}
+          {t('invitation.openEmailLink')}
         </p>
       </section>
     </main>

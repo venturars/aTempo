@@ -13,6 +13,7 @@ export function startAuthenticatedSession(user: AuthUser): Profile | null {
     usesHttpTransport() &&
     person?.invitation_status === 'active' &&
     person.roles.includes('organization_admin')
+  if (person?.invitation_status === 'pending') return null
   if (email === teacherDemoAccount.email) {
     session.startTeacherSession(email, teacherDemoAccount.name, canOpenAdministration)
     return 'teacher'
@@ -20,6 +21,18 @@ export function startAuthenticatedSession(user: AuthUser): Profile | null {
   if (canOpenAdministration) {
     session.startSession('admin', email)
     return 'admin'
+  }
+  if (person?.invitation_status === 'active') {
+    const displayName =
+      [person.first_name, person.last_name].filter(Boolean).join(' ').trim() || email
+    if (person.roles.includes('teacher')) {
+      session.startTeacherSession(email, displayName)
+      return 'teacher'
+    }
+    if (person.roles.includes('student')) {
+      session.startStudentSession(email, 'router', displayName)
+      return 'student'
+    }
   }
   if (email === exampleStudent.email) {
     session.startStudentSession(email, 'router')

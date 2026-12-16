@@ -1,6 +1,6 @@
 # Web de aTempo
 
-El portal del alumno y el panel de administración comparten este paquete. Importan las hojas de `atempo-ui` (`ui/src/styles/tokens.css` y `components.css`) y usan daisyUI y el control de tema compartido de `src/shared/ThemeToggle.tsx`. La web requiere Auth0 y el router; autentica en `/api/auth/login`, `/api/auth/me`, `/api/auth/refresh` y `/api/auth/logout`. Los tokens viven en cookies `HttpOnly`.
+El portal del alumno, el panel de administración y la entrada al panel instalado del profesor comparten este paquete. Importan las hojas de `atempo-ui` (`ui/src/styles/tokens.css` y `components.css`) y usan daisyUI y el control de tema compartido de `src/shared/ThemeToggle.tsx`. La web requiere Auth0 y el router; autentica en `/api/auth/login`, `/api/auth/me`, `/api/auth/refresh` y `/api/auth/logout`. Los tokens viven en cookies `HttpOnly`.
 
 ## Iniciar la web
 
@@ -38,7 +38,7 @@ Si arrancas el router aislado con `pnpm run atempo --router-only --port 3005`, p
 
 Abre <http://localhost:5191/admin>. **Crear cuenta** pide el nombre de la organización, el nombre y apellidos de su administrador, el documento (CIF, NIF, NIE o pasaporte), el correo y la contraseña. Crea el acceso en Auth0 y guarda la organización y su administrador por la API. Si tu cuenta ya tiene organización, entra con sus credenciales. Para crear una organización de prueba con una cuenta Auth0 existente, sigue el [alta manual en el router](../api-router/README.md#dar-de-alta-una-organización-con-una-cuenta-existente).
 
-El panel incluye **Personas**, **Cursos** y **Mis clases**. En **Personas**, **Invitar persona** guarda una invitación pendiente en la API. La activación de invitaciones está deshabilitada. Si desaparece un curso mientras se consultan sus sesiones, el panel vuelve a consultar la lista una vez y muestra los cursos con sus sesiones confirmadas.
+El panel incluye **Personas**, **Cursos** y **Mis clases**. En **Personas**, **Invitar persona** guarda una ficha pendiente en la API. Después del [canje](#aceptar-una-invitación), vuelve a abrir **Personas** o recarga la página para ver la misma ficha como activa. Al crear o editar un curso de esa organización, puede seleccionarse según su rol. Si desaparece un curso mientras se consultan sus sesiones, el panel vuelve a consultar la lista una vez y muestra los cursos con sus sesiones confirmadas.
 
 Durante el alta, la web conserva el acceso provisional vigente mientras falta la organización. Si otra pestaña comprueba esa sesión, muestra las rutas públicas y conserva las credenciales del alta. Si la API rechaza un CIF duplicado, corrígelo y vuelve a enviar el formulario con la misma cuenta. Una vez creada la organización, las pestañas pueden comprobar el perfil definitivo.
 
@@ -75,9 +75,17 @@ Las operaciones de acceso, registro, cierre y renovación que modifican las cook
 
 Si una comprobación necesaria para abrir las rutas privadas falla, esas rutas quedan ocultas y ofrecen **Reintentar**. Un fallo temporal al volver al foco conserva la vista administrativa ya verificada.
 
+## Aceptar una invitación
+
+1. Abre el enlace de aTempo con la forma `<ATEMPO_WEB_ORIGIN>/#invite=<token>`. El navegador pasa el fragmento a la pantalla de invitación, que lo retira de la barra de direcciones. También puedes abrir la invitación en [aTempo instalado](../desktop/README.md#aceptar-una-invitación-en-electron).
+2. Si ya tienes una cuenta Auth0 con el correo de la invitación, entra con ella. Si necesitas crearla, elige el alta en la pantalla de invitación, verifica el correo en Auth0 y vuelve a abrir el enlace para entrar. El alta desde el enlace deja la ficha pendiente hasta aceptar. [Verificación de correo en Auth0](https://auth0.com/docs/manage-users/user-accounts/verify-emails)
+3. Tras confirmar el canje, el alumno entra en su portal y el profesor puede abrir el panel de aTempo instalado. Ambos pueden volver a entrar con su cuenta. Si abandonas antes de aceptar, vuelve a abrir el enlace vigente. Si ya lo usaste, entra desde el login. Si caducó, pide otro a tu organización.
+
+Para probar el flujo completo, usa el doble de Auth0 y un enlace de prueba o captura local. Para probar la verificación con un tenant de Auth0, usa un buzón de prueba dedicado. En Administración, comprueba el estado antes y después y la selección de la persona en un curso de la organización.
+
 ## Probar al alumno
 
-Con Vite y el router en marcha, abre <http://localhost:5191/> e inicia sesión con Auth0 como `ada.lopez@clase.test`. El registro abierto y la activación de invitaciones están deshabilitados. Las invitaciones pendientes son datos de demostración y no habilitan una cuenta ni envían correo.
+Con Vite y el router en marcha, abre <http://localhost:5191/> e inicia sesión con Auth0 con una ficha de alumno activa o con la cuenta de demostración `ada.lopez@clase.test`.
 
 `/?reiniciar` limpia los datos locales y el idioma elegido y abre el inicio del alumno. Los avisos están en el servidor y se conservan. Usa **Cerrar sesión** para terminar la sesión de Auth0.
 
@@ -109,7 +117,7 @@ Al recibir un historial válido, **Inicio** retira el comprobante y usa el ident
 
 ## Probar el historial y las rutas del alumno
 
-Al abrir el enlace QR, incluso en una pestaña nueva, la web comprueba la sesión del alumno con `POST /api/auth/check-in-session`. Si Atrás restaura la página de fichaje desde la memoria del navegador, la web oculta la página mientras verifica la sesión. La primera comprobación usa el servicio de fichaje, salvo si hay una discrepancia de cuenta pendiente de resolver. Una cookie de alumno vigente permite fichar aunque falle la consulta al directorio, siempre que respondan el health de PostgreSQL y el servicio de asistencia en SQLite. Si falla el servicio, el portal muestra un aviso de fichaje. Cuando falta la sesión, las pantallas privadas del alumno piden iniciar sesión en Auth0. Si hay un fichaje pendiente, el portal conserva el código del QR.
+Al abrir el enlace QR, incluso en una pestaña nueva, la web comprueba la sesión del alumno con `POST /api/auth/check-in-session`. Si Atrás restaura la página de fichaje desde la memoria del navegador, la web oculta la página mientras verifica la sesión. La primera comprobación usa el servicio de fichaje, salvo si hay una discrepancia de cuenta pendiente de resolver. El QR de la sesión de ejemplo está disponible para la cuenta de demo. Su sesión permite fichar aunque falle la consulta al directorio, siempre que respondan el health de PostgreSQL y el servicio de asistencia en SQLite. Si falla el servicio, el portal muestra un aviso de fichaje. Cuando falta la sesión, las pantallas privadas del alumno piden iniciar sesión en Auth0. Si hay un fichaje pendiente, el portal conserva el código del QR.
 
 **Resumen** consulta `GET /api/students/me/attendances` con la cookie de sesión. Antes de mostrar las marcas o el historial vacío, la web comprueba que la petición siga vigente y que el correo verificado en `X-Atempo-Student-Email` coincida con el perfil activo. Si la cabecera falta o carece de un correo válido, descarta las filas y vuelve a comprobar el perfil. Si la respuesta identifica a otro alumno, descarta las filas y oculta las pantallas privadas hasta comprobar la cuenta. Si la comprobación falla o devuelve el perfil anterior, las mantiene ocultas y ofrece **Reintentar**. Las marcas aceptadas se conservan en memoria mientras dure la sesión.
 

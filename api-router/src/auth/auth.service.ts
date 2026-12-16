@@ -46,6 +46,16 @@ export class AuthService {
     return { userId, token: accessToken, refreshToken }
   }
 
+  async registerInvitationAccount(
+    email: string,
+    password: string,
+  ): Promise<void> {
+    await this.identityProvider.signUp({
+      email: this.sdk.normalizeEmail(email),
+      password,
+    })
+  }
+
   async logout(refreshToken: string): Promise<LogoutResponseDto> {
     await this.identityProvider.revokeRefreshToken(refreshToken)
     return { success: true }

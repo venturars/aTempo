@@ -283,6 +283,14 @@ describe('Invitaciones de personas (HTTP)', () => {
       person: teacherResult,
     })
 
+    const { body: activePeople } = await api()
+      .get(peoplePath)
+      .set('Authorization', authorization(adminEmail))
+      .expect(200)
+    expect(activePeople).toEqual(
+      expect.arrayContaining([studentResult, teacherResult]),
+    )
+
     await studentSchedule().expect(200, { session: null })
     expect(directory.revision()).toBe(4)
     const course = {
@@ -306,6 +314,118 @@ describe('Invitaciones de personas (HTTP)', () => {
       .send(course)
       .expect(400)
   })
+
+  it('crea el acceso de Auth0 sin emitir sesión ni cambiar la ficha pendiente', async () => {
+    await issue(teacher).expect(201)
+    const signupUrl = `https://${auth0Config.AUTH0_DOMAIN}/dbconnections/signup`
+    fetchMock.mockImplementation(async (input) => {
+      if (input === signupUrl) return Response.json({ _id: 'teacher-invited' })
+      throw new Error('Petición inesperada al proveedor de identidad.')
+    })
+    const credentials = { email: teacher.email, password: 'test-password-123' }
+    const registration = '/auth/invitations/register'
+    await api()
+      .post(registration)
+      .set('Origin', 'https://otro.example.test')
+      .send(credentials)
+      .expect(403)
+    for (const origin of [undefined, configuredWebOrigin()]) {
+      const signup = api().post(registration)
+      if (origin) signup.set('Origin', origin)
+      const response = await signup.send(credentials).expect(201)
+      expect(response.text).toBe('')
+      expect(response.headers['set-cookie']).toBeUndefined()
+    }
+    expect(
+      fetchMock.mock.calls.filter(([url]) => url === signupUrl),
+    ).toHaveLength(2)
+    expect(directory.revision()).toBe(1)
+  })
+
+  it.each([student, teacher])(
+    'abre una sesión web de canje y resuelve el perfil $role después de activar',
+    async (invitee) => {
+      const { body: pending } = await issue(invitee).expect(201)
+      const origin = configuredWebOrigin()
+      const logIn = '/auth/invitations/login'
+      const credentials = {
+        email: invitee.email,
+        password: 'test-password-123',
+      }
+      const tokenEndpoint = `https://${auth0Config.AUTH0_DOMAIN}/oauth/token`
+      fetchMock.mockImplementation(async (input) => {
+        if (input === auth0JwksUrl) return auth0JwksResponse(kid)
+        if (input === tokenEndpoint) {
+          return Response.json({
+            access_token: accessToken(invitee.email),
+            refresh_token: 'fake-invitation-refresh',
+          })
+        }
+        throw new Error('Petición inesperada al proveedor de identidad.')
+      })
+      await api().post(logIn).send(credentials).expect(403)
+      await api()
+        .post(logIn)
+        .set('Origin', 'https://otro.example.test')
+        .send(credentials)
+        .expect(403)
+      const response = await api()
+        .post(logIn)
+        .set('Origin', origin)
+        .send(credentials)
+        .expect('Cache-Control', 'no-store')
+        .expect(204)
+      expect(response.text).toBe('')
+      const cookieHeaders = response.headers[
+        'set-cookie'
+      ] as unknown as string[]
+      expect(cookieHeaders).toEqual(
+        expect.arrayContaining([
+          expect.stringMatching(/^atempo_access=.+HttpOnly/i),
+          expect.stringMatching(/^atempo_refresh=.+HttpOnly/i),
+        ]),
+      )
+      expect(cookieHeaders.join(';')).not.toMatch(
+        /organization_admin|profile%22%3A%22admin/,
+      )
+      const cookie = cookieHeaders
+        .map((header) => header.split(';')[0])
+        .join('; ')
+      await api().get('/auth/me').set('Cookie', cookie).expect(401)
+      await api().get(peoplePath).set('Cookie', cookie).expect(403)
+      expect(directory.revision()).toBe(1)
+
+      const active = { ...pending, invitation_status: 'active' }
+      await api()
+        .post(redeemPath)
+        .set('Cookie', cookie)
+        .set('Origin', origin)
+        .send({ token: invitationToken(1) })
+        .expect(200, active)
+      await api().get('/auth/me').set('Cookie', cookie).expect(200, {
+        email: invitee.email,
+        profile: invitee.role,
+        person: active,
+      })
+      await api()
+        .post('/auth/login')
+        .set('Origin', origin)
+        .send(credentials)
+        .expect(200, {
+          email: invitee.email,
+          profile: invitee.role,
+          person: active,
+        })
+      await api()
+        .post('/auth/check-in-session')
+        .set('Origin', origin)
+        .set('Cookie', cookie)
+        .expect(403)
+        .expect(({ body }) => {
+          expect(body.code).toBe('CHECK_IN_STUDENT_REQUIRED')
+        })
+    },
+  )
 
   it('rechaza la emisión por correo sin verificar, por otro rol y en otra organización', async () => {
     await api()
