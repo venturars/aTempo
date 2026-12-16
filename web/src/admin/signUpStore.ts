@@ -128,8 +128,12 @@ export const useSignUpStore = create<SignUpState>((set, get) => ({
 
     let { sessionRevision } = attempt
     const currentRevision = webSessionRevision()
+    if (attempt.recoveryProof && sessionRevision !== currentRevision && !attempt.requiresRecovery) {
+      set({ registration: { ...attempt, requiresRecovery: true }, isSubmitting: false })
+      return false
+    }
     if (attempt.requiresRecovery || sessionRevision !== currentRevision) {
-      const needsRecovery = organizationUncertain || attempt.requiresRecovery
+      const needsRecovery = Boolean(attempt.recoveryProof) || organizationUncertain || attempt.requiresRecovery
       if (needsRecovery && !attempt.recoveryProof) {
         set({ errors: {}, formError: 'signUp.errors.unresolved', isSubmitting: false })
         return false

@@ -2328,6 +2328,7 @@ test.describe('organization sign-up', () => {
           await submit(page)
           await expect(page.getByRole('alert')).toHaveText(adminEs.signUp.errors.unresolved)
         }
+        if (cause === 'changed session') await submit(page)
         await submit(page)
         await expect(page.getByRole('alert')).toHaveText(adminEs.signUp.errors.unresolved)
         await expect(documentField(page)).toBeDisabled()
@@ -2370,6 +2371,45 @@ test.describe('organization sign-up', () => {
     await expect(page.getByText('Ya hay una cuenta con este documento.')).toBeVisible()
     await documentField(page).fill('B11223344')
     await submit(page)
+    await submit(page)
+    await expect(adminNavigation(page)).toBeVisible()
+    expect(recoveries).toBe(1)
+    expect(new Set(keys).size).toBe(1)
+    expect(registrations).toHaveLength(1)
+  })
+
+  test('uses the current password and original proof after a conflict and session change', async ({
+    page
+  }) => {
+    await openSignUp(page)
+    await fillSignUp(page)
+    const keys: (string | null)[] = []
+    let recoveries = 0
+    await page.route('**/api/auth/signup-recovery', async (route) => {
+      recoveries++
+      expect(route.request().postDataJSON().password).toBe('NewPassword123!')
+      expect(await route.request().headerValue('x-signup-recovery-proof')).toBe('valid-test-proof')
+      expect(await route.request().headerValue('idempotency-key')).toBe(keys[0])
+      await route.fulfill({
+        status: 200,
+        json: { email: 'nora@escuela.example', profile: 'admin', person: null }
+      })
+    })
+    await page.route('**/api/organizations', async (route) => {
+      keys.push(await route.request().headerValue('idempotency-key'))
+      if (keys.length === 1)
+        return route.fulfill({ status: 409, json: { message: 'El documento ya existe.' } })
+      expect(route.request().postDataJSON().tax_id).toBe('B11223344')
+      await route.fulfill(api.handle('POST', '/organizations', route.request().postDataJSON()))
+    })
+    await submit(page)
+    await expect(page.getByText(adminEs.signUp.passwordSetHint)).toBeVisible()
+    await expect(page.locator('#sign-up-password')).toBeDisabled()
+    await documentField(page).fill('B11223344')
+    await page.evaluate(() => localStorage.setItem('atempo-web-session-change', 'other-session'))
+    await submit(page)
+    await expect(page.getByText(adminEs.signUp.currentPasswordHint)).toBeVisible()
+    await page.locator('#sign-up-password').fill('NewPassword123!')
     await submit(page)
     await expect(adminNavigation(page)).toBeVisible()
     expect(recoveries).toBe(1)

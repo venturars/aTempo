@@ -252,6 +252,63 @@ describe('Web authentication cookies (e2e)', () => {
     },
   )
 
+  it('retries registration after a userinfo outage without replacing the prior session', async () => {
+    const key = randomUUID()
+    const claims = tokenClaims('auth0|new-admin', 'nueva@escuela.test')
+    delete claims.email
+    const accessToken = createAccessToken(claims)
+    const revoked: string[] = []
+    let signups = 0
+    let userinfoCalls = 0
+    fetchMock.mockImplementation(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        if (url.endsWith('/dbconnections/signup')) {
+          signups++
+          return auth0Response({ _id: 'new-admin' })
+        }
+        if (url.endsWith('/oauth/token'))
+          return auth0Response({
+            access_token: accessToken,
+            refresh_token: 'new-grant',
+          })
+        if (url.includes('/.well-known/jwks.json'))
+          return auth0Response({ keys: [signingKey] })
+        if (url.endsWith('/userinfo')) {
+          userinfoCalls++
+          return userinfoCalls === 1
+            ? auth0Response({ error: 'unavailable' }, 503)
+            : auth0Response({
+                email: 'nueva@escuela.test',
+                email_verified: true,
+              })
+        }
+        if (url.endsWith('/oauth/revoke')) {
+          revoked.push(JSON.parse(String(init?.body)).token as string)
+          return new Response(null, { status: 200 })
+        }
+        if (url.includes('/health')) return auth0Response({ status: 'ok' })
+        throw new Error(`Unexpected fetch: ${url}`)
+      },
+    )
+    const submit = () =>
+      request(app.getHttpServer())
+        .post('/auth/register')
+        .set('Origin', 'http://localhost:5191')
+        .set('Cookie', 'atempo_refresh=old-grant')
+        .set('Idempotency-Key', key)
+        .send({ email: 'nueva@escuela.test', password: 'test-password' })
+    const failed = await submit().expect(503, {
+      code: 'AUTH_PROVIDER_UNAVAILABLE',
+    })
+    expect(failed.headers['set-cookie']).toBeUndefined()
+    expect(revoked).toContain('new-grant')
+    expect(revoked).not.toContain('old-grant')
+    const retry = await submit().expect(201)
+    expect(retry.headers['set-cookie']).toBeDefined()
+    expect(signups).toBe(1)
+  })
+
   it('signup recovery verifies the credential token email before replacing a session', async () => {
     const key = randomUUID()
     const { createSignupRecoveryProof } =

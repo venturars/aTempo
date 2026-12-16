@@ -1,5 +1,10 @@
 import { createPublicKey, verify } from 'node:crypto'
-import { Inject, Injectable, UnauthorizedException } from '@nestjs/common'
+import {
+  Inject,
+  Injectable,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common'
 import type { Sdk } from 'atempo-sdk'
 import { ATEMPO_SDK } from '../shared/atempo-sdk.token'
 import { auth0RequestTimeoutMs, type Auth0Config } from './auth0-config'
@@ -99,15 +104,34 @@ export class Auth0TokenVerifier {
     config: Auth0Config,
     fetchImpl: typeof fetch,
   ): Promise<unknown> {
+    let response: Response
     try {
-      const response = await fetchImpl(`${config.issuer}userinfo`, {
+      response = await fetchImpl(`${config.issuer}userinfo`, {
         headers: { authorization: `Bearer ${accessToken}` },
         signal: AbortSignal.timeout(auth0RequestTimeoutMs),
       })
-      if (!response.ok) throw this.invalidToken()
-      return await response.json()
     } catch {
-      // El error original puede contener la URL o el token: no se propaga.
+      throw new ServiceUnavailableException({
+        code: 'AUTH_PROVIDER_UNAVAILABLE',
+      })
+    }
+    if (response.status === 429 || response.status >= 500) {
+      throw new ServiceUnavailableException({
+        code: 'AUTH_PROVIDER_UNAVAILABLE',
+      })
+    }
+    if (!response.ok) throw this.invalidToken()
+    let body: string
+    try {
+      body = await response.text()
+    } catch {
+      throw new ServiceUnavailableException({
+        code: 'AUTH_PROVIDER_UNAVAILABLE',
+      })
+    }
+    try {
+      return JSON.parse(body) as unknown
+    } catch {
       throw this.invalidToken()
     }
   }
