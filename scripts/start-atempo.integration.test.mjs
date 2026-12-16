@@ -46,12 +46,12 @@ async function waitForFile(path) {
   throw new Error(`No apareció ${path}`)
 }
 
-function runControlledPreparation(root, id) {
+function runControlledPreparation(root, id, { fullInstall = false, stateRoot = '' } = {}) {
   const script = `
     import fs from 'node:fs';
     import { syncBuiltinESMExports } from 'node:module';
     import { join } from 'node:path';
-    const [root, id] = process.argv.slice(1);
+    const [root, id, fullInstall, stateRoot] = process.argv.slice(1);
     const mkdir = fs.mkdirSync;
     fs.mkdirSync = (...args) => {
       try { return mkdir(...args); }
@@ -66,6 +66,7 @@ function runControlledPreparation(root, id) {
     const { prepareDependencies } = await import(${JSON.stringify(new URL('./start-atempo.mjs', import.meta.url).href)});
     const executable = join(root, 'vite');
     prepareDependencies({ applications: [['web', root, executable]], lockWaitMs: 10000,
+      fullInstall: fullInstall === 'true', stateRoot,
       uiIsCurrent: () => fs.existsSync(executable),
       install: () => {
         fs.appendFileSync(join(root, 'installs'), id);
@@ -78,7 +79,9 @@ function runControlledPreparation(root, id) {
     });
     fs.writeFileSync(join(root, 'finished-' + id), '');
   `
-  const child = spawn(process.execPath, ['--input-type=module', '-e', script, root, id], { stdio: 'ignore' })
+  const child = spawn(process.execPath, [
+    '--input-type=module', '-e', script, root, id, String(fullInstall), stateRoot
+  ], { stdio: 'ignore' })
   const closed = new Promise((resolve) => child.once('close', (code, signal) => resolve({ code, signal })))
   return { child, closed }
 }
@@ -146,6 +149,37 @@ test('dos preparaciones comparten la exclusión y comprueban de nuevo el estado'
   assert.equal(fs.readFileSync(join(root, 'installs'), 'utf8'), '1')
 })
 
+test('setup espera el mismo bloqueo del arranque y hace la instalación completa', async (t) => {
+  const root = fs.mkdtempSync(join(tmpdir(), 'atempo-setup-lock-'))
+  const stateRoot = join(root, 'shared-state')
+  const processes = []
+  t.after(async () => {
+    for (const process of processes) process.child.kill()
+    await Promise.all(processes.map((process) => process.closed))
+    fs.rmSync(root, { recursive: true, force: true })
+  })
+
+  const launch = runControlledPreparation(root, 'launch', { stateRoot })
+  processes.push(launch)
+  await waitForFile(join(root, 'installing-launch'))
+  const setup = runControlledPreparation(root, 'setup', { stateRoot, fullInstall: true })
+  processes.push(setup)
+  await waitForFile(join(root, 'blocked-setup'))
+  const lock = join(stateRoot, 'web', 'atempo-install-lock')
+  assert.equal(fs.existsSync(lock), true)
+  assert.equal(fs.readFileSync(join(root, 'installs'), 'utf8'), 'launch')
+
+  fs.writeFileSync(join(root, 'release-launch'), '')
+  assert.equal((await launch.closed).code, 0)
+  await waitForFile(join(root, 'installing-setup'))
+  assert.equal(fs.existsSync(lock), true)
+  assert.equal(fs.readFileSync(join(root, 'installs'), 'utf8'), 'launchsetup')
+
+  fs.writeFileSync(join(root, 'release-setup'), '')
+  assert.equal((await setup.closed).code, 0)
+  assert.deepEqual(fs.readdirSync(join(stateRoot, 'web')), [])
+})
+
 test('un bloqueo interrumpido impide que dos recuperadores reinstalen', async (t) => {
   const root = fs.mkdtempSync(join(tmpdir(), 'atempo-lock-interrupted-'))
   const first = runPreparation(root, -1)
@@ -206,6 +240,10 @@ for (const code of ['ENOENT', 'EACCES']) {
       timeout: 5000
     })
     const pnpmScript = `#!/bin/sh
+if [ "$*" = '--config.ignore-scripts=true pack --dry-run --json' ]; then
+  printf '%s' '{"files":[{"path":"package.json"},{"path":"src/index.js"}]}'
+  exit 0
+fi
 test "$*" = 'install --frozen-lockfile --force' || exit 1
 printf actual > node_modules/atempo-ui/src/index.js
 `
@@ -278,7 +316,7 @@ test('pnpm actualiza una dependencia local con el lockfile congelado', (t) => {
   assert.match(fs.readFileSync(installed, 'utf8'), /actual/)
 })
 
-test('preparar el arranque ignora carpetas vacías y reemplaza con pnpm una copia antigua de UI', async (t) => {
+test('el arranque compara con pnpm el contenido distribuido de la UI', async (t) => {
   const root = fs.mkdtempSync(join(tmpdir(), 'atempo-pnpm-real-ui-'))
   t.after(() => fs.rmSync(root, { recursive: true, force: true }))
   const source = fileURLToPath(new URL('../ui/', import.meta.url))
@@ -294,8 +332,10 @@ test('preparar el arranque ignora carpetas vacías y reemplaza con pnpm una copi
   const { prepareDependencies, uiPackageIsCurrent } = await import(pathToFileURL(launcher))
   fs.writeFileSync(join(react, 'package.json'), JSON.stringify({ name: 'react', version: '19.0.0' }))
   fs.copyFileSync(join(source, 'package.json'), join(ui, 'package.json'))
+  fs.copyFileSync(join(source, 'README.md'), join(ui, 'README.md'))
   fs.cpSync(join(source, 'src'), join(ui, 'src'), { recursive: true })
   fs.mkdirSync(join(ui, 'src', 'vacía', 'anidada'), { recursive: true })
+  fs.writeFileSync(join(ui, 'src', '.DS_Store'), 'ignorado')
   const env = {
     ...process.env,
     npm_config_store_dir: join(root, 'store'),
@@ -313,6 +353,7 @@ test('preparar el arranque ignora carpetas vacías y reemplaza con pnpm una copi
     assert.equal(lock.status, 0, lock.stderr)
     installDependencies(app, { run })
     assert.equal(fs.existsSync(join(app, 'node_modules', 'atempo-ui', 'src', 'vacía')), false)
+    assert.equal(fs.existsSync(join(app, 'node_modules', 'atempo-ui', 'src', '.DS_Store')), false)
     assert.equal(uiPackageIsCurrent(app), true)
   }
 
@@ -321,24 +362,34 @@ test('preparar el arranque ignora carpetas vacías y reemplaza con pnpm una copi
   fs.writeFileSync(installedFile, '// versión antigua de la copia instalada\n')
   assert.equal(uiPackageIsCurrent(apps.web), false)
   const installations = []
+  const options = {
+    applications: Object.entries(apps).map(([name, path]) => [name, path, join(path, 'vite')]),
+    exists: () => true,
+    install: (path, { force }) => {
+      installations.push(path.endsWith('web') ? 'web' : 'desktop')
+      installDependencies(path, { run, force })
+    }
+  }
   const originalLog = console.log
   console.log = () => {}
   try {
-    const options = {
-      applications: Object.entries(apps).map(([name, path]) => [name, path, join(path, 'vite')]),
-      exists: () => true,
-      uiIsCurrent: (path) => uiPackageIsCurrent(path),
-      install: (path, { force }) => {
-        installations.push(path.endsWith('web') ? 'web' : 'desktop')
-        installDependencies(path, { run, force })
-      }
-    }
+    prepareDependencies(options)
+    prepareDependencies(options)
+    assert.deepEqual(installations, ['web'])
+
+    fs.writeFileSync(join(ui, 'README.new'), 'Contenido distribuido actualizado')
+    fs.renameSync(join(ui, 'README.new'), join(ui, 'README.md'))
+    assert.equal(uiPackageIsCurrent(apps.desktop), false)
     prepareDependencies(options)
     prepareDependencies(options)
   } finally {
     console.log = originalLog
   }
-  assert.deepEqual(installations, ['web'])
+  assert.deepEqual(installations, ['web', 'web', 'desktop'])
   assert.equal(uiPackageIsCurrent(apps.web), true)
   assert.equal(uiPackageIsCurrent(apps.desktop), true)
+  for (const app of Object.values(apps)) {
+    assert.equal(fs.readFileSync(join(app, 'node_modules', 'atempo-ui', 'README.md'), 'utf8'), 'Contenido distribuido actualizado')
+    assert.deepEqual(fs.readdirSync(join(app, '.cache')), [])
+  }
 })

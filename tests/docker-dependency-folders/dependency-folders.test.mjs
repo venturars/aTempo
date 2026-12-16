@@ -188,6 +188,29 @@ test('setup monta todas las carpetas de la lista', () => {
   }
 });
 
+test('setup y los arranques de escritorio y Storybook comparten el estado de instalación', () => {
+  const { services } = composeConfig();
+  const setup = services.setup;
+  const stateRoot = setup.environment.ATEMPO_INSTALL_STATE_DIR;
+  const setupScript = readFileSync(new URL('docker/setup.sh', ROOT), 'utf8');
+  assert.ok(stateRoot.startsWith('/pnpm-store/'));
+
+  for (const [serviceName, consumer, dependencyPath] of [
+    ['desktop-gui', 'desktop', '/work/desktop/node_modules'],
+    ['storybook', 'storybook', '/work/docs/storybook/node_modules'],
+  ]) {
+    const service = services[serviceName];
+    assert.equal(service.environment.ATEMPO_INSTALL_STATE_DIR, stateRoot);
+    for (const target of ['/pnpm-store', dependencyPath]) {
+      const setupVolume = setup.volumes.find((volume) => volume.target === target);
+      const launchVolume = service.volumes.find((volume) => volume.target === target);
+      assert.equal(launchVolume.source, setupVolume.source);
+    }
+    assert.ok(service.command.join(' ').includes(`--prepare-dependencies ${consumer}`));
+    assert.ok(setupScript.includes(`--prepare-dependencies ${consumer} --full-install`));
+  }
+});
+
 test('ningun servicio monta dependencias fuera de la lista', () => {
   const entries = new Set(listEntries());
   const { services } = composeConfig();

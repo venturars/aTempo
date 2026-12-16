@@ -95,6 +95,7 @@ function makeInstalledUi(root) {
   const installed = join(root, 'node_modules', 'atempo-ui')
   fs.mkdirSync(installed, { recursive: true })
   fs.copyFileSync(join(uiSource, 'package.json'), join(installed, 'package.json'))
+  fs.copyFileSync(join(uiSource, 'README.md'), join(installed, 'README.md'))
   fs.cpSync(join(uiSource, 'src'), join(installed, 'src'), { recursive: true })
 }
 
@@ -360,23 +361,66 @@ test('fuerza la instalación con lockfile congelado solo cuando se solicita', ()
   installDependencies('C:/proyecto/web', { run, platform: 'win32', force: true })
   assert.deepEqual(invocations[0].args, ['install', '--frozen-lockfile'])
   assert.deepEqual(invocations[1].args, ['install', '--frozen-lockfile', '--force'])
-  assert.deepEqual(invocations[2].args, ['/d', '/s', '/c', 'pnpm install --frozen-lockfile --force'])
+  assert.deepEqual(invocations[2].args, ['/d', '/s', '/c', 'pnpm --version'])
+  assert.deepEqual(invocations[3].args, ['/d', '/s', '/c', 'pnpm install --frozen-lockfile --force'])
 })
 
 test('usa cmd.exe para ejecutar pnpm.cmd en Windows', () => {
-  let invocation
+  const invocations = []
 
   installDependencies('C:/proyecto/web', {
     platform: 'win32',
     run: (...args) => {
-      invocation = args
+      invocations.push(args)
       return { status: 0 }
     }
   })
 
-  assert.equal(invocation[0], process.env.ComSpec ?? 'cmd.exe')
-  assert.deepEqual(invocation[1], ['/d', '/s', '/c', 'pnpm install --frozen-lockfile'])
-  assert.equal(invocation[2].cwd, 'C:/proyecto/web')
+  assert.deepEqual(invocations.map(([command, args, options]) => [command, args, options.cwd]), [
+    [process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', 'pnpm --version'], 'C:/proyecto/web'],
+    [process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', 'pnpm install --frozen-lockfile'], 'C:/proyecto/web']
+  ])
+})
+
+test('Windows libera el bloqueo si cmd.exe no puede arrancar pnpm y permite reintentar', (t) => {
+  const roots = temporaryApplications(t)
+  const state = join(roots.desktop, '.cache')
+  const pending = join(state, 'atempo-install-pending')
+  const lock = join(state, 'atempo-install-lock')
+  let pnpmAvailable = false
+  let installStatus = 0
+  const commands = []
+  const run = (_command, args) => {
+    const pnpmCommand = args.at(-1)
+    commands.push(pnpmCommand)
+    if (pnpmCommand === 'pnpm --version') return { status: pnpmAvailable ? 0 : 1, pid: 123 }
+    return { status: installStatus, pid: 124 }
+  }
+  const options = {
+    applications: applicationList({ desktop: roots.desktop }),
+    exists: () => true,
+    uiIsCurrent: () => true,
+    fullInstall: true,
+    lockWaitMs: 0,
+    install: (root, flags) => installDependencies(root, { ...flags, platform: 'win32', run })
+  }
+
+  assert.throws(() => prepareDependencies(options), /No se pudo ejecutar pnpm antes de instalar/)
+  assert.deepEqual(commands, ['pnpm --version'])
+  assert.equal(fs.existsSync(pending), true)
+  assert.equal(fs.existsSync(lock), false)
+
+  pnpmAvailable = true
+  prepareDependencies(options)
+  assert.deepEqual(commands.slice(1), ['pnpm --version', 'pnpm install --frozen-lockfile --force'])
+  assert.equal(fs.existsSync(pending), false)
+  assert.equal(fs.existsSync(lock), false)
+
+  installStatus = 1
+  assert.throws(() => prepareDependencies(options), /No se pudieron instalar las dependencias/)
+  assert.deepEqual(commands.slice(3), ['pnpm --version', 'pnpm install --frozen-lockfile'])
+  assert.equal(fs.existsSync(pending), true)
+  assert.equal(fs.existsSync(lock), true)
 })
 
 test('propaga errores y códigos distintos de cero al instalar', () => {

@@ -16,6 +16,8 @@ services:
   setup:
     <<: *base
     command: bash docker/setup.sh
+    environment:
+      ATEMPO_INSTALL_STATE_DIR: &atempo-install-state /pnpm-store/.atempo-install
     volumes:
       - .:/work
       - desktop-node-modules:/work/desktop/node_modules
@@ -57,7 +59,7 @@ services:
       - -ec
       - node /work/scripts/start-atempo.mjs --prepare-dependencies storybook && exec pnpm storybook --host 0.0.0.0 --ci
     environment:
-      ATEMPO_INSTALL_STATE_DIR: /pnpm-store/.atempo-install
+      ATEMPO_INSTALL_STATE_DIR: *atempo-install-state
     ports:
       - "6006:6006"
     volumes:
@@ -136,7 +138,7 @@ services:
       - -ec
       - node /work/scripts/start-atempo.mjs --prepare-dependencies desktop && exec pnpm run start -- --no-sandbox --disable-gpu
     environment:
-      ATEMPO_INSTALL_STATE_DIR: /pnpm-store/.atempo-install
+      ATEMPO_INSTALL_STATE_DIR: *atempo-install-state
       DISPLAY: ${ATEMPO_DISPLAY:-host.docker.internal:0}
     # Chromium necesita más memoria compartida que los 64 MB de Docker para pintar la ventana.
     shm_size: 1gb

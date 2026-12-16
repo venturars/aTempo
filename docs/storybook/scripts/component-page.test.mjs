@@ -329,16 +329,64 @@ export const Imported = { name: 'Importado', args: { children: UI.buttonClassNam
     assert.deepEqual(result.imports, ['ButtonGroup as Group', '* as UI'])
   })
 
-  it('preserves significant fragment boundary spaces across multiple lines', () => {
-    const fragments = ['<> Hola\n mundo</>', '<>Hola\n mundo </>']
-    const result = readComponentStory(
-      'Story.tsx',
+  it('keeps standard globals and nested destructuring bindings in self-contained children', () => {
+    const simple = `['Uno'].map((label) => <span key={label}>{String(label)}</span>)`
+    const nested = `([{ labels: ['Uno'] }, { labels: undefined }] as const).map(({ labels: [label] = ['Dos'] }) => {
+      const { display } = { display: globalThis.String(label) }
+      return [{ value: display }].map(({ value }) => <UI.Button key={value}>{value}</UI.Button>)
+    })`
+    const implicit = `['Tres'].map(function () { return <span key="tres">{String(arguments[0])}</span> })`
+    const result = story(
       `
-import { ButtonGroup as Group } from 'atempo-ui'
+const meta = { title: 'A/Group', component: Group }
+export const Simple = { name: 'Sencillo', args: { children: ${simple} } }
+export const Nested = { name: 'Anidado', args: { children: ${nested} } }
+export const Implicit = { name: 'Implícito', args: { children: ${implicit} } }
+`,
+      `import { ButtonGroup as Group, Badge as display } from 'atempo-ui'
+import * as UI from 'atempo-ui'`
+    )
+    const bindings = {
+      Group: ({ children }) => React.createElement('div', null, children),
+      UI: { Button: ({ children }) => React.createElement('button', null, children) }
+    }
+    assert.deepEqual(result.imports, ['ButtonGroup as Group', '* as UI'])
+    assertCompiles(
+      `import { ButtonGroup as Group } from 'atempo-ui'
+import * as UI from 'atempo-ui'
+${result.examples.map(({ jsx }, index) => `const example${index} = (${jsx})`).join('\n')}`
+    )
+    for (const [index, original] of [simple, nested, implicit].entries()) {
+      assert.equal(
+        renderExample(result.examples[index].jsx, bindings),
+        renderExample(`<Group>{${original}}</Group>`, bindings)
+      )
+    }
+  })
+
+  it('keeps the placeholder when a story-local value shadows a standard global', () => {
+    const result = story(`
+const String = (value: string) => value.toUpperCase()
+const meta = { title: 'A/Group', component: Pagination }
+export const Local = { name: 'Local', args: { children: ['Uno'].map((label) => <span>{String(label)}</span>) } }
+`)
+    assert.equal(result.examples[0].jsx, '<Pagination children={…} />')
+  })
+
+  it('preserves significant fragment boundary spaces across multiple lines', () => {
+    const fragments = [
+      '<> Hola\n mundo</>',
+      '<>Hola\n mundo </>',
+      '<> <span>Etiqueta</span>\n</>',
+      '<>\n<span>Etiqueta</span> </>',
+      '<>\n<> <span>Etiqueta</span>\n</>\n</>'
+    ]
+    const result = story(
+      `
 const meta = { title: 'A/B', component: Group }
-export const First = { name: 'Inicial', args: { children: ${fragments[0]} } }
-export const Last = { name: 'Final', args: { children: ${fragments[1]} } }
-`
+${fragments.map((fragment, index) => `export const Case${index} = { name: 'Caso ${index}', args: { children: ${fragment} } }`).join('\n')}
+`,
+      `import { ButtonGroup as Group } from 'atempo-ui'`
     )
     const bindings = {
       Group: ({ children }) => React.createElement('span', null, children)

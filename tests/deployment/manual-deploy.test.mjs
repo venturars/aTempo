@@ -82,6 +82,13 @@ function runManualDeploy(fixture, failAt) {
     const [command, ...args] = process.argv.slice(2);
     const env = process.env;
     function record(step) { appendFileSync(env.ATEMPO_TEST_CALLS, step + '\\n'); }
+    if (command === 'pnpm' && args.includes('pack')) {
+      const result = spawnSync('pnpm', args, {
+        env: { ...env, PATH: env.ATEMPO_TEST_REAL_PATH }, stdio: 'inherit',
+      });
+      if (result.error) throw result.error;
+      process.exit(result.status ?? 1);
+    }
     if (command === 'pnpm' && args[0] === 'install') {
       record('install');
       if (env.ATEMPO_TEST_FAIL_AT === 'install') process.exit(1);

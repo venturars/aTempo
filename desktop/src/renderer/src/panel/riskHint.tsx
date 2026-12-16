@@ -19,6 +19,7 @@ export function RiskHint({ name }: { name: string }): React.JSX.Element | null {
   const tooltipId = useId()
   const hovered = useRef(false)
   const focused = useRef(false)
+  const openOnPointerDown = useRef(false)
   const [box, setBox] = useState<{
     top: number | null
     bottom: number | null
@@ -100,9 +101,14 @@ export function RiskHint({ name }: { name: string }): React.JSX.Element | null {
           focused.current = false
           if (!hovered.current) setBox(null)
         }}
+        onPointerDown={() => {
+          // Pulsar puede enfocar el botón y abrir la ayuda antes del clic.
+          openOnPointerDown.current = isOpen
+        }}
         onClick={(event) => {
           event.stopPropagation()
-          if (box === null) place()
+          if (event.detail > 0 && openOnPointerDown.current) setBox(null)
+          else if (!isOpen) place()
         }}
       >
         {risk.label}

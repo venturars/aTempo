@@ -12,7 +12,17 @@ apm install
 
 for folder in ui desktop docs/storybook sdk api-router api-postgresql api-rustfs blockend postgres; do
   echo "pnpm: instalando ${folder}."
-  pnpm --dir "$folder" install --frozen-lockfile
+  case "$folder" in
+    desktop)
+      node /work/scripts/start-atempo.mjs --prepare-dependencies desktop --full-install
+      ;;
+    docs/storybook)
+      node /work/scripts/start-atempo.mjs --prepare-dependencies storybook --full-install
+      ;;
+    *)
+      pnpm --dir "$folder" install --frozen-lockfile
+      ;;
+  esac
   if [[ "$folder" == sdk ]]; then
     echo "pnpm: compilando sdk."
     pnpm --dir sdk build
