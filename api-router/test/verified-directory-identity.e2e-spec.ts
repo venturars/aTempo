@@ -35,6 +35,49 @@ describe('persistent directory email ownership', () => {
     )
   })
 
+  it('does not grant a demo profile when directory mode is unknown', async () => {
+    const unknownModeSdk = {
+      usesPersistentDirectory: undefined,
+      findDemoWebProfile: jest.fn().mockReturnValue('student'),
+      hasDirectoryPerson: jest
+        .fn()
+        .mockResolvedValue({ ok: true, value: false }),
+    } as unknown as Sdk
+    const verifiedAuth = {
+      verifyAccessToken: jest
+        .fn()
+        .mockResolvedValue({ email, emailVerified: true }),
+      resolveAuthenticatedUser: jest
+        .fn()
+        .mockResolvedValue({ email, person: null }),
+    } as unknown as AuthService
+    const sessions = new WebSessionService(verifiedAuth, unknownModeSdk)
+    await expect(sessions.getWebSession('token')).resolves.toBeNull()
+    await expect(sessions.isDemoStudent(email)).resolves.toBe(false)
+    expect(unknownModeSdk.hasDirectoryPerson).not.toHaveBeenCalled()
+  })
+
+  it('does not emit the Bearer demo marker when the directory mode is unknown', async () => {
+    const unknownModeSdk = {
+      usesPersistentDirectory: undefined,
+      afterAuth: jest
+        .fn()
+        .mockResolvedValue({ ok: true, value: { email, person: null } }),
+      findDemoWebProfile: jest.fn().mockReturnValue('student'),
+      hasDirectoryPerson: jest.fn(),
+    } as unknown as Sdk
+    const verifiedProvider = {
+      verifyAccessToken: jest
+        .fn()
+        .mockResolvedValue({ email, emailVerified: true }),
+    } as unknown as IdentityProvider
+    const service = new AuthService(verifiedProvider, unknownModeSdk)
+    await expect(service.getAuthenticatedUser('Bearer token')).resolves.toEqual(
+      { email, person: null },
+    )
+    expect(unknownModeSdk.hasDirectoryPerson).not.toHaveBeenCalled()
+  })
+
   it('does not grant a demo profile when a persistent identity is unverified', async () => {
     const sessions = new WebSessionService(auth, sdk)
     await expect(sessions.getWebSession('token')).resolves.toBeNull()

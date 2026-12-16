@@ -185,6 +185,34 @@ describe('Mock API v1 (e2e)', () => {
     }
   })
 
+  it('denies demo attendance when the directory mode is unknown', async () => {
+    const sdk = app.get<ReturnType<typeof createSdk>>(ATEMPO_SDK)
+    Object.defineProperty(sdk, 'usesPersistentDirectory', {
+      value: undefined,
+      configurable: true,
+    })
+    const lookup = jest.spyOn(sdk, 'hasDirectoryPerson')
+    await request(app.getHttpServer())
+      .get(`/sessions?date=${today}`)
+      .set(auth)
+      .expect(403)
+    await request(app.getHttpServer())
+      .get('/students/me/attendances')
+      .set('Authorization', 'Bearer ada-token')
+      .expect(403)
+    await request(app.getHttpServer())
+      .get(`/sessions?date=${today}`)
+      .set('Cookie', 'atempo_access=teacher-token')
+      .set('Origin', 'http://localhost:5191')
+      .expect(403)
+    await request(app.getHttpServer())
+      .get('/students/me/attendances')
+      .set('Cookie', 'atempo_access=ada-token')
+      .set('Origin', 'http://localhost:5191')
+      .expect(403)
+    expect(lookup).not.toHaveBeenCalled()
+  })
+
   it('denies demo access to directory accounts and when directory lookup fails', async () => {
     const sdk = app.get<ReturnType<typeof createSdk>>(ATEMPO_SDK)
     jest

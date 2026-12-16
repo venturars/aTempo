@@ -65,8 +65,9 @@ export class AttendanceService {
   ) {}
 
   private get attendanceSdk(): Sdk {
-    if (this.sdk.usesPersistentDirectory) return this.sdk
-    if (!this.demoSdk) throw attendanceScopeUnavailable()
+    if (this.sdk.usesPersistentDirectory === true) return this.sdk
+    if (this.sdk.usesPersistentDirectory !== false || !this.demoSdk)
+      throw attendanceScopeUnavailable()
     return this.demoSdk
   }
 

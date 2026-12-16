@@ -117,7 +117,11 @@ export class AuthService {
 
     const person = await this.findPersonAfterAuth(email)
     let demoAccount = false
-    if (person === null && this.sdk.findDemoWebProfile(email) !== undefined) {
+    if (
+      person === null &&
+      this.sdk.usesPersistentDirectory === false &&
+      this.sdk.findDemoWebProfile(email) !== undefined
+    ) {
       const existing = await this.sdk.hasDirectoryPerson({ email })
       assertAfterAuthAvailable(existing, this.logger)
       demoAccount = existing.ok && !existing.value

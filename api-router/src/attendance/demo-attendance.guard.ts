@@ -75,7 +75,7 @@ export class DemoAttendanceAccess {
     const email = this.sdk.normalizeEmail(
       await this.auth.requireEmailOwnership(authorization),
     )
-    if (this.sdk.usesPersistentDirectory && allowPersistent) {
+    if (this.sdk.usesPersistentDirectory === true && allowPersistent) {
       const actor =
         role === 'teacher'
           ? await this.sdk.getTeacherAttendanceContexts({ actorEmail: email })
@@ -83,7 +83,11 @@ export class DemoAttendanceAccess {
       if (!actor.ok) throw mapAttendanceError(actor.error)
       return
     }
-    if (!this.roster || !this.demoSdk || this.sdk.usesPersistentDirectory) {
+    if (
+      !this.roster ||
+      !this.demoSdk ||
+      this.sdk.usesPersistentDirectory !== false
+    ) {
       throw attendanceScopeUnavailable()
     }
     const allowed =
