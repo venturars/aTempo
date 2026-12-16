@@ -60,7 +60,7 @@ export class OrganizationDashboardController {
     @Query() query: Record<string, unknown>,
   ): Promise<OrganizationDashboardResponseDto> {
     const asOf = Date.now()
-    const email = await this.auth.getDirectoryEmail(
+    const email = await this.auth.requireEmailOwnership(
       directoryAuthorization(request),
     )
     const { date, timeZone } = civilDateAndTime(query, asOf)

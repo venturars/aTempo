@@ -214,10 +214,7 @@ export class PlanningService {
   private async actorEmail(request: Credentials): Promise<string> {
     const verifiedEmail = getVerifiedActorEmail(request)
     if (verifiedEmail !== undefined) return verifiedEmail
-    const email = await this.auth.getDirectoryEmail(
-      directoryAuthorization(request),
-    )
-    return email
+    return this.auth.requireEmailOwnership(directoryAuthorization(request))
   }
 }
 

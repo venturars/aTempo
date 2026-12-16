@@ -33,6 +33,7 @@ const studentEmails = new Map([
   ['test-victor', 'victor-chang@atempo.test'],
   ['test-diego', 'diego-molero@atempo.test'],
   ['test-unenrolled', 'unenrolled@atempo.test'],
+  ['test-unverified', 'ada.lopez@clase.test'],
 ])
 const testSqliteUrl = process.env.ATEMPO_TEST_SQLITE_URL
 const sqliteBackends = [
@@ -77,7 +78,7 @@ describe('Teacher session persistence (e2e)', () => {
           if (email === undefined) {
             throw new UnauthorizedException({ code: 'INVALID_TOKEN' })
           }
-          return { email, emailVerified: true }
+          return { email, emailVerified: token !== 'test-unverified' }
         },
       })
       .compile()
@@ -91,6 +92,17 @@ describe('Teacher session persistence (e2e)', () => {
     await app?.close()
     app = undefined
     jest.restoreAllMocks()
+  })
+
+  it('rejects student history for an unverified email', async () => {
+    const router = await restartRouter({
+      teacherSessionRepository: createTestTeacherSessionRepository(),
+    })
+
+    await router
+      .get(studentHistoryPath)
+      .set('Authorization', 'Bearer test-unverified')
+      .expect(403)
   })
 
   it.each(sqliteBackends)(
