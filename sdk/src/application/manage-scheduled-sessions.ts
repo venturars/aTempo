@@ -11,6 +11,7 @@ import {
 } from '../domain/planning'
 import type { PlanningRepository } from '../domain/planning-repository'
 import type { TeacherSessionRepository } from '../domain/teacher-session-repository'
+import type { AttendanceTime } from '../domain/attendance-time'
 import { asUuid, parseUuid } from '../domain/scalars'
 import { AppError } from '../shared/app-error'
 import { err, ok, type Result } from '../shared/result'
@@ -38,6 +39,7 @@ type SessionDeps = {
   persons: PersonRepository
   planning: PlanningRepository
   attendance: TeacherSessionRepository
+  time: AttendanceTime
 }
 
 function newSession(
@@ -70,16 +72,35 @@ export function createScheduledSessions({
   persons,
   planning,
   attendance,
+  time,
 }: SessionDeps) {
   const { requireCourse } = createPlanningAccess(persons, planning)
 
   async function requireEditable(
     session: ScheduledSession,
   ): Promise<Result<void>> {
-    if (session.attendanceFrozen)
-      return err(
-        new AppError('CONFLICT', 'La sesión ya tiene una lista de asistencia.'),
+    if (session.attendanceFrozen) {
+      if (!attendance.cancelOpening)
+        return err(
+          new AppError(
+            'CONFLICT',
+            'La sesión ya tiene una lista de asistencia.',
+          ),
+        )
+      const cancelled = await attendance.cancelOpening(
+        session.id,
+        session.version,
       )
+      if (!cancelled.ok) return cancelled
+      return cancelled.value
+        ? ok(undefined)
+        : err(
+            new AppError(
+              'CONFLICT',
+              'La sesión ya tiene una lista de asistencia.',
+            ),
+          )
+    }
     const stored = await attendance.findById(session.id)
     if (!stored.ok) return stored
     return stored.value === null
@@ -122,6 +143,8 @@ export function createScheduledSessions({
       if (!course.ok) return course
       const schedule = validateSchedule(input)
       if (!schedule.ok) return schedule
+      const interval = time.validateInterval(schedule.value)
+      if (!interval.ok) return interval
       const key = scheduleKey(schedule.value)
       if (
         planning
@@ -139,8 +162,6 @@ export function createScheduledSessions({
     ): Promise<Result<ScheduledSession>> {
       const current = await requireSession(input)
       if (!current.ok) return current
-      const editable = await requireEditable(current.value)
-      if (!editable.ok) return editable
       if (!Number.isSafeInteger(input.version) || input.version < 1) {
         return err(
           new AppError(
@@ -161,6 +182,8 @@ export function createScheduledSessions({
       }
       const schedule = validateSchedule(input)
       if (!schedule.ok) return schedule
+      const interval = time.validateInterval(schedule.value)
+      if (!interval.ok) return interval
       const key = scheduleKey(schedule.value)
       if (
         planning
@@ -172,10 +195,13 @@ export function createScheduledSessions({
       ) {
         return duplicateSession()
       }
+      const editable = await requireEditable(current.value)
+      if (!editable.ok) return editable
       const next = {
         ...current.value,
         ...schedule.value,
         version: current.value.version + 1,
+        attendanceFrozen: false,
       }
       planning.saveSessions([next])
       return ok(next)
@@ -209,6 +235,8 @@ export function createScheduledSessions({
       for (const date of input.dates) {
         const schedule = validateSchedule({ ...input, date })
         if (!schedule.ok) return schedule
+        const interval = time.validateInterval(schedule.value)
+        if (!interval.ok) return interval
         const key = scheduleKey(schedule.value)
         if (!seen.has(key)) {
           sessions.push(newSession(course.value, schedule.value))

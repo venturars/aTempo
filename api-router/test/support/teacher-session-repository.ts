@@ -16,10 +16,11 @@ export function createTestTeacherSessionRepository(): TeacherSessionRepository {
       return ok(
         [...sessions.values()]
           .filter(({ session }) => !openOnly || session.state === 'open')
-          .map(({ session, openedAt }) => ({
+          .map(({ session, openedAt, closedAt }) => ({
             sessionId: session.id,
             state: session.state,
             openedAt,
+            closedAt,
           })),
       )
     },

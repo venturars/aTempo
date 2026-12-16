@@ -52,7 +52,50 @@ export function createAttendanceTime(timeZone: string) {
     return `${civil}${offset < 0 ? '-' : '+'}${hours}:${minutes}`
   }
 
-  return { civilTime, toDateTime }
+  function validateInterval(input: {
+    date: string
+    startsAt: string
+    endsAt: string
+  }): Result<void> {
+    const invalid = () =>
+      err<void>(
+        new AppError(
+          'VALIDATION',
+          'El horario no existe o no forma un intervalo válido en la zona de planificación. Elige otro horario.',
+          undefined,
+          'SCHEDULE_INVALID_TIME',
+        ),
+      )
+    const localDate = /^\d{4}-\d{2}-\d{2}$/
+    const localTime = /^(?:[01]\d|2[0-3]):[0-5]\d$/
+    if (
+      !localDate.test(input.date) ||
+      !localTime.test(input.startsAt) ||
+      !localTime.test(input.endsAt) ||
+      !Number.isFinite(Date.parse(`${input.date}T${input.startsAt}:00Z`)) ||
+      !Number.isFinite(Date.parse(`${input.date}T${input.endsAt}:00Z`))
+    )
+      return invalid()
+    const start = Date.parse(toDateTime(input.date, input.startsAt))
+    const end = Date.parse(toDateTime(input.date, input.endsAt))
+    const matches = (instant: number, time: string) => {
+      if (!Number.isFinite(instant)) return false
+      const local = civilTime(instant)
+      return local.date === input.date && local.time === time
+    }
+    if (
+      !matches(start, input.startsAt) ||
+      !matches(end, input.endsAt) ||
+      start >= end
+    ) {
+      return invalid()
+    }
+    return ok(undefined)
+  }
+
+  return { civilTime, toDateTime, validateInterval }
 }
 
 export type AttendanceTime = ReturnType<typeof createAttendanceTime>
+import { AppError } from '../shared/app-error'
+import { err, ok, type Result } from '../shared/result'

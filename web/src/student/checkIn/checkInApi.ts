@@ -13,6 +13,7 @@ import {
   isCheckInExpired,
   rejectCheckIn,
   rememberSubmittedCheckIn,
+  submittedCheckInsFor,
   type CheckInAttempt
 } from './pendingCheckIn'
 
@@ -98,7 +99,12 @@ function readCheckInConfirmation(
 
 async function requestCheckIn(
   path: '/check-ins' | '/check-ins/receipt',
-  body: { expected_email: string; attempt_id: string; session_id?: string; code?: string }
+  body: {
+    expected_email: string
+    attempt_id: string
+    session_id?: string
+    code?: string
+  }
 ): Promise<{ status: number; answer: CheckInAnswer }> {
   let response: Response
   try {
@@ -155,7 +161,7 @@ export async function checkInWithCode(attempt: CheckInAttempt): Promise<CheckInO
     attempt.rejected ||
     (attempt.submittedBy !== undefined && attempt.submittedBy !== email && email !== null)
   ) {
-    rejectCheckIn(attempt)
+    if (attempt.submittedBy === undefined || attempt.submittedBy === email) rejectCheckIn(attempt)
     return { problem: 'session-changed' }
   }
   const code = codeForTarget(attempt, todayClass.id)
@@ -197,15 +203,27 @@ async function submitCheckIn(
   }
   const canRetry = (): boolean =>
     matchesSession() && !useSessionStore.getState().isLoggingOut && isActiveCheckIn(attempt)
+  const canLookup = (): boolean =>
+    matchesSession() &&
+    !useSessionStore.getState().isLoggingOut &&
+    useSessionStore.getState().profile === 'student' &&
+    useSessionStore.getState().email === email
   const lookup = () => requestCheckIn('/check-ins/receipt', identity)
-  let reply: { status: number; answer: CheckInAnswer } = { status: 0, answer: 'no-receipt' }
+  let reply: { status: number; answer: CheckInAnswer } = {
+    status: 0,
+    answer: 'no-receipt'
+  }
   let recoveredReceipt = false
   if (resuming) reply = await lookup()
   if (reply.answer === 'no-receipt' && canRetry()) {
     // Un recibo existente puede recuperarse tarde, pero un escaneo vencido no se reenvía.
     if (isCheckInExpired(attempt.scannedAt)) {
-      forgetSubmittedCheckIn(attempt)
-      return { result: { registered: false, message: { key: 'checkIn.errors.scanTooOld' } } }
+      return {
+        result: {
+          registered: false,
+          message: { key: 'checkIn.errors.scanTooOld' }
+        }
+      }
     }
     reply = await requestCheckIn('/check-ins', { ...identity, code })
     // El primer envío puede haberse confirmado entre la consulta y este reintento.
@@ -215,7 +233,7 @@ async function submitCheckIn(
           (reply.status === 200 ||
             reply.answer === 'expired' ||
             reply.answer === 'wrong-class'))) &&
-      canRetry()
+      canLookup()
     ) {
       const receipt = await lookup()
       if (receipt.answer !== 'no-receipt' && receipt.answer !== 'unavailable') {
@@ -237,7 +255,8 @@ async function submitCheckIn(
 
   const history = useStudentAttendancesStore.getState()
   if (typeof answer === 'string') {
-    if (answer !== 'unavailable' && answer !== 'signed-out') forgetSubmittedCheckIn(attempt)
+    if (!resuming && answer !== 'unavailable' && answer !== 'signed-out')
+      forgetSubmittedCheckIn(attempt)
     if (status === 200 || status === 201) history.refreshAfterCheckIn(null)
     return { problem: answer }
   }
@@ -257,7 +276,53 @@ async function submitCheckIn(
   return {
     result: {
       registered: false,
-      message: { key: 'checkIn.errors.alreadyInsideSince', time: receipt.arrival }
+      message: {
+        key: 'checkIn.errors.alreadyInsideSince',
+        time: receipt.arrival
+      }
     }
   }
+}
+
+const pendingReceiptLookups = new Map<string, Promise<void>>()
+
+// Reconcile submitted attempts without reopening the scanner or resending a code.
+export async function recoverSubmittedReceipts(): Promise<void> {
+  const { email, profile, isReady, isLoggingOut, sessionVersion } = useSessionStore.getState()
+  if (!isReady || isLoggingOut || profile !== 'student' || email === null) return
+  const revision = webSessionRevision()
+  const current = (): boolean => {
+    const state = useSessionStore.getState()
+    return (
+      state.isReady &&
+      !state.isLoggingOut &&
+      state.profile === 'student' &&
+      state.email === email &&
+      state.sessionVersion === sessionVersion &&
+      webSessionRevision() === revision
+    )
+  }
+  await Promise.all(
+    submittedCheckInsFor(email).map(async (attempt) => {
+      const key = JSON.stringify([email, sessionVersion, attempt.attemptId])
+      if (pendingReceiptLookups.has(key)) return pendingReceiptLookups.get(key)
+      const lookup = (async () => {
+        if (!current()) return
+        const { answer } = await requestCheckIn('/check-ins/receipt', {
+          expected_email: email,
+          attempt_id: attempt.attemptId,
+          session_id: attempt.sessionId
+        })
+        if (!current() || typeof answer === 'string') return
+        forgetSubmittedCheckIn(attempt)
+        useStudentAttendancesStore.getState().refreshAfterCheckIn(null)
+      })()
+      pendingReceiptLookups.set(key, lookup)
+      try {
+        await lookup
+      } finally {
+        pendingReceiptLookups.delete(key)
+      }
+    })
+  )
 }

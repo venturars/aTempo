@@ -6,6 +6,7 @@ import type { ClassSession, SessionState } from './class-session'
 export type TeacherSessionSnapshot = {
   readonly session: ClassSession
   readonly openedAt: number | null
+  readonly closedAt?: number | null
   readonly records: readonly AttendanceRecord[]
 }
 
@@ -26,6 +27,7 @@ export type StoredCheckInReceipt = CheckInReceipt & {
 
 export type TeacherSessionWrite = TeacherSessionSnapshot & {
   readonly revision: number | null
+  readonly generation?: number
   readonly receipt?: CheckInReceipt & {
     readonly attemptId: string
     readonly studentId: string
@@ -43,9 +45,14 @@ export type TeacherSessionState = {
   readonly sessionId: string
   readonly state: SessionState
   readonly openedAt: number | null
+  readonly closedAt?: number | null
 }
 
 export interface TeacherSessionRepository {
+  cancelOpening?(
+    sessionId: string,
+    generation: number,
+  ): Promise<Result<boolean>>
   findById(sessionId: string): Promise<Result<StoredTeacherSession | null>>
   listSessionStates(
     openOnly?: boolean,

@@ -323,13 +323,28 @@ export function createPlanningCourses({
       const course = await requireCourse(input)
       if (!course.ok) return course
       for (const session of planning.listSessions(course.value.id)) {
-        if (session.attendanceFrozen)
-          return err(
-            new AppError(
-              'CONFLICT',
-              'El curso contiene una sesión con lista de asistencia.',
-            ),
+        if (session.attendanceFrozen) {
+          if (!attendance.cancelOpening)
+            return err(
+              new AppError(
+                'CONFLICT',
+                'El curso contiene una sesión con lista de asistencia.',
+              ),
+            )
+          const cancelled = await attendance.cancelOpening(
+            session.id,
+            session.version ?? 1,
           )
+          if (!cancelled.ok) return cancelled
+          if (!cancelled.value)
+            return err(
+              new AppError(
+                'CONFLICT',
+                'El curso contiene una sesión con lista de asistencia.',
+              ),
+            )
+          continue
+        }
         const stored = await attendance.findById(session.id)
         if (!stored.ok) return stored
         if (stored.value !== null)

@@ -82,6 +82,7 @@ class TeacherSessionEndpointTests(unittest.TestCase):
         for method, path in [
             ("get", SESSION_PATH),
             ("put", SESSION_PATH),
+            ("post", SESSION_PATH + "/cancel-opening"),
             ("get", OPEN_SESSION_PATH),
             ("get", "/teacher-sessions/states"),
             ("get", STUDENT_ATTENDANCES_PATH),
@@ -99,6 +100,31 @@ class TeacherSessionEndpointTests(unittest.TestCase):
         self.assertEqual(missing.status_code, 404)
         self.assertEqual(no_open.status_code, 200)
         self.assertIsNone(no_open.get_json())
+
+    def test_cancelled_generation_rejects_late_opening_after_restart(self) -> None:
+        path = SESSION_PATH + "/cancel-opening"
+        self.assertEqual(self.client.post(path, json={"generation": 3}).get_json(), {"cancelled": True})
+        self.assertEqual(self.client.post(path, json={"generation": 2}).get_json(), {"cancelled": True})
+        reset_pool()
+        self.assertEqual(self.client.put(SESSION_PATH, json={**session_write(), "generation": 3}).status_code, 409)
+        self.assertEqual(self.client.put(SESSION_PATH, json=session_write()).status_code, 409)
+        self.assertEqual(self.client.put(SESSION_PATH, json={**session_write(), "generation": 4}).status_code, 200)
+        self.assertEqual(self.client.post(path, json={"generation": 4}).get_json(), {"cancelled": False})
+
+    def test_cancel_and_first_write_cannot_both_succeed(self) -> None:
+        barrier = Barrier(2)
+        def cancel():
+            client = authorized_client(self.app)
+            barrier.wait()
+            return client.post(SESSION_PATH + "/cancel-opening", json={"generation": 1}).get_json()["cancelled"]
+        def opening():
+            client = authorized_client(self.app)
+            barrier.wait()
+            return client.put(SESSION_PATH, json={**session_write(), "generation": 1}).status_code
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            cancelled = pool.submit(cancel)
+            opened = pool.submit(opening)
+            self.assertEqual((cancelled.result(), opened.result()) in [(True, 409), (False, 200)], True)
 
     def test_session_state_lookup_excludes_records_and_requires_the_configured_token(self) -> None:
         self.app.config["ATEMPO_SQLITE_SERVICE_TOKEN"] = "test-service-token"
@@ -136,6 +162,15 @@ class TeacherSessionEndpointTests(unittest.TestCase):
         self.assertEqual(by_id.status_code, 200)
         self.assertEqual(by_id.get_json(), snapshot)
         self.assertEqual(first_open.get_json(), snapshot)
+
+    def test_closed_timestamp_is_retained_and_listed_after_restart(self) -> None:
+        closed = session_write()
+        closed["session"]["state"] = "closed"
+        closed["closedAt"] = 1796972435000
+        self.assertEqual(self.client.put(SESSION_PATH, json=closed).status_code, 200)
+        reset_pool()
+        states = self.client.get("/teacher-sessions/states").get_json()
+        self.assertEqual(states[0]["closedAt"], closed["closedAt"])
 
     def test_student_attendances_project_the_current_marks_for_each_session(self) -> None:
         first = session_write()

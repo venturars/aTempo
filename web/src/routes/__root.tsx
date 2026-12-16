@@ -16,6 +16,7 @@ import {
   verifyRestoredWebSession
 } from '../session/sessionStore'
 import { discardCheckInOutside, hasPendingCheckIn } from '../student/checkIn/pendingCheckIn'
+import { recoverSubmittedReceipts } from '../student/checkIn/checkInApi'
 import { useStudentAttendancesStore } from '../student/history/studentAttendancesStore'
 import { Alert, Button, Spinner } from 'atempo-ui'
 
@@ -34,13 +35,17 @@ function RootLayout(): React.JSX.Element {
   const isReady = useSessionStore((state) => state.isReady)
   const verificationFailed = useSessionStore((state) => state.requiredVerification?.failed)
   const profile = useSessionStore((state) => state.profile)
+  const email = useSessionStore((state) => state.email)
+  const sessionVersion = useSessionStore((state) => state.sessionVersion)
   const pathname = useRouterState({
     select: (state) => state.location.pathname
   })
   const navigate = useNavigate()
   const router = useRouter()
   const restoreSession = useCallback((): void => {
-    void rehydrateWebSession({ checkIn: isCheckInPath(router.state.location.pathname) })
+    void rehydrateWebSession({
+      checkIn: isCheckInPath(router.state.location.pathname)
+    })
   }, [router])
 
   useEffect(() => {
@@ -68,7 +73,9 @@ function RootLayout(): React.JSX.Element {
     }
     const onPageShow = (event: PageTransitionEvent): void => {
       if (event.persisted) {
-        verifyRestoredWebSession({ checkIn: isCheckInPath(router.state.location.pathname) })
+        verifyRestoredWebSession({
+          checkIn: isCheckInPath(router.state.location.pathname)
+        })
       }
     }
     window.addEventListener('focus', revalidate)
@@ -94,6 +101,20 @@ function RootLayout(): React.JSX.Element {
       void navigate({ to: '/student/dashboard', replace: true })
     }
   }, [isReady, navigate, pathname, profile])
+
+  useEffect(() => {
+    if (
+      isReady &&
+      profile === 'student' &&
+      email !== null &&
+      !hasPendingCheckIn() &&
+      !isCheckInPath(pathname) &&
+      pathname !== '/student/scan' &&
+      pathname !== '/student/scan/'
+    ) {
+      void recoverSubmittedReceipts()
+    }
+  }, [email, isReady, pathname, profile, sessionVersion])
 
   if (!isReady) {
     if (verificationFailed) {

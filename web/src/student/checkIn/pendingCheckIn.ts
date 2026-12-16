@@ -35,6 +35,8 @@ export type CheckInAttempt = PendingCheckIn & {
 let activeAttempt: CheckInAttempt | null = null
 let pendingInTab: PendingCheckIn | null = null
 let consumedPending: PendingCheckIn | null = null
+let submittedInTab: PendingCheckIn[] = []
+let submittedStorageUnavailable = false
 
 export function startCheckIn(
   target: CheckInTarget,
@@ -58,12 +60,12 @@ export function currentOrNewCheckIn(target: CheckInTarget, email: string | null)
     activeAttempt !== null
   )
     return activeAttempt
-  const saved = readSubmitted()
+  const saved = [...readSubmitted()].reverse().find((item) => sameTarget(item, target))
   const prior =
     saved?.scannerMode === undefined &&
-    sameTarget(saved, target) &&
+    sameTarget(saved ?? null, target) &&
     (email === null || saved?.submittedBy === email)
-      ? saved
+      ? (saved ?? null)
       : availablePending()
   return startCheckIn(target, Date.now(), prior)
 }
@@ -74,7 +76,9 @@ export function startScannerCheckIn(
   email: string | null
 ): CheckInAttempt {
   const target = readCheckInTarget(payload)
-  const saved = readSubmitted()
+  const saved = [...readSubmitted()]
+    .reverse()
+    .find((item) => item.scannerMode !== undefined && item.submittedBy === email)
   const prior = saved?.scannerMode !== undefined && saved.submittedBy === email ? saved : null
   const attempt = startCheckIn(target, Date.now(), prior)
   attempt.scannerMode = mode
@@ -90,7 +94,9 @@ export function findScannerCheckIn(
       ? activeAttempt
       : null
   }
-  const saved = readSubmitted()
+  const saved = [...readSubmitted()]
+    .reverse()
+    .find((item) => item.scannerMode !== undefined && item.submittedBy === email)
   if (saved?.scannerMode === undefined || saved.submittedBy !== email) return null
   const attempt = startCheckIn(saved, saved.scannedAt, saved)
   attempt.scannerMode = saved.scannerMode
@@ -99,39 +105,52 @@ export function findScannerCheckIn(
 
 export function rememberSubmittedCheckIn(attempt: CheckInAttempt): void {
   const { code, sessionId, scannedAt, attemptId, submittedBy, scannerMode } = attempt
+  const submitted = {
+    code,
+    sessionId,
+    scannedAt,
+    attemptId,
+    submittedBy,
+    scannerMode
+  }
+  writeSubmitted([...readSubmitted().filter((item) => item.attemptId !== attemptId), submitted])
+}
+
+function writeSubmitted(items: PendingCheckIn[]): void {
+  submittedInTab = items
   try {
-    sessionStorage.setItem(
-      storageKeys.submittedCheckIn,
-      JSON.stringify({
-        code,
-        sessionId,
-        scannedAt,
-        attemptId,
-        submittedBy,
-        scannerMode
-      })
-    )
+    if (items.length === 0) sessionStorage.removeItem(storageKeys.submittedCheckIn)
+    else sessionStorage.setItem(storageKeys.submittedCheckIn, JSON.stringify(items))
   } catch {
+    submittedStorageUnavailable = true
     // El intento sigue en memoria si la pestaña no puede escribir en el almacén.
   }
 }
 
 export function forgetSubmittedCheckIn(attempt: PendingCheckIn): void {
+  writeSubmitted(readSubmitted().filter((item) => item.attemptId !== attempt.attemptId))
+}
+
+function readSubmitted(): PendingCheckIn[] {
+  if (submittedStorageUnavailable) return submittedInTab
   try {
-    if (readSubmitted()?.attemptId === attempt.attemptId) {
-      sessionStorage.removeItem(storageKeys.submittedCheckIn)
-    }
+    const raw = sessionStorage.getItem(storageKeys.submittedCheckIn)
+    if (raw === null) return submittedInTab
+    const parsed: unknown = JSON.parse(raw)
+    const items = (Array.isArray(parsed) ? parsed : [parsed])
+      .map((item) => readStoredCheckIn(JSON.stringify(item)))
+      .filter((item): item is PendingCheckIn => item !== null)
+    submittedInTab = items
+    return items
   } catch {
-    // El servidor vuelve a validar el intento y la cuenta si se presenta de nuevo.
+    return submittedInTab
   }
 }
 
-function readSubmitted(): PendingCheckIn | null {
-  try {
-    return readStoredCheckIn(sessionStorage.getItem(storageKeys.submittedCheckIn))
-  } catch {
-    return null
-  }
+export function submittedCheckInsFor(email: string): CheckInAttempt[] {
+  return readSubmitted().filter(
+    (item): item is CheckInAttempt => item.submittedBy === email && item.attemptId !== undefined
+  )
 }
 
 export function isActiveCheckIn(attempt: CheckInAttempt): boolean {
@@ -147,15 +166,13 @@ export function discardCheckInOutside(pathname: string): void {
   const attemptPath =
     activeAttempt.scannerMode === undefined ? '/student/check-in' : '/student/scan'
   if (pathname !== attemptPath && pathname !== `${attemptPath}/`) {
-    // El servidor puede terminar el fichaje y el historial recibirá la marca.
-    // Al volver al lector, la cuenta puede iniciar un fichaje nuevo.
-    forgetSubmittedCheckIn(activeAttempt)
+    // La referencia del recibo sobrevive a la pantalla.
     finishCheckIn()
   }
 }
 
 export function rejectCheckIn(attempt: CheckInAttempt): void {
-  forgetSubmittedCheckIn(attempt)
+  if (attempt.submittedBy === undefined) forgetSubmittedCheckIn(attempt)
   if (isActiveCheckIn(attempt)) attempt.rejected = true
 }
 
@@ -167,8 +184,22 @@ export function discardCheckInsForOtherStudent(email: string | null): void {
   if (activeAttempt?.submittedBy !== undefined && activeAttempt.submittedBy !== email) {
     rejectCheckIn(activeAttempt)
   }
-  const saved = readSubmitted()
-  if (saved?.submittedBy !== undefined && saved.submittedBy !== email) forgetSubmittedCheckIn(saved)
+  const pending = availablePending()
+  if (pending?.submittedBy !== undefined && pending.submittedBy !== email) {
+    if (
+      pending.attemptId !== undefined &&
+      !readSubmitted().some((item) => item.attemptId === pending.attemptId)
+    ) {
+      writeSubmitted([...readSubmitted(), pending])
+    }
+    pendingInTab = null
+    consumedPending = pending
+    try {
+      if (sameCheckIn(readPending(), pending)) localStorage.removeItem(pendingCheckInKey)
+    } catch {
+      // La referencia del recibo permanece en el almacén de esta pestaña.
+    }
+  }
 }
 
 export function keepCheckInForLogin(attempt = activeAttempt): void {
@@ -255,8 +286,9 @@ function sameCheckIn(left: PendingCheckIn | null, right: PendingCheckIn | null):
 // Hay un escaneo guardado y todavía cuenta.
 export function hasPendingCheckIn(now = new Date()): boolean {
   const pending = availablePending()
-  return pending !== null && (
-    !isCheckInExpired(pending.scannedAt, now.getTime()) || canRecoverReceipt(pending)
+  return (
+    pending !== null &&
+    (!isCheckInExpired(pending.scannedAt, now.getTime()) || canRecoverReceipt(pending))
   )
 }
 

@@ -31,4 +31,50 @@ describe('horario civil para asistencia', () => {
       '2026-07-13T00:05:00+05:45',
     )
   })
+
+  it('rechaza horas inexistentes y acepta intervalos válidos y horas repetidas', () => {
+    const madrid = createAttendanceTime('Europe/Madrid')
+    expect(
+      madrid.validateInterval({
+        date: '2027-03-28',
+        startsAt: '02:50',
+        endsAt: '03:10',
+      }).ok,
+    ).toBe(false)
+    expect(
+      madrid.validateInterval({
+        date: '2027-03-28',
+        startsAt: '01:50',
+        endsAt: '02:10',
+      }).ok,
+    ).toBe(false)
+    expect(
+      madrid.validateInterval({
+        date: '2027-03-28',
+        startsAt: '03:00',
+        endsAt: '03:30',
+      }).ok,
+    ).toBe(true)
+    expect(
+      madrid.validateInterval({
+        date: '2026-10-25',
+        startsAt: '02:30',
+        endsAt: '02:45',
+      }).ok,
+    ).toBe(true)
+    expect(
+      madrid.validateInterval({
+        date: '2026-10-25',
+        startsAt: '02:45',
+        endsAt: '02:30',
+      }).ok,
+    ).toBe(false)
+    expect(
+      madrid.validateInterval({
+        date: 'not-a-date',
+        startsAt: '02:45',
+        endsAt: '03:30',
+      }).ok,
+    ).toBe(false)
+  })
 })

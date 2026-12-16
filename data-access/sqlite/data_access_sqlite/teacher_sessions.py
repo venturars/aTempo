@@ -38,6 +38,7 @@ class TeacherSessionState:
     session_id: str
     state: str
     opened_at: int | None
+    closed_at: int | None = None
 
 
 @dataclass(frozen=True)
@@ -84,6 +85,31 @@ class SaveTeacherSessionInput(TypedDict):
     revision: int | None
     payload: dict[str, object]
     receipt: NotRequired[CheckInReceiptWrite | None]
+    generation: NotRequired[int | None]
+
+
+_CREATE_ATTENDANCE_FENCES = """CREATE TABLE IF NOT EXISTS attendance_fences (
+    session_id TEXT PRIMARY KEY, generation INTEGER NOT NULL
+)"""
+
+
+def cancel_teacher_session_opening(session_id: str, generation: int) -> bool:
+    """Fence a failed opening only if no session has been persisted."""
+
+    def cancel(run: SqliteQuery) -> bool:
+        run(CREATE_TEACHER_SESSIONS)
+        run(_CREATE_ATTENDANCE_FENCES)
+        if run(GET_TEACHER_SESSION, {"id": session_id}).rows:
+            return False
+        run(
+            """INSERT INTO attendance_fences (session_id, generation)
+            VALUES (:id, :generation) ON CONFLICT(session_id) DO UPDATE SET
+            generation = MAX(generation, excluded.generation)""",
+            {"id": session_id, "generation": generation},
+        )
+        return True
+
+    return with_transaction(cancel)
 
 
 def _read_teacher_session(
@@ -123,14 +149,16 @@ def list_teacher_session_states(open_only: bool) -> list[TeacherSessionState]:
     rows = query(LIST_TEACHER_SESSION_STATES, {"open_only": int(open_only)}).rows
     states = []
     for row in rows:
-        session_id, state, opened_at = row["id"], row["state"], row["opened_at"]
+        session_id, state = row["id"], row["state"]
+        opened_at, closed_at = row["opened_at"], row["closed_at"]
         if (
             not isinstance(session_id, str)
             or not isinstance(state, str)
             or (opened_at is not None and not isinstance(opened_at, int))
+            or (closed_at is not None and not isinstance(closed_at, int))
         ):
             fail("sqlite", "unmapped")
-        states.append(TeacherSessionState(session_id, state, opened_at))
+        states.append(TeacherSessionState(session_id, state, opened_at, closed_at))
     return states
 
 
@@ -209,6 +237,19 @@ def save_teacher_session(input: SaveTeacherSessionInput) -> StoredTeacherSession
 
     def write(run: SqliteQuery) -> None:
         run(CREATE_TEACHER_SESSIONS)
+        if revision is None:
+            run(_CREATE_ATTENDANCE_FENCES)
+            fence = run(
+                "SELECT generation FROM attendance_fences WHERE session_id = :id",
+                {"id": input["session_id"]},
+            ).rows
+            generation = input.get("generation")
+            if fence:
+                fenced = fence[0]["generation"]
+                if not isinstance(fenced, int):
+                    fail("sqlite", "unmapped")
+                if generation is None or generation <= fenced:
+                    fail("teacher_session.revision", "stale")
         if run(statement, params).rowcount != 1:
             fail("teacher_session.revision", "stale")
         receipt = input.get("receipt")

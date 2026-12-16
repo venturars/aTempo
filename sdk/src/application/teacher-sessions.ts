@@ -35,6 +35,7 @@ const MAX_WRITE_ATTEMPTS = 3
 type SessionInput = {
   readonly sessionId: string
   readonly dailySession: ClassSession
+  readonly generation?: number
 }
 
 type SessionChange<T> = {
@@ -183,6 +184,7 @@ export function createTeacherSessions(
       }
       const saved = await repository.save({
         ...change.value.snapshot,
+        generation: current.value.generation,
         receipt: change.value.receipt,
         revision: current.value.revision,
       })
@@ -213,7 +215,10 @@ export function createTeacherSessions(
       }
       // Al abrir hoy por primera vez, el alta incluye la lista inicial.
       return input.sessionId === input.dailySession.id
-        ? ok(scheduledSession(input.dailySession))
+        ? ok({
+            ...scheduledSession(input.dailySession),
+            generation: input.generation,
+          })
         : err(sessionNotFound())
     }, apply)
   }
@@ -331,7 +336,11 @@ export function createTeacherSessions(
         }
         return ok({
           value: closed.value.session,
-          snapshot: { ...closed.value, openedAt },
+          snapshot: {
+            ...closed.value,
+            openedAt,
+            closedAt: Date.parse(input.closedAt),
+          },
         })
       })
     },
@@ -466,6 +475,7 @@ export function createTeacherSessions(
             snapshot: {
               session: current.session,
               openedAt: current.openedAt,
+              closedAt: current.closedAt,
               records: arrival.value.created
                 ? replaceAttendance(current.records, arrival.value.record)
                 : current.records,
@@ -490,7 +500,7 @@ export function createTeacherSessions(
       }
       return updateSession<AttendanceRecord>(
         input,
-        ({ session, records, openedAt }) => {
+        ({ session, records, openedAt, closedAt }) => {
           const student = input.students.find(
             (item) => item.studentId === input.studentId,
           )
@@ -522,6 +532,7 @@ export function createTeacherSessions(
             snapshot: {
               session,
               openedAt,
+              closedAt,
               records: replaceAttendance(records, corrected.value),
             },
           })

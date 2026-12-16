@@ -160,6 +160,26 @@ export function createSqliteTeacherSessionClient(
   }
 
   return {
+    cancelOpening(sessionId, generation) {
+      return request<boolean>(
+        `${encodeURIComponent(sessionId)}/cancel-opening`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ generation }),
+        },
+        async (response) => {
+          if (response.status !== 200)
+            return err(
+              unavailable('SQLITE_API_RESPONSE_FAILED', response.status),
+            )
+          const body: unknown = await response.json()
+          return isObject(body) && typeof body.cancelled === 'boolean'
+            ? ok(body.cancelled)
+            : err(unavailable('SQLITE_API_INVALID_RESPONSE'))
+        },
+      )
+    },
     findById(sessionId) {
       // Estos valores no pueden identificar una sesión del servicio.
       if (['open', 'states', '.', '..'].includes(sessionId)) {
@@ -196,7 +216,9 @@ export function createSqliteTeacherSessionClient(
                 sessionStates.has(value.state) &&
                 (!openOnly || value.state === 'open') &&
                 (value.openedAt === null ||
-                  Number.isSafeInteger(value.openedAt)),
+                  Number.isSafeInteger(value.openedAt)) &&
+                (value.closedAt == null ||
+                  Number.isSafeInteger(value.closedAt)),
             )
           ) {
             return err(unavailable('SQLITE_API_INVALID_RESPONSE'))

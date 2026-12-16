@@ -1,7 +1,11 @@
 import type { AttendanceCorrection } from '../domain/attendance-correction'
 import { attendanceError } from '../domain/attendance-errors'
 import type { AttendanceTime } from '../domain/attendance-time'
-import { codePeriodOf, validateCheckInCode } from '../domain/check-in-code'
+import {
+  codePeriodMilliseconds,
+  codePeriodOf,
+  validateCheckInCode,
+} from '../domain/check-in-code'
 import type { ClassSession } from '../domain/class-session'
 import type { PlanningCourse, ScheduledSessionRecord } from '../domain/planning'
 import { parseDateOnly, parseUuid } from '../domain/scalars'
@@ -33,7 +37,7 @@ export function createPlannedAttendance({
     actorEmail: string
     sessionId: string
     today: string
-  }) => Promise<Result<void>>
+  }) => Promise<Result<number>>
   repository: TeacherSessionRepository
   time: AttendanceTime
   now: () => number
@@ -89,21 +93,31 @@ export function createPlannedAttendance({
     eligible: ReadonlySet<string>,
     input: { code: string; now: number },
   ): Promise<Result<string>> {
-    const states = await repository.listSessionStates(true)
+    const states = await repository.listSessionStates()
     if (!states.ok) return states
-    const open = states.value.filter(
-      ({ sessionId, openedAt }) =>
-        parseUuid(sessionId).ok && openedAt !== null && openedAt <= input.now,
-    )
     const period = codePeriodOf(input.now)
-    const matching = open.filter(
+    const relevant = states.value.filter(
+      ({ sessionId, state, openedAt, closedAt }) =>
+        parseUuid(sessionId).ok &&
+        openedAt !== null &&
+        openedAt <= input.now &&
+        (state === 'open' ||
+          (state === 'closed' &&
+            (closedAt == null || closedAt >= period * codePeriodMilliseconds))),
+    )
+    const matching = relevant.filter(
       ({ sessionId }) => codeForSession(sessionId, period) === input.code,
     )
-    if (matching.length === 1 && eligible.has(matching[0].sessionId)) {
+    if (
+      matching.length === 1 &&
+      matching[0].state === 'open' &&
+      eligible.has(matching[0].sessionId)
+    ) {
       return ok(matching[0].sessionId)
     }
     if (matching.length === 0) {
-      for (const { sessionId, openedAt } of open) {
+      for (const { sessionId, openedAt, state } of relevant) {
+        if (state !== 'open') continue
         if (!eligible.has(sessionId)) continue
         const validation = validateCheckInCode({
           ...input,
@@ -200,6 +214,7 @@ export function createPlannedAttendance({
       if (!session.ok) return session
       return attendance.openSession({
         ...session.value,
+        generation: frozen.value,
         students: await session.value.listStudents(),
         today: time.civilTime(instant).date,
         now: instant,

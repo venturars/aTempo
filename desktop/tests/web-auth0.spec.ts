@@ -946,8 +946,13 @@ test.describe('class QR check-in through the router', () => {
           qrTab.getByText('La cuenta cambió durante el fichaje.', { exact: false })
         ).toBeVisible()
         expect(
-          await qrTab.evaluate((key) => sessionStorage.getItem(key), storageKeys.submittedCheckIn)
-        ).toBeNull()
+          JSON.parse(
+            (await qrTab.evaluate(
+              (key) => sessionStorage.getItem(key),
+              storageKeys.submittedCheckIn
+            ))!
+          )
+        ).toEqual(expect.arrayContaining([expect.objectContaining({ submittedBy: verifiedEmail })]))
       }
       expect(received).toEqual(['123456'])
       expect(await legacyArrivals(qrTab)).toEqual([])
@@ -1120,6 +1125,253 @@ test.describe('class QR check-in through the router', () => {
     expect(requests).toEqual([
       { code: '123456', session_id: sessionId, expected_email: studentEmail, attempt_id: attemptId }
     ])
+  })
+
+  test('recovers a lost scanner response after closing and reloading without navigating', async ({
+    page,
+    context,
+    baseURL
+  }) => {
+    const sessionId = 'c33036e8-de50-4439-a408-8638f0bd39f9'
+    const recorded = checkInRecord('present', scannedAt, sessionId)
+    const saved: StudentAttendance[] = []
+    await mockStudentAttendances(context, saved)
+    const requested = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    let receiptAvailable = false
+    let receiptReads = 0
+    await page.route('**/api/check-ins/receipt', async (route) => {
+      receiptReads++
+      if (!receiptAvailable) return route.fulfill(checkInError(503, 'SERVICE_UNAVAILABLE'))
+      return fulfillCheckIn(route, { ...recorded, status: 200 })
+    })
+    await page.route('**/api/check-ins', async (route) => {
+      requested.resolve()
+      await release.promise
+      saved.push(recorded.savedAttendance!)
+      await route.abort()
+    })
+    const qrUrl = new URL(`/student/check-in?code=123456&session_id=${sessionId}`, baseURL!)
+    await readCodeOnceWithCamera(page, qrUrl.href)
+    try {
+      await page.goto('/student/scan')
+      await requested.promise
+      await page.getByRole('link', { name: 'Cerrar', exact: true }).click()
+      await expect(page).toHaveURL(/\/student\/dashboard$/)
+      release.resolve()
+      await expect.poll(() => receiptReads).toBeGreaterThan(0)
+      await expect
+        .poll(() =>
+          page.evaluate((key) => sessionStorage.getItem(key), storageKeys.submittedCheckIn)
+        )
+        .not.toBeNull()
+      receiptAvailable = true
+      await page.reload()
+      await expect(page).toHaveURL(/\/student\/dashboard$/)
+      await expect
+        .poll(() =>
+          page.evaluate((key) => sessionStorage.getItem(key), storageKeys.submittedCheckIn)
+        )
+        .toBeNull()
+      await page.getByRole('link', { name: 'Resumen', exact: true }).click()
+      await expect(page.getByRole('cell', { name: '09:04', exact: true })).toBeVisible()
+    } finally {
+      release.resolve()
+    }
+  })
+
+  test('a background receipt cannot update a different account after login changes', async ({
+    page,
+    context
+  }) => {
+    const sessionId = 'c33036e8-de50-4439-a408-8638f0bd39f9'
+    const received = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    let lookups = 0
+    await page.route('**/api/check-ins/receipt', async (route) => {
+      lookups++
+      expect(route.request().postDataJSON()).toMatchObject({
+        expected_email: studentEmail,
+        session_id: sessionId
+      })
+      received.resolve()
+      await release.promise
+      await fulfillCheckIn(route, {
+        ...checkInRecord('present', scannedAt, sessionId),
+        status: 200
+      })
+    })
+    await page.evaluate(
+      ({ key, email, id, timestamp }) => {
+        sessionStorage.setItem(
+          key,
+          JSON.stringify([
+            {
+              code: '123456',
+              sessionId: id,
+              scannedAt: timestamp,
+              attemptId: '4c81e1a3-8c8f-427c-83ca-f0b7f1802d1f',
+              submittedBy: email,
+              scannerMode: 'scan'
+            }
+          ])
+        )
+      },
+      {
+        key: storageKeys.submittedCheckIn,
+        email: studentEmail,
+        id: sessionId,
+        timestamp: scannedAt.getTime()
+      }
+    )
+    try {
+      await page.reload()
+      await received.promise
+      const login = await openSignInTab(context)
+      await signIn(login, 'profesor@atempo.test')
+      await expect(page).toHaveURL(/\/admin/)
+      release.resolve()
+      const saved = await page.evaluate(
+        (key) => sessionStorage.getItem(key),
+        storageKeys.submittedCheckIn
+      )
+      expect(JSON.parse(saved!)).toEqual(
+        expect.arrayContaining([expect.objectContaining({ submittedBy: studentEmail })])
+      )
+      expect(await legacyArrivals(page)).toEqual([])
+      await expect(page).toHaveURL(/\/admin/)
+      expect(lookups).toBe(1)
+      const returnLogin = await openSignInTab(context)
+      await signIn(returnLogin, studentEmail)
+      await expect(page).toHaveURL(/\/student\/dashboard/)
+      await expect.poll(() => lookups).toBe(2)
+      await expect
+        .poll(() =>
+          page.evaluate((key) => sessionStorage.getItem(key), storageKeys.submittedCheckIn)
+        )
+        .toBeNull()
+      await expect(page).toHaveURL(/\/student\/dashboard/)
+    } finally {
+      release.resolve()
+    }
+  })
+
+  test('recovers multiple submitted attempts only for the signed-in student', async ({ page }) => {
+    const sessions = [
+      'c33036e8-de50-4439-a408-8638f0bd39f9',
+      'c33036e8-de50-4439-a408-8638f0bd39f8'
+    ]
+    const lookups: { expected_email: string; session_id: string }[] = []
+    await page.route('**/api/check-ins/receipt', async (route) => {
+      const body = route.request().postDataJSON() as { expected_email: string; session_id: string }
+      lookups.push(body)
+      await fulfillCheckIn(route, {
+        ...checkInRecord('present', scannedAt, body.session_id),
+        status: 200
+      })
+    })
+    await page.evaluate(
+      ({ key, email, sessions, timestamp }) => {
+        const items = sessions.map((sessionId, index) => ({
+          code: '123456',
+          sessionId,
+          scannedAt: timestamp,
+          attemptId: `attempt-${index}`,
+          submittedBy: email,
+          scannerMode: 'scan'
+        }))
+        items.push({ ...items[0], attemptId: 'other', submittedBy: 'other@example.test' })
+        sessionStorage.setItem(key, JSON.stringify(items))
+      },
+      {
+        key: storageKeys.submittedCheckIn,
+        email: studentEmail,
+        sessions,
+        timestamp: scannedAt.getTime()
+      }
+    )
+    await page.reload()
+    await expect.poll(() => lookups.length).toBe(2)
+    expect(lookups.map(({ expected_email }) => expected_email)).toEqual([
+      studentEmail,
+      studentEmail
+    ])
+    expect(lookups.map(({ session_id }) => session_id).sort()).toEqual([...sessions].sort())
+    await expect
+      .poll(async () => {
+        const raw = await page.evaluate(
+          (key) => sessionStorage.getItem(key),
+          storageKeys.submittedCheckIn
+        )
+        return raw ? JSON.parse(raw).map((item: { submittedBy: string }) => item.submittedBy) : []
+      })
+      .toEqual(['other@example.test'])
+    await expect(page).toHaveURL(/\/student\/dashboard$/)
+  })
+
+  test('preserves a legacy login-pending receipt across another account login', async ({
+    page,
+    context
+  }) => {
+    const sessionId = 'c33036e8-de50-4439-a408-8638f0bd39f9'
+    const savedAttempt = 'ec7a3c22-fe8b-4279-a788-872125835ff4'
+    let lookups = 0
+    await page.route('**/api/check-ins/receipt', async (route) => {
+      lookups++
+      expect(route.request().postDataJSON()).toMatchObject({
+        expected_email: studentEmail,
+        attempt_id: savedAttempt
+      })
+      await fulfillCheckIn(route, {
+        ...checkInRecord('present', scannedAt, sessionId),
+        status: 200
+      })
+    })
+    await signOutStudent(page)
+    await page.evaluate(
+      ({ key, email, id, attempt, timestamp }) =>
+        localStorage.setItem(
+          key,
+          JSON.stringify({
+            code: '123456',
+            sessionId: id,
+            scannedAt: timestamp,
+            attemptId: attempt,
+            submittedBy: email
+          })
+        ),
+      {
+        key: storageKeys.pendingCheckIn,
+        email: studentEmail,
+        id: sessionId,
+        attempt: savedAttempt,
+        timestamp: scannedAt.getTime()
+      }
+    )
+    await page.reload()
+    await signIn(page, 'profesor@atempo.test')
+    await expect(page).toHaveURL(/\/admin/)
+    expect(lookups).toBe(0)
+    expect(
+      await page.evaluate((key) => localStorage.getItem(key), storageKeys.pendingCheckIn)
+    ).toBeNull()
+    const saved = await page.evaluate(
+      (key) => sessionStorage.getItem(key),
+      storageKeys.submittedCheckIn
+    )
+    expect(JSON.parse(saved!)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ submittedBy: studentEmail, attemptId: savedAttempt })
+      ])
+    )
+    const login = await openSignInTab(context)
+    await signIn(login, studentEmail)
+    await expect(page).toHaveURL(/\/student\/dashboard/)
+    await expect.poll(() => lookups).toBe(1)
+    await expect
+      .poll(() => page.evaluate((key) => sessionStorage.getItem(key), storageKeys.submittedCheckIn))
+      .toBeNull()
+    await expect(page).toHaveURL(/\/student\/dashboard/)
   })
 
   for (const scenario of [
@@ -1650,10 +1902,78 @@ test.describe('class QR check-in through the router', () => {
         await expect(page).toHaveURL(/\/student\/dashboard/)
         await expect(page.getByText(/pasaron más de 10 minutos/i)).toBeVisible()
       }
-      expect(receipts).toBe(1)
+      expect(receipts).toBeGreaterThanOrEqual(1)
       expect(posts).toBe(0)
     })
   }
+
+  test('retains an expired attempt after a 404 and recovers a later receipt without reposting', async ({
+    page,
+    context
+  }) => {
+    const sessionId = 'c33036e8-de50-4439-a408-8638f0bd39f9'
+    const oldAttempt = 'ec7a3c22-fe8b-4279-a788-872125835ff4'
+    const attendance = checkInRecord('present', scannedAt, sessionId)
+    const saved: StudentAttendance[] = []
+    await mockStudentAttendances(context, saved)
+    await signOutStudent(page)
+    await page.clock.setFixedTime(new Date(scannedAt.getTime() + 11 * 60_000))
+    await page.evaluate(
+      ({ key, email, id, attempt, timestamp }) =>
+        localStorage.setItem(
+          key,
+          JSON.stringify({
+            code: '123456',
+            sessionId: id,
+            scannedAt: timestamp,
+            attemptId: attempt,
+            submittedBy: email
+          })
+        ),
+      {
+        key: storageKeys.pendingCheckIn,
+        email: studentEmail,
+        id: sessionId,
+        attempt: oldAttempt,
+        timestamp: scannedAt.getTime()
+      }
+    )
+    let available = false
+    let posts = 0
+    let lookups = 0
+    await page.route('**/api/check-ins/receipt', async (route) => {
+      lookups++
+      if (!available) return route.fulfill(checkInError(404, 'CHECK_IN_RECEIPT_NOT_FOUND'))
+      return fulfillCheckIn(route, { ...attendance, status: 200 })
+    })
+    await page.route('**/api/check-ins', async (route) => {
+      posts++
+      await route.abort()
+    })
+    await page.reload()
+    await signIn(page, studentEmail)
+    await expect(page).toHaveURL(/\/student\/dashboard/)
+    await expect.poll(() => lookups).toBeGreaterThanOrEqual(1)
+    const pending = await page.evaluate(
+      (key) => sessionStorage.getItem(key),
+      storageKeys.submittedCheckIn
+    )
+    expect(JSON.parse(pending!)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ attemptId: oldAttempt, submittedBy: studentEmail })
+      ])
+    )
+    saved.push(attendance.savedAttendance!)
+    available = true
+    await page.reload()
+    await expect
+      .poll(() => page.evaluate((key) => sessionStorage.getItem(key), storageKeys.submittedCheckIn))
+      .toBeNull()
+    await expect(page).toHaveURL(/\/student\/dashboard/)
+    await page.getByRole('link', { name: 'Resumen', exact: true }).click()
+    await expect(page.getByRole('cell', { name: '09:04', exact: true })).toBeVisible()
+    expect(posts).toBe(0)
+  })
 
   test('does not recover an old submitted QR for a different student', async ({ page }) => {
     await signOutStudent(page)

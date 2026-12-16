@@ -95,7 +95,7 @@ export function createDirectory(input: DirectoryInput) {
     actorEmail: string
     sessionId: string
     today: string
-  }): Promise<Result<void>> {
+  }): Promise<Result<number>> {
     const id = parseUuid(command.sessionId)
     if (!id.ok) return id
     const scope = await getAttendanceScope({
@@ -124,6 +124,8 @@ export function createDirectory(input: DirectoryInput) {
           'SESSION_NOT_TODAY',
         ),
       )
+    const interval = time.validateInterval(target.session)
+    if (!interval.ok) return interval
     const stored = await input.teacherSessionRepository.findById(
       target.session.id,
     )
@@ -157,7 +159,7 @@ export function createDirectory(input: DirectoryInput) {
           attendanceFrozen: true,
         },
       ])
-    return ok(undefined)
+    return ok(target.session.version ?? 1)
   }
 
   return {
@@ -220,6 +222,7 @@ export function createDirectory(input: DirectoryInput) {
       persons,
       planning,
       attendance: input.teacherSessionRepository,
+      time,
     }),
     // Alumnado del directorio: el roster de la pestaña Hoy y del historial sale de aquí.
     listRosterStudents: async (): Promise<Result<Person[]>> =>

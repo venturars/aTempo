@@ -6,7 +6,9 @@ El directorio modela `PersonRecord` con `organization_id` e `invitation_status` 
 
 El router inyecta el puerto `AdminDirectoryStore` en `createSdk`. Su adaptador HTTP recupera el directorio desde `api-postgresql` y confirma cada mutación mediante una revisión. La SDK reintenta los conflictos sobre el último estado. Las pruebas pueden instanciar `createSdk` con los repositorios en memoria.
 
-`createSdk().plannedAttendance` conecta la asistencia con la planificación. Obtiene en una misma revisión del directorio la persona activa, su rol y organización, y los cursos y las sesiones autorizados por asignación docente o matrícula. Usa `attendanceTimeZone` para convertir la planificación civil en instantes y un reloj inyectable para decidir el día de apertura, la vigencia del código y la llegada. El estado de la lista, las marcas y los recibos se guardan mediante `TeacherSessionRepository` usando el UUID planificado. Antes de abrir la lista, la SDK reserva la sesión en el directorio con la revisión de PostgreSQL y fija su planificación. Las ediciones y eliminaciones de esa sesión, o del curso que la contiene, se rechazan con un conflicto. Las sesiones históricas se comprueban también en SQLite antes de permitir esas operaciones. La reserva persiste desde el primer intento que alcanza a fijarla, incluso si la apertura en SQLite falla después; la apertura se puede reintentar sin permitir la edición o eliminación. Si una lista histórica guardada no coincide con su planificación, la apertura devuelve un conflicto y ambos registros requieren conciliación manual antes de continuar.
+`createSdk().plannedAttendance` conecta la asistencia con la planificación. Obtiene en una misma revisión del directorio la persona activa, su rol y organización, y los cursos y las sesiones autorizados por asignación docente o matrícula. Usa `attendanceTimeZone` para convertir la planificación civil en instantes y un reloj inyectable para decidir el día de apertura, la vigencia del código y la llegada. El estado de la lista, las marcas y los recibos se guardan mediante `TeacherSessionRepository` usando el UUID planificado. Antes de abrir la lista, la SDK reserva la sesión en el directorio con la revisión de PostgreSQL y fija su planificación. Si no llegó a guardarse una lista, una edición o eliminación puede cancelar la generación de apertura en SQLite y confirmar el cambio con la revisión del directorio. La cancelación impide que una escritura tardía de esa generación guarde la lista. Si la lista existe, la sesión y su curso siguen protegidos. Si una lista histórica guardada no coincide con su planificación, la apertura devuelve un conflicto y ambos registros requieren conciliación manual.
+
+Al crear o editar sesiones y antes de reservar una sesión guardada, la SDK rechaza las horas civiles inexistentes y los intervalos cuyo inicio no precede al fin en la zona de planificación. Para una hora repetida en el cambio de otoño usa el primer instante. Los códigos manuales de listas cerradas durante el período siguen contando para detectar colisiones; las listas antiguas sin fecha de cierre se tratan como posibles colisiones de forma conservadora.
 
 `plannedAttendance.getNextScheduledSession({ actorEmail })` elige la primera sesión cuyo inicio es posterior al instante del servidor. Desempata por ID de curso y después por UUID de sesión. Devuelve `{ session, openSessions }` con la próxima clase (`session: null` si falta) y las listas abiertas de los cursos matriculados. Cada clase contiene `{ sessionId, date, startsAt, courseName }`, con fecha civil y hora programada. Una identidad sin perfil activo de alumno recibe `FORBIDDEN`.
 
@@ -101,6 +103,17 @@ docker compose run --rm sdk pnpm build
 ```
 
 Si `setup` aún no ha instalado `sdk/`, basta con `docker compose run --rm sdk pnpm install --frozen-lockfile` (y `pnpm build` si hace falta). El servicio `sdk` monta el repositorio en `/work` y el volumen `sdk-node-modules` en `sdk/node_modules`. Si instalaste dependencias en el host, borra `sdk/node_modules/` local antes del primer `setup` en Docker para que el volumen no herede permisos de Windows.
+
+La integración de reservas usa PostgreSQL y SQLite reales y reinicia SQLite conservando su volumen de prueba. Desde la raíz, crea una red Docker dedicada y vacía, prepara los volúmenes de dependencias de `api-postgresql`, `sdk` y `api-sqlite` y ejecuta con Node 24:
+
+```sh
+ATEMPO_RESERVATION_NETWORK=<red-dedicada> \
+ATEMPO_RESERVATION_PG_DEPS=<proyecto-con-dependencias-postgresql> \
+ATEMPO_RESERVATION_SDK_DEPS=<proyecto-con-dependencias-sdk-y-sqlite> \
+node scripts/test-reservation-restart.mjs
+```
+
+El script crea un proyecto Compose exclusivo, sin publicar puertos, y elimina sus contenedores y volumen de datos al terminar. La red y los volúmenes de dependencias indicados se conservan.
 
 ### Fronteras entre capas
 

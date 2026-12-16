@@ -17,7 +17,14 @@ const course = '00000000-0000-4000-8000-000000000004'
 const session = '00000000-0000-4000-8000-000000000005'
 const date = '2026-12-13'
 
-function fixture() {
+function fixture(
+  options: {
+    timeZone?: string
+    storedDate?: string
+    startsAt?: string
+    endsAt?: string
+  } = {},
+) {
   let revision = 1
   let state: AdminDirectoryState = {
     version: 2,
@@ -66,9 +73,9 @@ function fixture() {
         id: session,
         organizationId: org,
         courseId: course,
-        date,
-        startsAt: '09:00',
-        endsAt: '10:00',
+        date: options.storedDate ?? date,
+        startsAt: options.startsAt ?? '09:00',
+        endsAt: options.endsAt ?? '10:00',
         room: 'Aula',
         version: 1,
       },
@@ -79,6 +86,9 @@ function fixture() {
   let concurrentFreeze = false
   let sqliteReadFailure = false
   let sqliteSaveFailure = false
+  let recoveryEnabled = false
+  let fence = 0
+  let now = Date.parse(`${options.storedDate ?? date}T09:00:00Z`)
   const store: AdminDirectoryStore = {
     read: async () => ok({ revision, state: structuredClone(state) }),
     save: async (change) => {
@@ -114,6 +124,14 @@ function fixture() {
     },
   }
   const repository: TeacherSessionRepository = {
+    cancelOpening: async (_id, generation) => {
+      if (!recoveryEnabled) return ok(false)
+      if (sqliteReadFailure)
+        return err(new AppError('PERSISTENCE', 'SQLite indisponible'))
+      if (stored) return ok(false)
+      fence = Math.max(fence, generation)
+      return ok(true)
+    },
     findById: async () =>
       sqliteReadFailure
         ? err(new AppError('PERSISTENCE', 'SQLite indisponible'))
@@ -125,6 +143,8 @@ function fixture() {
     save: async (write) => {
       if (sqliteSaveFailure)
         return err(new AppError('PERSISTENCE', 'SQLite indisponible'))
+      if (write.revision === null && fence && (write.generation ?? 0) <= fence)
+        return ok('stale-revision')
       stored = { ...write, revision: 1 }
       return ok(stored)
     },
@@ -132,8 +152,8 @@ function fixture() {
   const sdk = createSdk({
     adminState: store,
     teacherSessionRepository: repository,
-    attendanceTimeZone: 'UTC',
-    now: () => Date.parse(`${date}T09:00:00Z`),
+    attendanceTimeZone: options.timeZone ?? 'UTC',
+    now: () => now,
   })
   const edit = () =>
     sdk.modifyScheduledSession({
@@ -183,6 +203,7 @@ function fixture() {
     }
   }
   return {
+    sdk,
     edit,
     open,
     remove,
@@ -201,10 +222,74 @@ function fixture() {
     failSave: (value: boolean) => {
       sqliteSaveFailure = value
     },
+    enableRecovery: () => {
+      recoveryEnabled = true
+    },
+    nextDay: () => {
+      now += 86_400_000
+    },
   }
 }
 
 describe('planned attendance schedule reservation', () => {
+  it('rejects invalid legacy schedules before reserving attendance', async () => {
+    const test = fixture({
+      timeZone: 'Europe/Madrid',
+      storedDate: '2027-03-28',
+      startsAt: '02:50',
+      endsAt: '03:10',
+    })
+    const opened = await test.open()
+    expect(opened.ok).toBe(false)
+    if (!opened.ok) expect(opened.error.reason).toBe('SCHEDULE_INVALID_TIME')
+    expect(test.snapshot()).toBeNull()
+    expect((await test.edit()).ok).toBe(true)
+  })
+
+  it('rejects invalid schedule changes and an invalid date in a batch', async () => {
+    const { sdk } = fixture({ timeZone: 'Europe/Madrid' })
+    const fields = {
+      actorEmail: 'admin@example.test',
+      organizationId: org,
+      courseId: course,
+      date: '2027-03-28',
+      startsAt: '02:50',
+      endsAt: '03:10',
+      room: 'Aula',
+    }
+    expect((await sdk.createScheduledSession(fields)).ok).toBe(false)
+    expect(
+      (
+        await sdk.modifyScheduledSession({
+          ...fields,
+          sessionId: session,
+          version: 1,
+        })
+      ).ok,
+    ).toBe(false)
+    expect(
+      (
+        await sdk.createScheduledSessionBatch({
+          ...fields,
+          dates: ['2027-03-27', '2027-03-28'],
+        })
+      ).ok,
+    ).toBe(false)
+    const result = await sdk.listScheduledSessions({
+      actorEmail: fields.actorEmail,
+      organizationId: org,
+      courseId: course,
+    })
+    expect(result.ok && result.value).toHaveLength(1)
+  })
+  it('recovers a failed opening after midnight before editing', async () => {
+    const test = fixture()
+    test.failSave(true)
+    expect((await test.open()).ok).toBe(false)
+    test.nextDay()
+    test.enableRecovery()
+    expect((await test.edit()).ok).toBe(true)
+  })
   it('refuses to edit the schedule after the attendance list is opened', async () => {
     const test = fixture()
     expect((await test.open()).ok).toBe(true)

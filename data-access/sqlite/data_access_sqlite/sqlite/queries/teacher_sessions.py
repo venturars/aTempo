@@ -20,7 +20,8 @@ ORDER BY sequence LIMIT 1
 """
 
 LIST_TEACHER_SESSION_STATES = """
-SELECT id, state, json_extract(payload, '$.openedAt') AS opened_at
+SELECT id, state, json_extract(payload, '$.openedAt') AS opened_at,
+       json_extract(payload, '$.closedAt') AS closed_at
 FROM teacher_sessions WHERE NOT :open_only OR state = 'open'
 """
 
