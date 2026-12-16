@@ -25,6 +25,10 @@ async function start() {
     )
     .overrideProvider(AuthService)
     .useValue({
+      async getDirectoryEmail(bearer: string) {
+        if (bearer === 'Bearer teacher') return 'profesor@atempo.test'
+        return testStudentEmail(bearer)
+      },
       async getCheckInStudentEmail(bearer: string) {
         return testStudentEmail(bearer)
       },
