@@ -106,6 +106,7 @@ export async function startLanCookieServer(
           cookie('atempo_access', `${account}-access`),
           cookie('atempo_refresh', `${account}-refresh`)
         ]
+        if (registration) response.setHeader('X-Signup-Recovery-Proof', 'lan-signup-recovery-proof')
         if (holdAuthenticationBody === operation) {
           response.writeHead(status, { 'Content-Type': 'application/json', 'Set-Cookie': cookies })
           response.write('{')
