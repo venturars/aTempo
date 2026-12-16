@@ -1,23 +1,29 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const ROOT = new URL('../../', import.meta.url);
 const checkName = 'Dockerfile y entrypoint preparan las carpetas desde la lista';
-const setupCommand = /^RUN (xargs mkdir -p [^\r\n]+?)[ \t]*\\\r?$/m;
+const baseDeclaration = 'FROM node:24 AS base';
+const setupCommand = 'xargs mkdir -p /var/lib/atempo < /usr/local/share/atempo/dependency-folders.txt';
+const dockerfile = `${baseDeclaration}
+COPY docker/dependency-folders.txt /usr/local/share/atempo/dependency-folders.txt
+RUN ${setupCommand}
+FROM base AS devcontainer
+CMD ["sleep", "infinity"]
+FROM base AS desktop-gui
+`;
+const entrypoint = `#!/bin/sh
+dependency_folders=/usr/local/share/atempo/dependency-folders.txt
+while IFS= read -r folder; do
+  mkdir -p "$folder"
+done < "$dependency_folders"
+`;
 
-function readDockerfile() {
-  return readFileSync(new URL('Dockerfile', ROOT), 'utf8');
-}
-
-function readEntrypoint() {
-  return readFileSync(new URL('docker/entrypoint.sh', ROOT), 'utf8');
-}
-
-function checkFixture(dockerfileText, entrypointText = readEntrypoint()) {
+function checkFixture(dockerfileText, entrypointText = entrypoint) {
   const dir = mkdtempSync(join(tmpdir(), 'atempo-isolation-'));
   try {
     mkdirSync(join(dir, 'tests/docker-dependency-folders'), { recursive: true });
@@ -53,46 +59,43 @@ function checkFixture(dockerfileText, entrypointText = readEntrypoint()) {
 }
 
 test('acepta rutas de dependencias en etapas posteriores de producción', () => {
-  const result = checkFixture(
-    readDockerfile().replace(
-      /^FROM (\S+) AS node-base$/m,
-      '  FROM --platform=$TARGETPLATFORM $1 AS node-base\nRUN mkdir /work/node_modules /work/.venv',
-    ),
-  );
+  const result = checkFixture(`${dockerfile}
+  FROM --platform=$TARGETPLATFORM node:24 AS production
+RUN mkdir -p /srv/app/node_modules
+FROM base AS packaging
+RUN mkdir -p /work/node_modules
+FROM packaging AS release
+RUN mkdir -p /work/.venv
+`);
   assert.equal(result.status, 0, result.stdout + result.stderr);
 });
 
 test('acepta una etapa base indentada con plataforma y continuación', () => {
-  const dockerfile = readDockerfile().replace(
-    /^FROM (\S+) AS base$/m,
-    '  FROM --platform=$BUILDPLATFORM \\\n    $1 AS base',
-  );
-  const result = checkFixture(dockerfile);
+  const result = checkFixture(dockerfile.replace(
+    baseDeclaration,
+    '  FROM --platform=$BUILDPLATFORM \\\n    node:24 AS base',
+  ));
   assert.equal(result.status, 0, result.stdout + result.stderr);
 });
 
 test('acepta la preparación de carpetas en un heredoc ejecutado por el shell', () => {
-  const dockerfile = readDockerfile();
-  assert.match(dockerfile, setupCommand);
   for (const header of ["RUN <<'SETUP'", "RUN <<-'SETUP' bash", "RUN sh <<'SETUP'"]) {
-    const result = checkFixture(dockerfile.replace(setupCommand, `${header}\n$1\nSETUP\nRUN true \\`));
+    const result = checkFixture(dockerfile.replace(`RUN ${setupCommand}`, `${header}\n${setupCommand}\nSETUP`));
     assert.equal(result.status, 0, `${header}\n${result.stdout}${result.stderr}`);
   }
 });
 
 test('un heredoc que guarda texto no sustituye al comando de preparación', () => {
-  const dockerfile = readDockerfile();
-  assert.match(dockerfile, setupCommand);
   for (const header of ["COPY <<'SETUP' /tmp/setup.txt", "RUN cat <<'SETUP' >/tmp/setup.txt"]) {
-    const result = checkFixture(dockerfile.replace(setupCommand, `${header}\n$1\nSETUP\nRUN true \\`));
+    const result = checkFixture(dockerfile.replace(`RUN ${setupCommand}`, `${header}\n${setupCommand}\nSETUP`));
     assert.equal(result.status, 1, `${header}\n${result.stdout}${result.stderr}`);
     assert.match(result.stdout, /xargs mkdir/);
   }
 });
 
 test('ignora encabezados FROM escritos dentro de heredocs', () => {
-  const dockerfile = readDockerfile().replace(
-    /^FROM .* AS base$/m,
+  const result = checkFixture(dockerfile.replace(
+    baseDeclaration,
     [
       '$&',
       "RUN cat <<-'SCRIPT' >/tmp/script && cat <<TEXT >/tmp/text",
@@ -101,14 +104,13 @@ test('ignora encabezados FROM escritos dentro de heredocs', () => {
       'FROM alpine AS base',
       'TEXT',
     ].join('\n'),
-  );
-  const result = checkFixture(dockerfile);
+  ));
   assert.equal(result.status, 0, result.stdout + result.stderr);
 });
 
 test('comprueba las rutas después de un FROM aparente dentro de un heredoc', () => {
-  const dockerfile = readDockerfile().replace(
-    /^FROM .* AS node-base$/m,
+  const result = checkFixture(dockerfile.replace(
+    'FROM base AS devcontainer',
     [
       'COPY <<TEXT /tmp/text',
       'FROM alpine AS production-test',
@@ -116,25 +118,37 @@ test('comprueba las rutas después de un FROM aparente dentro de un heredoc', ()
       'RUN mkdir /work/node_modules',
       '$&',
     ].join('\n'),
-  );
-  const result = checkFixture(dockerfile);
+  ));
   assert.notEqual(result.status, 0, result.stdout);
   assert.match(result.stdout, /Dockerfile base nombra una carpeta node_modules/);
 });
 
 test('rechaza rutas de dependencias en la etapa base', () => {
-  const dockerfile = readDockerfile();
   for (const path of ['/work/node_modules', '/work/.venv']) {
-    const altered = dockerfile.replace(/^(FROM .* AS base\s*)$/m, `$1\nRUN mkdir ${path}`);
+    const altered = dockerfile.replace(baseDeclaration, `${baseDeclaration}\nRUN mkdir ${path}`);
     const result = checkFixture(altered);
     assert.notEqual(result.status, 0, path);
     assert.match(result.stdout, /Dockerfile base nombra/);
   }
 });
 
+test('rechaza rutas de dependencias en los destinos de desarrollo y sus etapas intermedias', () => {
+  const direct = dockerfile.replace('FROM base AS devcontainer', 'FROM base AS devcontainer\nRUN mkdir /work/node_modules');
+  const indirect = dockerfile.replace('FROM base AS desktop-gui', [
+    'FROM base AS preparation',
+    'RUN mkdir /work/.venv',
+    'FROM preparation AS desktop-gui',
+  ].join('\n'));
+  const gui = `${dockerfile}RUN mkdir /work/node_modules\n`;
+
+  for (const [altered, stage] of [[direct, 'devcontainer'], [indirect, 'preparation'], [gui, 'desktop-gui']]) {
+    const result = checkFixture(altered);
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(result.stdout, new RegExp(`Dockerfile ${stage} nombra`));
+  }
+});
+
 test('rechaza rutas de dependencias en el entrypoint', () => {
-  const dockerfile = readDockerfile();
-  const entrypoint = readEntrypoint();
   for (const path of ['/work/node_modules', '/work/.venv']) {
     const result = checkFixture(dockerfile, `${entrypoint}\nmkdir ${path}\n`);
     assert.notEqual(result.status, 0, path);
@@ -143,8 +157,7 @@ test('rechaza rutas de dependencias en el entrypoint', () => {
 });
 
 test('rechaza una etapa base ausente o duplicada', () => {
-  const dockerfile = readDockerfile();
-  const missing = dockerfile.replace(/^(FROM .* AS )base$/m, '$1renamed');
+  const missing = dockerfile.replace(baseDeclaration, 'FROM node:24 AS renamed');
   const duplicated = `${dockerfile}\n  FROM --platform=$BUILDPLATFORM node:24 AS base\n`;
   for (const altered of [missing, duplicated]) {
     const result = checkFixture(altered);
@@ -154,7 +167,7 @@ test('rechaza una etapa base ausente o duplicada', () => {
 });
 
 test('rechaza la ausencia del entrypoint', () => {
-  const result = checkFixture(readDockerfile(), null);
+  const result = checkFixture(dockerfile, null);
   assert.equal(result.status, 1, result.stdout + result.stderr);
   assert.match(result.stdout, new RegExp(`^not ok \\d+ - ${checkName}$`, 'm'));
   assert.match(result.stdout, /ENOENT[^\n]*[\\/]docker[\\/]entrypoint\.sh/);

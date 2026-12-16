@@ -18,6 +18,8 @@ const WORKFLOW_PATH = new URL('.github/workflows/workstation-test.yml', ROOT);
 const LIST_IN_IMAGE = '/usr/local/share/atempo/dependency-folders.txt';
 const LIST_TEST_COMMAND = 'node --test tests/docker-dependency-folders/dependency-folders.test.mjs';
 const FOLDER_CHECK_STEP = 'Verify Linux dependencies stay in Docker volumes';
+const DEVCONTAINER_STAGE = 'devcontainer';
+const DESKTOP_GUI_STAGE = 'desktop-gui';
 
 // Volúmenes de dependencias: node_modules, el venv de api-sqlite y el store de pnpm.
 const DEPENDENCY_TARGET = /(\/node_modules|\/\.venv|^\/pnpm-store)$/;
@@ -110,15 +112,31 @@ function shellHeredoc(instruction) {
   return new RegExp(`^(?:${delimiter}(?:\\s+${shell})?|${shell}\\s+${delimiter})$`).test(command);
 }
 
+function inheritedStages(stages, target) {
+  const index = stages.findIndex(({ name }) => name === target);
+  assert.notEqual(index, -1, `No existe la etapa de desarrollo ${target}.`);
+
+  const selected = [stages[index]];
+  let parent = stages[index].image.toLowerCase();
+  for (let previous = index - 1; previous >= 0; previous--) {
+    const stage = stages[previous];
+    if (stage.name === parent) {
+      selected.push(stage);
+      parent = stage.image.toLowerCase();
+    }
+  }
+  return selected;
+}
+
 function assertDevelopmentDependencies(dockerfile, entrypoint) {
-  const bases = dockerfileStages(dockerfile).filter(({ name }) => name === 'base');
+  const stages = dockerfileStages(dockerfile);
+  const bases = stages.filter(({ name }) => name === 'base');
   assert.equal(bases.length, 1, 'El Dockerfile debe tener una única etapa base de desarrollo.');
   const { instructions } = bases[0];
   const baseHeaders = instructions.map(({ instruction }) => instruction).join('\n');
   const setupCommands = instructions.flatMap(({ instruction, heredoc }) =>
     heredoc.length && shellHeredoc(instruction) ? [instruction, ...codeLines(heredoc.join('\n'))] : [instruction],
   ).join('\n');
-  const baseCode = instructions.flatMap(({ instruction, heredoc }) => [instruction, ...heredoc]).join('\n');
   const entrypointCode = codeLines(entrypoint).join('\n');
 
   assert.ok(
@@ -129,7 +147,16 @@ function assertDevelopmentDependencies(dockerfile, entrypoint) {
   assert.ok(entrypointCode.includes(`dependency_folders=${LIST_IN_IMAGE}`), 'El entrypoint no lee la lista de la imagen.');
   assert.match(entrypointCode, /done < "\$dependency_folders"/);
 
-  for (const [name, code] of [['Dockerfile base', baseCode], ['entrypoint', entrypointCode]]) {
+  const developmentStages = new Set([
+    bases[0],
+    ...inheritedStages(stages, DEVCONTAINER_STAGE),
+    ...inheritedStages(stages, DESKTOP_GUI_STAGE),
+  ]);
+  const developmentCode = [...developmentStages].map(({ name, instructions }) => [
+    `Dockerfile ${name}`,
+    instructions.flatMap(({ instruction, heredoc }) => [instruction, ...heredoc]).join('\n'),
+  ]);
+  for (const [name, code] of [...developmentCode, ['entrypoint', entrypointCode]]) {
     assert.doesNotMatch(code, /node_modules/, `${name} nombra una carpeta node_modules.`);
     assert.doesNotMatch(code, /\.venv/, `${name} nombra el venv.`);
   }
@@ -249,6 +276,7 @@ test('setup y los arranques de escritorio y Storybook comparten el estado de ins
   const stateRoot = setup.environment.ATEMPO_INSTALL_STATE_DIR;
   const setupScript = readFileSync(new URL('docker/setup.sh', ROOT), 'utf8');
   assert.ok(stateRoot.startsWith('/pnpm-store/'));
+  assert.equal(services['desktop-gui'].build.target, DESKTOP_GUI_STAGE);
 
   for (const [serviceName, consumer, dependencyPath] of [
     ['desktop-gui', 'desktop', '/work/desktop/node_modules'],
@@ -289,27 +317,6 @@ test('Dockerfile y entrypoint preparan las carpetas desde la lista', () => {
   assertDevelopmentDependencies(readFileSync(DOCKERFILE_PATH, 'utf8'), readFileSync(ENTRYPOINT_PATH, 'utf8'));
 });
 
-test('la validación distingue las dependencias de desarrollo y producción', () => {
-  const dockerfile = readFileSync(DOCKERFILE_PATH, 'utf8');
-  const entrypoint = readFileSync(ENTRYPOINT_PATH, 'utf8');
-  assert.doesNotThrow(() => assertDevelopmentDependencies(
-    `${dockerfile}\nFROM node:24 AS extra-production\nRUN mkdir -p /srv/app/node_modules\n`, entrypoint,
-  ));
-  assert.throws(() => assertDevelopmentDependencies(
-    dockerfile.replace(/^(FROM\s+\S+\s+AS\s+base)$/im, '$1\nRUN mkdir -p /work/node_modules'), entrypoint,
-  ));
-  assert.doesNotThrow(() => assertDevelopmentDependencies(
-    `${dockerfile}\nFROM base AS packaging\nRUN mkdir -p /work/node_modules\n`, entrypoint,
-  ));
-  assert.doesNotThrow(() => assertDevelopmentDependencies(
-    `${dockerfile}\nFROM base AS intermediate\nFROM intermediate AS descendant\nRUN mkdir -p /work/.venv\n`, entrypoint,
-  ));
-  assert.throws(() => assertDevelopmentDependencies(
-    dockerfile.replace(/^(FROM\s+\S+\s+AS\s+)base$/im, '$1missing-base'), entrypoint,
-  ));
-  assert.throws(() => assertDevelopmentDependencies(dockerfile, `${entrypoint}\nmkdir -p /work/node_modules\n`));
-});
-
 test('la lista entra en la imagen, con LF, y lanza setup al cambiar', () => {
   const dockerignore = readFileSync(DOCKERIGNORE_PATH, 'utf8');
   const gitattributes = readFileSync(GITATTRIBUTES_PATH, 'utf8');
@@ -327,9 +334,9 @@ test('el Dev Container usa una etapa con comando', () => {
   const config = devcontainerConfig();
   const stages = dockerfileStages(readFileSync(DOCKERFILE_PATH, 'utf8'));
 
-  assert.equal(config.build.target, 'devcontainer');
+  assert.equal(config.build.target, DEVCONTAINER_STAGE);
   assert.equal(config.overrideCommand, false);
-  const devcontainer = stages.find(({ name }) => name === 'devcontainer');
+  const devcontainer = stages.find(({ name }) => name === DEVCONTAINER_STAGE);
   assert.equal(devcontainer?.image, 'base', 'La etapa devcontainer no hereda de base.');
   assert.ok(
     devcontainer.instructions.some(({ instruction }) => /^CMD\s+\["sleep", "infinity"\]$/i.test(instruction)),

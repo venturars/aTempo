@@ -3,6 +3,9 @@ const { spawnSync } = require('node:child_process')
 const { parseArgs } = require('node:util')
 
 const args = process.argv.slice(2)
+// Playwright uses the first defined value, including an explicit empty override.
+const debugMode =
+  process.env.PWDEBUG ?? process.env.npm_config_pwdebug ?? process.env.npm_package_config_pwdebug
 const { values } = parseArgs({
   args,
   strict: false,
@@ -30,7 +33,7 @@ if (
   process.env.PWTEST_WATCH ||
   values.debug ||
   values.headed ||
-  (process.env.PWDEBUG && process.env.PWDEBUG !== '0') ||
+  (debugMode && debugMode !== '0' && debugMode !== 'false') ||
   values.workers?.some((workers) => workers !== '1') ||
   values.retries?.some((retries) => retries !== '0') ||
   values['max-failures']?.some((failures) => failures !== '1')

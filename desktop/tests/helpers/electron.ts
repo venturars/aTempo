@@ -20,6 +20,7 @@ const pause = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 
 type HiddenElectronApplication = ElectronApplication & {
   close(options?: { signal: 'SIGKILL' }): Promise<void>
 }
+type Shutdown = { kind: 'graceful' | 'sigkill' } | { kind: 'startup-failure'; error: unknown }
 
 function alive(pid: number): boolean {
   try {
@@ -116,14 +117,12 @@ export async function launchHiddenElectron(
     cleaned = true
   }
   const finish = async (
-    operation: () => void | Promise<void>,
-    startupFailure?: { error: unknown }
+    shutdown: Shutdown,
+    operation: () => void | Promise<void>
   ): Promise<void> => {
-    const errors = startupFailure ? [startupFailure.error] : []
+    const errors = shutdown.kind === 'startup-failure' ? [shutdown.error] : []
     const terminalNativeAudit = (): void => {
-      requireLocal('./hidden-native-audit.cjs').assertNoNativeAbort(nativeAudit, {
-        allowIncomplete: startupFailure !== undefined
-      })
+      requireLocal('./hidden-native-audit.cjs').assertNativeShutdown(nativeAudit, shutdown.kind)
     }
     for (const step of [operation, cleanup, terminalNativeAudit]) {
       try {
@@ -174,13 +173,14 @@ export async function launchHiddenElectron(
     violation()
     await assertHidden(app)
     return Object.assign(runningApp, {
-      close: (options?: { signal: 'SIGKILL' }): Promise<void> =>
-        finish(async () => {
+      close: (options?: { signal: 'SIGKILL' }): Promise<void> => {
+        const shutdown = options?.signal === 'SIGKILL' ? 'sigkill' : 'graceful'
+        return finish({ kind: shutdown }, async () => {
           await assertHidden(runningApp)
-          if (options?.signal === 'SIGKILL') {
+          if (shutdown === 'sigkill') {
             const owned = runningApp.process()
             const ownedPid = pid()
-            if (!ownedPid || owned.pid !== ownedPid || !owned.kill(options.signal))
+            if (!ownedPid || owned.pid !== ownedPid || !owned.kill('SIGKILL'))
               throw new Error('Could not send SIGKILL to owned Electron')
             return
           }
@@ -191,15 +191,14 @@ export async function launchHiddenElectron(
             )
           ])
         })
+      }
     })
   } catch (error) {
-    await finish(
-      () =>
-        appendFileSync(
-          path.join(directory, 'lifecycle.jsonl'),
-          JSON.stringify({ time: Date.now(), event: 'failure', error: String(error) }) + '\n'
-        ),
-      { error }
+    await finish({ kind: 'startup-failure', error }, () =>
+      appendFileSync(
+        path.join(directory, 'lifecycle.jsonl'),
+        JSON.stringify({ time: Date.now(), event: 'failure', error: String(error) }) + '\n'
+      )
     )
     throw error
   }
