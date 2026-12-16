@@ -75,12 +75,9 @@ El contrato de cada ruta `/auth`, las cookies y las respuestas de error están e
 
 ### Mock del panel y fichaje
 
-Las rutas de asistencia del panel y del alumno, que usa la pestaña Hoy (los ocho endpoints del contrato API v1, `POST /check-ins`, `POST /check-ins/receipt` y `GET /students/me/attendances`), y las tres rutas de avisos (`POST` y `GET /students/me/notices`, `GET /courses/:courseId/notices`) viven en `api-router/src/attendance/` y se montan siempre. `AttendanceService` delega en la SDK, inyectada con `ATEMPO_SDK`, que aplica las reglas al estado recuperado de SQLite. El roster de los alumnos sale del directorio persistente con `sdk.listRosterStudents`. Con `API_MOCK=true` fuera de producción, `MockApiModule` aporta solo el roster de ejemplo. El router traduce los errores con `mapAttendanceError`. Hasta que se programe la clase desde el directorio, la sesión de hoy sale de la plantilla `class-template.ts` (curso, horario, aula y profesor fijados).
+Las rutas de asistencia del panel, el autoservicio del alumno y los avisos viven en `api-router/src/attendance/`. `AttendanceService` delega en la SDK, inyectada con `ATEMPO_SDK`, que aplica las reglas al estado recuperado de SQLite. En modo persistente, las rutas que leen o materializan la lista del panel de ejemplo devuelven `403 FORBIDDEN` antes de consultar el directorio. El autoservicio del alumno usa fichas activas obtenidas con `sdk.listRosterStudents`. El panel de demo usa sus datos de ejemplo. El router traduce los errores con `mapAttendanceError`. [Rutas de asistencia](../api-router/README.md#rutas-de-asistencia-contrato-api-v1).
 
-Decisiones pendientes para el despliegue real:
-
-- El alumno de demo (`ada.lopez@clase.test`) debe existir en el directorio de Neon con rol de alumno; sin él, el fichaje no funciona en producción, porque el roster sale solo del directorio.
-- `class-template.ts` fija curso, horario, aula y profesor hasta que la clase se programe desde el directorio. Hasta entonces, la plantilla es provisional.
+`class-template.ts` fija curso, horario, aula y profesor hasta que la clase se programe desde el directorio.
 
 Los ocho endpoints del panel (`sessions.controller.ts` y `courses.controller.ts`) pasan por `BearerGuard`, que comprueba que llegue la credencial sin validar el token. Las rutas de fichaje, historial y avisos verifican el token de Auth0 y la SDK identifica al alumno por el correo verificado; en `GET /courses/:courseId/notices` comprueba que el correo sea el del profesor de la clase. El contrato está en [Mock del contrato API v1](../api-router/README.md#mock-del-contrato-api-v1) y [Avisos de retraso y ausencia](../api-router/README.md#avisos-de-retraso-y-ausencia).
 
@@ -481,7 +478,7 @@ La sección «aTempo de escritorio» fija proceso principal (`desktop/src/main/`
   - `sdk` curso, persona y organización: completa. Ya hay reglas: texto no vacío, `end_at > start_at`, unicidad y formato de `contract_address` en curso; roles y unicidad en persona y organización.
   - `sdk` sesión y asistencia: completa. Abrir y cerrar la sesión, el código del QR, la llegada y la corrección son funciones puras de `sdk/src/domain/` (`class-session.ts`, `check-in-code.ts`, `arrival.ts`, `attendance-correction.ts` y `attendance-record.ts`). La aplicación las llama con el estado que lee de `TeacherSessionRepository`. El adaptador HTTP persiste el resultado mediante `api-sqlite`.
   - `sdk` avisos: completa. Las reglas están en `sdk/src/domain/class-notice.ts` y los casos de uso guardan y leen con el puerto `ClassNoticeRepository`.
-  - `api-router`: ligera en negocio. Traduce HTTP y llama a la SDK. `src/attendance/` sirve el contrato del panel, del alumno y de los avisos y delega en la SDK tanto las reglas como el acceso al estado; el roster sale del directorio con `sdk.listRosterStudents`. `src/mock-api/` solo aporta el roster de ejemplo con `API_MOCK=true` fuera de producción.
+  - `api-router`: ligera en negocio. Traduce HTTP y llama a la SDK. `src/attendance/` sirve el contrato del panel, del alumno y de los avisos. Delega en la SDK las reglas y el acceso al estado. El panel de ejemplo y el autoservicio persistente usan listas separadas.
   - `api-postgresql`: ligera. Persistencia de filas; las reglas de negocio quedan en la SDK.
   - `api-sqlite` y `api-rustfs`: ligera. Flask sirve el health, la persistencia del panel y la API operativa. Express sirve el health y el contrato interno de objetos.
   - `desktop` y `web`: la guía de cuatro capas no se aplica encima del mapa que este documento ya tiene.
@@ -598,7 +595,7 @@ En el cierre de sesión de escritorio, cada diagnóstico pasa a `console.error` 
 - Herramienta: dependency-cruiser
 - Comando: `docker compose run --rm api-router pnpm exec depcruise --config .dependency-cruiser.cjs src`
 - Contrato: no hay ciclos; `src/` no importa `api-postgresql`, `api-sqlite`, `api-rustfs`, `data-access` ni `pg`; fuera de `src/shared/atempo-sdk.module.ts`, `src/contract/map-app-error.ts` y `src/mock-api/sample-data.ts`, que reexporta `codeForPeriod` y `codePeriodOf` para la prueba e2e del mock, `atempo-sdk` solo se importa como tipo; los services no importan controllers ni filtros; `contract/` y `shared/` no importan controllers ni services; solo `src/app.module.ts` importa `src/mock-api/`; fuera de `src/auth/auth.module.ts` y de las propias piezas `src/auth/auth0-*`, nada importa `src/auth/auth0-*`; y esas piezas no importan controllers, services ni DTOs. La configuración cuenta los imports de tipos, usa `tsconfig.json` y no sigue `node_modules`.
-- `src/attendance/` implementa los ocho endpoints del contrato v1 que usa Hoy, las dos rutas de asistencia del alumno y las tres rutas de avisos, y se monta siempre. `src/mock-api/` solo aporta el roster de ejemplo. La regla del mock permite únicamente el import desde `src/app.module.ts`.
+- `src/attendance/` monta los endpoints del contrato v1 de Hoy, las rutas de asistencia del alumno y las de avisos. El servicio restringe al modo demo las operaciones que leen o materializan la lista de ejemplo. `src/mock-api/` aporta esa lista con `API_MOCK=true` fuera de producción. Solo `src/app.module.ts` importa el módulo de ejemplo.
 
 ### `api-postgresql/`
 
