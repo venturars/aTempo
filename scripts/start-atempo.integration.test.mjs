@@ -176,6 +176,58 @@ test('un bloqueo interrumpido impide que dos recuperadores reinstalen', async (t
   assert.equal(fs.readFileSync(join(root, 'installs'), 'utf8'), '11')
 })
 
+for (const code of ['ENOENT', 'EACCES']) {
+  test(`prepara Electron con la UI actualizada después de recuperar pnpm (${code})`, { skip: process.platform === 'win32' }, (t) => {
+    const root = fs.mkdtempSync(join(tmpdir(), 'atempo-restore-pnpm-'))
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+    const bin = join(root, 'bin')
+    const pnpm = join(bin, 'pnpm')
+    const launcher = join(root, 'scripts', 'start-atempo.mjs')
+    const desktop = join(root, 'desktop')
+    const installed = join(desktop, 'node_modules', 'atempo-ui')
+    const executable = join(desktop, 'node_modules', 'electron-vite', 'bin')
+    const ui = join(root, 'ui')
+    const state = join(desktop, '.cache')
+    const marker = join(state, 'atempo-install-pending')
+    const lock = join(state, 'atempo-install-lock')
+    for (const path of [bin, join(root, 'scripts'), join(installed, 'src'), executable, join(ui, 'src')]) {
+      fs.mkdirSync(path, { recursive: true })
+    }
+    fs.copyFileSync(new URL('./start-atempo.mjs', import.meta.url), launcher)
+    fs.writeFileSync(join(executable, 'electron-vite.js'), '')
+    for (const path of [ui, installed]) fs.writeFileSync(join(path, 'package.json'), '{}')
+    fs.writeFileSync(join(ui, 'src', 'index.js'), 'actual')
+    const installedIndex = join(installed, 'src', 'index.js')
+    fs.writeFileSync(installedIndex, 'anterior')
+
+    const run = () => spawnSync(process.execPath, [launcher, '--prepare-dependencies', 'desktop'], {
+      env: { ...process.env, PATH: bin, ATEMPO_INSTALL_STATE_DIR: '' },
+      encoding: 'utf8',
+      timeout: 5000
+    })
+    const pnpmScript = `#!/bin/sh
+test "$*" = 'install --frozen-lockfile --force' || exit 1
+printf actual > node_modules/atempo-ui/src/index.js
+`
+    if (code === 'EACCES') fs.writeFileSync(pnpm, pnpmScript, { mode: 0o644 })
+    const failed = run()
+    assert.equal(failed.status, 1, failed.stderr)
+    assert.match(failed.stderr, new RegExp(`spawnSync pnpm ${code}`))
+    assert.equal(fs.existsSync(lock), false)
+    assert.equal(fs.existsSync(marker), true)
+    assert.equal(fs.readFileSync(installedIndex, 'utf8'), 'anterior')
+
+    fs.writeFileSync(pnpm, pnpmScript)
+    fs.chmodSync(pnpm, 0o755)
+    const recovered = run()
+    assert.equal(recovered.status, 0, recovered.stderr)
+    assert.equal(fs.readFileSync(installedIndex, 'utf8'), 'actual')
+    assert.equal(fs.existsSync(marker), false)
+    assert.equal(fs.existsSync(lock), false)
+    assert.equal(fs.existsSync(join(root, 'web')), false)
+  })
+}
+
 function prepareLockfile(cwd, { run = spawnSync, platform = process.platform, env = process.env } = {}) {
   const command = platform === 'win32' ? (process.env.ComSpec ?? 'cmd.exe') : 'pnpm'
   const args = platform === 'win32'

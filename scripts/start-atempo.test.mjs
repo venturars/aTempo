@@ -216,6 +216,33 @@ test('reintenta sin quitar el bloqueo a mano tras un error anterior a la instala
   assert.equal(fs.existsSync(lock), false)
 })
 
+test('guarda el estado por aplicación fuera del checkout cuando se indica un volumen', (t) => {
+  const roots = temporaryApplications(t)
+  const stateRoot = join(roots.desktop, '..', 'state')
+  const webLock = join(stateRoot, 'web', 'atempo-install-lock')
+  const desktopState = join(stateRoot, 'desktop')
+  fs.mkdirSync(webLock, { recursive: true })
+  fs.mkdirSync(roots.desktop)
+  // La ruta habitual del estado no es utilizable en este checkout.
+  fs.writeFileSync(join(roots.desktop, '.cache'), '')
+  let installs = 0
+
+  prepareDependencies({
+    stateRoot,
+    applications: applicationList({ desktop: roots.desktop }),
+    uiIsCurrent: () => true,
+    install: () => {
+      assert.equal(fs.existsSync(join(desktopState, 'atempo-install-lock')), true)
+      assert.equal(fs.existsSync(join(desktopState, 'atempo-install-pending')), true)
+      installs += 1
+    }
+  })
+
+  assert.equal(installs, 1)
+  assert.equal(fs.existsSync(webLock), true)
+  assert.deepEqual(fs.readdirSync(desktopState), [])
+})
+
 test('reintenta solo desktop tras un fallo tardío y reutiliza ambas instalaciones al completar', (t) => {
   const roots = temporaryApplications(t)
   makeInstalledUi(roots.web)

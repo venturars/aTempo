@@ -14,6 +14,7 @@ const webVite = join(webRoot, 'node_modules', 'vite', 'bin', 'vite.js')
 const electronVite = join(desktopRoot, 'node_modules', 'electron-vite', 'bin', 'electron-vite.js')
 const storybookRoot = join(projectRoot, 'docs', 'storybook')
 const webApplication = ['web', webRoot, webVite]
+const desktopApplication = ['desktop', desktopRoot, electronVite]
 const storybookApplication = ['storybook', storybookRoot, join(storybookRoot, 'node_modules', '.bin', 'storybook')]
 const webPort = 5191
 // El proyecto Compose conserva este nombre aunque cambie el nombre del worktree.
@@ -92,6 +93,8 @@ function runDocker(args, environment = process.env) {
   if (result.status !== 0) throw new Error(`docker ${args.slice(0, 2).join(' ')} ha fallado.`)
 }
 
+class InstallerNotStartedError extends Error {}
+
 export function installDependencies(packageRoot, { run = spawnSync, platform = process.platform, force = false } = {}) {
   // En Windows, pnpm.cmd se ejecuta desde cmd.exe con una orden fija.
   const command = platform === 'win32' ? (process.env.ComSpec ?? 'cmd.exe') : 'pnpm'
@@ -102,7 +105,12 @@ export function installDependencies(packageRoot, { run = spawnSync, platform = p
     cwd: packageRoot,
     stdio: 'inherit'
   })
-  if (result.error) throw result.error
+  if (result.error) {
+    if (result.pid === 0 && (result.error.code === 'ENOENT' || result.error.code === 'EACCES')) {
+      throw new InstallerNotStartedError(result.error.message, { cause: result.error })
+    }
+    throw result.error
+  }
   if (result.status !== 0) throw new Error(`No se pudieron instalar las dependencias de ${packageRoot}.`)
 }
 
@@ -142,13 +150,15 @@ export function prepareDependencies({
   install = installDependencies,
   uiIsCurrent = uiPackageIsCurrent,
   lockWaitMs = 30000,
-  applications = [webApplication, ['desktop', desktopRoot, electronVite]]
+  stateRoot = process.env.ATEMPO_INSTALL_STATE_DIR,
+  applications = [webApplication, desktopApplication]
 } = {}) {
   // Comprueba cada copia del paquete: pnpm no la actualiza solo porque cambie su fuente.
   for (const [name, root, executable] of applications) {
-    const pendingFile = join(root, '.cache', 'atempo-install-pending')
-    const lockPath = join(root, '.cache', 'atempo-install-lock')
-    mkdirSync(dirname(pendingFile), { recursive: true })
+    const stateDirectory = stateRoot ? resolve(stateRoot, name) : join(root, '.cache')
+    const pendingFile = join(stateDirectory, 'atempo-install-pending')
+    const lockPath = join(stateDirectory, 'atempo-install-lock')
+    mkdirSync(stateDirectory, { recursive: true })
     const deadline = Date.now() + lockWaitMs
     while (true) {
       try {
@@ -176,6 +186,10 @@ export function prepareDependencies({
         rmSync(pendingFile)
         canReleaseLock = true
       }
+    } catch (error) {
+      // Si no llegó a arrancar el instalador, se puede reintentar con la marca pendiente.
+      if (error instanceof InstallerNotStartedError) canReleaseLock = true
+      throw error
     } finally {
       if (canReleaseLock) rmSync(lockPath, { recursive: true })
     }
@@ -316,9 +330,9 @@ export function startBackend(composeArgs, composeEnvironment, routerOnly, run = 
 
 export async function main(args = process.argv.slice(2)) {
   if (args[0] === '--prepare-dependencies') {
-    const application = [webApplication, storybookApplication].find(([name]) => name === args[1])
+    const application = [webApplication, desktopApplication, storybookApplication].find(([name]) => name === args[1])
     if (args.length !== 2 || !application) {
-      throw new Error('Uso: --prepare-dependencies web|storybook')
+      throw new Error('Uso: --prepare-dependencies web|desktop|storybook')
     }
     prepareDependencies({ applications: [application] })
     return

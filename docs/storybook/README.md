@@ -12,7 +12,7 @@ Desde la raíz, con Docker:
 docker compose up storybook
 ```
 
-El servicio comprueba la copia de `atempo-ui` en el volumen de dependencias y la actualiza si difiere de `ui/`. Storybook queda en <http://localhost:6006>. Para pararlo, `Ctrl+C` o `docker compose stop storybook`.
+El servicio comprueba la copia de `atempo-ui` en el volumen de dependencias y la actualiza si difiere de `ui/`. Guarda el bloqueo y la marca de instalación en el volumen de pnpm, así que puede servir Storybook con el checkout montado en solo lectura. Storybook queda en <http://localhost:6006>. Para pararlo, `Ctrl+C` o `docker compose stop storybook`.
 
 O en tu ordenador, desde la raíz:
 
