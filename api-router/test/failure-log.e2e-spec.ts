@@ -57,7 +57,9 @@ describe('Failure log (e2e)', () => {
     jest
       .spyOn(moduleFixture.get(IdentityProvider), 'verifyAccessToken')
       .mockImplementation(async (token: string) => {
-        if (token === 'test-token') return { email, emailVerified: true }
+        if (token === 'test-token' || token === 'issued-token') {
+          return { email, emailVerified: true }
+        }
         throw new UnauthorizedException({ code: 'INVALID_TOKEN' })
       })
     app = moduleFixture.createNestApplication()

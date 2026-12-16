@@ -22,13 +22,18 @@ export function findDemoWebProfile(email: string): WebProfile | undefined {
 export function findWebProfile(input: {
   email: string
   person: { roles: readonly PersonRole[] } | null
+  allowDemo?: boolean
 }): WebProfile | undefined {
-  const demoProfile = findDemoWebProfile(input.email)
+  const demoProfile =
+    input.allowDemo === false ? undefined : findDemoWebProfile(input.email)
   if (demoProfile !== undefined) {
     return demoProfile
   }
   if (input.person !== null && isOrganizationAdmin(input.person.roles)) {
     return 'admin'
+  }
+  if (input.allowDemo === false && input.person?.roles.includes('student')) {
+    return 'student'
   }
   return undefined
 }

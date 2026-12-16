@@ -16,6 +16,24 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Isolate Docker client configuration
+        run: |
+          runner_docker_config=${DOCKER_CONFIG:-$HOME/.docker}
+          if [[ -f "$runner_docker_config/config.json" ]]; then
+            echo "Runner Docker client configuration exists."
+          else
+            echo "Runner Docker client configuration is absent."
+          fi
+          # This job only pulls public images; do not inherit runner registry credentials.
+          docker_config=$(mktemp -d "$RUNNER_TEMP/atempo-docker.XXXXXX")
+          if [[ -x "$runner_docker_config/cli-plugins/docker-compose" ]]; then
+            ln -s "$runner_docker_config/cli-plugins" "$docker_config/cli-plugins"
+          elif [[ -x "$HOME/.docker/cli-plugins/docker-compose" ]]; then
+            ln -s "$HOME/.docker/cli-plugins" "$docker_config/cli-plugins"
+          fi
+          printf 'DOCKER_CONFIG=%s\n' "$docker_config" >> "$GITHUB_ENV"
+          DOCKER_CONFIG="$docker_config" docker compose version
+
       - name: Prepare isolated service credentials
         run: |
           for variable in ATEMPO_POSTGRES_PASSWORD ATEMPO_RUSTFS_SERVICE_TOKEN; do

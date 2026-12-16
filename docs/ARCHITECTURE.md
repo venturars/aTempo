@@ -57,7 +57,7 @@ Carpeta: `api-router/`. Servicio NestJS que comparten Electron y la web. Las rut
 
 `organization/`, `person/`, `course/`, `trends/` y `attendance/` traducen las solicitudes HTTP y llaman a casos de uso de la SDK. `mock-api/` solo aporta el roster de ejemplo cuando `API_MOCK=true` fuera de producción. En la [administración HTTP](../api-router/README.md#administración-http), el router verifica la identidad de Auth0, el rol administrativo activo en la organización y la pertenencia administrativa al resolver el acceso. El alta inicial acepta la identidad autenticada para el mismo correo. Las rutas de cursos admiten `?view=planning` y la programación de sesiones anidada por curso.
 
-`course/` sirve `GET /students/me/next-scheduled-session` para Electron también con `API_MOCK=false`. Antes de pasar el correo a la SDK, el router exige que el JWT firmado de Auth0 acredite su titularidad con `email_verified: true`. La SDK comprueba el rol de alumno, filtra los cursos de su organización por matrícula y lee su planificación en la misma revisión del directorio. [Consulta de próxima clase](../api-router/README.md#próxima-clase-del-alumno).
+`course/` sirve `GET /students/me/next-scheduled-session` para Electron también con `API_MOCK=false`. El router pasa a la SDK el correo verificado de la identidad de Auth0. La SDK comprueba el rol de alumno, filtra los cursos de su organización por matrícula y lee su planificación en la misma revisión del directorio. [Consulta de próxima clase](../api-router/README.md#próxima-clase-del-alumno).
 
 `AtempoSdkModule` crea la SDK con el adaptador HTTP del directorio (`API_POSTGRESQL_URL` y `ATEMPO_ADMIN_STATE_TOKEN`) y la configuración de Groq. La SDK localiza `api-sqlite` con `API_SQLITE_URL` y llama a su API operativa y a sus rutas de avisos con `ATEMPO_SQLITE_SERVICE_TOKEN`. En Compose, `api-router` depende de `api-sqlite` y recibe esas variables.
 
@@ -67,6 +67,7 @@ En `api-router/src/auth/`, `AuthService` orquesta los casos de uso de Auth0 a tr
 
 - El login y el alta intercambian credenciales con Auth0 mediante Resource Owner Password Grant (`offline_access`). El secreto de cliente solo vive en el router.
 - `GET /auth/me` valida el Bearer mediante JWKS, emisor, audiencia y caducidad, o la cookie de acceso de la web. Las claves del JWKS se guardan 5 minutos, y un `kid` desconocido provoca una sola petición más.
+- El router toma juntos el correo y su estado de verificación del JWT firmado cuando el par está completo, o del perfil `/userinfo` cuando el sujeto y los datos comunes concuerdan. [Correo verificado](../api-router/README.md#correo-verificado).
 - En la web, con origen `ATEMPO_WEB_ORIGIN` (obligatorio; en producción debe ser `https://`), los tokens van en cookies HttpOnly y el JSON no los devuelve. Las funciones de cookie viven en `api-router/src/shared/`.
 - Tras un login, registro o consulta `me` correctos, el router llama a [`afterAuth`](#sdk-de-dominio). Al renovar la sesión web, lo llama con cuentas fuera de la demo para saber su perfil.
 
@@ -74,12 +75,9 @@ El contrato de cada ruta `/auth`, las cookies y las respuestas de error están e
 
 ### Mock del panel y fichaje
 
-Las rutas de asistencia del panel y del alumno, que usa la pestaña Hoy (los ocho endpoints del contrato API v1, `POST /check-ins`, `POST /check-ins/receipt` y `GET /students/me/attendances`), y las tres rutas de avisos (`POST` y `GET /students/me/notices`, `GET /courses/:courseId/notices`) viven en `api-router/src/attendance/` y se montan siempre. `AttendanceService` delega en la SDK, inyectada con `ATEMPO_SDK`, que aplica las reglas al estado recuperado de SQLite. El roster de los alumnos sale del directorio persistente con `sdk.listRosterStudents`. Con `API_MOCK=true` fuera de producción, `MockApiModule` aporta solo el roster de ejemplo. El router traduce los errores con `mapAttendanceError`. Hasta que se programe la clase desde el directorio, la sesión de hoy sale de la plantilla `class-template.ts` (curso, horario, aula y profesor fijados).
+Las rutas de asistencia del panel, el autoservicio del alumno y los avisos viven en `api-router/src/attendance/`. `AttendanceService` delega en la SDK, inyectada con `ATEMPO_SDK`, que aplica las reglas al estado recuperado de SQLite. En modo persistente, las rutas que leen o materializan la lista del panel de ejemplo devuelven `403 FORBIDDEN` antes de consultar el directorio. El autoservicio del alumno usa fichas activas obtenidas con `sdk.listRosterStudents`. El panel de demo usa sus datos de ejemplo. El router traduce los errores con `mapAttendanceError`. [Rutas de asistencia](../api-router/README.md#rutas-de-asistencia-contrato-api-v1).
 
-Decisiones pendientes para el despliegue real:
-
-- El alumno de demo (`ada.lopez@clase.test`) debe existir en el directorio de Neon con rol de alumno; sin él, el fichaje no funciona en producción, porque el roster sale solo del directorio.
-- `class-template.ts` fija curso, horario, aula y profesor hasta que la clase se programe desde el directorio. Hasta entonces, la plantilla es provisional.
+`class-template.ts` fija curso, horario, aula y profesor hasta que la clase se programe desde el directorio.
 
 Los ocho endpoints del panel (`sessions.controller.ts` y `courses.controller.ts`) pasan por `BearerGuard`, que comprueba que llegue la credencial sin validar el token. Las rutas de fichaje, historial y avisos verifican el token de Auth0 y la SDK identifica al alumno por el correo verificado; en `GET /courses/:courseId/notices` comprueba que el correo sea el del profesor de la clase. El contrato está en [Mock del contrato API v1](../api-router/README.md#mock-del-contrato-api-v1) y [Avisos de retraso y ausencia](../api-router/README.md#avisos-de-retraso-y-ausencia).
 
@@ -89,9 +87,9 @@ Hoy y Administración llaman al router desde el proceso principal solo con `--ap
 
 Carpeta: `sdk/`. Nombre del paquete: `atempo-sdk`. Sus capas son shared (`Result`, `AppError`), dominio, aplicación, infraestructura y composición; las rutas están en el [mapa de capas](#mapa-de-capas). `api-router` la instala con `file:../sdk`. Sus funciones y casos de uso se describen en [sdk/README.md](../sdk/README.md).
 
-**Acceso.** `afterAuth({ email })` normaliza el correo, comprueba el health de PostgreSQL con `fetch` inyectable y busca a la persona en el directorio persistente. Si falta, devuelve `person: null` sin crearla.
+**Acceso.** `afterAuth({ email })` normaliza el correo, comprueba el health de PostgreSQL con `fetch` inyectable y devuelve la ficha activa del directorio persistente. Si la ficha está pendiente o el correo carece de ficha, devuelve `person: null`.
 
-**Perfil web.** `sdk/src/domain/web-profile.ts` tiene los correos de la demo, el perfil `admin` de quien tiene el rol `organization_admin` y el perfil provisional `admin` del alta web. `WebSessionService` normaliza con `normalizeEmail` el correo del login y del alta web antes de llamar a Auth0, y el login responde `401 INVALID_CREDENTIALS` cuando la SDK no da perfil. El navegador consulta el perfil definitivo al crearse la persona administradora con `POST /organizations`. Con Electron, el router pasa a Auth0 el correo sin normalizar. `Auth0TokenVerifier` normaliza con la SDK el correo del token verificado.
+**Perfil web.** `sdk/src/domain/web-profile.ts` tiene los correos de la demo, el perfil `admin` de quien tiene el rol `organization_admin` y el perfil provisional `admin` del alta web. `WebSessionService` normaliza con `normalizeEmail` el correo del login y del alta web antes de llamar a Auth0, y el login responde `401 INVALID_CREDENTIALS` cuando la SDK no da perfil. El navegador consulta el perfil definitivo al crearse la persona administradora con `POST /organizations`. Con Electron, el router pasa a Auth0 el correo sin normalizar. `Auth0TokenVerifier` normaliza con la SDK el correo de la identidad de Auth0.
 
 **Directorio.** La SDK lee el directorio en una revisión coherente y envía los cambios por registro. Si la revisión está obsoleta, vuelve a leer y ejecuta de nuevo el comando. El contrato con la API de persistencia está en [Directorio de administración](../api-postgresql/README.md#directorio-de-administración).
 
@@ -478,7 +476,7 @@ La sección «aTempo de escritorio» fija proceso principal (`desktop/src/main/`
   - `sdk` curso, persona y organización: completa. Ya hay reglas: texto no vacío, `end_at > start_at`, unicidad y formato de `contract_address` en curso; roles y unicidad en persona y organización.
   - `sdk` sesión y asistencia: completa. Abrir y cerrar la sesión, el código del QR, la llegada y la corrección son funciones puras de `sdk/src/domain/` (`class-session.ts`, `check-in-code.ts`, `arrival.ts`, `attendance-correction.ts` y `attendance-record.ts`). La aplicación las llama con el estado que lee de `TeacherSessionRepository`. El adaptador HTTP persiste el resultado mediante `api-sqlite`.
   - `sdk` avisos: completa. Las reglas están en `sdk/src/domain/class-notice.ts` y los casos de uso guardan y leen con el puerto `ClassNoticeRepository`.
-  - `api-router`: ligera en negocio. Traduce HTTP y llama a la SDK. `src/attendance/` sirve el contrato del panel, del alumno y de los avisos y delega en la SDK tanto las reglas como el acceso al estado; el roster sale del directorio con `sdk.listRosterStudents`. `src/mock-api/` solo aporta el roster de ejemplo con `API_MOCK=true` fuera de producción.
+  - `api-router`: ligera en negocio. Traduce HTTP y llama a la SDK. `src/attendance/` sirve el contrato del panel, del alumno y de los avisos. Delega en la SDK las reglas y el acceso al estado. El panel de ejemplo y el autoservicio persistente usan listas separadas.
   - `api-postgresql`: ligera. Persistencia de filas; las reglas de negocio quedan en la SDK.
   - `api-sqlite` y `api-rustfs`: ligera. Flask sirve el health, la persistencia del panel y la API operativa. Express sirve el health y el contrato interno de objetos.
   - `desktop` y `web`: la guía de cuatro capas no se aplica encima del mapa que este documento ya tiene.
@@ -595,7 +593,7 @@ En el cierre de sesión de escritorio, cada diagnóstico pasa a `console.error` 
 - Herramienta: dependency-cruiser
 - Comando: `docker compose run --rm api-router pnpm exec depcruise --config .dependency-cruiser.cjs src`
 - Contrato: no hay ciclos; `src/` no importa `api-postgresql`, `api-sqlite`, `api-rustfs`, `data-access` ni `pg`; fuera de `src/shared/atempo-sdk.module.ts`, `src/contract/map-app-error.ts` y `src/mock-api/sample-data.ts`, que reexporta `codeForPeriod` y `codePeriodOf` para la prueba e2e del mock, `atempo-sdk` solo se importa como tipo; los services no importan controllers ni filtros; `contract/` y `shared/` no importan controllers ni services; solo `src/app.module.ts` importa `src/mock-api/`; fuera de `src/auth/auth.module.ts` y de las propias piezas `src/auth/auth0-*`, nada importa `src/auth/auth0-*`; y esas piezas no importan controllers, services ni DTOs. La configuración cuenta los imports de tipos, usa `tsconfig.json` y no sigue `node_modules`.
-- `src/attendance/` implementa los ocho endpoints del contrato v1 que usa Hoy, las dos rutas de asistencia del alumno y las tres rutas de avisos, y se monta siempre. `src/mock-api/` solo aporta el roster de ejemplo. La regla del mock permite únicamente el import desde `src/app.module.ts`.
+- `src/attendance/` monta los endpoints del contrato v1 de Hoy, las rutas de asistencia del alumno y las de avisos. El servicio restringe al modo demo las operaciones que leen o materializan la lista de ejemplo. `src/mock-api/` aporta esa lista con `API_MOCK=true` fuera de producción. Solo `src/app.module.ts` importa el módulo de ejemplo.
 
 ### `api-postgresql/`
 

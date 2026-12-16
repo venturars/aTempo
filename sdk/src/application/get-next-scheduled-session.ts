@@ -35,7 +35,7 @@ export function createGetNextScheduledSession({
   > {
     const email = parseEmail(actorEmail)
     const person = email.ok ? await persons.findByEmail(email.value) : null
-    if (!person || !isStudent(person.roles)) {
+    if (person?.invitationStatus !== 'active' || !isStudent(person.roles)) {
       return err(new AppError('FORBIDDEN', 'Se requiere un perfil de alumno.'))
     }
 
