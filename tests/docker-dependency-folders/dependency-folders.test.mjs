@@ -154,7 +154,12 @@ function assertDevelopmentDependencies(dockerfile, entrypoint) {
   ]);
   const developmentCode = [...developmentStages].map(({ name, instructions }) => [
     `Dockerfile ${name}`,
-    instructions.flatMap(({ instruction, heredoc }) => [instruction, ...heredoc]).join('\n'),
+    instructions.flatMap(({ instruction, heredoc }) => {
+      const body = heredoc.length && shellHeredoc(instruction)
+        ? heredoc.filter((line) => !line.trimStart().startsWith('#'))
+        : heredoc;
+      return [instruction, ...body];
+    }).join('\n'),
   ]);
   for (const [name, code] of [...developmentCode, ['entrypoint', entrypointCode]]) {
     assert.doesNotMatch(code, /node_modules/, `${name} nombra una carpeta node_modules.`);

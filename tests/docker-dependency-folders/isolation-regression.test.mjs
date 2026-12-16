@@ -85,6 +85,23 @@ test('acepta la preparación de carpetas en un heredoc ejecutado por el shell', 
   }
 });
 
+test('acepta comentarios sobre node_modules en un heredoc ejecutado por el shell', () => {
+  const result = checkFixture(dockerfile.replace(
+    `RUN ${setupCommand}`,
+    `RUN sh <<'SETUP'\n  # node_modules se prepara desde la lista\n${setupCommand}\nSETUP`,
+  ));
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+});
+
+test('rechaza rutas de node_modules en comandos de un heredoc ejecutado por el shell', () => {
+  const result = checkFixture(dockerfile.replace(
+    `RUN ${setupCommand}`,
+    `RUN sh <<'SETUP'\n${setupCommand}\nmkdir -p /work/node_modules\nSETUP`,
+  ));
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.match(result.stdout, /Dockerfile base nombra una carpeta node_modules/);
+});
+
 test('un heredoc que guarda texto no sustituye al comando de preparación', () => {
   for (const header of ["COPY <<'SETUP' /tmp/setup.txt", "RUN cat <<'SETUP' >/tmp/setup.txt"]) {
     const result = checkFixture(dockerfile.replace(`RUN ${setupCommand}`, `${header}\n${setupCommand}\nSETUP`));
