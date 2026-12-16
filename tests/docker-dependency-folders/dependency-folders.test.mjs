@@ -1,3 +1,4 @@
+import './isolation-regression.test.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -166,16 +167,23 @@ test('el Dev Container monta las carpetas de la lista', () => {
 test('Dockerfile y entrypoint preparan las carpetas desde la lista', () => {
   const dockerfile = codeLines(readFileSync(DOCKERFILE_PATH, 'utf8')).join('\n');
   const entrypoint = codeLines(readFileSync(ENTRYPOINT_PATH, 'utf8')).join('\n');
+  const stages = dockerfile.split(/^(?=FROM\s)/im);
+  const baseStages = stages.filter((stage) => /^FROM\s+\S+\s+AS\s+base\s*$/im.test(stage.split('\n')[0]));
+  assert.equal(baseStages.length, 1, 'El Dockerfile debe tener una única etapa base de desarrollo.');
+  const base = baseStages[0];
 
   assert.ok(
-    dockerfile.includes(`COPY docker/dependency-folders.txt ${LIST_IN_IMAGE}`),
+    base.includes(`COPY docker/dependency-folders.txt ${LIST_IN_IMAGE}`),
     'El Dockerfile no copia la lista a la ruta de la imagen.',
   );
-  assert.match(dockerfile, /xargs mkdir -p \/var\/lib\/atempo < \/usr\/local\/share\/atempo\/dependency-folders\.txt/);
+  assert.match(base, /xargs mkdir -p \/var\/lib\/atempo < \/usr\/local\/share\/atempo\/dependency-folders\.txt/);
   assert.ok(entrypoint.includes(`dependency_folders=${LIST_IN_IMAGE}`), 'El entrypoint no lee la lista de la imagen.');
   assert.match(entrypoint, /done < "\$dependency_folders"/);
 
-  for (const [name, code] of [['Dockerfile', dockerfile], ['entrypoint', entrypoint]]) {
+  for (const [name, code] of [
+    ['Dockerfile base', base],
+    ['entrypoint', entrypoint],
+  ]) {
     assert.doesNotMatch(code, /node_modules/, `${name} nombra una carpeta node_modules.`);
     assert.doesNotMatch(code, /\.venv/, `${name} nombra el venv.`);
   }

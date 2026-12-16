@@ -2257,3 +2257,22 @@ test('a person deleted during the reread does not come back from the reread', as
     })
   )
 })
+
+test('la URL de API usa el valor configurado y elimina barras finales', () => {
+  const script =
+    "import('../web/src/shared/apiUrl.ts').then(({ apiUrl }) => console.log(apiUrl('/auth/me')))"
+  const withoutBase = { ...process.env }
+  delete withoutBase.VITE_API_BASE_URL
+
+  const resolveUrl = (env: NodeJS.ProcessEnv): string =>
+    execFileSync(process.execPath, ['--input-type=module', '-e', script], {
+      cwd: process.cwd(),
+      encoding: 'utf8',
+      env
+    }).trim()
+
+  expect(resolveUrl(withoutBase)).toBe('/api/auth/me')
+  expect(
+    resolveUrl({ ...withoutBase, VITE_API_BASE_URL: 'https://api.example.test/base///' })
+  ).toBe('https://api.example.test/base/auth/me')
+})
