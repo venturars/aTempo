@@ -227,6 +227,115 @@ describe('Invitaciones de personas (HTTP)', () => {
       .set('Authorization', authorization(student.email))
   }
 
+  it('exige el correo confirmado con cookie y no consume el enlace si falta o difiere', async () => {
+    await issue().expect(201)
+    const cookie = `atempo_access=${accessToken(student.email)}`
+    const webRedeem = (body: object) =>
+      api()
+        .post(redeemPath)
+        .set('Origin', configuredWebOrigin())
+        .set('Cookie', cookie)
+        .send(body)
+
+    await webRedeem({ token: invitationToken(1) })
+      .expect(400)
+      .expect(({ body }) => expect(body.code).toBe('VALIDATION'))
+    await webRedeem({
+      token: invitationToken(1),
+      expected_email: teacher.email,
+    })
+      .expect(409)
+      .expect(({ body }) => expect(body.code).toBe('WEB_SESSION_CHANGED'))
+    expect(directory.revision()).toBe(1)
+    await webRedeem({
+      token: invitationToken(1),
+      expected_email: student.email,
+    }).expect(200)
+    expect(directory.revision()).toBe(2)
+  })
+
+  it('no consume la invitación si la cuenta confirmada cambió', async () => {
+    await issue().expect(201)
+    await api()
+      .post(redeemPath)
+      .set('Authorization', authorization(student.email))
+      .send({ token: invitationToken(1), expected_email: 'other@example.test' })
+      .expect(409)
+    await redeem().expect(200)
+  })
+
+  it('deniega asistencia y avisos compartidos antes y después del canje', async () => {
+    await issue().expect(201)
+    for (const active of [false, true]) {
+      if (active) await redeem().expect(200)
+      await api()
+        .get('/sessions?date=2026-12-16')
+        .set('Authorization', authorization(student.email))
+        .expect(403)
+      await api()
+        .get('/students/me/notices')
+        .set('Cookie', `atempo_access=${accessToken(student.email)}`)
+        .expect(403)
+      await api()
+        .post('/students/me/notices')
+        .set('Authorization', authorization(student.email))
+        .send({})
+        .expect(403)
+    }
+  })
+
+  it('conserva la sesión anterior si falla el login de invitación', async () => {
+    fetchMock.mockImplementation(async (input) => {
+      if (String(input).endsWith('/oauth/token')) {
+        return Response.json({ error: 'invalid_grant' }, { status: 403 })
+      }
+      throw new Error('No debe revocarse la sesión anterior.')
+    })
+    const response = await api()
+      .post('/auth/invitations/login')
+      .set('Origin', configuredWebOrigin())
+      .set('Cookie', 'atempo_refresh=previous-refresh')
+      .send({ email: student.email, password: 'bad-password' })
+      .expect(401)
+    expect(response.headers['set-cookie']).toBeUndefined()
+    expect(
+      fetchMock.mock.calls.some(([url]) =>
+        String(url).endsWith('/oauth/revoke'),
+      ),
+    ).toBe(false)
+  })
+
+  it('admite login sin refresh y elimina la cookie de renovación anterior', async () => {
+    await issue().expect(201)
+    fetchMock.mockImplementation(async (input) => {
+      if (input === auth0JwksUrl) return auth0JwksResponse(kid)
+      if (String(input).endsWith('/oauth/token'))
+        return Response.json({ access_token: accessToken(student.email) })
+      if (String(input).endsWith('/oauth/revoke')) return Response.json({})
+      throw new Error('Petición inesperada al proveedor.')
+    })
+    const response = await api()
+      .post('/auth/invitations/login')
+      .set('Origin', configuredWebOrigin())
+      .set('Cookie', 'atempo_refresh=previous-refresh')
+      .send({ email: student.email, password: 'test-password-123' })
+      .expect(204)
+    const cookies = response.headers['set-cookie'] as unknown as string[]
+    expect(cookies).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/^atempo_access=/),
+        expect.stringMatching(/^atempo_refresh=;.*Expires=/i),
+      ]),
+    )
+    const cookie = cookies.map((header) => header.split(';')[0]).join('; ')
+    await api()
+      .post(redeemPath)
+      .set('Origin', configuredWebOrigin())
+      .set('Cookie', cookie)
+      .send({ token: invitationToken(1), expected_email: student.email })
+      .expect(200)
+  })
+
   it('muestra la ficha pendiente y mantiene el mismo identificador al canjear por correo o cookie', async () => {
     const { body: pendingStudent } = await issue().expect(201)
     const { body: pendingTeacher } = await issue(teacher).expect(201)
@@ -270,7 +379,7 @@ describe('Invitaciones de personas (HTTP)', () => {
       .post(redeemPath)
       .set('Cookie', `atempo_access=${accessToken(teacher.email)}`)
       .set('Origin', configuredWebOrigin())
-      .send({ token: invitationToken(2) })
+      .send({ token: invitationToken(2), expected_email: teacher.email })
       .expect('Cache-Control', 'no-store')
       .expect(200, teacherResult)
     expect(teacherResponse.headers['set-cookie']).toBeUndefined()
@@ -400,7 +509,7 @@ describe('Invitaciones de personas (HTTP)', () => {
         .post(redeemPath)
         .set('Cookie', cookie)
         .set('Origin', origin)
-        .send({ token: invitationToken(1) })
+        .send({ token: invitationToken(1), expected_email: invitee.email })
         .expect(200, active)
       await api().get('/auth/me').set('Cookie', cookie).expect(200, {
         email: invitee.email,

@@ -47,18 +47,11 @@ export class WebSessionService {
   async loginForInvitation(
     emailInput: string,
     password: string,
+    previousRefresh: string | undefined,
   ): Promise<WebCookies> {
     const email = this.sdk.normalizeEmail(emailInput)
-    const { accessToken, refreshToken } = await this.authService.login(
-      email,
-      password,
-    )
-    if (refreshToken === undefined) {
-      throw new ServiceUnavailableException({
-        code: 'AUTH_PROVIDER_INVALID_RESPONSE',
-      })
-    }
-
+    const { accessToken, refreshToken } =
+      await this.authService.exchangeInvitationCredentials(email, password)
     try {
       const verified = await this.authService.verifyAccessToken(
         `Bearer ${accessToken}`,
@@ -66,10 +59,11 @@ export class WebSessionService {
       if (this.sdk.normalizeEmail(verified.email) !== email)
         throw this.invalidCredentials()
     } catch (error) {
-      await this.revoke(refreshToken)
+      if (refreshToken !== previousRefresh) await this.revoke(refreshToken)
       throw error
     }
 
+    if (refreshToken !== previousRefresh) await this.revoke(previousRefresh)
     return {
       accessToken,
       refreshToken,
@@ -78,25 +72,53 @@ export class WebSessionService {
   }
 
   async getWebSession(accessToken: string): Promise<WebSessionDto | null> {
-    const verified = await this.authService.getAuthenticatedUser(
+    const verifiedIdentity = await this.authService.verifyAccessToken(
       `Bearer ${accessToken}`,
     )
+    if (!verifiedIdentity.emailVerified) return null
+    const { email, person } =
+      await this.authService.resolveAuthenticatedUser(verifiedIdentity)
     if (
-      verified.person === null &&
-      this.sdk.findDemoWebProfile(verified.email) === undefined
+      person === null &&
+      (this.sdk.usesPersistentDirectory ||
+        this.sdk.findDemoWebProfile(email) === undefined ||
+        (await this.hasDirectoryPerson(email)))
     ) {
       return null
     }
+    const identity = this.sessionFromVerifiedEmail(email, person)
     return {
-      ...this.sessionFromVerifiedEmail(verified.email, verified.person),
-      person: verified.person,
+      ...identity,
+      person,
+      ...(person === null && identity.profile === 'student'
+        ? { demoStudent: true }
+        : {}),
     }
   }
 
+  async isDemoStudent(email: string): Promise<boolean> {
+    return (
+      !this.sdk.usesPersistentDirectory &&
+      this.sdk.findDemoWebProfile(email) === 'student' &&
+      !(await this.hasDirectoryPerson(email))
+    )
+  }
+
   // Renueva los tokens y vuelve a decidir el perfil de la cuenta.
-  async refresh(refreshToken: string): Promise<WebCookies> {
+  async refresh(
+    refreshToken: string,
+    preserveRotatedRefresh: (token: string) => void,
+  ): Promise<WebCookies> {
     const renewed = await this.authService.refreshToken(refreshToken)
-    const session = await this.sessionFromAccessToken(renewed.token)
+    let session: WebIdentity
+    try {
+      session = await this.sessionFromAccessToken(renewed.token)
+    } catch (error) {
+      if (error instanceof ServiceUnavailableException) {
+        preserveRotatedRefresh(renewed.refreshToken)
+      }
+      throw error
+    }
     return {
       accessToken: renewed.token,
       refreshToken: renewed.refreshToken,
@@ -112,6 +134,7 @@ export class WebSessionService {
     const profile = this.sdk.findWebProfile({
       email: normalized,
       person,
+      allowDemo: !this.sdk.usesPersistentDirectory,
     })
     if (profile === undefined) {
       throw this.invalidCredentials()
@@ -123,13 +146,18 @@ export class WebSessionService {
   private async sessionFromAccessToken(
     accessToken: string,
   ): Promise<WebIdentity> {
-    const authorization = `Bearer ${accessToken}`
-    const { email } = await this.authService.verifyAccessToken(authorization)
-    if (this.sdk.findDemoWebProfile(email) !== undefined) {
-      return this.sessionFromVerifiedEmail(email, null)
-    }
-    const verified = await this.authService.getAuthenticatedUser(authorization)
-    return this.sessionFromVerifiedEmail(verified.email, verified.person)
+    const session = await this.getWebSession(accessToken)
+    if (session === null) throw this.invalidCredentials()
+    return session
+  }
+
+  private async hasDirectoryPerson(email: string): Promise<boolean> {
+    const result = await this.sdk.hasDirectoryPerson({ email })
+    if (!result.ok)
+      throw new ServiceUnavailableException({
+        code: 'POSTGRES_API_UNAVAILABLE',
+      })
+    return result.value
   }
 
   // Crear cuenta en la web es el alta de una organización: quien se registra será su admin.

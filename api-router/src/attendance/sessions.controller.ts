@@ -10,7 +10,6 @@ import {
   UseGuards,
 } from '@nestjs/common'
 import { ApiBearerAuth, ApiOkResponse, ApiTags } from '@nestjs/swagger'
-import { BearerGuard } from '../shared/bearer.guard'
 import {
   AttendanceCorrectionDto,
   AttendanceRecordDto,
@@ -18,11 +17,13 @@ import {
   SessionDto,
   SessionsQueryDto,
 } from './dto'
+import { BearerGuard } from '../shared/bearer.guard'
+import { DemoAttendanceGuard } from './demo-attendance.guard'
 import { AttendanceService } from './attendance.service'
 
 @ApiTags('sessions')
 @ApiBearerAuth()
-@UseGuards(BearerGuard)
+@UseGuards(BearerGuard, DemoAttendanceGuard)
 @Controller('sessions')
 export class SessionsController {
   constructor(private readonly attendance: AttendanceService) {}

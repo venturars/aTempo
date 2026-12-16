@@ -210,7 +210,9 @@ async function replaceStudentCookie(page: Page): Promise<void> {
   const context = page.context()
   await context.route(/\/api\/auth\/me$/, async (route) => {
     if ((await cookieStudent(route.request())) !== replacementEmail) return route.fallback()
-    return route.fulfill({ json: { email: replacementEmail, profile: 'student', person: null } })
+    return route.fulfill({
+      json: { email: replacementEmail, profile: 'student', person: null, demoStudent: true }
+    })
   })
   await context.addCookies([
     {
@@ -893,7 +895,9 @@ for (const rehydrateOn of ['409 response', 'session signal'] as const) {
       expect(await cookieStudent(request)).toBe(replacementEmail)
       if (rehydrateOn === 'session signal') {
         await context.route('**/api/auth/check-in-session', (route) =>
-          route.fulfill({ json: { email: replacementEmail, profile: 'student', person: null } })
+          route.fulfill({
+            json: { email: replacementEmail, profile: 'student', person: null, demoStudent: true }
+          })
         )
         await signalStudentCookieChange(page)
         await expect(heading).toContainText(replacementEmail)
@@ -1073,7 +1077,7 @@ test('student history discards a late response from the signed-out account and c
     }
     return email === null || expiredAccess
       ? route.fulfill({ status: 401, json: {} })
-      : route.fulfill({ json: { email, profile: 'student', person: null } })
+      : route.fulfill({ json: { email, profile: 'student', person: null, demoStudent: true } })
   })
   await context.route(studentHistoryUrl, async (route) => {
     if (email === null || expiredAccess) return route.fulfill({ status: 401, json: {} })

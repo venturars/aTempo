@@ -1,6 +1,7 @@
 import { INestApplication, UnauthorizedException } from '@nestjs/common'
 import { Test, TestingModule } from '@nestjs/testing'
-import { createSdk } from 'atempo-sdk'
+import { AppError, createSdk, err, ok } from 'atempo-sdk'
+import type { AdminDirectoryState } from 'atempo-sdk'
 import request from 'supertest'
 import { App } from 'supertest/types'
 import { configureApp } from '../src/configure-app'
@@ -19,11 +20,12 @@ describe('Mock API v1 (e2e)', () => {
   const today = sampleDay()
   const sessionId = `session-${today}`
   const studentId = 'student-victor-chang'
-  const auth = { Authorization: 'Bearer test-token' }
+  const auth = { Authorization: 'Bearer teacher-token' }
 
   beforeEach(async () => {
     // POST /check-ins saca el correo del token; aquí cada token es un correo fijo.
     const emailsByToken: Record<string, string> = {
+      'Bearer teacher-token': 'profesor@atempo.test',
       'Bearer test-token': 'victor-chang@atempo.test',
       'Bearer ada-token': 'ada.lopez@clase.test',
       'Bearer outsider-token': 'nadie@otra.test',
@@ -39,6 +41,12 @@ describe('Mock API v1 (e2e)', () => {
       )
       .overrideProvider(AuthService)
       .useValue({
+        requireEmailOwnership: async (authorization?: string) => {
+          const email = emailsByToken[authorization ?? '']
+          if (email === undefined)
+            throw new UnauthorizedException({ code: 'INVALID_TOKEN' })
+          return email
+        },
         getCheckInEmail: async (authorization?: string) => {
           const email = emailsByToken[authorization ?? '']
           if (email === undefined) {
@@ -58,6 +66,259 @@ describe('Mock API v1 (e2e)', () => {
     jest.restoreAllMocks()
     await app.close()
   })
+
+  it('keeps demo access isolated from historical records in shared storage', async () => {
+    const sharedSdk = app.get<ReturnType<typeof createSdk>>(ATEMPO_SDK)
+    const historicalNotice = {
+      id: 'historical-notice',
+      courseId: 'course-ai-engineering',
+      courseName: 'AI Engineering',
+      studentId: 'real-student',
+      studentName: 'Real student',
+      kind: 'absence' as const,
+      date: today,
+      arrivalTime: null,
+      reason: 'Private historical reason',
+      createdAt: '2026-11-23T07:45:00.000Z',
+    }
+    const readNotices = jest
+      .spyOn(sharedSdk, 'listCourseNotices')
+      .mockResolvedValue(ok([historicalNotice]))
+    const readAttendance = jest.spyOn(
+      sharedSdk.teacherSessions,
+      'listAttendances',
+    )
+
+    const notices = await request(app.getHttpServer())
+      .get('/courses/course-ai-engineering/notices')
+      .set(auth)
+      .expect(200)
+    expect(notices.body).toEqual([])
+    await request(app.getHttpServer())
+      .get(`/sessions/${sessionId}/attendances`)
+      .set(auth)
+      .expect(200)
+    expect(readNotices).not.toHaveBeenCalled()
+    expect(readAttendance).not.toHaveBeenCalled()
+  })
+
+  it('keeps demo sessions and notices separate between instances and after restart', async () => {
+    jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-11-30T08:05:00Z'))
+    const lifecycleDay = sampleDay()
+    const lifecycleSessionId = `session-${lifecycleDay}`
+    async function startDemo(): Promise<INestApplication<App>> {
+      const fixture = await Test.createTestingModule({
+        imports: [MockApiModule],
+      })
+        .overrideProvider(ATEMPO_SDK)
+        .useValue(createSdk())
+        .overrideProvider(AuthService)
+        .useValue({
+          requireEmailOwnership: async (authorization?: string) =>
+            authorization === 'Bearer ada-token'
+              ? 'ada.lopez@clase.test'
+              : 'profesor@atempo.test',
+        })
+        .compile()
+      const instance = fixture.createNestApplication<INestApplication<App>>()
+      configureApp(instance)
+      await instance.init()
+      return instance
+    }
+    const first = await startDemo()
+    let second = await startDemo()
+    try {
+      await request(first.getHttpServer())
+        .post(`/sessions/${lifecycleSessionId}/open`)
+        .set(auth)
+        .expect(200)
+      await request(first.getHttpServer())
+        .post('/students/me/notices')
+        .set('Authorization', 'Bearer ada-token')
+        .send({
+          id: '5b1f0c2e-8d4a-4f6b-9a3e-2c7d1e0f4a11',
+          kind: 'absence',
+          date: '2026-12-01',
+        })
+        .expect(201)
+      const assertEmpty = async (instance: INestApplication<App>) => {
+        const sessions = await request(instance.getHttpServer())
+          .get(`/sessions?date=${lifecycleDay}`)
+          .set(auth)
+          .expect(200)
+        expect(sessions.body[0].state).toBe('scheduled')
+        const notices = await request(instance.getHttpServer())
+          .get('/courses/course-ai-engineering/notices')
+          .set(auth)
+          .expect(200)
+        expect(notices.body).toEqual([])
+      }
+      await assertEmpty(second)
+      await request(second.getHttpServer())
+        .post(`/sessions/${lifecycleSessionId}/open`)
+        .set(auth)
+        .expect(200)
+      await request(second.getHttpServer())
+        .post('/students/me/notices')
+        .set('Authorization', 'Bearer ada-token')
+        .send({
+          id: 'b7e2a9d4-1c3f-4e8a-8b5d-6f0a2c9e1d37',
+          kind: 'absence',
+          date: '2026-12-01',
+        })
+        .expect(201)
+      await second.close()
+      second = await startDemo()
+      await assertEmpty(second)
+      const firstSessions = await request(first.getHttpServer())
+        .get(`/sessions?date=${lifecycleDay}`)
+        .set(auth)
+        .expect(200)
+      expect(firstSessions.body[0].state).toBe('open')
+      const firstNotices = await request(first.getHttpServer())
+        .get('/courses/course-ai-engineering/notices')
+        .set(auth)
+        .expect(200)
+      expect(firstNotices.body).toHaveLength(1)
+    } finally {
+      await first.close()
+      await second.close()
+    }
+  })
+
+  it('denies demo access to directory accounts and when directory lookup fails', async () => {
+    const sdk = app.get<ReturnType<typeof createSdk>>(ATEMPO_SDK)
+    jest
+      .spyOn(sdk, 'hasDirectoryPerson')
+      .mockResolvedValueOnce(ok(true))
+      .mockResolvedValueOnce(err(new AppError('PERSISTENCE', 'Unavailable')))
+    await request(app.getHttpServer())
+      .get(`/sessions?date=${today}`)
+      .set(auth)
+      .expect(403)
+    await request(app.getHttpServer())
+      .get(`/sessions?date=${today}`)
+      .set(auth)
+      .expect(403)
+  })
+
+  it('reserves teacher sessions and student notices to their demo roles', async () => {
+    for (const kind of ['bearer', 'cookie'] as const) {
+      const callAs = (path: string, token: string) => {
+        const call = request(app.getHttpServer()).get(path)
+        return kind === 'bearer'
+          ? call.set('Authorization', `Bearer ${token}`)
+          : call
+              .set('Cookie', `atempo_access=${token}`)
+              .set('Origin', 'http://localhost:5191')
+      }
+      await callAs(`/sessions?date=${today}`, 'teacher-token').expect(200)
+      await callAs(`/sessions?date=${today}`, 'ada-token').expect(403)
+      await callAs('/students/me/notices', 'ada-token').expect(200)
+      await callAs('/students/me/notices', 'teacher-token').expect(403)
+    }
+  })
+
+  it('denies every attendance read and write to directory accounts using bearer or web cookies', async () => {
+    const sdk = app.get<ReturnType<typeof createSdk>>(ATEMPO_SDK)
+    jest.spyOn(sdk, 'hasDirectoryPerson').mockResolvedValue(ok(true))
+    const paths = [
+      ['get', `/sessions?date=${today}`],
+      ['get', `/sessions/${sessionId}`],
+      ['get', `/sessions/${sessionId}/attendances`],
+      ['get', `/sessions/${sessionId}/check-in-code`],
+      ['post', `/sessions/${sessionId}/open`],
+      ['post', `/sessions/${sessionId}/close`],
+      ['put', `/sessions/${sessionId}/attendances/${studentId}`],
+      ['get', '/courses/course-ai-engineering/students'],
+      ['get', '/courses/course-ai-engineering/notices'],
+      ['get', '/students/me/attendances'],
+      ['get', '/students/me/notices'],
+      ['post', '/students/me/notices'],
+      ['post', '/check-ins'],
+      ['post', '/check-ins/receipt'],
+    ] as const
+    for (const [method, path] of paths) {
+      for (const kind of ['bearer', 'cookie'] as const) {
+        const call = request(app.getHttpServer())[method](path)
+        if (kind === 'bearer') call.set('Authorization', 'Bearer teacher-token')
+        else
+          call
+            .set('Cookie', 'atempo_access=teacher-token')
+            .set('Origin', 'http://localhost:5191')
+        const response = await call.send({})
+        expect({ path, kind, status: response.status }).toEqual({
+          path,
+          kind,
+          status: 403,
+        })
+      }
+    }
+  })
+
+  it.each([
+    ['pending', 'teacher', '00000000-0000-4000-8000-000000000002'],
+    ['active', 'teacher', '00000000-0000-4000-8000-000000000002'],
+    ['active', 'student', '00000000-0000-4000-8000-000000000003'],
+  ] as const)(
+    'denies %s %s in organization %s access to demo records',
+    async (status, role, organizationId) => {
+      const state: AdminDirectoryState = {
+        version: 1,
+        organizations: [],
+        people: [
+          {
+            id: '00000000-0000-4000-8000-000000000001',
+            organizationId,
+            identificationDocument: '11111111A',
+            email: 'profesor@atempo.test',
+            firstName: 'Invited',
+            lastName: 'Teacher',
+            birthDate: null,
+            phone: null,
+            invitationStatus: status,
+            roles: [role],
+          },
+        ],
+        courses: [],
+        enrollments: [],
+        planningCourses: [],
+        sessions: [],
+      }
+      const sdk = createSdk({
+        adminState: {
+          read: async () => ok({ revision: 1, state }),
+          save: async () => ok(true),
+        },
+      })
+      const moduleRef = await Test.createTestingModule({
+        imports: [MockApiModule],
+      })
+        .overrideProvider(ATEMPO_SDK)
+        .useValue(sdk)
+        .overrideProvider(AuthService)
+        .useValue({ requireEmailOwnership: async () => 'profesor@atempo.test' })
+        .compile()
+      const persistentApp =
+        moduleRef.createNestApplication<INestApplication<App>>()
+      configureApp(persistentApp)
+      await persistentApp.init()
+      try {
+        await request(persistentApp.getHttpServer())
+          .get(`/sessions?date=${today}`)
+          .set(auth)
+          .expect(403)
+        await request(persistentApp.getHttpServer())
+          .post(`/sessions/${sessionId}/open`)
+          .set('Cookie', 'atempo_access=teacher-token')
+          .set('Origin', 'http://localhost:5191')
+          .send({})
+          .expect(403)
+      } finally {
+        await persistentApp.close()
+      }
+    },
+  )
 
   it('GET /sessions lists the sample session of today', async () => {
     const response = await request(app.getHttpServer())
@@ -356,14 +617,14 @@ describe('Mock API v1 (e2e)', () => {
       expect(other.body.code).toBe('CHECK_IN_CODE_INVALID')
     })
 
-    it('answers 404 STUDENT_NOT_ENROLLED to someone outside the class', async () => {
+    it('denies someone outside the demo class', async () => {
       await openAt(onTime)
       const response = await request(app.getHttpServer())
         .post('/check-ins')
         .set({ Authorization: 'Bearer outsider-token' })
         .send({ code: codeForPeriod(codePeriodOf(onTime)) })
-        .expect(404)
-      expect(response.body.code).toBe('STUDENT_NOT_ENROLLED')
+        .expect(403)
+      expect(response.body.code).toBe('ATTENDANCE_SCOPE_UNAVAILABLE')
     })
 
     it('accepts the web cookie only from the web origin', async () => {

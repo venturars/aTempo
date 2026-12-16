@@ -79,6 +79,13 @@ export class AuthService {
     return tokens
   }
 
+  exchangeInvitationCredentials(
+    email: string,
+    password: string,
+  ): Promise<LoginResponseDto> {
+    return this.identityProvider.exchangeCredentials({ email, password })
+  }
+
   // Valida el JWT sin consultar el directorio.
   async verifyAccessToken(authorization?: string): Promise<VerifiedIdentity> {
     const token = readBearerToken(authorization)
@@ -97,16 +104,28 @@ export class AuthService {
   }
 
   async getAuthenticatedUser(authorization?: string): Promise<MeResponseDto> {
-    const { email, emailVerified } = await this.verifyAccessToken(authorization)
+    return this.resolveAuthenticatedUser(
+      await this.verifyAccessToken(authorization),
+    )
+  }
+
+  async resolveAuthenticatedUser({
+    email,
+    emailVerified,
+  }: VerifiedIdentity): Promise<MeResponseDto> {
     if (!emailVerified) return { email, person: null }
 
     const person = await this.findPersonAfterAuth(email)
+    let demoAccount = false
+    if (person === null && this.sdk.findDemoWebProfile(email) !== undefined) {
+      const existing = await this.sdk.hasDirectoryPerson({ email })
+      assertAfterAuthAvailable(existing, this.logger)
+      demoAccount = existing.ok && !existing.value
+    }
     return {
       email,
       person: person === null ? null : toPersonJson(person),
-      ...(this.sdk.findDemoWebProfile(email) !== undefined
-        ? { demoAccount: true }
-        : {}),
+      ...(demoAccount ? { demoAccount: true } : {}),
     }
   }
 
@@ -120,15 +139,17 @@ export class AuthService {
   }
 
   async getCheckInStudentEmail(authorization: string): Promise<string> {
-    const email = this.sdk.normalizeEmail(
-      await this.getCheckInEmail(authorization),
-    )
-    const person = this.sdk.usesPersistentDirectory
-      ? (await this.getAuthenticatedUser(authorization)).person
-      : null
+    const verified = await this.verifyAccessToken(authorization)
+    if (!verified.emailVerified)
+      throw new ForbiddenException({ code: 'FORBIDDEN' })
+    const email = this.sdk.normalizeEmail(verified.email)
+    const health = await this.sdk.getAuthenticatedEmail({ email })
+    assertAfterAuthAvailable(health, this.logger)
+    const identity = await this.resolveAuthenticatedUser(verified)
     const isStudent = this.sdk.usesPersistentDirectory
-      ? person?.roles.includes('student')
-      : this.sdk.findDemoWebProfile(email) === 'student'
+      ? identity.person?.roles.includes('student')
+      : identity.demoAccount === true &&
+        this.sdk.findDemoWebProfile(email) === 'student'
     if (!isStudent) {
       throw new ForbiddenException({ code: 'CHECK_IN_STUDENT_REQUIRED' })
     }

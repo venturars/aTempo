@@ -53,6 +53,8 @@ export function setAuthCookies(
   response.cookie(accessCookieName, tokens.accessToken, options)
   if (tokens.refreshToken !== undefined) {
     response.cookie(refreshCookieName, tokens.refreshToken, options)
+  } else {
+    response.clearCookie(refreshCookieName, options)
   }
   response.cookie(identityCookieName, tokens.identity, options)
 }

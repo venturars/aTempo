@@ -1,12 +1,13 @@
 import { Controller, Get, Param, UseGuards } from '@nestjs/common'
 import { ApiBearerAuth, ApiOkResponse, ApiTags } from '@nestjs/swagger'
 import { BearerGuard } from '../shared/bearer.guard'
+import { DemoAttendanceGuard } from './demo-attendance.guard'
 import { AttendanceService } from './attendance.service'
 import { CourseStudentDto } from './dto'
 
 @ApiTags('courses')
 @ApiBearerAuth()
-@UseGuards(BearerGuard)
+@UseGuards(BearerGuard, DemoAttendanceGuard)
 @Controller('courses')
 export class CoursesController {
   constructor(private readonly attendance: AttendanceService) {}

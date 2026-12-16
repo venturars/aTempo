@@ -61,7 +61,7 @@ export const useLoginStore = create<LoginState>((set, get) => ({
           return false
         }
       } else {
-        sessionStore.setSession(session.email, session.profile)
+        sessionStore.setSession(session)
       }
       set({
         email: '',

@@ -17,7 +17,12 @@ export async function mockStudentSession(
     /\/api\/auth\/(login|me|check-in-session|refresh|logout)$/,
     async (route: Route) => {
       const { pathname } = new URL(route.request().url())
-      const session = { email: 'ada.lopez@clase.test', profile: 'student', person: null }
+      const session = {
+        email: 'ada.lopez@clase.test',
+        profile: 'student',
+        person: null,
+        demoStudent: true
+      }
       if (pathname.endsWith('/login')) {
         signedIn = true
         await route.fulfill({

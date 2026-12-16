@@ -9,8 +9,13 @@ import {
 import { studentHistoryHeaders } from './studentHistoryTestData'
 import { createNoticeServer, mockStudentNotices } from './studentNoticeTestData'
 
-const ada = { email: 'ada.lopez@clase.test', profile: 'student', person: null }
-const diego = { email: 'diego.molero@clase.test', profile: 'student', person: null }
+const ada = { email: 'ada.lopez@clase.test', profile: 'student', person: null, demoStudent: true }
+const diego = {
+  email: 'diego.molero@clase.test',
+  profile: 'student',
+  person: null,
+  demoStudent: true
+}
 const studentMarks = {
   [ada.email]: [
     {
