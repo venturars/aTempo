@@ -2224,6 +2224,56 @@ test.describe('people through api-router', () => {
     await expect(row.getByRole('button', { name: /reintentar envío/i })).toHaveCount(0)
   })
 
+  test('checks a sent invitation and renews it from the same row when it expires', async ({
+    page
+  }) => {
+    api.invitationDeliveryStatus = 'sent'
+    const email = 'lola@clase.test'
+    await enterAdmin(page)
+    await submitInvitation(page, 'Lola Nueva', email, 'student')
+
+    const peoplePath = '/organizations/org-neoland/people'
+    const person = api.people.find((entry) => entry.email === email)!
+    const retryPath = `${peoplePath}/${person.id}/invitation/retry`
+    const row = page.getByRole('row').filter({ hasText: email })
+    const status = row.getByRole('status')
+    const renew = row.getByRole('button', { name: /renovar enlace para Lola Nueva/i })
+
+    person.invitation_expired = false
+    await page.reload()
+    await expect(status).toHaveText(/Correo enviado/i)
+    await expect(renew).toHaveCount(0)
+
+    person.invitation_expired = true
+    const requestCount = api.requests.length
+    await row.getByRole('button', { name: /comprobar envío a Lola Nueva/i }).click()
+    await expect(status).toContainText('Correo enviado')
+    await expect(status).toContainText('El enlace ha caducado')
+    expect(
+      api.requests.slice(requestCount).filter(({ path }) => path.startsWith(peoplePath))
+    ).toEqual([{ method: 'GET', path: peoplePath, body: undefined }])
+
+    await page.route(
+      `**/api${retryPath}`,
+      async (route) => {
+        const response = api.handle(route.request().method(), retryPath)
+        person.invitation_expired = false
+        await route.fulfill({ status: response.status, json: response.json })
+      },
+      { times: 1 }
+    )
+    await renew.click()
+    await expect(status).toHaveText(/Correo enviado/i)
+    await expect(row).toContainText('Invitación pendiente')
+    await expect(renew).toHaveCount(0)
+    expect(api.requests.filter(({ path }) => path === retryPath)).toEqual([
+      { method: 'POST', path: retryPath, body: undefined }
+    ])
+    expect(api.people.filter((entry) => entry.email === email).map(({ id }) => id)).toEqual([
+      person.id
+    ])
+  })
+
   test('recovers a lost invitation creation response by checking delivery without resending', async ({
     page
   }) => {

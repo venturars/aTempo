@@ -14,4 +14,5 @@ export type ApiPerson = {
   roles: ApiRole[]
   invitation_status: 'pending' | 'active'
   invitation_delivery_status?: InvitationDeliveryStatus
+  invitation_expired?: boolean
 }

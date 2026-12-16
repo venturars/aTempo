@@ -45,6 +45,9 @@ export class PersonResponseDto {
 export class AdminPersonResponseDto extends PersonResponseDto {
   @ApiPropertyOptional({ enum: ['unsent', 'sending', 'sent', 'failed'] })
   invitation_delivery_status?: InvitationDeliveryStatus
+
+  @ApiPropertyOptional({ type: Boolean })
+  invitation_expired?: boolean
 }
 
 export function toPersonJson(person: Person): PersonResponseDto {
@@ -65,11 +68,13 @@ export function toPersonJson(person: Person): PersonResponseDto {
 export function toAdminPersonJson(
   person: PersonForAdministration,
 ): AdminPersonResponseDto {
-  const response = toPersonJson(person)
-  return person.invitationDeliveryStatus === undefined
-    ? response
-    : {
-        ...response,
-        invitation_delivery_status: person.invitationDeliveryStatus,
-      }
+  return {
+    ...toPersonJson(person),
+    ...(person.invitationDeliveryStatus === undefined
+      ? {}
+      : { invitation_delivery_status: person.invitationDeliveryStatus }),
+    ...(person.invitationExpired === undefined
+      ? {}
+      : { invitation_expired: person.invitationExpired }),
+  }
 }

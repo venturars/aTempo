@@ -560,7 +560,11 @@ describe('envío de invitaciones de personas', () => {
     ])
     expect(takeValue(await reopened.listPeople(administrativeList))).toEqual([
       administrator,
-      { ...person, invitationDeliveryStatus: 'sending' },
+      {
+        ...person,
+        invitationDeliveryStatus: 'sending',
+        invitationExpired: false,
+      },
     ])
     expect(JSON.stringify(person)).not.toContain(id)
     expect(person).not.toHaveProperty('invitation')
@@ -591,7 +595,11 @@ describe('envío de invitaciones de personas', () => {
     }
 
     const reopened = newSdk()
-    const sentPerson = { ...legacyStudent, invitationDeliveryStatus: 'sent' }
+    const sentPerson = {
+      ...legacyStudent,
+      invitationDeliveryStatus: 'sent',
+      invitationExpired: false,
+    }
     expect(
       takeValue(await reopened.completePersonInvitationDelivery(completion)),
     ).toEqual(sentPerson)
@@ -619,6 +627,72 @@ describe('envío de invitaciones de personas', () => {
     ).toBe(legacyStudent.id)
   })
 
+  it('renueva un enlace enviado justo al vencer y reserva una sola entrega', async () => {
+    const { sdk, newSdk, setTime, commits } = testDirectory([legacyStudent])
+    const issued = takeValue(await sdk.reissuePersonInvitation(retryHistorical))
+    takeValue(
+      await sdk.completePersonInvitationDelivery({
+        ...retryHistorical,
+        attemptId: issued.deliveryAttempt!.id,
+        status: 'sent',
+      }),
+    )
+
+    const deadline = Date.parse(issued.expiresAt)
+    setTime(deadline - 1)
+    expect(takeValue(await sdk.listPeople(administrativeList))[1]).toEqual({
+      ...legacyStudent,
+      invitationDeliveryStatus: 'sent',
+      invitationExpired: false,
+    })
+    expect(await sdk.reissuePersonInvitation(retryHistorical)).toMatchObject({
+      ok: false,
+      error: { code: 'CONFLICT' },
+    })
+    expect(commits).toHaveLength(2)
+
+    setTime(deadline)
+    expect(takeValue(await sdk.listPeople(administrativeList))[1]).toEqual({
+      ...legacyStudent,
+      invitationDeliveryStatus: 'sent',
+      invitationExpired: true,
+    })
+    expect(
+      await sdk.redeemPersonInvitation(redeem(issued.token)),
+    ).toMatchObject({
+      ok: false,
+      error: { code: 'CONFLICT', reason: 'INVITATION_EXPIRED' },
+    })
+    const attempts = await Promise.all([
+      sdk.reissuePersonInvitation(retryHistorical),
+      newSdk().reissuePersonInvitation(retryHistorical),
+    ])
+    const winner = takeValue(attempts.find(({ ok }) => ok)!)
+    expect(attempts.filter(({ ok }) => !ok)).toMatchObject([
+      { ok: false, error: { code: 'CONFLICT' } },
+    ])
+    expect(commits).toHaveLength(3)
+    expect(winner.person).toEqual({
+      ...legacyStudent,
+      invitationDeliveryStatus: 'sending',
+      invitationExpired: false,
+    })
+    expect(winner.expiresAt).toBe('2026-12-20T17:00:00.000Z')
+    expect(winner.token).not.toBe(issued.token)
+    expect(
+      await sdk.redeemPersonInvitation(redeem(issued.token)),
+    ).toMatchObject({
+      ok: false,
+      error: { code: 'NOT_FOUND' },
+    })
+    expect(
+      takeValue(await sdk.redeemPersonInvitation(redeem(winner.token))),
+    ).toEqual({
+      ...legacyStudent,
+      invitationStatus: 'active',
+    })
+  })
+
   it('recupera un fallo en la misma ficha con un enlace nuevo de 48 horas', async () => {
     const { sdk, newSdk, setTime } = testDirectory([legacyStudent])
     const failed = takeValue(await sdk.reissuePersonInvitation(retryHistorical))
@@ -633,6 +707,7 @@ describe('envío de invitaciones de personas', () => {
       {
         ...legacyStudent,
         invitationDeliveryStatus: 'failed',
+        invitationExpired: false,
       },
     )
 
@@ -643,6 +718,7 @@ describe('envío de invitaciones de personas', () => {
     expect(next.person).toEqual({
       ...legacyStudent,
       invitationDeliveryStatus: 'sending',
+      invitationExpired: false,
     })
     expect(next.expiresAt).toBe('2026-12-18T17:00:01.000Z')
     expect(next.token).not.toBe(failed.token)
@@ -693,6 +769,7 @@ describe('envío de invitaciones de personas', () => {
     expect(takeValue(await sdk.listPeople(administrativeList))[1]).toEqual({
       ...legacyStudent,
       invitationDeliveryStatus: 'sending',
+      invitationExpired: false,
     })
     expect(await sdk.redeemPersonInvitation(redeem(first.token))).toMatchObject(
       {

@@ -61,6 +61,7 @@ const invitationToken = (number: number) =>
 function activatedPerson(pending: AdminPersonResponseDto) {
   const response = { ...pending, invitation_status: 'active' }
   delete response.invitation_delivery_status
+  delete response.invitation_expired
   return response
 }
 
@@ -257,6 +258,7 @@ describe('Invitaciones de personas (HTTP)', () => {
         roles: [input.role],
         invitation_status: 'pending',
         invitation_delivery_status: 'failed',
+        invitation_expired: false,
       })
       await session(input.email).expect(200, {
         email: input.email,
@@ -715,11 +717,9 @@ describe('Invitaciones de personas (HTTP)', () => {
       .set('Authorization', authorization(adminEmail))
       .send({ email })
       .expect(200)
-    expect(edited).toEqual({
-      ...person,
-      email,
-      invitation_delivery_status: 'unsent',
-    })
+    const expected = { ...person, email, invitation_delivery_status: 'unsent' }
+    delete expected.invitation_expired
+    expect(edited).toEqual(expected)
     await redeem(email)
       .expect(404)
       .expect(({ body }) => expect(body.code).toBe('NOT_FOUND'))

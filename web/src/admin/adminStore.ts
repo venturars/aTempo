@@ -35,6 +35,7 @@ export type Person = {
   roles: ('admin' | 'teacher' | 'student')[]
   state: 'active' | 'invited'
   invitationDeliveryStatus?: InvitationDeliveryStatus
+  invitationExpired?: boolean
 }
 
 export type Course = {
@@ -186,6 +187,9 @@ export function toPerson(person: ApiPerson): Person {
     state: person.invitation_status === 'pending' ? 'invited' : 'active',
     ...(person.invitation_status === 'pending' && person.invitation_delivery_status !== undefined
       ? { invitationDeliveryStatus: person.invitation_delivery_status }
+      : {}),
+    ...(person.invitation_status === 'pending' && person.invitation_expired !== undefined
+      ? { invitationExpired: person.invitation_expired }
       : {})
   }
 }
@@ -716,11 +720,9 @@ export const useAdminStore = create<AdminStore>((set, get) => {
     started: number
   ): Promise<MutationResult<Person>> {
     const retry = api.retryPersonInvitation
-    if (
-      !retry ||
-      (previous.invitationDeliveryStatus !== 'failed' &&
-        previous.invitationDeliveryStatus !== 'unsent')
-    )
+    const status = previous.invitationDeliveryStatus
+    const canRenew = status === 'sent' && previous.invitationExpired === true
+    if (!retry || (status !== 'failed' && status !== 'unsent' && !canRenew))
       return { ok: false, error: 'people.delivery.actionUnavailable' }
 
     const saved = await retry(previous.organizationId, previous.id)

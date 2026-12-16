@@ -87,6 +87,7 @@ function administrator(
 }
 
 function makeDirectory() {
+  let now = Date.now()
   let revision = 0
   let state: AdminDirectoryState = {
     version: 2,
@@ -125,6 +126,7 @@ function makeDirectory() {
   return {
     sdk: createSdk({
       adminState,
+      invitationClock: () => now,
       readPostgresApiUrl: () => 'http://api-postgresql.test',
       fetch: async () => ({
         ok: true,
@@ -132,6 +134,9 @@ function makeDirectory() {
         json: async () => ({ status: 'ok' }),
       }),
     }),
+    setTime: (time: number) => {
+      now = time
+    },
     invitation: (email: string) =>
       state.people.find((person) => person.email === email)?.invitation,
   }
@@ -345,6 +350,56 @@ describe('Envío de invitaciones HTTP', () => {
     expect(activated.body).not.toHaveProperty('invitation_delivery_status')
     await retry(id).expect(409)
     expect(smtp.messages).toHaveLength(2)
+  })
+
+  it('renueva por SMTP un enlace enviado justo al caducar sin duplicar la ficha', async () => {
+    const smtp = await startCapture()
+    const first = await issue().expect(201)
+    const id = (first.body as { id: string }).id
+    const oldToken = activationToken(smtp.messages[0])
+    const deadline = Date.parse(directory.invitation(student.email)!.expiresAt)
+    expect(first.body).toMatchObject({
+      invitation_delivery_status: 'sent',
+      invitation_expired: false,
+    })
+
+    directory.setTime(deadline - 1)
+    await retry(id).expect(409)
+    expect(smtp.messages).toHaveLength(1)
+
+    directory.setTime(deadline)
+    const listed = await api()
+      .get(peoplePath)
+      .set('Authorization', authorization())
+      .expect(200)
+    expect(listed.body).toContainEqual({
+      ...first.body,
+      invitation_expired: true,
+    })
+    await redeem(student.email, oldToken)
+      .expect(409)
+      .expect(({ body }) => expect(body.code).toBe('INVITATION_EXPIRED'))
+
+    const renewed = await retry(id).expect(200)
+    expect(renewed.body).toEqual(first.body)
+    expect(
+      smtp.messages.map(({ recipients, accepted }) => [recipients, accepted]),
+    ).toEqual([
+      [[student.email], true],
+      [[student.email], true],
+    ])
+    const newToken = activationToken(smtp.messages[1])
+    expect(newToken).not.toBe(oldToken)
+    await redeem(student.email, oldToken).expect(404)
+    const activated = await redeem(student.email, newToken).expect(200)
+    expect(activated.body).toMatchObject({
+      id,
+      organization_id: org.id,
+      roles: ['student'],
+      invitation_status: 'active',
+    })
+    expect(activated.body).not.toHaveProperty('invitation_expired')
+    expect(activated.body).not.toHaveProperty('invitation_delivery_status')
   })
 
   it('reserva un único envío concurrente y solo lo confirma al resolver el proveedor', async () => {

@@ -310,7 +310,8 @@ function InvitationDelivery({ person }: { person: Person }): React.JSX.Element |
   const status = person.invitationDeliveryStatus
   if (person.state !== 'invited' || status === undefined) return null
 
-  const checking = status === 'sending'
+  const checking = status === 'sending' || (status === 'sent' && person.invitationExpired === false)
+  const action = checking ? 'refresh' : status === 'sent' ? 'renew' : 'retry'
   async function updateDelivery(): Promise<void> {
     setError('')
     const result = await (checking ? refresh(person.id) : retry(person.id))
@@ -321,19 +322,23 @@ function InvitationDelivery({ person }: { person: Person }): React.JSX.Element |
     <div className="flex flex-col items-start gap-1 whitespace-normal">
       <span className={status === 'failed' ? 'text-sm text-error' : 'text-sm'} role="status">
         {t(`people.delivery.${status}`)}
+        {person.invitationExpired ? (
+          <>
+            <br />
+            {t('people.delivery.expired')}
+          </>
+        ) : null}
       </span>
-      {status !== 'sent' ? (
+      {status !== 'sent' || person.invitationExpired !== undefined ? (
         <Button
           variant="ghost"
           size="xs"
           type="button"
-          aria-label={t(checking ? 'people.delivery.refreshFor' : 'people.delivery.retryFor', {
-            name: person.name
-          })}
+          aria-label={t(`people.delivery.${action}For`, { name: person.name })}
           disabled={inFlight}
           onClick={() => void updateDelivery()}
         >
-          {t(checking ? 'people.delivery.refresh' : 'people.delivery.retry')}
+          {t(`people.delivery.${action}`)}
         </Button>
       ) : null}
       <FormError message={error} />

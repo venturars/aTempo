@@ -19,6 +19,7 @@ type InvitationDelivery =
 
 export type PersonForAdministration = Person & {
   readonly invitationDeliveryStatus?: InvitationDeliveryStatus
+  readonly invitationExpired?: boolean
 }
 
 export type PersonInvitation = {
@@ -59,6 +60,13 @@ export function invitationDeliveryStatus(
     return 'failed'
   }
   return delivery.status
+}
+
+export function isInvitationExpired(
+  invitation: PersonInvitation | null,
+  now: number,
+): boolean {
+  return invitation !== null && now >= Date.parse(invitation.expiresAt)
 }
 
 export function isInvitedRole(role: PersonRole): role is InvitedRole {

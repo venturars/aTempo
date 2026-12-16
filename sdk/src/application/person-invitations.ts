@@ -5,6 +5,7 @@ import {
   invitationDeliveryReservationMs,
   invitationDeliveryStatus,
   invitationLifetimeMs,
+  isInvitationExpired,
   isInvitedRole,
   matchesPendingInvitation,
   type InvitationDeliveryOutcome,
@@ -85,9 +86,13 @@ export function createPersonInvitationDeliveryProjection({
     const invitation = await invitations.findPersonInvitationByPersonId(
       person.id,
     )
+    const checkedAt = now()
     return {
       ...person,
-      invitationDeliveryStatus: invitationDeliveryStatus(invitation, now()),
+      invitationDeliveryStatus: invitationDeliveryStatus(invitation, checkedAt),
+      ...(invitation
+        ? { invitationExpired: isInvitationExpired(invitation, checkedAt) }
+        : {}),
     }
   }
 }
@@ -171,7 +176,11 @@ export function createPersonInvitations(deps: PersonInvitationDeps) {
       delivery: { attemptId: id, status: 'sending', reservedUntil },
     })
     return ok({
-      person: { ...person, invitationDeliveryStatus: 'sending' },
+      person: {
+        ...person,
+        invitationDeliveryStatus: 'sending',
+        invitationExpired: false,
+      },
       token,
       expiresAt,
       deliveryAttempt: { id, reservedUntil },
@@ -226,13 +235,18 @@ export function createPersonInvitations(deps: PersonInvitationDeps) {
     const invitation = await deps.invitations.findPersonInvitationByPersonId(
       person.id,
     )
-    const status = invitationDeliveryStatus(invitation, deps.now())
+    const now = deps.now()
+    const status = invitationDeliveryStatus(invitation, now)
     if (status === 'sending') {
       return err(
         new AppError('CONFLICT', 'El envío de la invitación está en curso.'),
       )
     }
-    if (input.reserveDelivery && status === 'sent') {
+    if (
+      input.reserveDelivery &&
+      status === 'sent' &&
+      !isInvitationExpired(invitation, now)
+    ) {
       return err(new AppError('CONFLICT', 'La invitación ya se ha enviado.'))
     }
     return issueLink(person, role, input.reserveDelivery === true)
@@ -272,7 +286,11 @@ export function createPersonInvitations(deps: PersonInvitationDeps) {
     } else if (invitation.delivery.status !== input.status) {
       return ok(null)
     }
-    return ok({ ...person, invitationDeliveryStatus: input.status })
+    return ok({
+      ...person,
+      invitationDeliveryStatus: input.status,
+      invitationExpired: isInvitationExpired(invitation, deps.now()),
+    })
   }
 
   async function redeemPersonInvitation({
@@ -309,7 +327,7 @@ export function createPersonInvitations(deps: PersonInvitationDeps) {
       return missingInvitation()
 
     const now = deps.now()
-    if (now >= Date.parse(invitation.expiresAt)) {
+    if (isInvitationExpired(invitation, now)) {
       return err(
         new AppError(
           'CONFLICT',
