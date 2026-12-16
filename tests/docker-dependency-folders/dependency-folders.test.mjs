@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 
 const ROOT = new URL('../../', import.meta.url);
 const LIST_PATH = new URL('docker/dependency-folders.txt', ROOT);
@@ -112,20 +112,180 @@ function shellHeredoc(instruction) {
   return new RegExp(`^(?:${delimiter}(?:\\s+${shell})?|${shell}\\s+${delimiter})$`).test(command);
 }
 
-function inheritedStages(stages, target) {
-  const index = stages.findIndex(({ name }) => name === target);
-  assert.notEqual(index, -1, `No existe la etapa de desarrollo ${target}.`);
+function parentStage(stages, stage) {
+  const index = stages.indexOf(stage);
+  return stages.findLast(({ name }, previous) => previous < index && name === stage.image.toLowerCase());
+}
 
-  const selected = [stages[index]];
-  let parent = stages[index].image.toLowerCase();
-  for (let previous = index - 1; previous >= 0; previous--) {
-    const stage = stages[previous];
-    if (stage.name === parent) {
-      selected.push(stage);
-      parent = stage.image.toLowerCase();
+function inheritedStages(stages, target) {
+  const first = stages.find(({ name }) => name === target);
+  assert.ok(first, `No existe la etapa de desarrollo ${target}.`);
+
+  const selected = [];
+  for (let stage = first; stage; stage = parentStage(stages, stage)) selected.push(stage);
+  return selected;
+}
+
+function unquote(word) {
+  return word.replace(/\\(.)|'([^']*)'|"((?:[^"\\]|\\.)*)"/g, (_, escaped, single, double) =>
+    escaped ?? single ?? double.replace(/\\(.)/g, '$1'),
+  );
+}
+
+function literalPath(word, workdir) {
+  if (!word || /[$`*?\[\]{}]/.test(word) || word.startsWith('~')) return;
+  const root = word.startsWith('/') ? '/' : workdir;
+  if (root) return posix.resolve(root, word);
+}
+
+function rememberPath(paths, pathname, directory) {
+  paths.set(pathname, directory || paths.get(pathname) === true);
+  for (let parent = posix.dirname(pathname); !paths.has(parent); parent = posix.dirname(parent)) {
+    paths.set(parent, true);
+  }
+}
+
+function jsonArguments(text) {
+  if (!text.startsWith('[')) return;
+  try {
+    const words = JSON.parse(text);
+    if (words.every((word) => typeof word === 'string')) return words;
+  } catch {
+    // Docker también permite argumentos en forma shell que empiezan por '['.
+  }
+}
+
+function copyArguments(instruction) {
+  const copy = instruction.match(/^(COPY|ADD)\s+((?:--\S+\s+)*)(.+)$/i);
+  if (!copy) return;
+  const [, operation, options, operands] = copy;
+  if (/(?:^|\s)--(?:exclude|parents)(?:=|\s)/.test(options)) return;
+  const from = operation.toUpperCase() === 'COPY' ? options.match(/(?:^|\s)--from=(\S+)/)?.[1] : undefined;
+  const words = jsonArguments(operands) ??
+    (operands.match(/(?:[^\s"'\\]|"(?:[^"\\]|\\.)*"|'[^']*'|\\.)+/g) ?? []).map(unquote);
+  return { from, sources: words.slice(0, -1), destination: words.at(-1) };
+}
+
+function runCommands({ instruction, heredoc }) {
+  const command = instruction.match(/^RUN\s+(?:--\S+\s+)*(.+)$/i)?.[1];
+  if (!command) return [];
+  const json = jsonArguments(command);
+  if (json?.length) return [json.map((word) => JSON.stringify(word))];
+  const text = shellHeredoc(instruction) ? heredoc.join('\n') : command;
+  const tokens = text.match(/#[^\n]*|(?:[^\s"'\\;&|<>]|"(?:[^"\\]|\\.)*"|'[^']*'|\\.)+|>>?|<<-?|[\n;&|]/g) ?? [];
+  const commands = [];
+  let words = [];
+  for (const token of tokens) {
+    if (/^[\n;&|]$/.test(token)) {
+      if (words.length) commands.push(words);
+      words = [];
+    } else if (!token.startsWith('#')) {
+      words.push(token);
     }
   }
-  return selected;
+  if (words.length) commands.push(words);
+  return commands;
+}
+
+// Inventaría solo los operandos literales de operaciones de archivos sencillas.
+function recordRunPaths(entry, paths, workdir) {
+  const supportedOptions = new Map([
+    ['mkdir', /^(?:-[pv]+|--parents|--verbose)$/],
+    ['touch', /^-[am]+$/],
+    ['rm', /^-[rfRv]+$/],
+  ]);
+  for (const [command, ...args] of runCommands(entry)) {
+    const operation = posix.basename(unquote(command));
+    const options = supportedOptions.get(operation);
+    if (options) {
+      const redirect = args.findIndex((word) => /^[<>]/.test(word));
+      const operands = (redirect === -1 ? args : args.slice(0, redirect)).map(unquote);
+      if (operands.every((word) => !word.startsWith('-') || word === '--' || options.test(word))) {
+        for (const word of operands.filter((word) => !word.startsWith('-'))) {
+          const pathname = literalPath(word, workdir);
+          if (!pathname) continue;
+          if (operation === 'rm') {
+            for (const existing of paths.keys()) {
+              if (existing === pathname || existing.startsWith(`${pathname}/`)) paths.delete(existing);
+            }
+          } else {
+            rememberPath(paths, pathname, operation === 'mkdir');
+          }
+        }
+      }
+    }
+    for (const [index, word] of args.entries()) {
+      if (word !== '>' && word !== '>>') continue;
+      const pathname = literalPath(unquote(args[index + 1] ?? ''), workdir);
+      if (pathname) rememberPath(paths, pathname, false);
+    }
+  }
+}
+
+function recordCopyPaths(copy, state, sourceState) {
+  const destination = literalPath(copy.destination, state.workdir);
+  if (!destination) return;
+  const destinationIsDirectory = copy.destination.endsWith('/') ||
+    copy.sources.length > 1 || state.paths.get(destination) === true;
+  for (const source of copy.sources) {
+    const pathname = literalPath(source, '/');
+    if (!pathname) continue;
+    const sourceIsDirectory = sourceState?.paths.get(pathname) ?? source.endsWith('/');
+    const target = destinationIsDirectory && !sourceIsDirectory
+      ? posix.join(destination, posix.basename(pathname))
+      : destination;
+    rememberPath(state.paths, target, sourceIsDirectory);
+    if (!sourceState) continue;
+    state.copiedPaths.add(target);
+    if (!sourceIsDirectory) continue;
+    // Docker copia el contenido de un directorio bajo el destino.
+    const prefix = pathname === '/' ? '/' : `${pathname}/`;
+    for (const [child, directory] of sourceState.paths) {
+      if (child === pathname || !child.startsWith(prefix)) continue;
+      const copied = posix.join(target, child.slice(prefix.length));
+      rememberPath(state.paths, copied, directory);
+      state.copiedPaths.add(copied);
+    }
+  }
+}
+
+function developmentCopies(stages, developmentStages) {
+  const cached = new Map();
+  const visiting = new Set();
+  function stageState(stage) {
+    if (cached.has(stage)) return cached.get(stage);
+    assert.ok(!visiting.has(stage), `El Dockerfile tiene un ciclo de copias en la etapa ${stage.name}.`);
+    visiting.add(stage);
+
+    const parent = parentStage(stages, stage);
+    const inherited = parent && stageState(parent);
+    const state = {
+      paths: new Map(inherited?.paths),
+      workdir: inherited ? inherited.workdir : '/',
+      copiedPaths: new Set(),
+    };
+    for (const entry of stage.instructions) {
+      const { instruction } = entry;
+      const workdir = instruction.match(/^WORKDIR\s+(.+)$/i)?.[1];
+      if (workdir) {
+        state.workdir = literalPath(unquote(workdir), state.workdir);
+        if (state.workdir) rememberPath(state.paths, state.workdir, true);
+      } else {
+        const copy = copyArguments(instruction);
+        if (copy) {
+          const from = copy.from && unquote(copy.from).toLowerCase();
+          const source = /^\d+$/.test(from) ? stages[Number(from)] : stages.find(({ name }) => name && name === from);
+          recordCopyPaths(copy, state, source && stageState(source));
+        } else {
+          recordRunPaths(entry, state.paths, state.workdir);
+        }
+      }
+    }
+    visiting.delete(stage);
+    cached.set(stage, state);
+    return state;
+  }
+  return [...developmentStages].map((stage) => [stage, stageState(stage).copiedPaths]);
 }
 
 function assertDevelopmentDependencies(dockerfile, entrypoint) {
@@ -164,6 +324,11 @@ function assertDevelopmentDependencies(dockerfile, entrypoint) {
   for (const [name, code] of [...developmentCode, ['entrypoint', entrypointCode]]) {
     assert.doesNotMatch(code, /node_modules/, `${name} nombra una carpeta node_modules.`);
     assert.doesNotMatch(code, /\.venv/, `${name} nombra el venv.`);
+  }
+  for (const [stage, paths] of developmentCopies(stages, developmentStages)) {
+    for (const pathname of paths) {
+      assert.doesNotMatch(pathname, /\/(?:node_modules|\.venv)(?:\/|$)/, `Dockerfile ${stage.name} copia ${pathname}.`);
+    }
   }
 }
 

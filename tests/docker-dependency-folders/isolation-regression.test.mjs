@@ -16,6 +16,10 @@ FROM base AS devcontainer
 CMD ["sleep", "infinity"]
 FROM base AS desktop-gui
 `;
+const dockerfileWithBuildOutput = dockerfile.replace('FROM base AS desktop-gui', `FROM node:24 AS build-output
+RUN mkdir -p /build/output/node_modules
+RUN touch /build/output/node_modules/dependency.js /build/output/artifact.js
+FROM base AS desktop-gui`);
 const entrypoint = `#!/bin/sh
 dependency_folders=/usr/local/share/atempo/dependency-folders.txt
 while IFS= read -r folder; do
@@ -67,6 +71,21 @@ RUN mkdir -p /work/node_modules
 FROM packaging AS release
 RUN mkdir -p /work/.venv
 `);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+});
+
+test('rechaza copiar a desktop-gui un directorio con dependencias desde otra etapa', () => {
+  const result = checkFixture(
+    `${dockerfileWithBuildOutput}COPY --from=build-output /build/output /work/output/\n`,
+  );
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.match(result.stdout, /Dockerfile desktop-gui[^\n]*\/work\/output\/node_modules\b/);
+});
+
+test('acepta copiar a desktop-gui solo el artefacto legítimo de la misma etapa', () => {
+  const result = checkFixture(
+    `${dockerfileWithBuildOutput}COPY --from=build-output /build/output/artifact.js /work/output/\n`,
+  );
   assert.equal(result.status, 0, result.stdout + result.stderr);
 });
 
