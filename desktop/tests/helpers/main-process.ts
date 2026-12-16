@@ -31,6 +31,10 @@ export async function registerBuiltMain(
       decryptString: (value: Buffer) => value.toString()
     },
     BrowserWindow: class {
+      static getAllWindows(): never[] {
+        return []
+      }
+
       webContents = { setWindowOpenHandler: ignore }
       on = ignore
       loadFile(): void {

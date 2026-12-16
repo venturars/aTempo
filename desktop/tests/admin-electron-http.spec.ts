@@ -685,29 +685,29 @@ test('a failed identity read on reentry shows no records, keeps the session, and
   expect(router.loginCount).toBe(1)
 })
 
-test('a session restored while Today is still loading makes Today read again and show its content', async ({
-  page
-}) => {
+test('restores the demo session before reading Today', async ({ page }) => {
   const router = new AdminRouter(teacherDemoAccount.email, true)
   router.todayEmpty = true
   router.signedIn = true
-  const todayStarted = Promise.withResolvers<void>()
-  const releaseToday = Promise.withResolvers<void>()
-  router.holdTodayRead = async () => {
-    todayStarted.resolve()
-    await releaseToday.promise
+  const identityStarted = Promise.withResolvers<void>()
+  const releaseIdentity = Promise.withResolvers<void>()
+  router.beforeIdentityRead = async () => {
+    identityStarted.resolve()
+    await releaseIdentity.promise
   }
-  // La sesión se restaura después de que Hoy pida su primera lectura.
-  router.beforeIdentityRead = () => todayStarted.promise
   await router.install(page)
-  await page.goto(`${url}?apiTransport=http#/teacher/panel`)
-  await expect(page).toHaveURL(/\/teacher\/panel$/)
+  try {
+    await page.goto(`${url}?apiTransport=http#/teacher/panel`)
+    await identityStarted.promise
+    expect(router.todayReads).toBe(0)
+  } finally {
+    releaseIdentity.resolve()
+  }
 
+  await expect(page).toHaveURL(/\/teacher\/panel$/)
+  await expect(page.getByText(noClassesToday, { exact: true })).toBeVisible()
   await page.locator('summary').filter({ hasText: teacherDemoAccount.name }).click()
   await expect(page.getByRole('button', { name: 'Administración', exact: true })).toBeVisible()
-  releaseToday.resolve()
-
-  await expect(page.getByText(noClassesToday, { exact: true })).toBeVisible()
-  expect(router.todayReads).toBeGreaterThanOrEqual(2)
+  expect(router.todayReads).toBeGreaterThan(0)
   expect(router.loginCount).toBe(0)
 })
