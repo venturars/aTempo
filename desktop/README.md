@@ -62,7 +62,7 @@ Ante `401`, el proceso principal comparte la renovación en curso (`POST /auth/r
 
 Con `--api-transport=http`, Personas, Cursos y Mis clases usan el mismo directorio y planificación en PostgreSQL que la web. Las sesiones de asistencia y los fichajes de Hoy usan SQLite.
 
-En **Personas**, puedes preparar la invitación de un alumno o profesor y consultar el estado del correo en su ficha pendiente. Usa **Reintentar envío** si el correo está sin enviar o falló, o **Comprobar envío** si sigue en curso. El [router](../api-router/README.md#emisión-de-invitaciones) reserva el envío y registra la aceptación de SMTP. La persona activa su ficha mediante el [enlace de correo](#aceptar-una-invitación-en-electron).
+En **Personas**, puedes preparar la invitación de un alumno o profesor y consultar el estado del correo en su ficha pendiente. Usa **Reintentar envío** si el correo está sin enviar o falló. Si el correo se envió y el enlace ya caducó, usa **Renovar enlace** en la misma ficha. **Comprobar envío** vuelve a consultar la fila sin enviar correo cuando el envío está en curso o el enlace todavía figura vigente. El [router](../api-router/README.md#emisión-de-invitaciones) reserva el envío y registra la aceptación de SMTP. La persona activa su ficha mediante el [enlace de correo](#aceptar-una-invitación-en-electron).
 
 ### Acceso y sesión
 

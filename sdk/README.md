@@ -59,13 +59,13 @@ Las operaciones de invitación requieren el directorio persistente. Reciben `act
 
 La emisión y la reemisión devuelven `{ person, token, expiresAt }` al servicio emisor. El token dura 48 horas y el directorio guarda su huella SHA‑256 en los metadatos internos. El canje devuelve la ficha activa. `invitePerson` prepara fichas solo en modo demo. En el directorio persistente devuelve `CONFIGURATION` sin escribir. Para invitar con persistencia, usa `issuePersonInvitation`.
 
-Al pasar `reserveDelivery: true` a la emisión o la reemisión, la SDK guarda el intento junto con la ficha y la huella y devuelve `deliveryAttempt: { id, reservedUntil }` al emisor. La reserva dura 60 segundos. El emisor llama al transporte después de confirmar esa escritura y fuera del reintento por revisión de la SDK. Mientras haya una reserva vigente, otra solicitud recibe `CONFLICT`. Una reemisión con reserva también rechaza un envío ya aceptado.
+Al pasar `reserveDelivery: true` a la emisión o la reemisión, la SDK guarda el intento junto con la ficha y la huella y devuelve `deliveryAttempt: { id, reservedUntil }` al emisor. La reserva dura 60 segundos. El emisor llama al transporte después de confirmar esa escritura y fuera del reintento por revisión de la SDK. Mientras haya una reserva vigente, otra solicitud recibe `CONFLICT`. Si el proveedor aceptó el envío, la reemisión con reserva queda disponible desde el instante en que vence el enlace. La revisión que confirma la reserva sustituye la huella y conserva la misma ficha y sus matrículas.
 
 `completePersonInvitationDelivery({ organizationId, personId, actorEmail, attemptId, status })` exige el mismo permiso y registra `sent` o `failed` en el intento vigente de la ficha pendiente. Repetir el mismo resultado devuelve la ficha sin otra escritura. Si otra emisión sustituyó el intento, el primer resultado fue distinto o la ficha se activó, borró o invalidó, devuelve `ok(null)` y conserva el estado vigente.
 
-`listPeople` y `patchPerson` con `includeInvitationDelivery: true` proyectan `invitationDeliveryStatus` en fichas pendientes del directorio persistente. La ausencia de intento proyecta `unsent` y una reserva vencida proyecta `failed`. La activación y la demo omiten el estado de envío.
+`listPeople` y `patchPerson` con `includeInvitationDelivery: true` proyectan `invitationDeliveryStatus` en fichas pendientes del directorio persistente. La ausencia de intento proyecta `unsent` y una reserva vencida proyecta `failed`. Si la ficha pendiente tiene un enlace asociado, `invitationExpired` indica su caducidad independientemente del resultado de envío. La activación y la demo omiten ambos campos.
 
-`afterAuth({ email })` devuelve la ficha del correo autenticado cuando está activa. Para una ficha pendiente, devuelve `person: null`. La consulta de próxima clase y el acceso del alumno a su propia asistencia exigen fichas activas. Administración y los listados de asistencia del profesor conservan las fichas pendientes.
+`afterAuth({ email })` devuelve la ficha del correo autenticado cuando está activa. Para una ficha pendiente, devuelve `person: null`. La consulta de próxima clase y el acceso del alumno a su propia asistencia exigen fichas activas. Administración conserva las fichas pendientes para gestionar su invitación.
 
 ## Avisos de retraso y ausencia
 

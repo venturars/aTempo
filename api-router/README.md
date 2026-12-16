@@ -20,9 +20,9 @@ Con el directorio persistente, `POST /organizations/:organizationId/people` exig
 
 La creación responde `201` con `invitation_status: "pending"` y el estado de envío, incluso si falla el correo y el directorio confirma el resultado. El correo se guarda recortado y en minúsculas. Una dirección ya registrada devuelve `409 CONFLICT` sin identificar la organización a la que pertenece.
 
-`POST /organizations/:organizationId/people/:personId/invitation/retry` usa la misma autorización y acepta la solicitud sin cuerpo. Permite enviar desde una ficha pendiente cuyo correo está sin enviar o falló. Emite un enlace de 48 horas que sustituye al anterior y conserva la ficha, su organización y su rol. Responde `200` con la ficha actualizada. Devuelve `409 CONFLICT` si la ficha está activa, el envío sigue reservado, el proveedor ya aceptó el mensaje o la invitación cambió antes de registrar el resultado. Una ficha ausente o de otra organización devuelve `404 NOT_FOUND`.
+`POST /organizations/:organizationId/people/:personId/invitation/retry` usa la misma autorización y acepta la solicitud sin cuerpo. Permite enviar desde una ficha pendiente cuyo correo está sin enviar o falló, o renovar un enlace que ha caducado después de que SMTP aceptara el mensaje. La reserva admite un solo intento concurrente. La operación emite un enlace de 48 horas, revoca el anterior y conserva la ficha, su organización, su rol y sus asignaciones. Responde `200` con la ficha actualizada. Devuelve `409 CONFLICT` si la ficha está activa, el envío sigue reservado, queda vigente un enlace cuyo envío aceptó el proveedor o la invitación cambió antes de registrar el resultado. Una ficha ausente o de otra organización devuelve `404 NOT_FOUND`.
 
-El DTO administrativo puede incluir `invitation_delivery_status` en fichas pendientes de un directorio persistente. El alta, el reintento, el listado y `PATCH /people/:personId` proyectan este campo cuando corresponde. El canje y los DTO de identidad omiten el estado de envío. Las respuestas excluyen el token, su huella y los metadatos del intento. El mensaje de invitación lleva el token en claro.
+El DTO administrativo puede incluir `invitation_delivery_status` en fichas pendientes de un directorio persistente. Cuando hay un enlace asociado, incluye también el booleano `invitation_expired`, que vale `true` desde el instante del vencimiento. El resultado SMTP sigue siendo `sent` si el proveedor aceptó el mensaje. El alta, el reintento, el listado y `PATCH /people/:personId` proyectan ambos campos cuando corresponden. El canje y los DTO de identidad los omiten. Las respuestas excluyen el token, su huella y los metadatos del intento. El mensaje de invitación lleva el token en claro.
 
 | Estado | Significado |
 | --- | --- |
@@ -31,7 +31,7 @@ El DTO administrativo puede incluir `invitation_delivery_status` en fichas pendi
 | `sent` | El proveedor SMTP aceptó el mensaje. La llegada al buzón queda por confirmar. |
 | `failed` | El transporte no confirmó la aceptación, o la reserva venció antes de registrar el resultado. |
 
-Si el proveedor aceptó el mensaje y se pierde la confirmación, el destinatario puede recibirlo aunque el intento aparezca como fallido al vencer la reserva. Reintentar genera un enlace nuevo y revoca el anterior. Si la respuesta HTTP se pierde, vuelve a leer la ficha para consultar su estado antes de decidir si corresponde reintentar.
+Si el proveedor aceptó el mensaje y se pierde la confirmación, el destinatario puede recibirlo aunque el intento aparezca como fallido al vencer la reserva. Si la respuesta HTTP se pierde, vuelve a consultar el listado mediante `GET /organizations/:organizationId/people` antes de decidir si corresponde otro envío.
 
 #### Configurar SMTP para invitaciones
 
