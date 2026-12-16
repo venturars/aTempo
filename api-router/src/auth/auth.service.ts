@@ -95,6 +95,13 @@ export class AuthService {
     return this.identityProvider.verifyAccessToken(token)
   }
 
+  async verifyAccountId(authorization?: string): Promise<string> {
+    const token = authorization?.match(/^Bearer\s+([^\s]+)$/i)?.[1]
+    if (token === undefined)
+      throw new UnauthorizedException({ code: 'INVALID_TOKEN' })
+    return this.identityProvider.verifyAccountId(token)
+  }
+
   async requireEmailOwnership(authorization?: string): Promise<string> {
     const { email, emailVerified } = await this.verifyAccessToken(authorization)
     if (!emailVerified) {

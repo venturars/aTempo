@@ -50,7 +50,8 @@
       "weakPassword": "That password isn't strong enough. Try a longer one with letters and numbers.",
       "validation": "Check the form and correct any invalid information.",
       "rejected": "We couldn't complete your signup. Check the form and try again.",
-      "connection": "There's a temporary connection or service problem. Try again later."
+      "connection": "There's a temporary connection or service problem. Try again later.",
+      "unresolved": "We still don't know whether the organization was created. Try again with the same details or ask for help."
     }
   },
   "common": {

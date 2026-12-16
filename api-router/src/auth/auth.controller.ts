@@ -74,12 +74,12 @@ export class AuthController {
     if (isWebOrigin(origin)) {
       response.setHeader('Cache-Control', 'no-store')
       const previousRefresh = readCookie(cookieHeader, refreshCookieName)
-      await this.webSessionService.revoke(previousRefresh)
       const result = await this.webSessionService.register(
         body.email,
         body.password,
         idempotencyKey,
       )
+      await this.webSessionService.revoke(previousRefresh)
       setAuthCookies(response, request, result.cookies)
       return result.user
     }

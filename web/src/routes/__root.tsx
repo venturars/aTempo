@@ -35,11 +35,11 @@ function RootLayout(): React.JSX.Element {
   const isReady = useSessionStore((state) => state.isReady)
   const verificationFailed = useSessionStore((state) => state.requiredVerification?.failed)
   const profile = useSessionStore((state) => state.profile)
-  const hasPendingSignUp = useSignUpStore((state) => state.registration !== null)
+  const hasPendingSignUp = useSignUpStore((state) => state.isOpen)
   const pathname = useRouterState({
     select: (state) => state.location.pathname
   })
-  const isRegistering = hasPendingSignUp && (pathname === '/admin' || pathname === '/admin/')
+  const isRegistering = hasPendingSignUp && (pathname === '/admin' || pathname.startsWith('/admin/'))
   const navigate = useNavigate()
   const router = useRouter()
   const restoreSession = useCallback((): void => {

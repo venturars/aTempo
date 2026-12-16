@@ -50,7 +50,8 @@
       "weakPassword": "Esa contraseña no es lo bastante segura. Prueba con una más larga, con letras y cifras.",
       "validation": "Revisa los datos del formulario y corrige los que no sean válidos.",
       "rejected": "No se ha podido completar el alta. Revisa los datos del formulario e inténtalo de nuevo.",
-      "connection": "Hay un problema temporal de conexión o de servicio. Vuelve a intentarlo más tarde."
+      "connection": "Hay un problema temporal de conexión o de servicio. Vuelve a intentarlo más tarde.",
+      "unresolved": "Todavía no sabemos si se creó la organización. Vuelve a intentarlo con los mismos datos o pide ayuda."
     }
   },
   "common": {

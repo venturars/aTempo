@@ -20,7 +20,7 @@ export function AdminLayout(): React.JSX.Element {
   const currentPersonId = useAdminStore((state) => state.currentPersonId)
   const loadState = useAdminStore((state) => state.loadState)
   const clearAdmin = useAdminStore((state) => state.clear)
-  const hasPendingSignUp = useSignUpStore((state) => state.registration !== null)
+  const hasPendingSignUp = useSignUpStore((state) => state.isOpen)
   const profile = useSessionStore((state) => state.profile)
   const clearSession = useSessionStore((state) => state.clearSession)
   const endStudentSession = useSessionStore((state) => state.endStudentSession)

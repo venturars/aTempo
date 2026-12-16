@@ -200,6 +200,50 @@ describe('Web authentication cookies (e2e)', () => {
     )
   })
 
+  it('keeps the existing refresh token usable when a web registration is rejected', async () => {
+    const renewedAccessToken = createAccessToken(
+      tokenClaims('auth0|existing-user', 'ada.lopez@clase.test'),
+    )
+    let revoked = false
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/dbconnections/signup')) {
+        return auth0Response({ code: 'invalid_signup' }, 400)
+      }
+      if (url.endsWith('/oauth/revoke')) {
+        revoked = true
+        return new Response(null, { status: 200 })
+      }
+      if (url.endsWith('/oauth/token')) {
+        if (revoked) return auth0Response({ error: 'invalid_grant' }, 401)
+        return auth0Response({
+          access_token: renewedAccessToken,
+          refresh_token: 'rotated',
+          expires_in: 300,
+        })
+      }
+      if (url.endsWith('/.well-known/jwks.json'))
+        return auth0Response({ keys: [signingKey] })
+      if (url.includes('/health')) return auth0Response({ status: 'ok' })
+      throw new Error(`Unexpected fetch: ${url}`)
+    })
+
+    const cookie = 'atempo_refresh=existing-refresh-token'
+    await request(app.getHttpServer())
+      .post('/auth/register')
+      .set('Origin', 'http://localhost:5191')
+      .set('Cookie', cookie)
+      .send({ email: 'nueva@escuela.test', password: 'test-password' })
+      .expect(400, { code: 'INVALID_SIGNUP' })
+    expect(revoked).toBe(false)
+    await request(app.getHttpServer())
+      .post('/auth/refresh')
+      .set('Origin', 'http://localhost:5191')
+      .set('Cookie', cookie)
+      .send({})
+      .expect(200)
+  })
+
   it.each([
     ['token exchange failure', 'AUTH_PROVIDER_UNAVAILABLE'],
     ['directory lookup failure', 'POSTGRES_API_UNAVAILABLE'],

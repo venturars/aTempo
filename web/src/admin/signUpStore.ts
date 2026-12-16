@@ -22,6 +22,9 @@ type SignUpState = {
   errors: SignUpErrors
   formError: AdminError | null
   isSubmitting: boolean
+  isOpen: boolean
+  organizationUncertain: boolean
+  open: () => void
   registration: { email: string; key: string; sessionRevision?: string } | null
   setValue: (field: SignUpField, value: string) => void
   reset: () => void
@@ -36,6 +39,9 @@ const emptyValues: SignUpValues = {
   email: '',
   password: ''
 }
+
+let submissionSequence = 0
+let stopWatchingSession: (() => void) | null = null
 
 const registrationErrorText = {
   weakPassword: 'signUp.errors.weakPassword',
@@ -80,6 +86,9 @@ export const useSignUpStore = create<SignUpState>((set, get) => ({
   errors: {},
   formError: null,
   isSubmitting: false,
+  isOpen: false,
+  organizationUncertain: false,
+  open: () => set({ isOpen: true }),
   registration: null,
   setValue: (field, value) =>
     set((state) => ({
@@ -87,16 +96,22 @@ export const useSignUpStore = create<SignUpState>((set, get) => ({
       errors: { ...state.errors, [field]: undefined },
       formError: null
     })),
-  reset: () =>
+  reset: () => {
+    submissionSequence += 1
+    stopWatchingSession?.()
+    stopWatchingSession = null
     set({
       values: emptyValues,
       errors: {},
       formError: null,
       isSubmitting: false,
+      isOpen: false,
+      organizationUncertain: false,
       registration: null
-    }),
+    })
+  },
   submit: async () => {
-    const { values, registration, isSubmitting } = get()
+    const { values, registration, isSubmitting, organizationUncertain } = get()
     if (isSubmitting) return false
     const errors = validate(values)
     if (Object.keys(errors).length > 0) {
@@ -107,12 +122,13 @@ export const useSignUpStore = create<SignUpState>((set, get) => ({
     const email = values.email.trim().toLowerCase()
     const document = normalizeDocument(values.document)
     const attempt = registration?.email === email ? registration : { email, key: newCreationKey() }
+    const submission = ++submissionSequence
     set({ errors: {}, formError: null, isSubmitting: true, registration: attempt })
 
     let { sessionRevision } = attempt
     if (sessionRevision !== webSessionRevision()) {
       const result = await registerWebSession(email, values.password, attempt.key)
-      if (get().registration?.key !== attempt.key) return false
+      if (submissionSequence !== submission || get().registration?.key !== attempt.key) return false
       if (!result.ok) {
         set({ ...registrationErrors(result.error), isSubmitting: false })
         return false
@@ -127,6 +143,19 @@ export const useSignUpStore = create<SignUpState>((set, get) => ({
     }
 
     // El documento es a la vez el CIF de la organización y el documento del admin (Ventura, 25 de noviembre).
+    set({ organizationUncertain: true })
+    const unsubscribe = useSessionStore.subscribe((state) => {
+      if (
+        submissionSequence === submission &&
+        (sessionRevision !== webSessionRevision() || state.isLoggingOut)
+      ) {
+        submissionSequence += 1
+        set({ isSubmitting: false })
+        stopWatchingSession?.()
+        stopWatchingSession = null
+      }
+    })
+    stopWatchingSession = unsubscribe
     const result = await createOrganization({
       name: values.organizationName.trim(),
       tax_id: document,
@@ -134,9 +163,22 @@ export const useSignUpStore = create<SignUpState>((set, get) => ({
       last_name: values.lastName.trim(),
       identification_document: document,
       email
-    })
-    if (get().registration?.key !== attempt.key) return false
+    }, attempt.key)
+    unsubscribe()
+    if (stopWatchingSession === unsubscribe) stopWatchingSession = null
+    if (submissionSequence !== submission || get().registration?.key !== attempt.key) return false
+    if (sessionRevision !== webSessionRevision() || useSessionStore.getState().isLoggingOut) {
+      set({ isSubmitting: false })
+      return false
+    }
     if (!result.ok) {
+      if (organizationUncertain) {
+        set({ errors: {}, formError: 'signUp.errors.unresolved', isSubmitting: false })
+        return false
+      }
+      if (!organizationUncertain && result.status !== undefined && result.status < 500 && result.status !== 408 && result.status !== 429) {
+        set({ organizationUncertain: false })
+      }
       // Los 409 de la SDK: «El tax_id ya existe.», «El documento ya existe.» o «El correo ya existe.».
       const serverText = typeof result.error === 'string' ? '' : result.error.server
       const duplicate = /ya existe/.test(serverText)
@@ -144,14 +186,12 @@ export const useSignUpStore = create<SignUpState>((set, get) => ({
         set({ errors: { document: 'signUp.errors.existingDocument' }, isSubmitting: false })
       else if (duplicate && /correo/.test(serverText))
         set({ errors: { email: 'signUp.errors.existingAccount' }, isSubmitting: false })
+      else if (result.status === undefined || result.status >= 500 || result.status === 408 || result.status === 429)
+        set({ formError: 'signUp.errors.connection', isSubmitting: false })
       else set({ formError: result.error, isSubmitting: false })
       return false
     }
 
-    if (sessionRevision !== webSessionRevision() || useSessionStore.getState().isLoggingOut) {
-      set({ formError: 'errors.sessionExpired', isSubmitting: false })
-      return false
-    }
     publishWebSessionChange()
     invalidateWebSession()
     get().reset()

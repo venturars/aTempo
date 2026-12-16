@@ -169,8 +169,8 @@ function signUpFailure(status: number, result: unknown): Error {
   }
   if (
     status === 400 &&
-    typeof result.code === 'string' &&
-    result.code.trim() !== ''
+    ((typeof result.code === 'string' && result.code.trim() !== '') ||
+      result.name === 'BadRequestError')
   ) {
     return new BadRequestException({ code: 'INVALID_SIGNUP' })
   }

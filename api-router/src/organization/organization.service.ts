@@ -17,6 +17,9 @@ export class OrganizationService {
 
   async create(
     body: CreateOrganizationDto,
+    key?: string,
+    actorEmail?: string,
+    actorId?: string,
   ): Promise<CreateOrganizationResponseDto> {
     const value = unwrapSdk(
       await this.sdk.createOrganization({
@@ -28,6 +31,10 @@ export class OrganizationService {
         email: body.email,
         birthDate: body.birth_date,
         phone: body.phone,
+        idempotency:
+          key === undefined
+            ? undefined
+            : { key, actorEmail: actorEmail ?? '', actorId: actorId ?? '' },
       }),
     )
     return {

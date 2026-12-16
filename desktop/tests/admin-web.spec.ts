@@ -1819,6 +1819,7 @@ test.describe('organization sign-up', () => {
     expect(api.requests[0]).toEqual({
       method: 'POST',
       path: '/organizations',
+      idempotencyKey: expect.any(String),
       body: {
         name: 'Escuela Nueva',
         tax_id: 'B12345678',
@@ -1832,6 +1833,40 @@ test.describe('organization sign-up', () => {
     await expect(page.getByRole('row')).toHaveCount(2)
     await expect(page.getByText('nora@escuela.example', { exact: true })).toBeVisible()
   })
+
+  for (const route of ['/admin', '/admin/people']) {
+    test(`another tab signing up preserves edits and local validation on ${route}`, async ({
+      context,
+      page
+    }) => {
+      const anotherTab = await context.newPage()
+      await page.goto(route)
+      await page.getByRole('button', { name: adminEs.signUp.submit, exact: true }).click()
+      await fillSignUp(page, { email: 'not-an-email' })
+      await submit(page)
+      await expect(page.getByText('Escribe un correo válido.', { exact: true })).toBeVisible()
+      await openSignUp(anotherTab)
+      await fillSignUp(anotherTab, {
+        email: 'other@escuela.example',
+        organization: 'Otra Escuela',
+        document: 'X1234567L'
+      })
+      const verified = page.waitForEvent('requestfinished', async (request) => {
+        if (new URL(request.url()).pathname !== '/api/auth/me') return false
+        return (await request.response())?.status() === 200
+      })
+      await submit(anotherTab)
+      await verified
+      await expect(page.getByLabel(adminEs.signUp.email, { exact: true })).toHaveValue(
+        'not-an-email'
+      )
+      await expect(page.getByLabel(adminEs.signUp.organizationName, { exact: true })).toHaveValue(
+        'Escuela Nueva'
+      )
+      await expect(page.getByText('Escribe un correo válido.', { exact: true })).toBeVisible()
+      await anotherTab.close()
+    })
+  }
 
   test('another tab completing its sign-up preserves a pending sign-up and its retry key', async ({
     context,
@@ -2073,10 +2108,47 @@ test.describe('organization sign-up', () => {
     await expect(
       page.getByText('Ya hay una cuenta con este documento.', { exact: true })
     ).toBeVisible()
+    await expect(documentField(page)).toBeEnabled()
     await expect(page.getByRole('navigation', { name: 'Administración', exact: true })).toHaveCount(
       0
     )
   })
+
+  for (const { locale, text } of [
+    { locale: 'Español', text: adminEs.signUp },
+    { locale: 'English', text: adminEn.signUp }
+  ]) {
+    test(`an uncertain retry conflict keeps the same attempt and offers help in ${locale}`, async ({
+      page
+    }) => {
+      await openSignUp(page)
+      if (locale === 'English') {
+        await page
+          .getByRole('group', { name: 'Idioma' })
+          .getByRole('button', { name: 'English' })
+          .click()
+      }
+      await fillSignUp(page, {}, text)
+      const keys: (string | null)[] = []
+      await page.route('**/api/organizations', async (route) => {
+        keys.push(await route.request().headerValue('idempotency-key'))
+        if (keys.length === 1) return route.abort()
+        return route.fulfill({ status: 409, json: { message: 'El tax_id ya existe.' } })
+      })
+      await submit(page, text)
+      await expect(page.getByRole('alert')).toHaveText(text.errors.connection)
+      await expect(documentField(page, text)).toBeDisabled()
+      await submit(page, text)
+      await expect(page.getByRole('alert')).toHaveText(text.errors.unresolved)
+      await expect(documentField(page, text)).toBeDisabled()
+      await expect(page.getByRole('button', { name: text.submit, exact: true })).toBeEnabled()
+      await submit(page, text)
+      await expect(page.getByRole('alert')).toHaveText(text.errors.unresolved)
+      expect(keys).toHaveLength(3)
+      expect(keys[0]).toBeTruthy()
+      expect(new Set(keys).size).toBe(1)
+    })
+  }
 
   test('another tab cannot interrupt sign-up while the duplicate tax ID is corrected', async ({
     context,
@@ -2141,6 +2213,67 @@ test.describe('organization sign-up', () => {
     }
   })
 
+  test('retries an organization after its successful response is lost with the same attempt', async ({
+    page
+  }) => {
+    await openSignUp(page)
+    await fillSignUp(page)
+    const keys: (string | null)[] = []
+    let saved: ReturnType<typeof api.handle> | undefined
+    await page.route('**/api/organizations', async (route) => {
+      keys.push(await route.request().headerValue('idempotency-key'))
+      if (!saved) {
+        saved = api.handle('POST', '/organizations', route.request().postDataJSON())
+        await route.abort()
+        return
+      }
+      await route.fulfill(saved)
+    })
+    await submit(page)
+    await expect(page.getByRole('alert')).toHaveText(adminEs.signUp.errors.connection)
+    await expect(page.getByLabel(adminEs.signUp.organizationName, { exact: true })).toBeDisabled()
+    await submit(page)
+    await expect(adminNavigation(page)).toBeVisible()
+    expect(keys).toHaveLength(2)
+    expect(keys[0]).toBeTruthy()
+    expect(keys[1]).toBe(keys[0])
+    expect(api.requests.filter((item) => item.path === '/organizations')).toHaveLength(1)
+    expect(registrations).toEqual(['nora@escuela.example'])
+  })
+
+  test('keeps an uncertain attempt locked while an earlier server instance may still commit', async ({
+    page
+  }) => {
+    await openSignUp(page)
+    await fillSignUp(page)
+    const keys: (string | null)[] = []
+    let earlierPayload: unknown
+    const saved: { response?: ReturnType<typeof api.handle> } = {}
+    await page.route('**/api/organizations', async (route) => {
+      keys.push(await route.request().headerValue('idempotency-key'))
+      if (keys.length === 1) {
+        earlierPayload = route.request().postDataJSON()
+        return route.abort()
+      }
+      if (!saved.response)
+        return route.fulfill({ status: 409, json: { message: 'El tax_id ya existe.' } })
+      expect(route.request().postDataJSON()).toEqual(earlierPayload)
+      return route.fulfill(saved.response)
+    })
+    await submit(page)
+    await expect(page.getByRole('alert')).toHaveText(adminEs.signUp.errors.connection)
+    await submit(page)
+    await expect(page.getByRole('alert')).toHaveText(adminEs.signUp.errors.unresolved)
+    await expect(documentField(page)).toBeDisabled()
+    saved.response = api.handle('POST', '/organizations', earlierPayload)
+    await submit(page)
+    await expect(adminNavigation(page)).toBeVisible()
+    expect(keys).toHaveLength(3)
+    expect(keys[0]).toBeTruthy()
+    expect(new Set(keys).size).toBe(1)
+    expect(api.requests.filter((item) => item.path === '/organizations')).toHaveLength(1)
+  })
+
   test('if saving the organization fails, the retry does not register the email again', async ({
     page
   }) => {
@@ -2148,15 +2281,121 @@ test.describe('organization sign-up', () => {
     await fillSignUp(page)
     api.nextFailure = { status: 503, message: 'API no disponible' }
     await submit(page)
-    await expect(page.getByRole('alert')).toHaveText(
-      'No se ha podido conectar con aTempo. Prueba otra vez.'
-    )
+    await expect(page.getByRole('alert')).toHaveText(adminEs.signUp.errors.connection)
     await submit(page)
     await expect(
       page.getByRole('navigation', { name: 'Administración', exact: true })
     ).toBeVisible()
     expect(registrations).toEqual(['nora@escuela.example'])
   })
+
+  for (const failure of ['network', 'service'] as const) {
+    test(`organization ${failure} failure shows English guidance and retains the form`, async ({
+      page
+    }) => {
+      await openSignUp(page)
+      await page
+        .getByRole('group', { name: 'Idioma' })
+        .getByRole('button', { name: 'English' })
+        .click()
+      await fillSignUp(page, {}, adminEn.signUp)
+      if (failure === 'network') {
+        await page.route('**/api/organizations', (route) => route.abort(), { times: 1 })
+      } else {
+        api.nextFailure = { status: 503, message: 'Unavailable' }
+      }
+      await submit(page, adminEn.signUp)
+      await expect(page.getByRole('alert')).toHaveText(adminEn.signUp.errors.connection)
+      await expect(page.getByLabel(adminEn.signUp.email, { exact: true })).toHaveValue(
+        'nora@escuela.example'
+      )
+    })
+  }
+
+  test('a different session arriving during organization creation cannot complete the first form', async ({
+    context,
+    page
+  }) => {
+    const anotherTab = await context.newPage()
+    await openSignUp(page)
+    await fillSignUp(page, { email: 'first@escuela.example' })
+    await openSignUp(anotherTab)
+    await fillSignUp(anotherTab, {
+      email: 'other@escuela.example',
+      organization: 'Otra Escuela',
+      document: 'X1234567L'
+    })
+    const pending = await holdResponse(page, '/api/organizations', {
+      status: 201,
+      json: { organization: {}, person: {} }
+    })
+    try {
+      await submit(page)
+      await pending.requested
+      const verified = page.waitForEvent('requestfinished', async (request) => {
+        if (new URL(request.url()).pathname !== '/api/auth/me') return false
+        return (await request.response())?.status() === 200
+      })
+      await submit(anotherTab)
+      await verified
+      pending.release()
+      await pending.sent
+      await expect(page.getByLabel(adminEs.signUp.email, { exact: true })).toHaveValue(
+        'first@escuela.example'
+      )
+      await expect(adminNavigation(page)).toHaveCount(0)
+    } finally {
+      pending.release()
+      await anotherTab.close()
+    }
+  })
+
+  for (const status of [201, 401, 409, 503]) {
+    test(`discards an old session organization response ${status} and releases submission`, async ({
+      context,
+      page
+    }) => {
+      const anotherTab = await context.newPage()
+      await openSignUp(page)
+      await fillSignUp(page, { email: 'first@escuela.example' })
+      await openSignUp(anotherTab)
+      await fillSignUp(anotherTab, {
+        email: 'other@escuela.example',
+        organization: 'Otra Escuela',
+        document: 'X1234567L'
+      })
+      const pending = await holdResponse(page, '/api/organizations', {
+        status,
+        json:
+          status === 201 ? { organization: {}, person: {} } : { message: 'El tax_id ya existe.' }
+      })
+      try {
+        await submit(page)
+        await pending.requested
+        const verified = page.waitForEvent('requestfinished', async (request) => {
+          if (new URL(request.url()).pathname !== '/api/auth/me') return false
+          return (await request.response())?.status() === 200
+        })
+        await submit(anotherTab)
+        await verified
+        await expect(
+          page.getByRole('button', { name: adminEs.signUp.submit, exact: true })
+        ).toBeEnabled()
+        await expect(documentField(page)).toBeDisabled()
+        pending.release()
+        await pending.sent
+        await expect(page.getByRole('alert')).toHaveCount(0)
+        await expect(documentField(page)).toBeDisabled()
+        await expect(page.getByLabel(adminEs.signUp.email, { exact: true })).toHaveValue(
+          'first@escuela.example'
+        )
+        await expect(adminNavigation(page)).toHaveCount(0)
+      } finally {
+        pending.release()
+        await anotherTab.close()
+      }
+    })
+  }
 
   test('Entrar goes back to the login', async ({ page }) => {
     await openSignUp(page)

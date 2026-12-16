@@ -1,4 +1,4 @@
-import { useEffect, type ChangeEvent, type FormEvent } from 'react'
+import { type ChangeEvent, type FormEvent } from 'react'
 import { Alert, Button, PasswordInput, TextLink } from 'atempo-ui'
 import { useText } from '../lang/useText'
 import { useAdminErrorText, useAdminText, type AdminTextKey } from './adminText'
@@ -44,12 +44,9 @@ export function SignUpForm({
   const errors = useSignUpStore((state) => state.errors)
   const formError = useSignUpStore((state) => state.formError)
   const isSubmitting = useSignUpStore((state) => state.isSubmitting)
+  const organizationUncertain = useSignUpStore((state) => state.organizationUncertain)
   const setValue = useSignUpStore((state) => state.setValue)
   const submit = useSignUpStore((state) => state.submit)
-  const reset = useSignUpStore((state) => state.reset)
-
-  useEffect(() => reset, [reset])
-
   async function onSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
     if (await submit()) onDone()
@@ -68,7 +65,7 @@ export function SignUpForm({
           value: values[field],
           'aria-invalid': error !== undefined,
           'aria-describedby': note ? `${id}-note` : undefined,
-          disabled: isSubmitting,
+          disabled: isSubmitting || organizationUncertain,
           onChange: (event: ChangeEvent<HTMLInputElement>) => setValue(field, event.target.value)
         }
         return (

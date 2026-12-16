@@ -881,6 +881,7 @@ describe('Authentication (e2e)', () => {
         description: 'Provider password policy detail',
       },
       { code: 'unknown_rejection', description: 'Internal signup detail' },
+      { name: 'BadRequestError', description: 'Internal signup detail' },
     ]
 
     for (const rejection of rejectedSignUps) {
@@ -895,7 +896,7 @@ describe('Authentication (e2e)', () => {
     expect(fetchMock).toHaveBeenCalledTimes(rejectedSignUps.length)
   })
 
-  it.each([{}, { code: ' ' }, { name: 'BadRequestError' }])(
+  it.each([{}, { code: ' ' }])(
     'POST /auth/register treats Auth0 HTTP 400 without an error code as unavailable (%j)',
     async (rejection) => {
       fetchMock.mockResolvedValueOnce(auth0Response(rejection, 400))
