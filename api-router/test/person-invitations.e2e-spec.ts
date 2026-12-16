@@ -240,6 +240,7 @@ describe('Invitaciones de personas (HTTP)', () => {
 
   it('exige el correo confirmado con cookie y no consume el enlace si falta o difiere', async () => {
     await issue().expect(201)
+    const revision = directory.revision()
     const cookie = `atempo_access=${accessToken(student.email)}`
     const webRedeem = (body: object) =>
       api()
@@ -257,12 +258,12 @@ describe('Invitaciones de personas (HTTP)', () => {
     })
       .expect(409)
       .expect(({ body }) => expect(body.code).toBe('WEB_SESSION_CHANGED'))
-    expect(directory.revision()).toBe(1)
+    expect(directory.revision()).toBe(revision)
     await webRedeem({
       token: invitationToken(1),
       expected_email: student.email,
     }).expect(200)
-    expect(directory.revision()).toBe(2)
+    expect(directory.revision()).toBe(revision + 1)
   })
 
   it('no consume la invitación si la cuenta confirmada cambió', async () => {
