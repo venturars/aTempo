@@ -265,7 +265,11 @@ async function requestCurrentUser(
     currentAdmin.organization_id === adminPerson.organization_id
   if (adminAccess && !stillHasAccess) adminAccessVersion += 1
   adminAccess = stillHasAccess
-  return person ? { email, person } : { email }
+  return {
+    email,
+    ...(person ? { person } : {}),
+    ...(body.demoAccount === true ? { demoAccount: true } : {})
+  }
 }
 
 function activeAdministrator(person: AuthPerson | undefined): AuthPerson | undefined {

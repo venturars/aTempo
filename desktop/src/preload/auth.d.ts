@@ -9,7 +9,7 @@ export type AuthPerson = {
   invitation_status: 'pending' | 'active'
 }
 
-export type AuthUser = { email: string; person?: AuthPerson }
+export type AuthUser = { email: string; person?: AuthPerson; demoAccount?: boolean }
 
 export type AuthCredentials = { email: string; password: string }
 

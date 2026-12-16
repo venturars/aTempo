@@ -5,19 +5,25 @@ export type Profile = 'student' | 'teacher' | 'organization' | 'admin'
 export type DashboardPath =
   '/student/dashboard' | '/teacher/panel' | '/organization/dashboard' | '/admin'
 
+type TeacherSessionOptions = {
+  canOpenAdministration?: boolean
+  demoTeacher?: boolean
+}
+
 type SessionState = {
   profile: Profile | null
   email: string | null
   // Nombre que se enseña en el panel de una cuenta autenticada.
   name: string | null
   canOpenAdministration: boolean
+  demoTeacher: boolean
   sessionVersion: number
   authConfigured: boolean | null
   routerStudentSession: number | null
   setAuthConfigured: (configured: boolean) => void
   startSession: (profile: Profile, email: string) => void
   startStudentSession: (email: string, source?: 'demo' | 'router', name?: string) => void
-  startTeacherSession: (email: string, name: string, canOpenAdministration?: boolean) => void
+  startTeacherSession: (email: string, name: string, options?: TeacherSessionOptions) => void
   revokeAdministration: () => void
   // Salir desde la app: cierra la sesión y borra el token de Auth0 si lo hay.
   endSession: () => void
@@ -49,7 +55,8 @@ const emptySession = {
   email: null,
   name: null,
   routerStudentSession: null,
-  canOpenAdministration: false
+  canOpenAdministration: false,
+  demoTeacher: false
 }
 
 export const useSessionStore = create<SessionState>((set, get) => ({
@@ -77,13 +84,18 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       sessionVersion: state.sessionVersion + 1
     }))
   },
-  startTeacherSession: (email, name, canOpenAdministration = false) => {
+  startTeacherSession: (
+    email,
+    name,
+    { canOpenAdministration = false, demoTeacher = false } = {}
+  ) => {
     set((state) => ({
       ...emptySession,
       profile: 'teacher',
       email,
       name,
       canOpenAdministration,
+      demoTeacher,
       sessionVersion: state.sessionVersion + 1
     }))
   },

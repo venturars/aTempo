@@ -1,17 +1,16 @@
 import { Navigate, useNavigate } from '@tanstack/react-router'
 import { Alert, Button } from 'atempo-ui'
 import { useText } from '../lang/useText'
-import { teacherDemoAccount } from '../login/teacherDemoAccount'
 import { PanelScreen } from './PanelScreen'
 import { useSessionStore } from '../session/sessionStore'
 
 export function TeacherPanel(): React.JSX.Element | null {
   const authConfigured = useSessionStore((state) => state.authConfigured)
   const profile = useSessionStore((state) => state.profile)
-  const email = useSessionStore((state) => state.email)
+  const demoTeacher = useSessionStore((state) => state.demoTeacher)
 
   if (authConfigured === null) return null
-  if (!authConfigured || email === teacherDemoAccount.email) return <PanelScreen />
+  if (!authConfigured || demoTeacher) return <PanelScreen />
   if (profile !== 'teacher') return <Navigate to="/" replace />
 
   // Las rutas de Hoy todavía usan una sesión de ejemplo y un roster compartido.

@@ -432,6 +432,10 @@ describe('Invitaciones de personas (HTTP)', () => {
           profile: invitee.role,
           person: active,
         })
+      await session(invitee.email).expect(200, {
+        email: invitee.email,
+        person: active,
+      })
       const checkIn = api()
         .post('/auth/check-in-session')
         .set('Origin', origin)

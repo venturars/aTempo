@@ -644,10 +644,18 @@ describe('Authentication (e2e)', () => {
       .get('/auth/me')
       .set('Authorization', `Bearer ${token}`)
       .expect(200)
-      .expect({ email: 'profesor@atempo.test', person: null })
+      .expect({
+        email: 'profesor@atempo.test',
+        person: null,
+        demoAccount: true,
+      })
       .expect(({ body }) => {
         expect(body).not.toHaveProperty('sub')
-        expect(Object.keys(body as object).sort()).toEqual(['email', 'person'])
+        expect(Object.keys(body as object).sort()).toEqual([
+          'demoAccount',
+          'email',
+          'person',
+        ])
       })
   })
 
@@ -668,7 +676,11 @@ describe('Authentication (e2e)', () => {
         .get('/auth/me')
         .set('Authorization', `Bearer ${token}`)
         .expect(200)
-        .expect({ email: 'profesor@atempo.test', person: null })
+        .expect({
+          email: 'profesor@atempo.test',
+          person: null,
+          demoAccount: true,
+        })
 
       expect(afterAuth).toHaveBeenCalledWith({
         email: 'profesor@atempo.test',
