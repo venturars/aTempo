@@ -1,4 +1,4 @@
-import { usePagination } from 'atempo-ui'
+import { Badge, Button, usePagination } from 'atempo-ui'
 import { useText } from '../lang/useText'
 import { PagedListFooter } from '../navigation/PagedListFooter'
 import { pageSize } from '../navigation/pageSize'
@@ -40,23 +40,25 @@ export function StudentJustifications({
                   <p className="text-sm font-medium">{sessionDateLabel(entry.sessionId)}</p>
                   <p className="flex flex-wrap items-center gap-2 text-sm text-base-content/60">
                     <span>{entry.reason}</span>
-                    <span
-                      className={`badge badge-sm badge-soft ${
-                        entry.status === 'pend' ? '' : 'badge-success'
-                      }`}
+                    <Badge
+                      size="sm"
+                      variant="soft"
+                      tone={entry.status === 'pend' ? undefined : 'success'}
                     >
                       {entry.status === 'pend'
                         ? t('history.justifications.pending')
                         : t('history.justifications.approved')}
-                    </span>
+                    </Badge>
                   </p>
                   <p className="text-sm text-base-content/60">
                     {sessionWeekday(entry.sessionId)} · {timeRangeLabel(entry.sessionTime)}
                   </p>
                 </div>
-                <button
+                <Button
                   type="button"
-                  className="btn btn-xs btn-ghost w-fit shrink-0"
+                  size="xs"
+                  variant="ghost"
+                  className="w-fit shrink-0"
                   aria-label={t('history.justifications.student.download', {
                     reason: entry.reason,
                     date: sessionDateLabel(entry.sessionId)
@@ -66,7 +68,7 @@ export function StudentJustifications({
                   }
                 >
                   {t('panel.marks.download')}
-                </button>
+                </Button>
               </li>
             ))}
           </ul>

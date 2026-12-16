@@ -10,6 +10,7 @@ import {
   useRouterState
 } from '@tanstack/react-router'
 import { useAdminStore } from '@web/admin/adminStore'
+import { configureApiBaseUrl } from '@web/shared/apiUrl'
 import { routeTree } from './routeTree.gen'
 import { useText } from './lang/useText'
 import { startAuthenticatedSession } from './login/authenticatedSession'
@@ -17,6 +18,7 @@ import { usePanelStore } from './panel/panelStore'
 import { dashboardPathForProfile, useSessionStore } from './session/sessionStore'
 import { applySavedTheme } from './theme'
 
+configureApiBaseUrl(import.meta.env.VITE_API_BASE_URL)
 applySavedTheme()
 
 const router = createRouter({ routeTree, history: createHashHistory(), caseSensitive: true })
