@@ -1,4 +1,6 @@
 import { expect, test } from '@playwright/test'
+import { existsSync, readFileSync } from 'node:fs'
+import path from 'node:path'
 import { assertHidden, launchHiddenElectron } from './helpers/electron'
 
 test('real build renders and accepts input without native visibility or focus', async () => {
@@ -48,4 +50,35 @@ test('real build renders and accepts input without native visibility or focus', 
   } finally {
     await app.close()
   }
+})
+
+test('removes its isolated downloads after the owned Electron process is killed', async () => {
+  const app = await launchHiddenElectron()
+  const { downloadDirectory, auditFile } = await app.evaluate(() => ({
+    downloadDirectory: process.env.ATEMPO_HIDDEN_DOWNLOADS,
+    auditFile: process.env.ATEMPO_NATIVE_AUDIT
+  }))
+  expect(downloadDirectory).toBeTruthy()
+  expect(auditFile).toBeTruthy()
+  expect(path.relative(path.resolve(__dirname, '../..'), downloadDirectory!)).not.toMatch(/^\.\./)
+  expect(existsSync(downloadDirectory!)).toBe(true)
+  await assertHidden(app)
+  const owned = app.process()
+  expect(owned.pid).toBeGreaterThan(1)
+  expect(owned.kill('SIGKILL')).toBe(true)
+  try {
+    await app.close()
+  } catch (error) {
+    expect(String(error)).toMatch(/closed|exited|terminated/i)
+  }
+  expect(existsSync(downloadDirectory!)).toBe(false)
+  const auditDirectory = path.dirname(auditFile!)
+  expect(existsSync(path.join(auditDirectory, 'failure'))).toBe(false)
+  const events = readFileSync(auditFile!, 'utf8')
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line) as { event: string })
+  expect(events.filter(({ event }) => event === 'abort')).toEqual([])
+  const lifecycle = readFileSync(path.join(auditDirectory, 'lifecycle.jsonl'), 'utf8')
+  expect(lifecycle).toContain('cleanup-confirmed')
 })

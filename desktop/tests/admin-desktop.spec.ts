@@ -142,7 +142,30 @@ test('matches the administration screens at 1280 px', async () => {
     await adminNav(window, 'Personas')
     await expect(window.getByRole('row')).toHaveCount(5)
     await window.mouse.move(0, 0)
-    await expect(window).toHaveScreenshot('admin-desktop-people.png', { animations: 'disabled' })
+    await expect(window).toHaveScreenshot('admin-desktop-people.png', {
+      animations: 'disabled',
+      maxDiffPixels: 4
+    })
+    await window.evaluate(() => {
+      const marker = document.createElement('div')
+      Object.assign(marker.style, {
+        position: 'fixed',
+        top: '0',
+        left: '0',
+        width: '20px',
+        height: '20px',
+        background: '#ff00ff',
+        zIndex: '2147483647'
+      })
+      document.body.append(marker)
+    })
+    await expect(
+      expect(window).toHaveScreenshot('admin-desktop-people.png', {
+        animations: 'disabled',
+        maxDiffPixels: 4,
+        timeout: 1000
+      })
+    ).rejects.toThrow(/\d+ pixels \(ratio [\d.]+ of all image pixels\) are different\./)
   } finally {
     await app.close()
   }

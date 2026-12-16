@@ -1,9 +1,18 @@
 import { _electron as electron, type ElectronApplication } from '@playwright/test'
 import { spawn, execFileSync } from 'node:child_process'
-import { appendFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import {
+  appendFileSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs'
 import { createRequire } from 'node:module'
-import path from 'node:path'
 import { tmpdir } from 'node:os'
+import path from 'node:path'
 
 const requireLocal = createRequire(__filename)
 const appRoot = path.resolve(__dirname, '../..')
@@ -20,7 +29,20 @@ function alive(pid: number): boolean {
 export async function launchHiddenElectron(flags: string[] = []): Promise<ElectronApplication> {
   if (process.platform !== 'darwin') throw new Error('Hidden foreground audit requires macOS')
   requireLocal('./hidden-preflight.cjs').preflight()
-  const directory = mkdtempSync(path.join(tmpdir(), 'atempo-hidden-'))
+  const workspace = realpathSync(path.resolve(appRoot, '..'))
+  const temporaryDirectory = realpathSync(tmpdir())
+  const relativeTemporaryDirectory = path.relative(workspace, temporaryDirectory)
+  const temporaryDirectoryIsInsideWorkspace =
+    relativeTemporaryDirectory !== '..' &&
+    !relativeTemporaryDirectory.startsWith(`..${path.sep}`) &&
+    !path.isAbsolute(relativeTemporaryDirectory)
+  const evidenceParent = temporaryDirectoryIsInsideWorkspace ? temporaryDirectory : workspace
+  const directory = mkdtempSync(path.join(evidenceParent, 'atempo-hidden-'))
+  const ownershipToken = randomUUID()
+  writeFileSync(path.join(directory, 'ownership-token'), ownershipToken, {
+    mode: 0o600,
+    flag: 'wx'
+  })
   const wrapper = path.join(directory, 'electron-wrapper')
   writeFileSync(
     wrapper,
@@ -31,6 +53,7 @@ export async function launchHiddenElectron(flags: string[] = []): Promise<Electr
   const executable = requireLocal('electron') as string
   if (!path.isAbsolute(executable) || !existsSync(executable))
     throw new Error('Missing Electron executable')
+  const downloadDirectory = mkdtempSync(path.join(appRoot, '../.atempo-hidden-downloads-'))
   console.log(`Hidden Electron evidence: ${directory}`)
   const watchdog = spawn(
     process.execPath,
@@ -66,10 +89,23 @@ export async function launchHiddenElectron(flags: string[] = []): Promise<Electr
     while (watchdog.exitCode === null && Date.now() < watchDeadline) await pause()
     if (watchdog.exitCode === null)
       throw new Error('Watchdog cleanup not confirmed; observer remains active')
+    if (watchdog.exitCode !== 0) {
+      violation()
+      throw new Error('Watchdog failed; hidden Electron evidence retained')
+    }
+    requireLocal('./hidden-profile-cleanup.cjs').cleanupHiddenProfile(
+      workspace,
+      directory,
+      ownershipToken,
+      owned,
+      watchdog.exitCode,
+      alive
+    )
     appendFileSync(
       path.join(directory, 'lifecycle.jsonl'),
       JSON.stringify({ time: Date.now(), event: 'cleanup-confirmed', pid: owned }) + '\n'
     )
+    rmSync(downloadDirectory, { recursive: true, force: true })
     cleaned = true
   }
   try {
@@ -83,11 +119,14 @@ export async function launchHiddenElectron(flags: string[] = []): Promise<Electr
     violation()
     app = await electron.launch({
       executablePath: wrapper,
+      acceptDownloads: true,
+      artifactsDir: downloadDirectory,
       env: {
         ...process.env,
         TZ: 'Europe/Madrid',
         ATEMPO_PID_FILE: path.join(directory, 'pid'),
         ATEMPO_ELECTRON_BINARY: executable,
+        ATEMPO_HIDDEN_DOWNLOADS: downloadDirectory,
         ATEMPO_NATIVE_AUDIT: path.join(directory, 'native.jsonl')
       } as Record<string, string>,
       args: [

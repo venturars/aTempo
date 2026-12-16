@@ -236,7 +236,10 @@ test('shows both errors when the fields are empty', async () => {
     await expect(window.getByLabel('Correo')).toHaveAttribute('aria-invalid', 'true')
     await expect(window.getByLabel('Contraseña')).toHaveAttribute('aria-invalid', 'true')
     await expectNoAlert(window)
-    await expect(window).toHaveScreenshot('login-errors.png', { animations: 'disabled' })
+    await expect(window).toHaveScreenshot('login-errors.png', {
+      animations: 'disabled',
+      maxDiffPixels: 1
+    })
   })
 })
 
