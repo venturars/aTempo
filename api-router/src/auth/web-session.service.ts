@@ -7,6 +7,7 @@ import {
 import type { Sdk } from 'atempo-sdk'
 import { ATEMPO_SDK } from '../shared/atempo-sdk.token'
 import { AuthService } from './auth.service'
+import type { MeResponseDto } from './me-response.dto'
 import { WebSessionDto } from './web-session.dto'
 
 type WebIdentity = Pick<WebSessionDto, 'email' | 'profile'>
@@ -94,6 +95,19 @@ export class WebSessionService {
         ? { demoStudent: true }
         : {}),
     }
+  }
+
+  async getWebIdentity(
+    accessToken: string,
+  ): Promise<WebSessionDto | MeResponseDto | null> {
+    if (this.sdk.usesPersistentDirectory) {
+      const verified = await this.authService.verifyAccessToken(
+        `Bearer ${accessToken}`,
+      )
+      if (!verified.emailVerified)
+        return { email: verified.email, person: null }
+    }
+    return this.getWebSession(accessToken)
   }
 
   async isDemoStudent(email: string): Promise<boolean> {

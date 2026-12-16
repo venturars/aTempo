@@ -165,6 +165,35 @@ const opened: StoredTeacherSession = {
   records: [],
 }
 
+it('rechecks enrollment after a stale write before retrying check-in', async () => {
+  const authorizeSession = jest
+    .fn()
+    .mockResolvedValueOnce(ok(true))
+    .mockResolvedValueOnce(ok(false))
+  const repository: TeacherSessionRepository = {
+    findFirstOpen: jest.fn(async () => ok(opened)),
+    findById: jest.fn(async () => ok(opened)),
+    listAttendancesForStudent: async () => ok([]),
+    findCheckInReceipt: async () => ok(null),
+    save: jest.fn(async () => ok('stale-revision' as const)),
+  }
+  const result = await createTeacherSessions(repository).checkIn({
+    sessionId: opened.session.id,
+    courseId: opened.session.courseId,
+    authorizeSession,
+    students: [student],
+    email: student.email,
+    code: codeForPeriod(codePeriodOf(now)),
+    now,
+  })
+  expect(result).toMatchObject({
+    ok: false,
+    error: { reason: 'STUDENT_NOT_ENROLLED' },
+  })
+  expect(authorizeSession).toHaveBeenCalledTimes(2)
+  expect(repository.save).toHaveBeenCalledTimes(1)
+})
+
 it('does not attach a second attempt after a concurrent arrival wins the revision', async () => {
   const checkedInAt = new Date(now).toISOString()
   const confirmed = {

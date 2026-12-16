@@ -30,6 +30,13 @@ describe('Mock API v1 (e2e)', () => {
       'Bearer ada-token': 'ada.lopez@clase.test',
       'Bearer outsider-token': 'nadie@otra.test',
     }
+    const getEmail = async (authorization?: string) => {
+      const email = emailsByToken[authorization ?? '']
+      if (email === undefined) {
+        throw new UnauthorizedException({ code: 'INVALID_TOKEN' })
+      }
+      return email
+    }
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [MockApiModule],
     })
@@ -41,19 +48,10 @@ describe('Mock API v1 (e2e)', () => {
       )
       .overrideProvider(AuthService)
       .useValue({
-        requireEmailOwnership: async (authorization?: string) => {
-          const email = emailsByToken[authorization ?? '']
-          if (email === undefined)
-            throw new UnauthorizedException({ code: 'INVALID_TOKEN' })
-          return email
-        },
-        getCheckInEmail: async (authorization?: string) => {
-          const email = emailsByToken[authorization ?? '']
-          if (email === undefined) {
-            throw new UnauthorizedException({ code: 'INVALID_TOKEN' })
-          }
-          return email
-        },
+        requireEmailOwnership: getEmail,
+        getCheckInEmail: getEmail,
+        getCheckInStudentEmail: getEmail,
+        getDirectoryEmail: getEmail,
       })
       .compile()
 
@@ -118,6 +116,7 @@ describe('Mock API v1 (e2e)', () => {
             authorization === 'Bearer ada-token'
               ? 'ada.lopez@clase.test'
               : 'profesor@atempo.test',
+          getDirectoryEmail: async () => 'profesor@atempo.test',
         })
         .compile()
       const instance = fixture.createNestApplication<INestApplication<App>>()
@@ -297,23 +296,28 @@ describe('Mock API v1 (e2e)', () => {
         .overrideProvider(ATEMPO_SDK)
         .useValue(sdk)
         .overrideProvider(AuthService)
-        .useValue({ requireEmailOwnership: async () => 'profesor@atempo.test' })
+        .useValue({
+          requireEmailOwnership: async () => 'profesor@atempo.test',
+          getDirectoryEmail: async () => 'profesor@atempo.test',
+        })
         .compile()
       const persistentApp =
         moduleRef.createNestApplication<INestApplication<App>>()
       configureApp(persistentApp)
       await persistentApp.init()
       try {
-        await request(persistentApp.getHttpServer())
+        const assignedTeacher = status === 'active' && role === 'teacher'
+        const list = await request(persistentApp.getHttpServer())
           .get(`/sessions?date=${today}`)
           .set(auth)
-          .expect(403)
+          .expect(assignedTeacher ? 200 : 403)
+        if (assignedTeacher) expect(list.body).toEqual([])
         await request(persistentApp.getHttpServer())
           .post(`/sessions/${sessionId}/open`)
           .set('Cookie', 'atempo_access=teacher-token')
           .set('Origin', 'http://localhost:5191')
           .send({})
-          .expect(403)
+          .expect(assignedTeacher ? 404 : 403)
       } finally {
         await persistentApp.close()
       }

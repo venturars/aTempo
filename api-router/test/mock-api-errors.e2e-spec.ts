@@ -29,6 +29,13 @@ describe('Mock API v1 errors (e2e)', () => {
       'Bearer test-token': 'victor-chang@atempo.test',
       'Bearer ada-token': 'ada.lopez@clase.test',
     }
+    const getEmail = async (authorization?: string) => {
+      const email = emailsByToken[authorization ?? '']
+      if (email === undefined) {
+        throw new UnauthorizedException({ code: 'INVALID_TOKEN' })
+      }
+      return email
+    }
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [MockApiModule],
     })
@@ -40,19 +47,10 @@ describe('Mock API v1 errors (e2e)', () => {
       )
       .overrideProvider(AuthService)
       .useValue({
-        requireEmailOwnership: async (authorization?: string) => {
-          const email = emailsByToken[authorization ?? '']
-          if (email === undefined)
-            throw new UnauthorizedException({ code: 'INVALID_TOKEN' })
-          return email
-        },
-        getCheckInEmail: async (authorization?: string) => {
-          const email = emailsByToken[authorization ?? '']
-          if (email === undefined) {
-            throw new UnauthorizedException({ code: 'INVALID_TOKEN' })
-          }
-          return email
-        },
+        requireEmailOwnership: getEmail,
+        getCheckInEmail: getEmail,
+        getCheckInStudentEmail: getEmail,
+        getDirectoryEmail: getEmail,
       })
       .compile()
 

@@ -48,7 +48,7 @@ Para conectar Hoy y Administración con `api-router`, arráncalo desde la raíz 
 ATEMPO_API_ROUTER_URL=http://localhost:3000 pnpm exec electron-vite dev -- --api-transport=http
 ```
 
-Usa una cuenta de Auth0 con un perfil admitido en el [login](#login-con-auth0). El proceso principal añade el token de acceso del login a las peticiones. Si falta, el router responde `401` y la app vuelve al login. Las personas administradoras activas pueden abrir su directorio y planificación en [Administración HTTP](#administración-http). Las sesiones, fichajes y correcciones de Hoy por HTTP corresponden a la demo aislada: se guardan en memoria, se pierden al reiniciar el router y no se comparten entre instancias. Las rutas de ejemplo se deniegan con directorio persistente. «Simular llegada» y «Volver a abrir» son controles del modo demo y quedan desactivados con HTTP. El ejemplo usa macOS/Linux; en PowerShell, asigna la variable con `$env:` antes de ejecutar `pnpm`.
+Usa una cuenta de Auth0 con un perfil admitido en el [login](#login-con-auth0). El proceso principal añade el token de acceso del login a las peticiones. Si falta, el router responde `401` y la app vuelve al login. Las personas administradoras activas pueden abrir su directorio y planificación en [Administración HTTP](#administración-http). Las sesiones, fichajes y correcciones de Hoy por HTTP corresponden a la demo aislada: se guardan en memoria, se pierden al reiniciar el router y no se comparten entre instancias. El router también ofrece rutas persistentes para los cursos reales con autorización por rol y asignación; la vista Hoy de ejemplo permanece reservada a la demo. «Simular llegada» y «Volver a abrir» son controles del modo demo y quedan desactivados con HTTP. El ejemplo usa macOS/Linux; en PowerShell, asigna la variable con `$env:` antes de ejecutar `pnpm`.
 
 ## Login con Auth0
 
@@ -60,7 +60,7 @@ Ante `401`, el proceso principal comparte la renovación en curso (`POST /auth/r
 
 ## Administración HTTP
 
-Con `--api-transport=http`, Personas, Cursos y Mis clases usan el mismo directorio y planificación en PostgreSQL que la web. Las sesiones de asistencia y los fichajes de Hoy solo están disponibles para la demo aislada y usan memoria transitoria del router, separada de SQLite.
+Con `--api-transport=http`, Personas, Cursos y Mis clases usan el mismo directorio y planificación en PostgreSQL que la web. La vista Hoy de ejemplo usa memoria transitoria del router, separada de SQLite. Las rutas persistentes del router comprueban el rol y la asignación a cada curso.
 
 ### Acceso y sesión
 
@@ -135,7 +135,7 @@ La demo aislada abre el Resumen con los datos de ejemplo y la insignia de protot
 
 ## Probar los avisos
 
-Los avisos de ejemplo necesitan el router con Auth0, directorio en modo demo y cuentas de ejemplo sin ficha pendiente ni activa. Con directorio persistente se deniegan. Arranca `pnpm run atempo` desde la raíz, que abre Electron con `--api-transport=http`. Un administrador del tenant tiene que marcar como verificados los correos de `profesor@atempo.test` y `ada.lopez@clase.test` en Auth0, y el token de acceso tiene que llevar `email_verified: true`.
+Los avisos de ejemplo necesitan el router con Auth0, directorio en modo demo y cuentas de ejemplo sin ficha pendiente ni activa. El router admite también avisos persistentes acotados por matrícula y asignación, sin convertir la clase de ejemplo en curso real. Arranca `pnpm run atempo` desde la raíz, que abre Electron con `--api-transport=http`. Un administrador del tenant tiene que marcar como verificados los correos de `profesor@atempo.test` y `ada.lopez@clase.test` en Auth0, y el token de acceso tiene que llevar `email_verified: true`.
 
 1. Entra como `ada.lopez@clase.test` y pulsa **Avisar de retrasos o ausencias** (`#/student/notice`).
 2. Elige **Llego tarde** o **No puedo ir**, el día y, en un retraso, la hora de llegada, después de las 09:00 y antes de las 18:00. El motivo es opcional. Pulsa **Enviar**.
