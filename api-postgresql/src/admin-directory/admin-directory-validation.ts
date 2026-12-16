@@ -67,6 +67,57 @@ function validPlanningTeachers(course: RecordObject): boolean {
   )
 }
 
+function isUtcTimestamp(value: unknown): value is string {
+  if (typeof value !== 'string') return false
+  const parsed = Date.parse(value)
+  return Number.isFinite(parsed) && new Date(parsed).toISOString() === value
+}
+
+function validPersonRecord(person: RecordObject): boolean {
+  const { invitation, roles } = person
+  if (!isStringArray(roles)) return false
+  if (invitation === undefined) return true
+  if (
+    !isObject(invitation) ||
+    !onlyKeys(invitation, [
+      'tokenDigest',
+      'email',
+      'role',
+      'expiresAt',
+      'consumedAt',
+    ])
+  ) {
+    return false
+  }
+
+  const { tokenDigest, email, role, expiresAt, consumedAt } = invitation
+  if (
+    typeof tokenDigest !== 'string' ||
+    tokenDigest.length !== 64 ||
+    !/^[a-f0-9]{64}$/.test(tokenDigest) ||
+    typeof email !== 'string' ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+    email !== email.trim().toLowerCase() ||
+    (role !== 'student' && role !== 'teacher') ||
+    !isUtcTimestamp(expiresAt)
+  ) {
+    return false
+  }
+  if (consumedAt === null) {
+    return (
+      person.invitationStatus === 'pending' &&
+      person.email === email &&
+      roles.length === 1 &&
+      roles[0] === role
+    )
+  }
+  return (
+    person.invitationStatus === 'active' &&
+    isUtcTimestamp(consumedAt) &&
+    Date.parse(consumedAt) < Date.parse(expiresAt)
+  )
+}
+
 function isVersion(value: unknown): boolean {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0
 }
@@ -101,7 +152,7 @@ function isRecordList(name: string, value: unknown, legacy = false): boolean {
   const keys = new Set<string>()
   for (const item of value as unknown[]) {
     if (!hasStrings(item, collections[name])) return false
-    if (name === 'people' && !isStringArray(item.roles)) return false
+    if (name === 'people' && !validPersonRecord(item)) return false
     if (
       name === 'planningCourses' &&
       (!isStringArray(item.studentIds) ||

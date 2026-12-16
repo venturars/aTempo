@@ -26,8 +26,10 @@ jobs:
           fi
           # This job only pulls public images; do not inherit runner registry credentials.
           docker_config=$(mktemp -d "$RUNNER_TEMP/atempo-docker.XXXXXX")
-          if [[ -d "$runner_docker_config/cli-plugins" ]]; then
+          if [[ -x "$runner_docker_config/cli-plugins/docker-compose" ]]; then
             ln -s "$runner_docker_config/cli-plugins" "$docker_config/cli-plugins"
+          elif [[ -x "$HOME/.docker/cli-plugins/docker-compose" ]]; then
+            ln -s "$HOME/.docker/cli-plugins" "$docker_config/cli-plugins"
           fi
           printf 'DOCKER_CONFIG=%s\n' "$docker_config" >> "$GITHUB_ENV"
           DOCKER_CONFIG="$docker_config" docker compose version

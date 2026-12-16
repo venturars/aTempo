@@ -2,6 +2,7 @@ import { Inject, Injectable, UnauthorizedException } from '@nestjs/common'
 import type { Sdk } from 'atempo-sdk'
 import { ATEMPO_SDK } from '../shared/atempo-sdk.token'
 import { AuthService } from './auth.service'
+import type { MeResponseDto } from './me-response.dto'
 import { SignupRetry } from './signup-retry'
 import { WebSessionDto } from './web-session.dto'
 
@@ -82,6 +83,9 @@ export class WebSessionService {
   }
 
   async getWebSession(accessToken: string): Promise<WebSessionDto | null> {
+    if (this.sdk.usesPersistentDirectory) {
+      await this.authService.requireEmailOwnership(`Bearer ${accessToken}`)
+    }
     const verified = await this.authService.getAuthenticatedUser(
       `Bearer ${accessToken}`,
     )
@@ -95,6 +99,18 @@ export class WebSessionService {
       ...this.sessionFromVerifiedEmail(verified.email, verified.person),
       person: verified.person,
     }
+  }
+
+  async getWebIdentity(
+    accessToken: string,
+  ): Promise<WebSessionDto | MeResponseDto | null> {
+    if (this.sdk.usesPersistentDirectory) {
+      const { email, emailVerified } = await this.authService.verifyAccessToken(
+        `Bearer ${accessToken}`,
+      )
+      if (!emailVerified) return { email, person: null }
+    }
+    return this.getWebSession(accessToken)
   }
 
   // Renueva los tokens y vuelve a decidir el perfil de la cuenta.
@@ -136,7 +152,7 @@ export class WebSessionService {
     signupRecovery?: string,
   ): Promise<WebIdentity> {
     const authorization = `Bearer ${accessToken}`
-    const { email } = await this.authService.verifyAccessToken(authorization)
+    const email = await this.authService.getDirectoryEmail(authorization)
     if (this.sdk.findDemoWebProfile(email) !== undefined) {
       return this.sessionFromVerifiedEmail(email, null)
     }

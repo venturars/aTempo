@@ -8,13 +8,14 @@ import { Auth0IdentityProvider } from './auth0-identity-provider'
 import { Auth0SigningKeys } from './auth0-signing-keys'
 import { Auth0TokenVerifier } from './auth0-token-verifier'
 import { IdentityProvider } from './identity-provider'
+import { InvitationsController } from './invitations.controller'
 import { SessionGuard } from './session.guard'
 import { SignupRetry } from './signup-retry'
 import { WebSessionService } from './web-session.service'
 
 @Module({
   imports: [AtempoSdkModule],
-  controllers: [AuthController],
+  controllers: [AuthController, InvitationsController],
   providers: [
     AuthService,
     AdminDirectoryGuard,

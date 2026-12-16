@@ -22,6 +22,7 @@ const config: Auth0Config = {
 }
 const userInfoUrl = `${config.issuer}userinfo`
 const subject = 'auth0|Person'
+const canonicalEmail = 'profesor@atempo.test'
 
 // Access token como lo emite Auth0 para la API: sin email ni email_verified.
 function tokenWithoutEmailClaims(): string {
@@ -57,22 +58,26 @@ describe('Auth0TokenVerifier (unit)', () => {
     jest.restoreAllMocks()
   })
 
-  it('uses the email claims of the token without calling /userinfo', async () => {
-    const token = auth0AccessToken('key', {
-      sub: subject,
-      email: '  Profesor@aTempo.test ',
-      email_verified: true,
-    })
+  it.each([true, false])(
+    'uses the complete claims of the token without /userinfo when verification is %s',
+    async (emailVerified) => {
+      const token = auth0AccessToken('key', {
+        sub: subject,
+        email: '  Profesor@aTempo.test ',
+        email_verified: emailVerified,
+      })
 
-    await expect(
-      verifier.verify(token, config, userInfoFetch),
-    ).resolves.toEqual({ email: 'profesor@atempo.test', emailVerified: true })
-    expect(userInfoFetch).not.toHaveBeenCalled()
-  })
+      await expect(
+        verifier.verify(token, config, userInfoFetch),
+      ).resolves.toEqual({ email: canonicalEmail, emailVerified })
+      expect(userInfoFetch).not.toHaveBeenCalled()
+    },
+  )
 
   it('takes email and email_verified from /userinfo when the token has no claims', async () => {
     userInfoFetch.mockResolvedValueOnce(
       userInfoResponse({
+        sub: subject,
         email: '  Profesor@aTempo.test ',
         email_verified: true,
       }),
@@ -84,10 +89,77 @@ describe('Auth0TokenVerifier (unit)', () => {
     expect(userInfoFetch).toHaveBeenCalledTimes(1)
   })
 
+  it.each([
+    ['the email', { email: '  Profesor@aTempo.test ' }],
+    ['the verification status', { email_verified: true }],
+  ])(
+    'accepts a complete /userinfo pair when the token only supplies %s',
+    async (_claim, claims) => {
+      const token = auth0AccessToken('key', { sub: subject, ...claims })
+      userInfoFetch.mockResolvedValueOnce(
+        userInfoResponse({
+          sub: subject,
+          email: canonicalEmail,
+          email_verified: true,
+        }),
+      )
+
+      await expect(
+        verifier.verify(token, config, userInfoFetch),
+      ).resolves.toEqual({ email: canonicalEmail, emailVerified: true })
+    },
+  )
+
+  it('keeps the /userinfo address unverified when its verification status is absent', async () => {
+    const token = auth0AccessToken('key', {
+      sub: subject,
+      email_verified: true,
+    })
+    userInfoFetch.mockResolvedValueOnce(
+      userInfoResponse({ sub: subject, email: canonicalEmail }),
+    )
+
+    await expect(
+      verifier.verify(token, config, userInfoFetch),
+    ).resolves.toEqual({ email: canonicalEmail, emailVerified: false })
+  })
+
+  it.each([
+    ['subject is absent', {}, { email: canonicalEmail, email_verified: true }],
+    [
+      'subject differs',
+      {},
+      { sub: 'auth0|Other', email: canonicalEmail, email_verified: true },
+    ],
+    [
+      'email differs',
+      { email: canonicalEmail },
+      { sub: subject, email: 'otra@atempo.test', email_verified: true },
+    ],
+    [
+      'verification status differs',
+      { email_verified: false },
+      { sub: subject, email: canonicalEmail, email_verified: true },
+    ],
+  ])(
+    'rejects INVALID_TOKEN when the /userinfo %s',
+    async (_reason, claims, userInfo) => {
+      const token = auth0AccessToken('key', { sub: subject, ...claims })
+      userInfoFetch.mockResolvedValueOnce(userInfoResponse(userInfo))
+
+      const result = await verifier
+        .verify(token, config, userInfoFetch)
+        .catch(rejectionCode)
+
+      expect(result).toEqual({ code: 'INVALID_TOKEN' })
+    },
+  )
+
   it('calls /userinfo with the same access token', async () => {
     const token = tokenWithoutEmailClaims()
     userInfoFetch.mockResolvedValueOnce(
       userInfoResponse({
+        sub: subject,
         email: 'profesor@atempo.test',
         email_verified: false,
       }),
@@ -104,6 +176,7 @@ describe('Auth0TokenVerifier (unit)', () => {
   it('reports an unverified email when /userinfo says email_verified is false', async () => {
     userInfoFetch.mockResolvedValueOnce(
       userInfoResponse({
+        sub: subject,
         email: 'profesor@atempo.test',
         email_verified: false,
       }),
@@ -118,9 +191,12 @@ describe('Auth0TokenVerifier (unit)', () => {
     ['an HTTP error', async () => userInfoResponse({ error: 'x' }, 401)],
     [
       'a body without email',
-      async () => userInfoResponse({ email_verified: true }),
+      async () => userInfoResponse({ sub: subject, email_verified: true }),
     ],
-    ['an empty email', async () => userInfoResponse({ email: '   ' })],
+    [
+      'an empty email',
+      async () => userInfoResponse({ sub: subject, email: '   ' }),
+    ],
     ['a non-JSON body', async () => new Response('<html>')],
   ])(
     'rejects with INVALID_TOKEN when /userinfo fails with %s',

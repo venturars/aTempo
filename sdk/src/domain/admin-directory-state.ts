@@ -1,6 +1,7 @@
 import type { Course } from './course'
 import type { Organization } from './organization'
 import type { OrganizationPerson } from './person'
+import type { PersonInvitation } from './person-invitation'
 import type {
   PlanningCourse,
   PlanningCourseReceipt,
@@ -12,12 +13,16 @@ import type { Result } from '../shared/result'
 export type AdminDirectoryState = {
   version: 1 | 2
   organizations: Organization[]
-  people: OrganizationPerson[]
+  people: AdminDirectoryPerson[]
   courses: Course[]
   enrollments: AdminDirectoryEnrollment[]
   planningCourses: PlanningCourse[]
   sessions: ScheduledSessionRecord[]
   planningCourseReceipts?: PlanningCourseReceipt[]
+}
+
+export type AdminDirectoryPerson = OrganizationPerson & {
+  readonly invitation?: PersonInvitation
 }
 
 export type AdminDirectoryEnrollment = { personId: Uuid; courseId: Uuid }

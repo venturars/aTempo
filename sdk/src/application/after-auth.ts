@@ -46,6 +46,9 @@ export function createAfterAuth(deps: AfterAuthDeps) {
     const normalized = await checkAuthenticatedEmail(input)
     if (!normalized.ok) return normalized
     const person = await deps.persons.findByEmail(normalized.value)
-    return ok({ email: normalized.value, person })
+    return ok({
+      email: normalized.value,
+      person: person?.invitationStatus === 'active' ? person : null,
+    })
   }
 }

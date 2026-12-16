@@ -176,6 +176,7 @@ describe('Next scheduled student session (HTTP)', () => {
         // Los tokens sin email_verified booleano piden /userinfo: sin verificar.
         if (input === auth0UserInfoUrl) {
           return Response.json({
+            sub: firstStudent.subject,
             email: firstStudent.email,
             email_verified: false,
           })

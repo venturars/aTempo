@@ -35,8 +35,8 @@ export class Auth0TokenVerifier {
     @Inject(ATEMPO_SDK) private readonly sdk: Sdk,
   ) {}
 
-  // Auth0 no siempre pone email y email_verified en el access token. Si falta
-  // alguno, se piden a /userinfo con el mismo token; el token ya está verificado.
+  // Si el token no trae el par de correo y verificación, se usa el par de
+  // /userinfo para el mismo sujeto y se comprueba que coincidan los datos comunes.
   async verify(
     accessToken: string,
     config: Auth0Config,
@@ -53,12 +53,25 @@ export class Auth0TokenVerifier {
     }
 
     const userInfo = await this.requestUserInfo(accessToken, config, fetchImpl)
+    const userInfoEmail = this.sdk.normalizeEmail(userInfo.email)
+    const emailConflicts =
+      claimedEmail !== undefined &&
+      this.sdk.normalizeEmail(claimedEmail) !== userInfoEmail
+    const verificationConflicts =
+      typeof claimedVerified === 'boolean' &&
+      typeof userInfo.email_verified === 'boolean' &&
+      claimedVerified !== userInfo.email_verified
+    if (
+      userInfo.sub !== payload.sub ||
+      emailConflicts ||
+      verificationConflicts
+    ) {
+      throw this.invalidToken()
+    }
+
     return {
-      email: this.sdk.normalizeEmail(claimedEmail ?? userInfo.email),
-      emailVerified:
-        typeof claimedVerified === 'boolean'
-          ? claimedVerified
-          : userInfo.email_verified === true,
+      email: userInfoEmail,
+      emailVerified: userInfo.email_verified === true,
     }
   }
 
@@ -88,7 +101,7 @@ export class Auth0TokenVerifier {
     return token.payload
   }
 
-  // Si /userinfo falla o no devuelve un correo válido, el token se rechaza.
+  // La vía de respaldo requiere un sujeto y un correo en la respuesta.
   private async requestUserInfo(
     accessToken: string,
     config: Auth0Config,

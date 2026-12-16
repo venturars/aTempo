@@ -440,6 +440,7 @@ describe('Web authentication cookies (e2e)', () => {
             return userinfoCalls === 1
               ? auth0Response({ error: 'unavailable' }, status)
               : auth0Response({
+                  sub: 'auth0|new-admin',
                   email: 'nueva@escuela.test',
                   email_verified: true,
                 })
