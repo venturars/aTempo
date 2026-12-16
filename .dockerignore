@@ -22,3 +22,9 @@ docker/*
 **/dist
 **/.env
 **/.env.*
+!scripts/
+scripts/*
+!scripts/apply-neon-schema.sh
+!postgres/
+postgres/*
+!postgres/init/

@@ -146,6 +146,10 @@ describe('Auth0TokenVerifier (unit)', () => {
     ],
     ['rate limiting', async () => userInfoResponse({ error: 'limited' }, 429)],
     [
+      'a timeout response',
+      async () => userInfoResponse({ error: 'timeout' }, 408),
+    ],
+    [
       'a response stream failure',
       async () =>
         ({

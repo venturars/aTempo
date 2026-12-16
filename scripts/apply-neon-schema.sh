@@ -1,6 +1,6 @@
 #!/usr/bin/env sh
 # Aplica el esquema PostgreSQL sobre Neon. Es idempotente: 01_schema.sql solo corre
-# si falta la tabla organization; 02, 03 y 04 usan IF NOT EXISTS o un bloque guardado.
+# si falta la tabla organization; 02, 03, 04 y 05 usan IF NOT EXISTS o un bloque guardado.
 # DATABASE_URL llega del entorno. Este script nunca imprime su valor.
 set -eu
 
@@ -33,7 +33,7 @@ else
   echo "apply-neon-schema: aplicado 01_schema.sql."
 fi
 
-for file in 02_unique_lower.sql 03_admin_directory_state.sql 04_admin_directory_records.sql; do
+for file in 02_unique_lower.sql 03_admin_directory_state.sql 04_admin_directory_records.sql 05_signup_attempts.sql; do
   run_sql "$init/$file"
   echo "apply-neon-schema: aplicado $file."
 done

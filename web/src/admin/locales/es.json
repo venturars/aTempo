@@ -54,6 +54,7 @@
       "validation": "Revisa los datos del formulario y corrige los que no sean válidos.",
       "rejected": "No se ha podido completar el alta. Revisa los datos del formulario e inténtalo de nuevo.",
       "connection": "Hay un problema temporal de conexión o de servicio. Vuelve a intentarlo más tarde.",
+      "registrationUnresolved": "Todavía no se ha podido completar el alta. Pide ayuda a la persona o al equipo que te facilitó el acceso por el canal habitual.",
       "unresolved": "Todavía no sabemos si se creó la organización. Vuelve a intentarlo con los mismos datos o pide ayuda."
     }
   },

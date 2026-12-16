@@ -33,6 +33,8 @@ export class SignupRetry {
       lease: randomUUID(),
     }
     const reserved = await this.request('reserve', attempt)
+    if (reserved.reserved === false)
+      throw new ServiceUnavailableException({ code: 'SIGNUP_RETRY_UNRESOLVED' })
     if (reserved.reserved !== true) throw this.unavailable()
     const subject = reserved.subject
     if (subject !== null && typeof subject !== 'string')

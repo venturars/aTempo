@@ -30,6 +30,7 @@ export class WebSessionService {
   async login(emailInput: string, password: string): Promise<OpenedWebSession> {
     const email = this.sdk.normalizeEmail(emailInput)
     const tokens = await this.authService.login(email, password)
+    if (!tokens.refreshToken?.trim()) throw this.invalidCredentials()
 
     const user = await this.getWebSession(tokens.accessToken)
     if (user === null) throw this.invalidCredentials()

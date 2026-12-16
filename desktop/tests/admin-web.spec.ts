@@ -2017,6 +2017,11 @@ test.describe('organization sign-up', () => {
       warning: 'validation'
     },
     {
+      title: 'an unresolved registration attempt',
+      response: { status: 503, json: { code: 'SIGNUP_RETRY_UNRESOLVED' } },
+      warning: 'registrationUnresolved'
+    },
+    {
       title: 'service unavailability',
       response: { status: 503, json: { code: 'AUTH_PROVIDER_UNAVAILABLE' } },
       warning: 'connection'
@@ -2059,6 +2064,24 @@ test.describe('organization sign-up', () => {
           expect(api.requests).toEqual([])
         })
       }
+
+      test('keeps the attempt and shows help after an ambiguous signup', async ({ page }) => {
+        registrationFailure = { status: 400, json: { code: 'INVALID_SIGNUP' } }
+        await openSignUp(page, text)
+        await fillSignUp(page, {}, text)
+        await submit(page, text)
+        await expect(page.getByRole('alert')).toHaveText(text.errors.rejected)
+
+        registrationFailure = { status: 503, json: { code: 'SIGNUP_RETRY_UNRESOLVED' } }
+        await submit(page, text)
+        await expect(page.getByRole('alert')).toHaveText(text.errors.registrationUnresolved)
+        expect(registrationKeys).toHaveLength(2)
+        expect(registrationKeys[0]).toBeTruthy()
+        expect(registrationKeys[1]).toBe(registrationKeys[0])
+        await expect(page.getByLabel(text.email, { exact: true })).toHaveValue('nora@escuela.example')
+        await expect(page.getByLabel(text.password, { exact: true })).toHaveValue('texto-visible')
+        expect(api.requests).toEqual([])
+      })
 
       test('associates validation messages with the recognized fields', async ({ page }) => {
         registrationFailure = {

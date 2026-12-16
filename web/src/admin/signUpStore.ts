@@ -47,6 +47,7 @@ let stopWatchingSession: (() => void) | null = null
 const registrationErrorText = {
   weakPassword: 'signUp.errors.weakPassword',
   unavailable: 'signUp.errors.connection',
+  unresolved: 'signUp.errors.registrationUnresolved',
   rejected: 'signUp.errors.rejected'
 } as const
 

@@ -15,7 +15,7 @@ const registrationFields = ['email', 'password'] as const
 type WebRegistrationField = (typeof registrationFields)[number]
 
 export type WebRegistrationFailure =
-  | { kind: 'existingAccount' | 'weakPassword' | 'unavailable' | 'rejected' }
+  | { kind: 'existingAccount' | 'weakPassword' | 'unavailable' | 'unresolved' | 'rejected' }
   | { kind: 'validation'; fields: WebRegistrationField[] }
 
 type WebRegistrationResult =
@@ -212,6 +212,10 @@ function readInvalidRegistrationFields(details: unknown): WebRegistrationField[]
 
 async function readRegistrationFailure(response: Response): Promise<WebRegistrationFailure> {
   const { status } = response
+  if (status === 503) {
+    const body = await response.json().catch(() => null) as { code?: unknown } | null
+    return { kind: body?.code === 'SIGNUP_RETRY_UNRESOLVED' ? 'unresolved' : 'unavailable' }
+  }
   if (status !== 400 && status !== 409) {
     await response.body?.cancel().catch(() => undefined)
     return { kind: status === 408 || status === 429 || status >= 500 ? 'unavailable' : 'rejected' }

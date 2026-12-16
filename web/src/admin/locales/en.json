@@ -54,6 +54,7 @@
       "validation": "Check the form and correct any invalid information.",
       "rejected": "We couldn't complete your signup. Check the form and try again.",
       "connection": "There's a temporary connection or service problem. Try again later.",
+      "registrationUnresolved": "We couldn't complete this signup yet. Please contact the person or team who provided access through your usual channel for help.",
       "unresolved": "We still don't know whether the organization was created. Try again with the same details or ask for help."
     }
   },

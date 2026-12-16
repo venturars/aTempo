@@ -115,7 +115,11 @@ export class Auth0TokenVerifier {
         code: 'AUTH_PROVIDER_UNAVAILABLE',
       })
     }
-    if (response.status === 429 || response.status >= 500) {
+    if (
+      response.status === 408 ||
+      response.status === 429 ||
+      response.status >= 500
+    ) {
       throw new ServiceUnavailableException({
         code: 'AUTH_PROVIDER_UNAVAILABLE',
       })
