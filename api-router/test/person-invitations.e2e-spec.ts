@@ -12,6 +12,8 @@ import request from 'supertest'
 import { App } from 'supertest/types'
 import { AppModule } from '../src/app.module'
 import { configureApp } from '../src/configure-app'
+import { INVITATION_MAILER } from '../src/person/invitation-mailer'
+import type { AdminPersonResponseDto } from '../src/person/person-response.dto'
 import { ATEMPO_SDK } from '../src/shared/atempo-sdk.token'
 import { configuredWebOrigin } from '../src/shared/cookies'
 import {
@@ -55,6 +57,12 @@ const startsAt = Date.parse('2026-12-16T17:00:00.000Z')
 const expiresAt = Date.parse('2026-12-18T17:00:00.000Z')
 const invitationToken = (number: number) =>
   Buffer.alloc(32, number).toString('base64url')
+
+function activatedPerson(pending: AdminPersonResponseDto) {
+  const response = { ...pending, invitation_status: 'active' }
+  delete response.invitation_delivery_status
+  return response
+}
 
 function accessToken(email: string, verified = true): string {
   return auth0AccessToken(kid, {
@@ -185,6 +193,8 @@ describe('Invitaciones de personas (HTTP)', () => {
     const module = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(ATEMPO_SDK)
       .useValue(directory.sdk)
+      .overrideProvider(INVITATION_MAILER)
+      .useValue({ send: async () => false })
       .compile()
     app = module.createNestApplication<INestApplication<App>>()
     configureApp(app)
@@ -246,6 +256,7 @@ describe('Invitaciones de personas (HTTP)', () => {
         phone: null,
         roles: [input.role],
         invitation_status: 'pending',
+        invitation_delivery_status: 'failed',
       })
       await session(input.email).expect(200, {
         email: input.email,
@@ -261,8 +272,8 @@ describe('Invitaciones de personas (HTTP)', () => {
       expect.arrayContaining(issued.map(({ pending }) => pending)),
     )
     await studentSchedule().expect(403)
-    const studentResult = { ...pendingStudent, invitation_status: 'active' }
-    const teacherResult = { ...pendingTeacher, invitation_status: 'active' }
+    const studentResult = activatedPerson(pendingStudent)
+    const teacherResult = activatedPerson(pendingTeacher)
     await redeem(student.email.toUpperCase())
       .expect('Cache-Control', 'no-store')
       .expect(200, studentResult)
@@ -284,7 +295,7 @@ describe('Invitaciones de personas (HTTP)', () => {
     })
 
     await studentSchedule().expect(200, { session: null })
-    expect(directory.revision()).toBe(4)
+    expect(directory.revision()).toBe(6)
     const course = {
       name: 'Inglés B1',
       teacher_id: teacherResult.id,
@@ -328,7 +339,7 @@ describe('Invitaciones de personas (HTTP)', () => {
       .send(teacher)
       .expect(403)
       .expect(({ body }) => expect(body.code).toBe('FORBIDDEN'))
-    expect(directory.revision()).toBe(2)
+    expect(directory.revision()).toBe(3)
   })
 
   it('normaliza el correo de la invitación antes de validar y comprobar duplicados', async () => {
@@ -343,7 +354,7 @@ describe('Invitaciones de personas (HTTP)', () => {
     await issue({ ...teacher, email: student.email })
       .expect(409)
       .expect(({ body }) => expect(body.code).toBe('CONFLICT'))
-    expect(directory.revision()).toBe(1)
+    expect(directory.revision()).toBe(2)
   })
 
   it('rechaza una dirección de otra organización sin identificarla ni crear una ficha', async () => {
@@ -364,6 +375,7 @@ describe('Invitaciones de personas (HTTP)', () => {
 
   it('rechaza autoservicio sin sesión, firma inválida, otro correo, correo sin verificar y cookie sin origen permitido', async () => {
     await issue().expect(201)
+    const revision = directory.revision()
     const tokenBody = { token: invitationToken(1) }
     const recipientToken = accessToken(student.email)
     const attempts: {
@@ -411,7 +423,7 @@ describe('Invitaciones de personas (HTTP)', () => {
         .expect(status)
         .expect(({ body }) => expect(body.code).toBe(code))
     }
-    expect(directory.revision()).toBe(1)
+    expect(directory.revision()).toBe(revision)
     await session(student.email).expect(200, {
       email: student.email,
       person: null,
@@ -421,6 +433,7 @@ describe('Invitaciones de personas (HTTP)', () => {
 
   it('rechaza un formulario y conserva la invitación para un canje en JSON', async () => {
     const { body: pending } = await issue().expect(201)
+    const revision = directory.revision()
     await api()
       .post(redeemPath)
       .set('Authorization', authorization(student.email))
@@ -428,12 +441,12 @@ describe('Invitaciones de personas (HTTP)', () => {
       .send({ token: invitationToken(1) })
       .expect(415)
       .expect(({ body }) => expect(body.code).toBe('UNSUPPORTED_MEDIA_TYPE'))
-    expect(directory.revision()).toBe(1)
+    expect(directory.revision()).toBe(revision)
 
     await redeem()
       .set('Content-Type', 'application/json; charset=utf-8')
-      .expect(200, { ...pending, invitation_status: 'active' })
-    expect(directory.revision()).toBe(2)
+      .expect(200, activatedPerson(pending))
+    expect(directory.revision()).toBe(revision + 1)
   })
 
   it('no devuelve ni registra el contenido de un JSON de canje mal formado', async () => {
@@ -500,24 +513,26 @@ describe('Invitaciones de personas (HTTP)', () => {
     'rechaza $label sin modificar la ficha',
     async ({ payload, status, code }) => {
       await issue().expect(201)
+      const revision = directory.revision()
       await api()
         .post(redeemPath)
         .set('Authorization', authorization(student.email))
         .send(payload)
         .expect(status)
         .expect(({ body }) => expect(body.code).toBe(code))
-      expect(directory.revision()).toBe(1)
+      expect(directory.revision()).toBe(revision)
       await redeem().expect(200)
     },
   )
 
   it('caduca justo al vencimiento y devuelve un conflicto sin escribir', async () => {
     await issue().expect(201)
+    const revision = directory.revision()
     directory.setTime(expiresAt)
     await redeem()
       .expect(409)
       .expect(({ body }) => expect(body.code).toBe('INVITATION_EXPIRED'))
-    expect(directory.revision()).toBe(1)
+    expect(directory.revision()).toBe(revision)
     await session(student.email).expect(200, {
       email: student.email,
       person: null,
@@ -526,6 +541,7 @@ describe('Invitaciones de personas (HTTP)', () => {
 
   it('permite un solo canje simultáneo y rechaza el uso posterior del mismo enlace', async () => {
     await issue().expect(201)
+    const revision = directory.revision()
     const responses = await Promise.all([redeem(), redeem()])
     expect(responses.map(({ status }) => status).sort()).toEqual([200, 409])
     const rejected = responses.find(({ status }) => status === 409)
@@ -533,11 +549,12 @@ describe('Invitaciones de personas (HTTP)', () => {
     await redeem()
       .expect(409)
       .expect(({ body }) => expect(body.code).toBe('INVITATION_ALREADY_USED'))
-    expect(directory.revision()).toBe(2)
+    expect(directory.revision()).toBe(revision + 1)
   })
 
   it('no confirma una emisión ni activa una ficha ante un fallo de escritura', async () => {
     await issue().expect(201)
+    const revision = directory.revision()
     directory.failWrites()
     await issue(teacher)
       .expect(503)
@@ -545,7 +562,7 @@ describe('Invitaciones de personas (HTTP)', () => {
     await redeem()
       .expect(503)
       .expect(({ body }) => expect(body.code).toBe('POSTGRES_API_UNAVAILABLE'))
-    expect(directory.revision()).toBe(1)
+    expect(directory.revision()).toBe(revision)
     await session(student.email).expect(200, {
       email: student.email,
       person: null,
@@ -564,7 +581,7 @@ describe('Invitaciones de personas (HTTP)', () => {
       email: student.email,
       person: null,
     })
-    await redeem().expect(200, { ...edited, invitation_status: 'active' })
+    await redeem().expect(200, activatedPerson(edited))
   })
 
   it('revoca el enlace anterior al cambiar el correo de la ficha', async () => {
@@ -575,10 +592,14 @@ describe('Invitaciones de personas (HTTP)', () => {
       .set('Authorization', authorization(adminEmail))
       .send({ email })
       .expect(200)
-    expect(edited).toEqual({ ...person, email })
+    expect(edited).toEqual({
+      ...person,
+      email,
+      invitation_delivery_status: 'unsent',
+    })
     await redeem(email)
       .expect(404)
       .expect(({ body }) => expect(body.code).toBe('NOT_FOUND'))
-    expect(directory.revision()).toBe(2)
+    expect(directory.revision()).toBe(3)
   })
 })
