@@ -3,6 +3,9 @@ import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { assertHidden, launchHiddenElectron } from './helpers/electron'
 
+test.describe.configure({ mode: 'serial' })
+let smokePassed = false
+
 test('real build renders and accepts input without native visibility or focus', async () => {
   test.setTimeout(30000)
   const app = await launchHiddenElectron()
@@ -50,9 +53,11 @@ test('real build renders and accepts input without native visibility or focus', 
   } finally {
     await app.close()
   }
+  smokePassed = true
 })
 
 test('removes its isolated downloads after the owned Electron process is killed', async () => {
+  test.skip(!smokePassed, 'The hidden smoke must pass before testing SIGKILL cleanup.')
   const app = await launchHiddenElectron()
   const { downloadDirectory, auditFile } = await app.evaluate(() => ({
     downloadDirectory: process.env.ATEMPO_HIDDEN_DOWNLOADS,

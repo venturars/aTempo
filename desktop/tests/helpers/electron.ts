@@ -166,7 +166,13 @@ export async function launchHiddenElectron(flags: string[] = []): Promise<Electr
       path.join(directory, 'lifecycle.jsonl'),
       JSON.stringify({ time: Date.now(), event: 'failure', error: String(error) }) + '\n'
     )
-    await cleanup()
+    await cleanup().catch((cleanupError: unknown) => {
+      throw new AggregateError(
+        [error, cleanupError],
+        `${String(error)}\nHidden Electron cleanup failed: ${String(cleanupError)}`,
+        { cause: error }
+      )
+    })
     throw error
   }
 }

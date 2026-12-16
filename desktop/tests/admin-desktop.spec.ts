@@ -142,10 +142,9 @@ test('matches the administration screens at 1280 px', async () => {
     await adminNav(window, 'Personas')
     await expect(window.getByRole('row')).toHaveCount(5)
     await window.mouse.move(0, 0)
-    await expect(window).toHaveScreenshot('admin-desktop-people.png', {
-      animations: 'disabled',
-      maxDiffPixels: 4
-    })
+    const peopleSnapshot = 'admin-desktop-people.png'
+    const peopleScreenshotOptions = { animations: 'disabled', maxDiffPixels: 4 } as const
+    await expect(window).toHaveScreenshot(peopleSnapshot, peopleScreenshotOptions)
     await window.evaluate(() => {
       const marker = document.createElement('div')
       Object.assign(marker.style, {
@@ -159,13 +158,10 @@ test('matches the administration screens at 1280 px', async () => {
       })
       document.body.append(marker)
     })
-    await expect(
-      expect(window).toHaveScreenshot('admin-desktop-people.png', {
-        animations: 'disabled',
-        maxDiffPixels: 4,
-        timeout: 1000
-      })
-    ).rejects.toThrow(/\d+ pixels \(ratio [\d.]+ of all image pixels\) are different\./)
+    await expect(window).not.toHaveScreenshot(peopleSnapshot, {
+      ...peopleScreenshotOptions,
+      timeout: 1000
+    })
   } finally {
     await app.close()
   }

@@ -34,18 +34,19 @@ test('each new session saves downloads inside the isolated directory without can
 })
 
 test('rejects the workspace root and directories outside the workspace, including symlinks', (t) => {
-  const outside = fs.mkdtempSync(path.join(workspace, '../outside-hidden-test-'))
-  const linkDirectory = fs.mkdtempSync(path.join(workspace, '.test-hidden-link-'))
-  const link = path.join(linkDirectory, 'outside')
+  const fixture = fs.mkdtempSync(path.join(workspace, '.test-hidden-downloads-'))
+  t.after(() => fs.rmSync(fixture, { recursive: true, force: true }))
+
+  const fixtureWorkspace = path.join(fixture, 'workspace')
+  const outside = path.join(fixture, 'outside')
+  fs.mkdirSync(fixtureWorkspace)
+  fs.mkdirSync(outside)
+  const link = path.join(fixtureWorkspace, 'outside')
   fs.symlinkSync(outside, link)
-  t.after(() => {
-    fs.unlinkSync(link)
-    fs.rmSync(linkDirectory, { recursive: true, force: true })
-    fs.rmSync(outside, { recursive: true, force: true })
-  })
-  for (const directory of [workspace, outside, link]) {
+
+  for (const directory of [fixtureWorkspace, outside, link]) {
     assert.throws(
-      () => installHiddenDownloads(new EventEmitter(), directory, workspace),
+      () => installHiddenDownloads(new EventEmitter(), directory, fixtureWorkspace),
       /must be inside the workspace/
     )
   }
