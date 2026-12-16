@@ -4,6 +4,8 @@ import request from 'supertest'
 import { App } from 'supertest/types'
 import { startApp } from './test-app'
 import { useTestDatabase } from './test-database'
+import { createSdk } from '../../../sdk/src/composition/create-sdk'
+import { createPostgresAdminDirectoryStore } from '../../../sdk/src/infrastructure/postgres-admin-directory-store'
 
 const statePath = '/internal/admin-directory-state'
 const serviceToken = 'admin-directory-db-test'
@@ -97,6 +99,95 @@ describe('Directorio admin contra PostgreSQL', () => {
     } finally {
       await database.end()
     }
+  })
+
+  it('conserva los enlaces emitidos y el canje tras reiniciar la API y la SDK', async () => {
+    const adminEmail = 'admin@atempo.test'
+    const administrator = {
+      ...historicalGuest,
+      email: adminEmail,
+      invitationStatus: 'active',
+      roles: ['organization_admin'],
+    }
+    await request(app!.getHttpServer())
+      .put(statePath)
+      .set(serviceHeaders)
+      .send({
+        revision: 0,
+        state: { ...directoryState('Academia'), people: [administrator] },
+      })
+      .expect(204)
+
+    await app!.listen(0, '127.0.0.1')
+    let url = await app!.getUrl()
+    const sdk = () =>
+      createSdk({
+        adminState: createPostgresAdminDirectoryStore({
+          readApiUrl: () => url,
+          readToken: () => serviceToken,
+        }),
+      })
+    const guest = {
+      organizationId,
+      actorEmail: adminEmail,
+      email: 'alumna@atempo.test',
+      firstName: 'Ada',
+      lastName: 'López',
+      identificationDocument: '87654321B',
+      role: 'student' as const,
+    }
+    const first = await sdk().issuePersonInvitation(guest)
+    const second = await sdk().issuePersonInvitation({
+      ...guest,
+      email: 'profesora@atempo.test',
+      identificationDocument: '12345678A',
+      role: 'teacher',
+    })
+    if (!first.ok || !second.ok)
+      throw new Error('No se emitieron las invitaciones')
+    expect(first.value.token).not.toBe(second.value.token)
+    expect(
+      (
+        await sdk().redeemPersonInvitation({
+          token: first.value.token,
+          actorEmail: guest.email,
+        })
+      ).ok,
+    ).toBe(true)
+
+    await app!.close()
+    app = await startApp()
+    await app.listen(0, '127.0.0.1')
+    url = await app.getUrl()
+    const restarted = sdk()
+    const people = await restarted.listPeople({ organizationId })
+    if (!people.ok) throw new Error('No se pudo leer el directorio')
+    expect(people.value).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: first.value.person.id,
+          invitationStatus: 'active',
+        }),
+        expect.objectContaining({
+          id: second.value.person.id,
+          invitationStatus: 'pending',
+        }),
+      ]),
+    )
+    expect(
+      await restarted.redeemPersonInvitation({
+        token: first.value.token,
+        actorEmail: guest.email,
+      }),
+    ).toMatchObject({ ok: false, error: { code: 'CONFLICT' } })
+    expect(
+      (
+        await restarted.redeemPersonInvitation({
+          token: second.value.token,
+          actorEmail: 'profesora@atempo.test',
+        })
+      ).ok,
+    ).toBe(true)
   })
 
   it('conserva una ficha histórica y activa la invitada una vez tras reiniciar la API', async () => {

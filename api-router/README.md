@@ -16,7 +16,7 @@ El router verifica el JWT de Auth0 y exige una persona administradora activa en 
 
 ### Emisión de invitaciones
 
-Con el directorio persistente, `POST /organizations/:organizationId/people` exige un administrador activo de esa organización con correo verificado por el router. Guarda la ficha pendiente y su invitación de 48 horas en la misma escritura. Responde `201` con el DTO de persona y `invitation_status: "pending"`. El listado de personas conserva la ficha pendiente. Un correo ya registrado devuelve `409 CONFLICT` con un mensaje que omite la organización a la que pertenece.
+Con el directorio persistente, `POST /organizations/:organizationId/people` exige un administrador activo de esa organización con correo verificado por el router. Guarda la ficha pendiente y su invitación de 48 horas en la misma escritura. Responde `201` con el DTO de persona y `invitation_status: "pending"`. El listado de personas conserva la ficha pendiente. El correo se guarda recortado y en minúsculas. Un correo ya registrado devuelve `409 CONFLICT` con un mensaje que omite la organización a la que pertenece.
 
 ## Próxima clase del alumno
 
@@ -76,14 +76,17 @@ La respuesta `200` lleva `Cache-Control: no-store` y devuelve el DTO de la misma
 
 | Estado | Código | Causa |
 | --- | --- | --- |
-| `400` | `VALIDATION` | Falta el token, su forma es inválida o el cuerpo contiene campos adicionales. |
+| `400` | `VALIDATION` | El JSON está mal formado, falta el token, su forma es inválida o el cuerpo contiene campos adicionales. |
 | `401` | `UNAUTHENTICATED`, `INVALID_TOKEN` | Falta una credencial admitida o el token de Auth0 es inválido o ha caducado. |
 | `403` | `FORBIDDEN` | El correo de la identidad carece de verificación o difiere del de la invitación. |
 | `403` | `WEB_ORIGIN_NOT_ALLOWED` | El `Origin` de la solicitud con cookie falta o difiere del configurado. |
 | `404` | `NOT_FOUND` | El enlace es desconocido o está revocado. |
 | `409` | `INVITATION_EXPIRED`, `INVITATION_ALREADY_USED` | El enlace ha caducado o ya se canjeó. |
+| `415` | `UNSUPPORTED_MEDIA_TYPE` | La solicitud requiere `Content-Type: application/json`. |
 | `503` | `POSTGRES_API_UNAVAILABLE` | Falla el directorio o falta su configuración. |
 | `503` | `AUTH_PROVIDER_NOT_CONFIGURED`, `AUTH_PROVIDER_UNAVAILABLE` | Falta la configuración de Auth0 o falla la consulta de sus claves. |
+
+Si el JSON de canje está mal formado, el error no devuelve ni registra fragmentos del cuerpo.
 
 ## Registro de fallos
 

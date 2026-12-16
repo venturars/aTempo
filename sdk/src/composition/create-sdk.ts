@@ -102,6 +102,16 @@ const unavailableInvitations: ReturnType<typeof createPersonInvitations> = {
   redeemPersonInvitation: unavailableInvitationCommand,
 }
 
+const unavailableLegacyInvitation: ReturnType<
+  typeof createDirectory
+>['invitePerson'] = async () =>
+  err(
+    new AppError(
+      'CONFIGURATION',
+      'La preparación de invitaciones solo está disponible en modo demo.',
+    ),
+  )
+
 export function createSdk(input: CreateSdkInput = {}) {
   const persistence = input.persistence ?? readPersistenceMode()
   if (persistence === 'production') assertProductionPersistence(input)
@@ -257,7 +267,7 @@ function createPersistentDirectory(
       (directory) => directory.getOrganizationDashboard,
     ),
     patchOrganization: mutate((directory) => directory.patchOrganization),
-    invitePerson: mutate((directory) => directory.invitePerson),
+    invitePerson: unavailableLegacyInvitation,
     issuePersonInvitation: mutate(
       (directory) => directory.issuePersonInvitation,
     ),

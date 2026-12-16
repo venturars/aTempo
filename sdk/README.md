@@ -57,7 +57,7 @@ Las operaciones de invitación requieren el directorio persistente. Reciben `act
 - `reissuePersonInvitation({ organizationId, personId, actorEmail })` exige el mismo permiso y una ficha pendiente de esa organización, incluso si es anterior al cambio. Emite un enlace para la misma ficha e invalida el anterior. Cambiar el correo normalizado o el rol de una ficha pendiente revoca su enlace. Editar otros campos conserva el enlace.
 - `redeemPersonInvitation({ token, actorEmail })` comprueba el correo del destinatario y la vigencia del enlace. Activa la misma ficha y registra el consumo en una única escritura por revisión. Conserva el identificador, la organización, el rol y las matrículas de la ficha. Ante un conflicto de revisión, la SDK vuelve a leer el estado y comprueba el token otra vez.
 
-La emisión y la reemisión devuelven `{ person, token, expiresAt }` al servicio emisor. El token dura 48 horas y el directorio guarda su huella SHA‑256 en los metadatos internos. El canje devuelve la ficha activa. El modo demo sigue preparando fichas con `invitePerson`.
+La emisión y la reemisión devuelven `{ person, token, expiresAt }` al servicio emisor. El token dura 48 horas y el directorio guarda su huella SHA‑256 en los metadatos internos. El canje devuelve la ficha activa. `invitePerson` prepara fichas solo en el modo demo; en el directorio persistente devuelve `CONFIGURATION` sin escribir. Para invitar con persistencia, usa `issuePersonInvitation`.
 
 `afterAuth({ email })` devuelve la ficha del correo autenticado cuando está activa. Para una ficha pendiente, devuelve `person: null`. La consulta de próxima clase y la lista de alumnos para asistencia también exigen fichas activas. Administración conserva las fichas pendientes en sus listados.
 

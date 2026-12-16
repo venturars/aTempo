@@ -149,6 +149,18 @@ function redeem(token: string, actorEmail = student.email) {
 }
 
 describe('invitaciones de personas', () => {
+  it('rechaza la preparación persistente antes de guardar y permite emitir después', async () => {
+    const { sdk, store, commits } = testDirectory()
+    const before = takeValue(await store.read())
+    expect(await sdk.invitePerson(student)).toMatchObject({
+      ok: false,
+      error: { code: 'CONFIGURATION' },
+    })
+    expect(await store.read()).toEqual(ok(before))
+    expect(commits).toHaveLength(0)
+    expect((await sdk.issuePersonInvitation(student)).ok).toBe(true)
+  })
+
   it('emite enlaces distintos para alumno y profesor y solo almacena sus huellas', async () => {
     const { sdk, commits, store } = testDirectory()
     const invitations = [

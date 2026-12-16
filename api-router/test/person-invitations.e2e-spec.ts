@@ -1,4 +1,4 @@
-import { INestApplication } from '@nestjs/common'
+import { INestApplication, Logger } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
 import {
   AppError,
@@ -331,6 +331,21 @@ describe('Invitaciones de personas (HTTP)', () => {
     expect(directory.revision()).toBe(2)
   })
 
+  it('normaliza el correo de la invitación antes de validar y comprobar duplicados', async () => {
+    await issue({ ...student, email: ` ${student.email.toUpperCase()} ` })
+      .expect(201)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({
+          email: student.email,
+          invitation_status: 'pending',
+        })
+      })
+    await issue({ ...teacher, email: student.email })
+      .expect(409)
+      .expect(({ body }) => expect(body.code).toBe('CONFLICT'))
+    expect(directory.revision()).toBe(1)
+  })
+
   it('rechaza una dirección de otra organización sin identificarla ni crear una ficha', async () => {
     const response = await issue({
       ...student,
@@ -402,6 +417,59 @@ describe('Invitaciones de personas (HTTP)', () => {
       person: null,
     })
     await redeem().expect(200)
+  })
+
+  it('rechaza un formulario y conserva la invitación para un canje en JSON', async () => {
+    const { body: pending } = await issue().expect(201)
+    await api()
+      .post(redeemPath)
+      .set('Authorization', authorization(student.email))
+      .type('form')
+      .send({ token: invitationToken(1) })
+      .expect(415)
+      .expect(({ body }) => expect(body.code).toBe('UNSUPPORTED_MEDIA_TYPE'))
+    expect(directory.revision()).toBe(1)
+
+    await redeem()
+      .set('Content-Type', 'application/json; charset=utf-8')
+      .expect(200, { ...pending, invitation_status: 'active' })
+    expect(directory.revision()).toBe(2)
+  })
+
+  it('no devuelve ni registra el contenido de un JSON de canje mal formado', async () => {
+    const marker = 'synthetic-invitation-secret'
+    const logError = jest.spyOn(Logger.prototype, 'error').mockImplementation()
+    try {
+      const response = await api()
+        .post(`${redeemPath}?source=test`)
+        .set('Authorization', authorization(student.email))
+        .set('Content-Type', 'application/json')
+        .send(`{"token":"${marker}", invalid}`)
+        .expect(400)
+
+      expect(response.body).toEqual({
+        statusCode: 400,
+        error: 'Bad Request',
+        code: 'VALIDATION',
+        message: 'La petición debe contener un token de invitación válido.',
+      })
+      expect(response.text).not.toContain(marker)
+      expect(JSON.stringify(logError.mock.calls)).not.toContain(marker)
+      expect(directory.revision()).toBe(0)
+    } finally {
+      logError.mockRestore()
+    }
+  })
+
+  it('conserva el tratamiento de JSON mal formado en otras rutas', async () => {
+    const response = await api()
+      .post(peoplePath)
+      .set('Content-Type', 'application/json')
+      .send('{invalid}')
+      .expect(400)
+
+    expect(response.body).not.toHaveProperty('code', 'VALIDATION')
+    expect(directory.revision()).toBe(0)
   })
 
   it.each([
