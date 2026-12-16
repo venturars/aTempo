@@ -10,7 +10,10 @@ import {
 import request from 'supertest'
 import { App } from 'supertest/types'
 import { AppModule } from '../src/app.module'
-import { IdentityProvider } from '../src/auth/identity-provider'
+import {
+  IdentityProvider,
+  type VerifiedIdentity,
+} from '../src/auth/identity-provider'
 import { configureApp } from '../src/configure-app'
 import { ATEMPO_SDK } from '../src/shared/atempo-sdk.token'
 
@@ -39,11 +42,11 @@ function credentials(email = adminEmail) {
   }
 }
 
-async function verifyAccessToken(token: string): Promise<{ email: string }> {
+async function verifyAccessToken(token: string): Promise<VerifiedIdentity> {
   if (
     [adminEmail, teacherEmail, studentEmail, foreignAdminEmail].includes(token)
   )
-    return { email: token }
+    return { email: token, emailVerified: true }
   throw new UnauthorizedException({ code: 'INVALID_TOKEN' })
 }
 

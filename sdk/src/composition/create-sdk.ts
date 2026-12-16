@@ -1,7 +1,9 @@
+import { randomBytes } from 'node:crypto'
 import { createCheckAuthenticatedEmail } from '../application/after-auth'
 import { createDetectAttendanceTrends } from '../application/detect-attendance-trends'
 import { createListCourseNotices } from '../application/list-course-notices'
 import { createListStudentNotices } from '../application/list-student-notices'
+import { createPersonInvitations } from '../application/person-invitations'
 import { createSubmitNotice } from '../application/submit-notice'
 import { createTeacherSessions } from '../application/teacher-sessions'
 import type { AssignedCourseCount } from '../domain/assigned-course-count'
@@ -47,7 +49,12 @@ import type {
 } from '../domain/admin-directory-state'
 import { createAdminDirectoryRunner } from '../application/admin-directory-runner'
 import { InMemoryPlanningRepository } from '../infrastructure/in-memory-planning-repository'
-import { createDirectory } from './create-directory'
+import { AppError } from '../shared/app-error'
+import { err, type Result } from '../shared/result'
+import {
+  createDirectory,
+  createOrganizationRepository,
+} from './create-directory'
 import {
   assertProductionPersistence,
   readPersistenceMode,
@@ -72,6 +79,23 @@ export type CreateSdkInput = {
   classNoticeRepository?: ClassNoticeRepository
   operationalSessions?: OperationalSessionRepository
   readSqliteServiceToken?: () => string | undefined
+  invitationClock?: () => number
+  invitationTokenGenerator?: () => string
+}
+
+async function unavailableInvitationCommand(): Promise<Result<never>> {
+  return err(
+    new AppError(
+      'CONFIGURATION',
+      'La invitación requiere el directorio persistente.',
+    ),
+  )
+}
+
+const unavailableInvitations: ReturnType<typeof createPersonInvitations> = {
+  issuePersonInvitation: unavailableInvitationCommand,
+  reissuePersonInvitation: unavailableInvitationCommand,
+  redeemPersonInvitation: unavailableInvitationCommand,
 }
 
 export function createSdk(input: CreateSdkInput = {}) {
@@ -95,13 +119,16 @@ export function createSdk(input: CreateSdkInput = {}) {
         { ...input, operationalSessions },
         input.adminState,
       )
-    : createDirectory({
-        ...input,
-        operationalSessions,
-        persons,
-        courses: input.courses ?? new InMemoryCourseRepository(),
-        planning: new InMemoryPlanningRepository(),
-      })
+    : {
+        ...createDirectory({
+          ...input,
+          operationalSessions,
+          persons,
+          courses: input.courses ?? new InMemoryCourseRepository(),
+          planning: new InMemoryPlanningRepository(),
+        }),
+        ...unavailableInvitations,
+      }
   const detectAttendanceTrends = createDetectAttendanceTrends({
     detector: createGroqTrendsClient({
       fetch: input.groqFetch ?? globalThis.fetch.bind(globalThis),
@@ -185,7 +212,18 @@ function createPersistentDirectory(
     )
 
     return {
-      directory: createDirectory({ ...input, persons, courses, planning }),
+      directory: {
+        ...createDirectory({ ...input, persons, courses, planning }),
+        ...createPersonInvitations({
+          organizations: createOrganizationRepository(persons),
+          persons,
+          invitations: persons,
+          now: input.invitationClock ?? Date.now,
+          generateToken:
+            input.invitationTokenGenerator ??
+            (() => randomBytes(32).toString('base64url')),
+        }),
+      },
       snapshot: (): AdminDirectoryState => ({
         version: 2,
         ...persons.snapshot(),
@@ -205,6 +243,15 @@ function createPersistentDirectory(
     ),
     patchOrganization: mutate((directory) => directory.patchOrganization),
     invitePerson: mutate((directory) => directory.invitePerson),
+    issuePersonInvitation: mutate(
+      (directory) => directory.issuePersonInvitation,
+    ),
+    reissuePersonInvitation: mutate(
+      (directory) => directory.reissuePersonInvitation,
+    ),
+    redeemPersonInvitation: mutate(
+      (directory) => directory.redeemPersonInvitation,
+    ),
     listPeople: read((directory) => directory.listPeople),
     getPerson: read((directory) => directory.getPerson),
     patchPerson: mutate((directory) => directory.patchPerson),

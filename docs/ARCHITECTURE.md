@@ -57,7 +57,7 @@ Carpeta: `api-router/`. Servicio NestJS que comparten Electron y la web. Las rut
 
 `organization/`, `person/`, `course/`, `trends/` y `attendance/` traducen las solicitudes HTTP y llaman a casos de uso de la SDK. `mock-api/` solo aporta el roster de ejemplo cuando `API_MOCK=true` fuera de producción. En la [administración HTTP](../api-router/README.md#administración-http), el router verifica la identidad de Auth0, el rol administrativo activo en la organización y la pertenencia administrativa al resolver el acceso. El alta inicial acepta la identidad autenticada para el mismo correo. Las rutas de cursos admiten `?view=planning` y la programación de sesiones anidada por curso.
 
-`course/` sirve `GET /students/me/next-scheduled-session` para Electron también con `API_MOCK=false`. Antes de pasar el correo a la SDK, el router exige que el JWT firmado de Auth0 acredite su titularidad con `email_verified: true`. La SDK comprueba el rol de alumno, filtra los cursos de su organización por matrícula y lee su planificación en la misma revisión del directorio. [Consulta de próxima clase](../api-router/README.md#próxima-clase-del-alumno).
+`course/` sirve `GET /students/me/next-scheduled-session` para Electron también con `API_MOCK=false`. El router pasa a la SDK el correo verificado de la identidad de Auth0. La SDK comprueba el rol de alumno, filtra los cursos de su organización por matrícula y lee su planificación en la misma revisión del directorio. [Consulta de próxima clase](../api-router/README.md#próxima-clase-del-alumno).
 
 `AtempoSdkModule` crea la SDK con el adaptador HTTP del directorio (`API_POSTGRESQL_URL` y `ATEMPO_ADMIN_STATE_TOKEN`) y la configuración de Groq. La SDK localiza `api-sqlite` con `API_SQLITE_URL` y llama a su API operativa y a sus rutas de avisos con `ATEMPO_SQLITE_SERVICE_TOKEN`. En Compose, `api-router` depende de `api-sqlite` y recibe esas variables.
 
@@ -67,6 +67,7 @@ En `api-router/src/auth/`, `AuthService` orquesta los casos de uso de Auth0 a tr
 
 - El login y el alta intercambian credenciales con Auth0 mediante Resource Owner Password Grant (`offline_access`). El secreto de cliente solo vive en el router.
 - `GET /auth/me` valida el Bearer mediante JWKS, emisor, audiencia y caducidad, o la cookie de acceso de la web. Las claves del JWKS se guardan 5 minutos, y un `kid` desconocido provoca una sola petición más.
+- El router toma juntos el correo y su estado de verificación del JWT firmado cuando el par está completo, o del perfil `/userinfo` cuando el sujeto y los datos comunes concuerdan. [Correo verificado](../api-router/README.md#correo-verificado).
 - En la web, con origen `ATEMPO_WEB_ORIGIN` (obligatorio; en producción debe ser `https://`), los tokens van en cookies HttpOnly y el JSON no los devuelve. Las funciones de cookie viven en `api-router/src/shared/`.
 - Tras un login, registro o consulta `me` correctos, el router llama a [`afterAuth`](#sdk-de-dominio). Al renovar la sesión web, lo llama con cuentas fuera de la demo para saber su perfil.
 
@@ -89,9 +90,9 @@ Hoy y Administración llaman al router desde el proceso principal solo con `--ap
 
 Carpeta: `sdk/`. Nombre del paquete: `atempo-sdk`. Sus capas son shared (`Result`, `AppError`), dominio, aplicación, infraestructura y composición; las rutas están en el [mapa de capas](#mapa-de-capas). `api-router` la instala con `file:../sdk`. Sus funciones y casos de uso se describen en [sdk/README.md](../sdk/README.md).
 
-**Acceso.** `afterAuth({ email })` normaliza el correo, comprueba el health de PostgreSQL con `fetch` inyectable y busca a la persona en el directorio persistente. Si falta, devuelve `person: null` sin crearla.
+**Acceso.** `afterAuth({ email })` normaliza el correo, comprueba el health de PostgreSQL con `fetch` inyectable y devuelve la ficha activa del directorio persistente. Si la ficha está pendiente o el correo carece de ficha, devuelve `person: null`.
 
-**Perfil web.** `sdk/src/domain/web-profile.ts` tiene los correos de la demo, el perfil `admin` de quien tiene el rol `organization_admin` y el perfil provisional `admin` del alta web. `WebSessionService` normaliza con `normalizeEmail` el correo del login y del alta web antes de llamar a Auth0, y el login responde `401 INVALID_CREDENTIALS` cuando la SDK no da perfil. El navegador consulta el perfil definitivo al crearse la persona administradora con `POST /organizations`. Con Electron, el router pasa a Auth0 el correo sin normalizar. `Auth0TokenVerifier` normaliza con la SDK el correo del token verificado.
+**Perfil web.** `sdk/src/domain/web-profile.ts` tiene los correos de la demo, el perfil `admin` de quien tiene el rol `organization_admin` y el perfil provisional `admin` del alta web. `WebSessionService` normaliza con `normalizeEmail` el correo del login y del alta web antes de llamar a Auth0, y el login responde `401 INVALID_CREDENTIALS` cuando la SDK no da perfil. El navegador consulta el perfil definitivo al crearse la persona administradora con `POST /organizations`. Con Electron, el router pasa a Auth0 el correo sin normalizar. `Auth0TokenVerifier` normaliza con la SDK el correo de la identidad de Auth0.
 
 **Directorio.** La SDK lee el directorio en una revisión coherente y envía los cambios por registro. Si la revisión está obsoleta, vuelve a leer y ejecuta de nuevo el comando. El contrato con la API de persistencia está en [Directorio de administración](../api-postgresql/README.md#directorio-de-administración).
 

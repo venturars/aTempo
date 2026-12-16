@@ -23,7 +23,7 @@ export function createPlanningAccess(
     const email = parseEmail(input.actorEmail)
     const person = email.ok ? await persons.findByEmail(email.value) : null
     if (
-      !person ||
+      person?.invitationStatus !== 'active' ||
       person.organizationId !== organization.value ||
       !isOrganizationAdmin(person.roles)
     ) {

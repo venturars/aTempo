@@ -100,6 +100,12 @@ export type {
   InvitePersonDeps,
   InvitePersonInput,
 } from './application/invite-person'
+export type {
+  IssuedPersonInvitation,
+  IssuePersonInvitationInput,
+  RedeemPersonInvitationInput,
+  ReissuePersonInvitationInput,
+} from './application/person-invitations'
 export { createListPeople } from './application/list-people'
 export type { ListPeopleDeps, ListPeopleInput } from './application/list-people'
 export { createPatchOrganization } from './application/patch-organization'

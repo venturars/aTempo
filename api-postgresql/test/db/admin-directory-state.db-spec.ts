@@ -29,6 +29,33 @@ function directoryState(name: string) {
   }
 }
 
+const historicalGuest = {
+  id: '497f515e-7359-423a-bacb-d06037b8c2c1',
+  organizationId,
+  identificationDocument: '11223344C',
+  email: 'historica@atempo.test',
+  firstName: 'Ada',
+  lastName: 'López',
+  birthDate: null,
+  phone: null,
+  invitationStatus: 'pending',
+  roles: ['student'],
+}
+const invitedGuest = {
+  ...historicalGuest,
+  id: '497f515e-7359-423a-bacb-d06037b8c2c2',
+  identificationDocument: '87654321B',
+  email: 'invitada@atempo.test',
+  roles: ['teacher'],
+  invitation: {
+    tokenDigest: 'a1'.repeat(32),
+    email: 'invitada@atempo.test',
+    role: 'teacher',
+    expiresAt: '2026-12-18T17:00:00.000Z',
+    consumedAt: null,
+  },
+}
+
 describe('Directorio admin contra PostgreSQL', () => {
   let app: INestApplication<App> | undefined
   let database: Pool
@@ -65,6 +92,101 @@ describe('Directorio admin contra PostgreSQL', () => {
     } finally {
       await database.end()
     }
+  })
+
+  it('conserva una ficha histórica y activa la invitada una vez tras reiniciar la API', async () => {
+    const initial = { ...directoryState('Academia'), people: [historicalGuest] }
+    await request(app!.getHttpServer())
+      .put(statePath)
+      .set(serviceHeaders)
+      .send({ revision: 0, state: initial })
+      .expect(204)
+    await request(app!.getHttpServer())
+      .patch(statePath)
+      .set(serviceHeaders)
+      .send({ revision: 1, changes: { upserts: { people: [invitedGuest] } } })
+      .expect(204)
+
+    await app!.close()
+    app = undefined
+    app = await startApp()
+    const api = request(app.getHttpServer())
+    const before = {
+      ...initial,
+      version: 2,
+      people: [historicalGuest, invitedGuest],
+      planningCourseReceipts: [],
+    }
+    const versionedPath = statePath + '?format=2'
+    await api.get(versionedPath).set(serviceHeaders).expect(200, {
+      revision: 2,
+      state: before,
+    })
+
+    const activations = [
+      '2026-12-17T10:00:00.000Z',
+      '2026-12-17T10:00:01.000Z',
+    ].map((consumedAt) => ({
+      ...invitedGuest,
+      invitationStatus: 'active',
+      invitation: { ...invitedGuest.invitation, consumedAt },
+    }))
+    const responses = await Promise.all(
+      activations.map((person) =>
+        api
+          .patch(statePath)
+          .set(serviceHeaders)
+          .send({
+            revision: 2,
+            changes: { upserts: { people: [person] } },
+          }),
+      ),
+    )
+    expect(responses.map(({ status }) => status).sort()).toEqual([204, 409])
+    const winner =
+      activations[responses.findIndex(({ status }) => status === 204)]
+    await api
+      .get(versionedPath)
+      .set(serviceHeaders)
+      .expect(200, {
+        revision: 3,
+        state: { ...before, people: [historicalGuest, winner] },
+      })
+  })
+
+  it('rechaza metadatos de invitación incoherentes sin avanzar la revisión', async () => {
+    const api = request(app!.getHttpServer())
+    const invalidMetadata = [
+      { tokenDigest: 'a'.repeat(63) },
+      { email: 'otra@atempo.test' },
+      { role: 'student' },
+      { expiresAt: 'no-es-una-fecha' },
+      { consumedAt: '2026-12-17T10:00:00.000Z' },
+      { token: 'valor-de-prueba' },
+    ]
+    for (const changes of invalidMetadata) {
+      await api
+        .patch(statePath)
+        .set(serviceHeaders)
+        .send({
+          revision: 0,
+          changes: {
+            upserts: {
+              people: [
+                {
+                  ...invitedGuest,
+                  invitation: { ...invitedGuest.invitation, ...changes },
+                },
+              ],
+            },
+          },
+        })
+        .expect(400)
+    }
+    await api
+      .get(statePath)
+      .set(serviceHeaders)
+      .expect(200, { revision: 0, state: null })
   })
 
   it('solo permite leer y confirmar el estado con la credencial del servicio', async () => {

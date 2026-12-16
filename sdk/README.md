@@ -49,6 +49,18 @@ En `teacherSessions.checkIn`, el campo opcional `attemptId` asocia el intento al
 
 `createSdk()` acepta la opción `persistence`. Si no la recibe, la lee de `ATEMPO_PERSISTENCE` con `readPersistenceMode`. Sin variable, o con `development`, la SDK conserva los dobles en memoria de las pruebas. Con `production`, exige la persistencia de directorio (`API_POSTGRESQL_URL` y `ATEMPO_ADMIN_STATE_TOKEN`) y la de sesiones y asistencias (`API_SQLITE_URL`). Si falta alguna, falla al arrancar y nombra la clave, sin mostrar su valor. Cualquier otro valor de `ATEMPO_PERSISTENCE` lanza un error.
 
+## Invitaciones del directorio
+
+Las operaciones de invitación requieren el directorio persistente. Reciben `actorEmail`, el correo que verifica el router en la sesión autenticada.
+
+- `issuePersonInvitation({ ...InvitePersonInput, actorEmail })` exige un administrador activo de la organización indicada. Guarda una ficha pendiente de alumno o profesor junto con el enlace. El correo normalizado es único en el directorio, aunque se invite desde otra organización.
+- `reissuePersonInvitation({ organizationId, personId, actorEmail })` exige el mismo permiso y una ficha pendiente de esa organización, incluso si es anterior al cambio. Emite un enlace para la misma ficha e invalida el anterior. Cambiar el correo normalizado o el rol de una ficha pendiente revoca su enlace. Editar otros campos conserva el enlace.
+- `redeemPersonInvitation({ token, actorEmail })` comprueba el correo del destinatario y la vigencia del enlace. Activa la misma ficha y registra el consumo en una única escritura por revisión. Conserva el identificador, la organización, el rol y las matrículas de la ficha. Ante un conflicto de revisión, la SDK vuelve a leer el estado y comprueba el token otra vez.
+
+La emisión y la reemisión devuelven `{ person, token, expiresAt }` al servicio emisor. El token dura 48 horas y el directorio guarda su huella SHA‑256 en los metadatos internos. El canje devuelve la ficha activa. El modo demo sigue preparando fichas con `invitePerson`.
+
+`afterAuth({ email })` devuelve la ficha del correo autenticado cuando está activa. Para una ficha pendiente, devuelve `person: null`. La consulta de próxima clase y la lista de alumnos para asistencia también exigen fichas activas. Administración conserva las fichas pendientes en sus listados.
+
 ## Avisos de retraso y ausencia
 
 `createSdk()` expone tres casos de uso. Reciben la clase (`id`, `courseName`, `startsAt`, `endsAt`, `teacherEmail`), los alumnos y el correo verificado de quien llama.

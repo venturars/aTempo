@@ -49,13 +49,19 @@ type DirectoryInput = {
   readPostgresApiUrl?: () => string | undefined
 }
 
-export function createDirectory(input: DirectoryInput) {
-  const { persons, courses, planning, operationalSessions } = input
-  const organizations: OrganizationRepository = {
+export function createOrganizationRepository(
+  persons: InMemoryPersonRepository,
+): OrganizationRepository {
+  return {
     findById: (organizationId) => persons.findOrganizationById(organizationId),
     findByTaxId: (taxId) => persons.findByTaxId(taxId),
     save: (organization) => persons.saveOrganization(organization),
   }
+}
+
+export function createDirectory(input: DirectoryInput) {
+  const { persons, courses, planning, operationalSessions } = input
+  const organizations = createOrganizationRepository(persons)
   const defaultCount =
     input.assignedCourseCount ?? createEnrollmentAssignedCourseCount(courses)
   const assignedCourseCount: AssignedCourseCount = {
@@ -131,6 +137,13 @@ export function createDirectory(input: DirectoryInput) {
     ...createScheduledSessions({ persons, planning }),
     // Alumnado del directorio: el roster de la pestaña Hoy y del historial sale de aquí.
     listRosterStudents: async (): Promise<Result<Person[]>> =>
-      ok(persons.snapshot().people.filter((person) => isStudent(person.roles))),
+      ok(
+        persons
+          .listAllPeople()
+          .filter(
+            (person) =>
+              person.invitationStatus === 'active' && isStudent(person.roles),
+          ),
+      ),
   }
 }

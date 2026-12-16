@@ -1,11 +1,21 @@
-import { Body, Controller, Get, Param, Post, UseGuards } from '@nestjs/common'
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Post,
+  Req,
+  UseGuards,
+} from '@nestjs/common'
 import {
   ApiBearerAuth,
   ApiCreatedResponse,
   ApiOkResponse,
   ApiTags,
 } from '@nestjs/swagger'
+import type { Request } from 'express'
 import { AdminDirectoryGuard } from '../auth/admin-directory.guard'
+import { directoryAuthorization } from '../auth/directory-authorization'
 import { InvitePersonDto } from './invite-person.dto'
 import { PersonResponseDto } from './person-response.dto'
 import { PersonService } from './person.service'
@@ -22,8 +32,13 @@ export class OrganizationPeopleController {
   invite(
     @Param('organizationId') organizationId: string,
     @Body() body: InvitePersonDto,
+    @Req() request: Request,
   ): Promise<PersonResponseDto> {
-    return this.people.invite(organizationId, body)
+    return this.people.invite(
+      organizationId,
+      body,
+      directoryAuthorization(request),
+    )
   }
 
   @Get()

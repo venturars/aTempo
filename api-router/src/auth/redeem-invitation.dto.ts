@@ -1,0 +1,37 @@
+import { ApiProperty } from '@nestjs/swagger'
+import { ContractException } from '../contract/contract-exception'
+
+const tokenLength = 43
+const tokenPattern = '^[A-Za-z0-9_-]{43}$'
+const invitationTokenPattern = new RegExp(tokenPattern)
+
+export class RedeemInvitationDto {
+  @ApiProperty({
+    type: String,
+    minLength: tokenLength,
+    maxLength: tokenLength,
+    pattern: tokenPattern,
+  })
+  token!: string
+}
+
+export function readInvitationToken(body: unknown): string {
+  if (
+    typeof body !== 'object' ||
+    body === null ||
+    !('token' in body) ||
+    !Object.hasOwn(body, 'token') ||
+    Object.keys(body).length !== 1 ||
+    typeof body.token !== 'string' ||
+    body.token.length !== tokenLength ||
+    !invitationTokenPattern.test(body.token)
+  ) {
+    throw new ContractException(
+      400,
+      'Bad Request',
+      'VALIDATION',
+      'La petición debe contener un token de invitación válido.',
+    )
+  }
+  return body.token
+}

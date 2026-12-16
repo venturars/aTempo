@@ -50,12 +50,17 @@ export function isJwtPayload(value: unknown): value is JwtPayload {
   )
 }
 
-// Respuesta de /userinfo: solo interesan el correo y su verificación.
-export type Auth0UserInfo = { email: string; email_verified?: boolean }
+export type Auth0UserInfo = {
+  sub: string
+  email: string
+  email_verified?: boolean
+}
 
 export function isAuth0UserInfo(value: unknown): value is Auth0UserInfo {
   return (
     isRecord(value) &&
+    typeof value.sub === 'string' &&
+    value.sub.length > 0 &&
     typeof value.email === 'string' &&
     value.email.trim() !== '' &&
     (value.email_verified === undefined ||

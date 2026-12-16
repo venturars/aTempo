@@ -23,6 +23,7 @@ const identityClaims = {
   email_verified: true,
 }
 const userInfoBody = {
+  sub: subject,
   email: '  Profesor@aTempo.test  ',
   email_verified: false,
 }
