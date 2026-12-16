@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router'
 import { buttonClassName } from 'atempo-ui'
 import type { TextKey } from '../../lang/messages'
 import { useText } from '../../lang/useText'
+import { useSessionStore } from '../../session/sessionStore'
 import {
   useStudentAttendanceHistory,
   useStudentAttendancesStore
@@ -63,21 +64,22 @@ function DashboardContent(): React.JSX.Element {
   const t = useText()
   const now = useNow()
   const student = useCurrentStudent()
+  const demoStudent = useSessionStore((state) => state.demoStudent)
   const history = useStudentAttendanceHistory()
   const receipt = useStudentAttendancesStore((state) => state.checkInReceipt)
   const confirmedSession = useStudentAttendancesStore((state) => state.confirmedClassSession)
   const status = useStudentAttendancesStore((state) => state.status)
   const loadAttendances = useStudentAttendancesStore((state) => state.loadAttendances)
   useEffect(() => {
-    if (status === 'idle') void loadAttendances()
-  }, [loadAttendances, status])
+    if (demoStudent && status === 'idle') void loadAttendances()
+  }, [demoStudent, loadAttendances, status])
   const firstName = student.name.trim().split(/\s+/)[0] ?? ''
   const notices = useStudentNoticesStore((state) => state.notices)
   const noticesStatus = useStudentNoticesStore((state) => state.status)
   const loadNotices = useStudentNoticesStore((state) => state.loadNotices)
   useEffect(() => {
-    if (noticesStatus === 'idle') void loadNotices()
-  }, [loadNotices, noticesStatus])
+    if (demoStudent && noticesStatus === 'idle') void loadNotices()
+  }, [demoStudent, loadNotices, noticesStatus])
   const today = dateKey(now)
   const confirmedArrival =
     receipt?.classId === todayClass.id && receipt.date === today ? receipt.arrival : null
@@ -85,7 +87,9 @@ function DashboardContent(): React.JSX.Element {
     confirmedSession?.classId === todayClass.id && confirmedSession.date === today
       ? confirmedSession.sessionId
       : null
-  const state = homeStateFor(now, history, notices, confirmedArrival, confirmedSessionId)
+  const state = demoStudent
+    ? homeStateFor(now, history, notices, confirmedArrival, confirmedSessionId)
+    : { kind: 'no-class' as const }
 
   return (
     <div className="flex w-full max-w-lg flex-col items-center gap-8 text-center">

@@ -108,7 +108,9 @@ describe('Example course roster isolation (HTTP)', () => {
 
     for (const route of requests) {
       const response = await route().set(teacher).expect(403)
-      expect(response.body).toMatchObject({ code: 'FORBIDDEN' })
+      expect(response.body).toMatchObject({
+        code: 'ATTENDANCE_SCOPE_UNAVAILABLE',
+      })
       for (const student of state.people) {
         expect(response.text).not.toContain(student.email)
         expect(response.text).not.toContain(student.id)
@@ -141,38 +143,11 @@ describe('Example course roster isolation (HTTP)', () => {
   })
 })
 
-it('does not expose a pending student through the mock roster when the directory is persistent', async () => {
-  const pending = {
-    id: 'student-id',
-    email: 'student@example.test',
-    firstName: 'Ada',
-    lastName: 'López',
-    invitationStatus: 'pending',
-  }
-  const listStudentAttendances = jest
-    .fn()
-    .mockResolvedValue({ ok: true, value: [] })
-  const sdk = {
-    usesPersistentDirectory: true,
-    normalizeEmail: (email: string) => email.trim().toLowerCase(),
-    listRosterStudents: async () => ({ ok: true, value: [pending] }),
-    teacherSessions: { listStudentAttendances },
-  } as unknown as Sdk
-  const service = new AttendanceService(sdk, [
-    { studentId: pending.id, email: pending.email, name: 'Ada López' },
-  ])
-
-  await service.listStudentAttendances(pending.email)
-
-  expect(listStudentAttendances).toHaveBeenCalledWith(
-    expect.objectContaining({ students: [] }),
-  )
-
-  pending.invitationStatus = 'active'
-  await service.listStudentAttendances(pending.email)
-  expect(listStudentAttendances).toHaveBeenLastCalledWith(
-    expect.objectContaining({
-      students: [expect.objectContaining({ email: pending.email })],
-    }),
-  )
+it('fails closed without isolated demo storage', async () => {
+  const service = new AttendanceService()
+  await expect(
+    service.listStudentAttendances('student@example.test'),
+  ).rejects.toMatchObject({
+    status: 403,
+  })
 })

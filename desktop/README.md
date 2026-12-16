@@ -48,7 +48,7 @@ Para conectar Hoy y Administración con `api-router`, arráncalo desde la raíz 
 ATEMPO_API_ROUTER_URL=http://localhost:3000 pnpm exec electron-vite dev -- --api-transport=http
 ```
 
-Usa una cuenta de Auth0 con un perfil admitido en el [login](#login-con-auth0). El proceso principal añade el token de acceso del login a las peticiones. Si falta, el router responde `401` y la app vuelve al login. Las personas administradoras activas pueden abrir su directorio y planificación en [Administración HTTP](#administración-http). `api-sqlite` guarda las sesiones, los fichajes y los datos de la última corrección de cada registro entre reinicios del router. «Simular llegada» y «Volver a abrir» son controles del modo demo y quedan desactivados con HTTP. El ejemplo usa macOS/Linux; en PowerShell, asigna la variable con `$env:` antes de ejecutar `pnpm`.
+Usa una cuenta de Auth0 con un perfil admitido en el [login](#login-con-auth0). El proceso principal añade el token de acceso del login a las peticiones. Si falta, el router responde `401` y la app vuelve al login. Las personas administradoras activas pueden abrir su directorio y planificación en [Administración HTTP](#administración-http). Las sesiones, fichajes y correcciones de Hoy por HTTP corresponden a la demo aislada: se guardan en memoria, se pierden al reiniciar el router y no se comparten entre instancias. Las rutas de ejemplo se deniegan con directorio persistente. «Simular llegada» y «Volver a abrir» son controles del modo demo y quedan desactivados con HTTP. El ejemplo usa macOS/Linux; en PowerShell, asigna la variable con `$env:` antes de ejecutar `pnpm`.
 
 ## Login con Auth0
 
@@ -60,7 +60,7 @@ Ante `401`, el proceso principal comparte la renovación en curso (`POST /auth/r
 
 ## Administración HTTP
 
-Con `--api-transport=http`, Personas, Cursos y Mis clases usan el mismo directorio y planificación en PostgreSQL que la web. Las sesiones de asistencia y los fichajes de Hoy usan SQLite.
+Con `--api-transport=http`, Personas, Cursos y Mis clases usan el mismo directorio y planificación en PostgreSQL que la web. Las sesiones de asistencia y los fichajes de Hoy solo están disponibles para la demo aislada y usan memoria transitoria del router, separada de SQLite.
 
 En **Personas**, puedes preparar la invitación de un alumno o profesor y consultar el estado del correo en su ficha pendiente. Usa **Reintentar envío** si el correo está sin enviar o falló. Si el correo se envió y el enlace ya caducó, usa **Renovar enlace** en la misma ficha. **Comprobar envío** vuelve a consultar la fila sin enviar correo cuando el envío está en curso o el enlace todavía figura vigente. El [router](../api-router/README.md#emisión-de-invitaciones) reserva el envío y registra la aceptación de SMTP. La persona activa su ficha mediante el [enlace de correo](#aceptar-una-invitación-en-electron).
 
@@ -137,14 +137,14 @@ La demo aislada abre el Resumen con los datos de ejemplo y la insignia de protot
 
 ## Probar los avisos
 
-Los avisos necesitan el router con Auth0. Arranca `pnpm run atempo` desde la raíz, que abre Electron con `--api-transport=http`. Un administrador del tenant tiene que marcar como verificados los correos de `profesor@atempo.test` y `ada.lopez@clase.test` en Auth0, y el token de acceso tiene que llevar `email_verified: true`.
+Los avisos de ejemplo necesitan el router con Auth0, directorio en modo demo y cuentas de ejemplo sin ficha pendiente ni activa. Con directorio persistente se deniegan. Arranca `pnpm run atempo` desde la raíz, que abre Electron con `--api-transport=http`. Un administrador del tenant tiene que marcar como verificados los correos de `profesor@atempo.test` y `ada.lopez@clase.test` en Auth0, y el token de acceso tiene que llevar `email_verified: true`.
 
 1. Entra como `ada.lopez@clase.test` y pulsa **Avisar de retrasos o ausencias** (`#/student/notice`).
 2. Elige **Llego tarde** o **No puedo ir**, el día y, en un retraso, la hora de llegada, después de las 09:00 y antes de las 18:00. El motivo es opcional. Pulsa **Enviar**.
 3. La confirmación aparece solo cuando el servidor tiene el aviso guardado. Si el envío falla, el formulario conserva lo escrito; reenviar los mismos datos deja un solo aviso. Si la sesión caduca y no se puede renovar, la app vuelve al login y descarta el borrador.
 4. Entra como `profesor@atempo.test`. En **Hoy**, **Avisos de la clase** muestra alumno, tipo, clase, fecha, hora prevista en un retraso, motivo y momento de recepción, con los de la fecha de clase más reciente primero. La lista se vuelve a leer al entrar en **Hoy** y al recuperar el foco de la ventana. Si falla, ofrece **Reintentar**.
 
-La demo aislada abre el formulario, pero el envío falla porque no tiene router. **Avisos de la clase** solo aparece con `--api-transport=http`. Los avisos viven en memoria en la app y persisten en la SQLite del servicio.
+La demo local de Electron sin router abre el formulario, pero el envío falla. **Avisos de la clase** solo aparece con `--api-transport=http`. La app mantiene los avisos cargados en memoria; el router los guarda en memoria separada de SQLite, los pierde al reiniciar y no los comparte entre instancias.
 
 ## Probar el QR, el historial y las correcciones
 

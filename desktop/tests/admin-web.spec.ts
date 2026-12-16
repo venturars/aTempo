@@ -633,7 +633,7 @@ test.describe('browser session cookies', () => {
         await route.fulfill({
           status: 200,
           headers: accessHeader('student-access'),
-          json: { email: studentEmail, profile: 'student', person: null }
+          json: { email: studentEmail, profile: 'student', person: null, demoStudent: true }
         })
         return
       }
@@ -659,7 +659,7 @@ test.describe('browser session cookies', () => {
       } else if (access === 'student-access') {
         await route.fulfill({
           status: 200,
-          json: { email: studentEmail, profile: 'student', person: null }
+          json: { email: studentEmail, profile: 'student', person: null, demoStudent: true }
         })
       } else {
         if (access === 'expired-admin-access') expiredIdentityReads += 1

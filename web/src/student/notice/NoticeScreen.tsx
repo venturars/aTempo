@@ -3,6 +3,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { formatTime } from '../../lang/format'
 import type { TextKey } from '../../lang/messages'
 import { useText } from '../../lang/useText'
+import { useSessionStore } from '../../session/sessionStore'
 import { newCreationKey } from '../../shared/newCreationKey'
 import { StudentLayout } from '../StudentLayout'
 import { useFlashStore } from '../flashStore'
@@ -103,6 +104,17 @@ function useIsMounted(): React.RefObject<boolean> {
 }
 
 export function NoticeScreen(): React.JSX.Element {
+  const t = useText()
+  const demoStudent = useSessionStore((state) => state.demoStudent)
+  if (demoStudent) return <DemoNoticeScreen />
+  return (
+    <StudentLayout>
+      <p>{t('dashboard.subtitle.noClass')}</p>
+    </StudentLayout>
+  )
+}
+
+function DemoNoticeScreen(): React.JSX.Element {
   const t = useText()
   const navigate = useNavigate()
   const showFlash = useFlashStore((state) => state.showFlash)

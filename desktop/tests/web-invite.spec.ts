@@ -54,6 +54,13 @@ class InvitationRouter {
           headers: { 'Set-Cookie': 'atempo_access=fixture; Path=/; HttpOnly; SameSite=Lax' }
         })
       }
+      if (operation === 'invitations/identity') {
+        if (headers.cookie?.includes('atempo_access=other')) {
+          return route.fulfill({ json: { email: 'other@invitation.test' } })
+        }
+        if (signedIn && this.verified) return route.fulfill({ json: { email: this.email } })
+        return route.fulfill({ status: 403, json: { code: 'FORBIDDEN' } })
+      }
       if (operation === 'invitations/redeem' && signedIn) {
         if (this.active) {
           return route.fulfill({ status: 409, json: { code: 'INVITATION_ALREADY_USED' } })
@@ -70,7 +77,10 @@ class InvitationRouter {
   }
 
   invitationRequests(): { operation: string; body: unknown }[] {
-    return this.requests.filter(({ operation }) => operation.startsWith('invitations/'))
+    return this.requests.filter(
+      ({ operation }) =>
+        operation.startsWith('invitations/') && operation !== 'invitations/identity'
+    )
   }
 }
 
@@ -107,7 +117,10 @@ test('removes the fragment, lets an existing student resume, and opens an active
   await expect(page).toHaveURL('/student/dashboard')
   expect(router.invitationRequests()).toEqual([
     { operation: 'invitations/login', body: { email: router.email, password } },
-    { operation: 'invitations/redeem', body: { token } }
+    {
+      operation: 'invitations/redeem',
+      body: { token, expected_email: router.email }
+    }
   ])
   const storage = await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))
   expect(storage).not.toContain(token)
@@ -145,6 +158,73 @@ test('a new teacher verifies the Auth0 account and opens the desktop handoff', a
   await page.goto('/admin')
   await expect(page).toHaveURL('/')
   await expect(page.getByRole('heading', { name: 'Panel docente' })).toBeVisible()
+})
+
+test('an active student without enrollment cannot submit a demo notice', async ({
+  context,
+  page
+}) => {
+  const router = new InvitationRouter('student')
+  const noticeRequests: string[] = []
+  context.on('request', (request) => {
+    if (new URL(request.url()).pathname === '/api/students/me/notices') {
+      noticeRequests.push(request.method())
+    }
+  })
+  await router.install(context)
+  await page.goto(link)
+  await accept(page, router.email)
+  await expect(page).toHaveURL('/student/dashboard')
+  await expect(page.getByText('Hoy no tienes clase')).toBeVisible()
+  await page.goto('/student/notice')
+  await expect(page.getByText('Hoy no tienes clase')).toBeVisible()
+  await expect(page.locator('form')).toHaveCount(0)
+  expect(noticeRequests).toEqual([])
+})
+
+test('does not consume an invitation when another tab changes the account', async ({
+  context,
+  page
+}) => {
+  const router = new InvitationRouter('student')
+  router.active = true
+  await router.install(context)
+  let consumed = false
+  await context.route(/\/api\/auth\/invitations\/(login|redeem)$/, async (route) => {
+    const operation = new URL(route.request().url()).pathname.split('/').pop()
+    if (operation === 'login') {
+      return route.fulfill({
+        status: 204,
+        headers: { 'Set-Cookie': 'atempo_access=other; Path=/; HttpOnly; SameSite=Lax' }
+      })
+    }
+    const headers = await route.request().allHeaders()
+    const body = route.request().postDataJSON() as { expected_email: string }
+    if (headers.cookie?.includes('atempo_access=other') && body.expected_email === router.email) {
+      return route.fulfill({ status: 409, json: { code: 'WEB_SESSION_CHANGED' } })
+    }
+    consumed = true
+    return route.fulfill({ json: router.person })
+  })
+  await page.goto('/')
+  await enterCredentials(page, router.email)
+  await page.getByRole('button', { name: 'Entrar', exact: true }).click()
+  await expect(page).toHaveURL('/student/dashboard')
+  await page.goto(link)
+  const acceptCurrent = page.getByRole('button', { name: new RegExp(router.email) })
+  await expect(acceptCurrent).toBeVisible()
+  const otherTab = await context.newPage()
+  await otherTab.goto('/')
+  await otherTab.evaluate(() =>
+    fetch('/api/auth/invitations/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'other@invitation.test', password: 'another-password' })
+    })
+  )
+  await acceptCurrent.click()
+  await expect(page.getByRole('alert')).toContainText(/entra con tu cuenta/i)
+  expect(consumed).toBe(false)
 })
 
 for (const { status, code, message } of [

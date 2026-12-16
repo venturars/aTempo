@@ -263,6 +263,7 @@ function createPersistentDirectory(
   const { read, mutate } = createAdminDirectoryRunner({ store, open })
   return {
     afterAuth: read((directory) => directory.afterAuth),
+    hasDirectoryPerson: read((directory) => directory.hasDirectoryPerson),
     createOrganization: mutate((directory) => directory.createOrganization),
     getOrganization: read((directory) => directory.getOrganization),
     getOrganizationDashboard: read(

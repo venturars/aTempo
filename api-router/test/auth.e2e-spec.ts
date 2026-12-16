@@ -12,8 +12,10 @@ import request from 'supertest'
 import { App } from 'supertest/types'
 import { AppModule } from '../src/app.module'
 import { ATEMPO_SDK } from '../src/shared/atempo-sdk.token'
+import { MOCK_ATTENDANCE_SDK } from '../src/attendance/mock-roster.token'
 import { configureApp } from '../src/configure-app'
 import { MockApiModule } from '../src/mock-api/mock-api.module'
+import { IdentityProvider } from '../src/auth/identity-provider'
 import { codeForPeriod, codePeriodOf } from '../src/mock-api/sample-data'
 import { createTestTeacherSessionRepository } from './support/teacher-session-repository'
 
@@ -71,7 +73,10 @@ describe('Authentication (e2e)', () => {
     const builder = Test.createTestingModule({
       imports: [rootModule],
     })
-    if (sdk !== undefined) builder.overrideProvider(ATEMPO_SDK).useValue(sdk)
+    if (sdk !== undefined) {
+      builder.overrideProvider(ATEMPO_SDK).useValue(sdk)
+      builder.overrideProvider(MOCK_ATTENDANCE_SDK).useValue(sdk)
+    }
     const moduleFixture: TestingModule = await builder.compile()
     const instance =
       moduleFixture.createNestApplication<INestApplication<App>>()
@@ -168,6 +173,11 @@ describe('Authentication (e2e)', () => {
       }
       const token = createAccessToken(claims)
       const cookie = `atempo_access=${token}`
+      const unverifiedToken = createAccessToken({
+        ...claims,
+        email_verified: false,
+      })
+      const unverifiedCookie = `atempo_access=${unverifiedToken}`
       const adminToken = createAccessToken({
         ...claims,
         sub: 'auth0|test-admin',
@@ -176,6 +186,20 @@ describe('Authentication (e2e)', () => {
       const adminCookie = `atempo_access=${adminToken}`
       const origin = 'http://localhost:5191'
       let api = request(app.getHttpServer())
+      await api
+        .post('/auth/check-in-session')
+        .set('Cookie', unverifiedCookie)
+        .set('Origin', origin)
+        .expect(403)
+        .expect(({ body }) => expect(body.code).toBe('FORBIDDEN'))
+      await api
+        .post('/check-ins')
+        .set('Authorization', `Bearer ${unverifiedToken}`)
+        .send({ code: codeForPeriod(codePeriodOf(now)) })
+        .expect(403)
+        .expect(({ body }) => expect(body.code).toBe('FORBIDDEN'))
+      expect(directory).not.toHaveBeenCalled()
+
       await api
         .get('/auth/me')
         .set('Authorization', `Bearer ${token}`)
@@ -205,7 +229,7 @@ describe('Authentication (e2e)', () => {
         .post('/check-ins')
         .set('Authorization', `Bearer ${token}`)
         .send({ code: codeForPeriod(codePeriodOf(now)) })
-        .expect(503)
+        .expect(403)
       expect(findOpenSession).not.toHaveBeenCalled()
 
       await app.close()
@@ -218,6 +242,16 @@ describe('Authentication (e2e)', () => {
 
       await api
         .post('/auth/check-in-session')
+        .set('Cookie', unverifiedCookie)
+        .set('Origin', origin)
+        .expect(403)
+        .expect(({ body }) => expect(body.code).toBe('FORBIDDEN'))
+      directory.mockImplementation(() =>
+        auth0Response({ revision: 0, state: null }),
+      )
+
+      await api
+        .post('/auth/check-in-session')
         .set('Cookie', cookie)
         .set('Origin', origin)
         .expect('Cache-Control', 'no-store')
@@ -225,6 +259,7 @@ describe('Authentication (e2e)', () => {
           email: 'ada.lopez@clase.test',
           profile: 'student',
           person: null,
+          demoStudent: true,
         })
       for (const foreignOrigin of ['https://other.example.test', null]) {
         const check = api.post('/auth/check-in-session').set('Cookie', cookie)
@@ -291,7 +326,7 @@ describe('Authentication (e2e)', () => {
         .send(webCheckIn)
         .expect(403)
         .expect(({ body }) =>
-          expect(body.code).toBe('CHECK_IN_STUDENT_REQUIRED'),
+          expect(body.code).toBe('ATTENDANCE_SCOPE_UNAVAILABLE'),
         )
       await api
         .post('/check-ins')
@@ -307,8 +342,10 @@ describe('Authentication (e2e)', () => {
         .post('/check-ins')
         .set('Authorization', `Bearer ${invalidEmailToken}`)
         .send(code)
-        .expect(400)
-        .expect(({ body }) => expect(body.code).toBe('VALIDATION'))
+        .expect(403)
+        .expect(({ body }) =>
+          expect(body.code).toBe('ATTENDANCE_SCOPE_UNAVAILABLE'),
+        )
       postgresAvailable = false
       await api
         .post('/auth/check-in-session')
@@ -469,6 +506,12 @@ describe('Authentication (e2e)', () => {
   })
 
   it('POST /auth/login exchanges credentials and returns the Access Token', async () => {
+    jest
+      .spyOn(app.get(IdentityProvider), 'verifyAccessToken')
+      .mockResolvedValue({
+        email: 'profesor@atempo.test',
+        emailVerified: true,
+      })
     fetchMock.mockResolvedValueOnce(
       auth0Response({ access_token: 'issued-token', expires_in: 3600 }),
     )
@@ -492,6 +535,12 @@ describe('Authentication (e2e)', () => {
   })
 
   it('login calls afterAuth health when Auth0 succeeds', async () => {
+    jest
+      .spyOn(app.get(IdentityProvider), 'verifyAccessToken')
+      .mockResolvedValue({
+        email: 'profesor@atempo.test',
+        emailVerified: true,
+      })
     fetchMock.mockResolvedValueOnce(
       auth0Response({ access_token: 'issued-token', expires_in: 3600 }),
     )
@@ -505,6 +554,44 @@ describe('Authentication (e2e)', () => {
     expect(postgresHealthUrls(fetchMock)).toEqual([
       'http://api-postgresql:3001/health',
     ])
+  })
+
+  it('does not resolve a person when the authenticated email is unverified', async () => {
+    const afterAuth = spyAfterAuth(app)
+    jest
+      .spyOn(app.get(IdentityProvider), 'verifyAccessToken')
+      .mockResolvedValue({
+        email: 'profesor@atempo.test',
+        emailVerified: false,
+      })
+    fetchMock.mockResolvedValueOnce(
+      auth0Response({ access_token: 'issued-token', expires_in: 3600 }),
+    )
+
+    await request(app.getHttpServer())
+      .post('/auth/login')
+      .send({ email: 'profesor@atempo.test', password: 'test-password' })
+      .expect(200)
+    expect(afterAuth).not.toHaveBeenCalled()
+  })
+
+  it('uses the verified token email for person lookup, not the submitted email', async () => {
+    const afterAuth = spyAfterAuth(app)
+    jest
+      .spyOn(app.get(IdentityProvider), 'verifyAccessToken')
+      .mockResolvedValue({
+        email: 'verified@atempo.test',
+        emailVerified: true,
+      })
+    fetchMock.mockResolvedValueOnce(
+      auth0Response({ access_token: 'issued-token', expires_in: 3600 }),
+    )
+
+    await request(app.getHttpServer())
+      .post('/auth/login')
+      .send({ email: 'entered@atempo.test', password: 'test-password' })
+      .expect(200)
+    expect(afterAuth).toHaveBeenCalledWith({ email: 'verified@atempo.test' })
   })
 
   it('POST /auth/login maps rejected credentials to 401 without exposing the provider body', async () => {
@@ -545,6 +632,12 @@ describe('Authentication (e2e)', () => {
   })
 
   it('login returns 503 POSTGRES_API_UNAVAILABLE', async () => {
+    jest
+      .spyOn(app.get(IdentityProvider), 'verifyAccessToken')
+      .mockResolvedValue({
+        email: 'profesor@atempo.test',
+        emailVerified: true,
+      })
     fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
       const url = String(input)
       if (url.includes('/oauth/token')) {
@@ -879,6 +972,12 @@ describe('Authentication (e2e)', () => {
   })
 
   it('POST /auth/register creates the user, logs in, and returns tokens', async () => {
+    jest
+      .spyOn(app.get(IdentityProvider), 'verifyAccessToken')
+      .mockResolvedValue({
+        email: 'nuevo@atempo.test',
+        emailVerified: false,
+      })
     fetchMock
       .mockResolvedValueOnce(auth0Response({ _id: '507f1f77bcf86cd799439011' }))
       .mockResolvedValueOnce(
