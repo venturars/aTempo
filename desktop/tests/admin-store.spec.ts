@@ -19,6 +19,7 @@ import {
   type AdminRequest,
   type AdminSessionPerson,
   type ApiCourse,
+  type ApiPerson,
   type ApiResult,
   type ApiSession
 } from '../../web/src/admin/adminApi'
@@ -162,6 +163,46 @@ test('the Electron demo adapter supports course and session changes in the store
   expect(useAdminStore.getState().sessions).toEqual([session])
   await valueOf(useAdminStore.getState().deleteCourse(course.id))
   expect(useAdminStore.getState()).toMatchObject({ courses: [], sessions: [] })
+  const invited = await valueOf(
+    useAdminStore
+      .getState()
+      .invitePerson(personInput({ name: 'Dana Demo', email: 'dana@clase.test', role: 'student' }))
+  )
+  expect(invited.state).toBe('invited')
+  expect(invited.invitationDeliveryStatus).toBeUndefined()
+  expect((await useAdminStore.getState().retryPersonInvitation(invited.id)).ok).toBe(false)
+})
+
+test('a concurrent invitation retry sends once and its late response leaves the reopened directory unchanged', async () => {
+  api.invitationDeliveryStatus = 'failed'
+  const requests: { organizationId: string; personId: string }[] = []
+  const inFlight = Promise.withResolvers<ApiResult<ApiPerson>>()
+  setAdminApi({
+    ...fakeAdminApi(api),
+    retryPersonInvitation: (organizationId, personId) => {
+      requests.push({ organizationId, personId })
+      return inFlight.promise
+    }
+  })
+  await useAdminStore.getState().load()
+  const invited = await valueOf(
+    useAdminStore
+      .getState()
+      .invitePerson(personInput({ name: 'Nora Nueva', email: 'nora@clase.test', role: 'teacher' }))
+  )
+  const firstRetry = useAdminStore.getState().retryPersonInvitation(invited.id)
+  expect((await useAdminStore.getState().retryPersonInvitation(invited.id)).ok).toBe(false)
+  expect(requests).toEqual([{ organizationId: invited.organizationId, personId: invited.id }])
+
+  useAdminStore.getState().clear()
+  await useAdminStore.getState().load()
+  const reopened = useAdminStore.getState().people
+  const persisted = api.people.find(({ id }) => id === invited.id)!
+  inFlight.resolve({ ok: true, value: { ...persisted, invitation_delivery_status: 'sent' } })
+
+  expect((await firstRetry).ok).toBe(false)
+  expect(useAdminStore.getState().people).toEqual(reopened)
+  expect(reopened.find(({ id }) => id === invited.id)?.invitationDeliveryStatus).toBe('failed')
 })
 
 test('invites people, assigns pending people and creates a coherent scheduled session', async () => {

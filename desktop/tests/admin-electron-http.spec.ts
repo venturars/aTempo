@@ -41,6 +41,7 @@ class AdminRouter {
   dropBatchResponse = false
   // Guarda el siguiente alta única y pierde su respuesta.
   dropSessionResponse = false
+  dropInvitationRetryResponse = false
   // Lecturas de Hoy recibidas: cada una la vuelve a pedir la API.
   todayReads = 0
   // Mientras es true, leer la identidad falla sin que la sesión caduque.
@@ -87,6 +88,14 @@ class AdminRouter {
     }
     if (method === 'POST' && path.endsWith('/sessions') && this.dropSessionResponse) {
       this.dropSessionResponse = false
+      return { kind: 'no-response', reason: 'network' }
+    }
+    if (
+      method === 'POST' &&
+      path.endsWith('/invitation/retry') &&
+      this.dropInvitationRetryResponse
+    ) {
+      this.dropInvitationRetryResponse = false
       return { kind: 'no-response', reason: 'network' }
     }
     return response(result.status, result.json)
@@ -243,6 +252,33 @@ test('loads the authorized directory, retries HTTP writes, and restores server d
   await expect(page.getByRole('link', { name: 'Curso conectado' })).toHaveCount(0)
   expect(router.directory.courses).toHaveLength(0)
   expect(router.directory.sessions).toHaveLength(0)
+})
+
+test('recovers a lost invitation retry response in Electron without a second send', async ({
+  page
+}) => {
+  const router = new AdminRouter()
+  const person = router.directory.people[2]
+  person.invitation_status = 'pending'
+  person.invitation_delivery_status = 'unsent'
+  router.dropInvitationRetryResponse = true
+  await router.install(page)
+  await page.goto(`${url}?apiTransport=http`)
+  await login(page)
+  await page.getByRole('link', { name: 'Personas', exact: true }).first().click()
+
+  const row = page.getByRole('row').filter({ hasText: person.email })
+  await expect(row.getByRole('status')).toHaveText(/Correo sin enviar/i)
+  const start = router.directory.requests.length
+  await row.getByRole('button', { name: /reintentar envío a Ana López/i }).click()
+  await expect(row.getByRole('status')).toHaveText(/Correo enviado/i)
+  await expect(row).toContainText('Invitación pendiente')
+  const peoplePath = `/organizations/${organizationId}/people`
+  expect(router.directory.requests.slice(start)).toEqual([
+    { method: 'POST', path: `${peoplePath}/${person.id}/invitation/retry`, body: undefined },
+    { method: 'GET', path: peoplePath, body: undefined }
+  ])
+  expect(router.directory.people.filter((entry) => entry.email === person.email)).toEqual([person])
 })
 
 test('preserves a concurrent enrollment and shows both saved teachers to the secondary teacher', async ({

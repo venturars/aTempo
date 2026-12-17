@@ -62,6 +62,8 @@ Ante `401`, el proceso principal comparte la renovación en curso (`POST /auth/r
 
 Con `--api-transport=http`, Personas, Cursos y Mis clases usan el mismo directorio y planificación en PostgreSQL que la web. Hoy usa las operaciones persistentes de asistencia sujetas al rol, la organización y la asignación del docente. Las sesiones y los fichajes de ejemplo de la demo aislada usan memoria transitoria del router, separada de SQLite.
 
+En **Personas**, puedes preparar la invitación de un alumno o profesor y consultar el estado del correo en su ficha pendiente. Usa **Reintentar envío** si el correo está sin enviar o falló. Si el correo se envió y el enlace ya caducó, usa **Renovar enlace** en la misma ficha. **Comprobar envío** vuelve a consultar la fila sin enviar correo cuando el envío está en curso o el enlace todavía figura vigente. El [router](../api-router/README.md#emisión-de-invitaciones) reserva el envío y registra la aceptación de SMTP. La persona activa su ficha mediante el [enlace de correo](#aceptar-una-invitación-en-electron).
+
 ### Acceso y sesión
 
 Cada vez que vuelves a entrar en Administración, la app comprueba la identidad, el rol y la organización antes de mostrar las fichas que ya tenía cargadas. Ante `403`, oculta el directorio, descarta las respuestas anteriores y repite la comprobación. Si la comprobación falla temporalmente, el directorio sigue oculto y puedes reintentar.
@@ -102,7 +104,7 @@ pnpm dev -- --invitation=731905
 2. Pulsa tu nombre al pie de la barra lateral y selecciona **Cerrar sesión**. Vuelve a entrar con el correo de Lucía y la contraseña que elegiste.
 3. Si vuelves a abrir la misma invitación durante ese arranque, aparece el login con un aviso de que la cuenta ya está activada.
 
-El comando simula una invitación de la demo con datos locales. Usa `--invitation=264018` para probar a Bruno Sanz como alumno o `--invitation=000000` para ver el aviso de enlace no válido.
+El comando simula una invitación local. La demo prepara y activa fichas con datos locales, sin transporte SMTP. Usa `--invitation=264018` para probar a Bruno Sanz como alumno o `--invitation=000000` para ver el aviso de enlace no válido.
 
 ## Cambiar la contraseña del profesor
 

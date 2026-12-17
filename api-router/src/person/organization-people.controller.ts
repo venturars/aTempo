@@ -2,6 +2,8 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   Post,
   Req,
@@ -17,7 +19,7 @@ import type { Request } from 'express'
 import { AdminDirectoryGuard } from '../auth/admin-directory.guard'
 import { directoryAuthorization } from '../auth/directory-authorization'
 import { InvitePersonDto } from './invite-person.dto'
-import { PersonResponseDto } from './person-response.dto'
+import { AdminPersonResponseDto } from './person-response.dto'
 import { PersonService } from './person.service'
 
 @ApiTags('people')
@@ -28,12 +30,12 @@ export class OrganizationPeopleController {
   constructor(private readonly people: PersonService) {}
 
   @Post()
-  @ApiCreatedResponse({ type: PersonResponseDto })
+  @ApiCreatedResponse({ type: AdminPersonResponseDto })
   invite(
     @Param('organizationId') organizationId: string,
     @Body() body: InvitePersonDto,
     @Req() request: Request,
-  ): Promise<PersonResponseDto> {
+  ): Promise<AdminPersonResponseDto> {
     return this.people.invite(
       organizationId,
       body,
@@ -41,11 +43,26 @@ export class OrganizationPeopleController {
     )
   }
 
+  @Post(':personId/invitation/retry')
+  @HttpCode(HttpStatus.OK)
+  @ApiOkResponse({ type: AdminPersonResponseDto })
+  retryInvitation(
+    @Param('organizationId') organizationId: string,
+    @Param('personId') personId: string,
+    @Req() request: Request,
+  ): Promise<AdminPersonResponseDto> {
+    return this.people.retryInvitation(
+      organizationId,
+      personId,
+      directoryAuthorization(request),
+    )
+  }
+
   @Get()
-  @ApiOkResponse({ type: PersonResponseDto, isArray: true })
+  @ApiOkResponse({ type: AdminPersonResponseDto, isArray: true })
   list(
     @Param('organizationId') organizationId: string,
-  ): Promise<PersonResponseDto[]> {
+  ): Promise<AdminPersonResponseDto[]> {
     return this.people.list(organizationId)
   }
 }

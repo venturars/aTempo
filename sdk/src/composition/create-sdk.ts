@@ -1,9 +1,12 @@
-import { randomBytes } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { createCheckAuthenticatedEmail } from '../application/after-auth'
 import { createDetectAttendanceTrends } from '../application/detect-attendance-trends'
 import { createListCourseNotices } from '../application/list-course-notices'
 import { createListStudentNotices } from '../application/list-student-notices'
-import { createPersonInvitations } from '../application/person-invitations'
+import {
+  createPersonInvitationDeliveryProjection,
+  createPersonInvitations,
+} from '../application/person-invitations'
 import { createSubmitNotice } from '../application/submit-notice'
 import { createTeacherSessions } from '../application/teacher-sessions'
 import type { AssignedCourseCount } from '../domain/assigned-course-count'
@@ -95,6 +98,7 @@ async function unavailableInvitationCommand(): Promise<Result<never>> {
 const unavailableInvitations: ReturnType<typeof createPersonInvitations> = {
   issuePersonInvitation: unavailableInvitationCommand,
   reissuePersonInvitation: unavailableInvitationCommand,
+  completePersonInvitationDelivery: unavailableInvitationCommand,
   redeemPersonInvitation: unavailableInvitationCommand,
 }
 
@@ -214,6 +218,7 @@ function createPersistentDirectory(
   },
   store: AdminDirectoryStore,
 ) {
+  const now = input.invitationClock ?? Date.now
   async function open(state: AdminDirectoryState | null) {
     const persons = new InMemoryPersonRepository(
       state?.people,
@@ -231,15 +236,25 @@ function createPersistentDirectory(
 
     return {
       directory: {
-        ...createDirectory({ ...input, persons, courses, planning }),
+        ...createDirectory({
+          ...input,
+          persons,
+          courses,
+          planning,
+          projectInvitationDelivery: createPersonInvitationDeliveryProjection({
+            invitations: persons,
+            now,
+          }),
+        }),
         ...createPersonInvitations({
           organizations: createOrganizationRepository(persons),
           persons,
           invitations: persons,
-          now: input.invitationClock ?? Date.now,
+          now,
           generateToken:
             input.invitationTokenGenerator ??
             (() => randomBytes(32).toString('base64url')),
+          generateAttemptId: randomUUID,
         }),
       },
       snapshot: (): AdminDirectoryState => ({
@@ -267,6 +282,9 @@ function createPersistentDirectory(
     ),
     reissuePersonInvitation: mutate(
       (directory) => directory.reissuePersonInvitation,
+    ),
+    completePersonInvitationDelivery: mutate(
+      (directory) => directory.completePersonInvitationDelivery,
     ),
     redeemPersonInvitation: mutate(
       (directory) => directory.redeemPersonInvitation,

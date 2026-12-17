@@ -20,7 +20,12 @@ const adminRoutes: Record<RouterRequest['method'], RegExp[]> = {
     planningCourse,
     RegExp(`^${sessions}$`)
   ],
-  POST: [RegExp(`^${organization}/people$`), planningCourses, RegExp(`^${sessions}(?:/batch)?$`)],
+  POST: [
+    RegExp(`^${organization}/people$`),
+    RegExp(`^${organization}/people/${segment}/invitation/retry$`),
+    planningCourses,
+    RegExp(`^${sessions}(?:/batch)?$`)
+  ],
   PATCH: [RegExp(`^${person}$`), planningCourse, RegExp(`^${sessions}/${segment}$`)],
   DELETE: [RegExp(`^${person}$`), planningCourse, RegExp(`^${sessions}/${segment}$`)],
   PUT: []

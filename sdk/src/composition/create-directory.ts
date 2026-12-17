@@ -21,6 +21,7 @@ import { createListCourses } from '../application/list-courses'
 import { createListPeople } from '../application/list-people'
 import { createPatchOrganization } from '../application/patch-organization'
 import { createPatchPerson } from '../application/patch-person'
+import type { PersonInvitationDeliveryProjection } from '../application/person-invitations'
 import { createUnenrollPersonFromCourse } from '../application/unenroll-person-from-course'
 import { createModifyCourse } from '../application/modify-course'
 import { createRemoveCourse } from '../application/remove-course'
@@ -50,6 +51,7 @@ type DirectoryInput = {
   courses: CourseRepository & EnrollmentRepository
   planning: InMemoryPlanningRepository
   operationalSessions: OperationalSessionRepository
+  projectInvitationDelivery?: PersonInvitationDeliveryProjection
   assignedCourseCount?: AssignedCourseCount
   fetch?: FetchLike
   healthTimeoutMs?: number
@@ -99,9 +101,17 @@ export function createDirectory(input: DirectoryInput) {
     getOrganization: createGetOrganization({ organizations }),
     patchOrganization: createPatchOrganization({ organizations }),
     invitePerson: createInvitePerson(directory),
-    listPeople: createListPeople(directory),
+    listPeople: createListPeople({
+      ...directory,
+      projectInvitationDelivery: input.projectInvitationDelivery,
+    }),
     getPerson: createGetPerson({ persons }),
-    patchPerson: createPatchPerson({ persons, assignedCourseCount, planning }),
+    patchPerson: createPatchPerson({
+      persons,
+      assignedCourseCount,
+      planning,
+      projectInvitationDelivery: input.projectInvitationDelivery,
+    }),
     deletePerson: createDeletePerson({
       persons,
       enrollments: courses,

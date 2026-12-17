@@ -20,7 +20,7 @@ export function PersonForm({
 }: {
   person?: Person
   onCancel: () => void
-  onSaved: (name: string) => void
+  onSaved: (person: Person) => void
 }): React.JSX.Element {
   const invitePerson = useAdminStore((state) => state.invitePerson)
   const updatePerson = useAdminStore((state) => state.updatePerson)
@@ -65,7 +65,7 @@ export function PersonForm({
       setError(result.error)
       return
     }
-    onSaved(result.value.name)
+    onSaved(result.value)
   }
 
   return (

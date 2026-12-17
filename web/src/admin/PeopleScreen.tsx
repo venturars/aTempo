@@ -4,21 +4,51 @@ import { pageSize } from '../shared/pageSize'
 import { useAdminStore, type Person } from './adminStore'
 import { PersonForm } from './PersonForm'
 import { DeleteConfirmation } from './DeleteConfirmation'
-import { useAdminMessages, useAdminText, type AdminMessage } from './adminText'
-import { AdminListPages, PageHeading, PersonState, personRoleKey } from './adminUi'
+import { useAdminText, type AdminError, type AdminMessage } from './adminText'
+import { AdminListPages, FormError, PageHeading, PersonState, personRoleKey } from './adminUi'
 import { filterPeople, noPeopleFilters, type PeopleFilters } from './peopleFilters'
+
+type PeopleNotice = AdminMessage & { tone?: 'failure' | 'pending' }
+type NoticeSource = PeopleNotice | { invitationId: string }
+
+function invitationNotice(person: Person): PeopleNotice {
+  const values = { name: person.name }
+  switch (person.invitationDeliveryStatus) {
+    case 'sent':
+      return { key: 'people.delivery.sentNotice', values }
+    case 'failed':
+      return { key: 'people.delivery.failedNotice', values, tone: 'failure' }
+    case 'sending':
+      return { key: 'people.delivery.sendingNotice', values, tone: 'pending' }
+    case 'unsent':
+      return { key: 'people.delivery.unsentNotice', values, tone: 'pending' }
+    default:
+      return { key: 'people.invited', values }
+  }
+}
 
 export function PeopleScreen(): React.JSX.Element {
   const people = useAdminStore((state) => state.people)
   const organization = useAdminStore((state) => state.organization)
   const [creating, setCreating] = useState(false)
-  const [notice, setNotice] = useState<AdminMessage[]>([])
+  const [noticeSource, setNotice] = useState<NoticeSource | null>(null)
   const [editing, setEditing] = useState<Person | null>(null)
   const [deleting, setDeleting] = useState<Person | null>(null)
   const [filters, setFilters] = useState<PeopleFilters>(noPeopleFilters)
   const { courses, currentPersonId, deletePerson } = useAdminStore()
   const t = useAdminText()
-  const messages = useAdminMessages()
+  const invitedPerson =
+    noticeSource && 'invitationId' in noticeSource
+      ? people.find((person) => person.id === noticeSource.invitationId)
+      : undefined
+  const notice =
+    noticeSource && 'key' in noticeSource
+      ? noticeSource
+      : invitedPerson?.state === 'invited'
+        ? invitationNotice(invitedPerson)
+        : null
+  const noticeTone =
+    notice?.tone === 'failure' ? 'text-error' : notice?.tone === 'pending' ? '' : 'text-success'
   const organizationCourses = courses.filter((course) => course.organizationId === organization.id)
   const members = filterPeople(
     people.filter((person) => person.organizationId === organization.id),
@@ -38,7 +68,7 @@ export function PeopleScreen(): React.JSX.Element {
             tone="primary"
             type="button"
             onClick={() => {
-              setNotice([])
+              setNotice(null)
               setCreating(true)
             }}
           >
@@ -49,9 +79,9 @@ export function PeopleScreen(): React.JSX.Element {
       {creating ? (
         <PersonForm
           onCancel={() => setCreating(false)}
-          onSaved={(name) => {
+          onSaved={(person) => {
             setCreating(false)
-            setNotice([{ key: 'people.invited', values: { name } }])
+            setNotice({ invitationId: person.id })
           }}
         />
       ) : null}
@@ -60,9 +90,9 @@ export function PeopleScreen(): React.JSX.Element {
           key={editing.id}
           person={editing}
           onCancel={() => setEditing(null)}
-          onSaved={(name) => {
+          onSaved={(person) => {
             setEditing(null)
-            setNotice([{ key: 'people.updated', values: { name } }])
+            setNotice({ key: 'people.updated', values: { name: person.name } })
           }}
         />
       ) : null}
@@ -86,13 +116,16 @@ export function PeopleScreen(): React.JSX.Element {
           onDeleted={() => {
             if (editing?.id === deleting.id) setEditing(null)
             setDeleting(null)
-            setNotice([{ key: 'people.deleted' }])
+            setNotice({ key: 'people.deleted' })
           }}
         />
       ) : null}
-      {notice.length > 0 ? (
-        <p role="status" className="text-sm text-success">
-          {messages(notice)}
+      {notice ? (
+        <p
+          role={notice.tone === 'failure' ? 'alert' : 'status'}
+          className={`text-sm ${noticeTone}`}
+        >
+          {t(notice.key, notice.values)}
         </p>
       ) : null}
       <div className="flex min-w-0 flex-col gap-4">
@@ -166,7 +199,7 @@ export function PeopleScreen(): React.JSX.Element {
           onEdit={(person) => {
             setCreating(false)
             setEditing(person)
-            setNotice([])
+            setNotice(null)
           }}
           onDelete={setDeleting}
         />
@@ -226,6 +259,7 @@ export function PeopleTable({
                   <span className="whitespace-normal">
                     <PersonState person={person} />
                   </span>
+                  <InvitationDelivery person={person} />
                 </td>
                 <td>
                   <div className="flex gap-2">
@@ -263,6 +297,51 @@ export function PeopleTable({
         navigation="people.pages"
         className="border-t border-base-content/4 px-5 py-3"
       />
+    </div>
+  )
+}
+
+function InvitationDelivery({ person }: { person: Person }): React.JSX.Element | null {
+  const t = useAdminText()
+  const retry = useAdminStore((state) => state.retryPersonInvitation)
+  const refresh = useAdminStore((state) => state.refreshPersonInvitation)
+  const inFlight = useAdminStore((state) => state.invitationsInFlight.includes(person.id))
+  const [error, setError] = useState<AdminError | ''>('')
+  const status = person.invitationDeliveryStatus
+  if (person.state !== 'invited' || status === undefined) return null
+
+  const checking = status === 'sending' || (status === 'sent' && person.invitationExpired === false)
+  const action = checking ? 'refresh' : status === 'sent' ? 'renew' : 'retry'
+  async function updateDelivery(): Promise<void> {
+    setError('')
+    const result = await (checking ? refresh(person.id) : retry(person.id))
+    if (!result.ok) setError(result.error)
+  }
+
+  return (
+    <div className="flex flex-col items-start gap-1 whitespace-normal">
+      <span className={status === 'failed' ? 'text-sm text-error' : 'text-sm'} role="status">
+        {t(`people.delivery.${status}`)}
+        {person.invitationExpired ? (
+          <>
+            <br />
+            {t('people.delivery.expired')}
+          </>
+        ) : null}
+      </span>
+      {status !== 'sent' || person.invitationExpired !== undefined ? (
+        <Button
+          variant="ghost"
+          size="xs"
+          type="button"
+          aria-label={t(`people.delivery.${action}For`, { name: person.name })}
+          disabled={inFlight}
+          onClick={() => void updateDelivery()}
+        >
+          {t(`people.delivery.${action}`)}
+        </Button>
+      ) : null}
+      <FormError message={error} />
     </div>
   )
 }

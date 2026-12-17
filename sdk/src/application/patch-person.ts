@@ -1,6 +1,7 @@
 import { AssignedCourseCount } from '../domain/assigned-course-count'
 import { normalizeEmail } from '../domain/email'
 import { Person } from '../domain/person'
+import type { PersonForAdministration } from '../domain/person-invitation'
 import { PersonRole } from '../domain/person-role'
 import { parseUuid } from '../domain/scalars'
 import {
@@ -18,6 +19,7 @@ import {
 import { assertUniquePersonKeys } from '../domain/uniqueness'
 import { AppError } from '../shared/app-error'
 import { err, ok, Result } from '../shared/result'
+import type { PersonInvitationDeliveryProjection } from './person-invitations'
 
 export type PatchPersonInput = {
   personId: string
@@ -28,18 +30,20 @@ export type PatchPersonInput = {
   birthDate?: string | null
   phone?: string | null
   roles?: PersonRole[]
+  includeInvitationDelivery?: boolean
 }
 
 export type PatchPersonDeps = {
   persons: PersonRepository
   assignedCourseCount: AssignedCourseCount
   planning?: Pick<PlanningRepository, 'hasStudentAssignments'>
+  projectInvitationDelivery?: PersonInvitationDeliveryProjection
 }
 
 export function createPatchPerson(deps: PatchPersonDeps) {
   return async function patchPerson(
     input: PatchPersonInput,
-  ): Promise<Result<Person>> {
+  ): Promise<Result<PersonForAdministration>> {
     const parsedId = parseUuid(input.personId)
     if (!parsedId.ok) return parsedId
 
@@ -106,6 +110,9 @@ export function createPatchPerson(deps: PatchPersonDeps) {
       roles: roles.value,
     }
     await deps.persons.save(next)
+    if (input.includeInvitationDelivery && deps.projectInvitationDelivery) {
+      return ok(await deps.projectInvitationDelivery(next))
+    }
     return ok(next)
   }
 }

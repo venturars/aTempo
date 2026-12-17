@@ -86,6 +86,13 @@ export class InMemoryPersonRepository implements PersonRepository {
     return null
   }
 
+  async findPersonInvitationByPersonId(
+    personId: Uuid,
+  ): Promise<PersonInvitation | null> {
+    const invitation = this.invitationsByPerson.get(personId)
+    return invitation ? { ...invitation } : null
+  }
+
   async savePersonInvitation(
     person: Person,
     invitation: PersonInvitation,

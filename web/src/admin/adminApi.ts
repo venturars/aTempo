@@ -116,6 +116,10 @@ export type AdminApi = {
     organizationId: string,
     fields: ApiPersonFields & { role: 'teacher' | 'student' }
   ) => Promise<ApiResult<ApiPerson>>
+  retryPersonInvitation?: (
+    organizationId: string,
+    personId: string
+  ) => Promise<ApiResult<ApiPerson>>
   patchPerson: (
     personId: string,
     fields: ApiPersonFields & { roles: ApiRole[] }
@@ -229,6 +233,11 @@ export function createDirectoryApi(
     listPeople: (organizationId) => request(`/organizations/${organizationId}/people`, 'GET'),
     invitePerson: (organizationId, fields) =>
       request(`/organizations/${organizationId}/people`, 'POST', withoutEmptyOptionals(fields)),
+    retryPersonInvitation: (organizationId, personId) =>
+      request(
+        `/organizations/${encodeURIComponent(organizationId)}/people/${encodeURIComponent(personId)}/invitation/retry`,
+        'POST'
+      ),
     patchPerson: (personId, fields) => request(`/people/${personId}`, 'PATCH', fields),
     deletePerson: (personId) => request(`/people/${personId}`, 'DELETE')
   }

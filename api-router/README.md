@@ -16,7 +16,44 @@ El router verifica el JWT y el correo de Auth0 y exige una ficha activa con el r
 
 ### Emisión de invitaciones
 
-Con el directorio persistente, `POST /organizations/:organizationId/people` exige un administrador activo de esa organización con correo verificado por el router. Guarda la ficha pendiente y su invitación de 48 horas en la misma escritura. Responde `201` con el DTO de persona y `invitation_status: "pending"`. El listado de personas conserva la ficha pendiente. El correo se guarda recortado y en minúsculas. Un correo ya registrado devuelve `409 CONFLICT` con un mensaje que omite la organización a la que pertenece.
+Con el directorio persistente, `POST /organizations/:organizationId/people` exige un administrador activo de esa organización con correo verificado por el router. Guarda la ficha pendiente, la invitación y la reserva de envío en la misma revisión. Tras confirmar esa escritura, el router intenta enviar el enlace `<ATEMPO_WEB_ORIGIN>/#invite=<token>` a la dirección de la ficha. El fragmento contiene el token opaco de 43 caracteres Base64URL. Cada enlace es de un solo uso y caduca a las 48 horas.
+
+La creación responde `201` con `invitation_status: "pending"` y el estado de envío, incluso si falla el correo y el directorio confirma el resultado. El correo se guarda recortado y en minúsculas. Una dirección ya registrada devuelve `409 CONFLICT` sin identificar la organización a la que pertenece.
+
+`POST /organizations/:organizationId/people/:personId/invitation/retry` usa la misma autorización y acepta la solicitud sin cuerpo. Permite enviar desde una ficha pendiente cuyo correo está sin enviar o falló, o renovar un enlace que ha caducado después de que SMTP aceptara el mensaje. La reserva admite un solo intento concurrente. La operación emite un enlace de 48 horas, revoca el anterior y conserva la ficha, su organización, su rol y sus asignaciones. Responde `200` con la ficha actualizada. Devuelve `409 CONFLICT` si la ficha está activa, el envío sigue reservado, queda vigente un enlace cuyo envío aceptó el proveedor o la invitación cambió antes de registrar el resultado. Una ficha ausente o de otra organización devuelve `404 NOT_FOUND`.
+
+El DTO administrativo puede incluir `invitation_delivery_status` en fichas pendientes de un directorio persistente. Cuando hay un enlace asociado, incluye también el booleano `invitation_expired`, que vale `true` desde el instante del vencimiento. El resultado SMTP sigue siendo `sent` si el proveedor aceptó el mensaje. El alta, el reintento, el listado y `PATCH /people/:personId` proyectan ambos campos cuando corresponden. El canje y los DTO de identidad los omiten. Las respuestas excluyen el token, su huella y los metadatos del intento. El mensaje de invitación lleva el token en claro.
+
+| Estado | Significado |
+| --- | --- |
+| `unsent` | La ficha pendiente carece de un intento registrado. |
+| `sending` | El intento sigue reservado. |
+| `sent` | El proveedor SMTP aceptó el mensaje. La llegada al buzón queda por confirmar. |
+| `failed` | El transporte no confirmó la aceptación, o la reserva venció antes de registrar el resultado. |
+
+Si el proveedor aceptó el mensaje y se pierde la confirmación, el destinatario puede recibirlo aunque el intento aparezca como fallido al vencer la reserva. Si la respuesta HTTP se pierde, vuelve a consultar el listado mediante `GET /organizations/:organizationId/people` antes de decidir si corresponde otro envío.
+
+#### Configurar SMTP para invitaciones
+
+Configura `ATEMPO_WEB_ORIGIN` y las siguientes variables en el servidor. Usa la dirección del remitente autorizada por tu proveedor.
+
+| Variable | Valor |
+| --- | --- |
+| `ATEMPO_INVITATION_SMTP_HOST` | Host SMTP. |
+| `ATEMPO_INVITATION_SMTP_FROM` | Dirección de remitente. |
+| `ATEMPO_INVITATION_SMTP_SECURITY` | `starttls` exige TLS en el puerto 587 por defecto. `implicit` abre una conexión TLS en el puerto 465 por defecto. `local` usa loopback sin credenciales fuera de producción, en el puerto 1025 por defecto. |
+| `ATEMPO_INVITATION_SMTP_PORT` | Puerto, si difiere del valor del modo elegido. |
+| `ATEMPO_INVITATION_SMTP_USER` y `ATEMPO_INVITATION_SMTP_PASSWORD` | Credenciales opcionales de SMTP con TLS. Si el proveedor requiere autenticación, configura las dos. |
+
+El adaptador admite hasta seis segundos para el envío, siempre dentro del plazo de reserva. Si falta una configuración válida o el proveedor rechaza el mensaje, la ficha queda pendiente con `failed` cuando el directorio registra el resultado.
+
+Para probar sin un proveedor externo, usa `ATEMPO_INVITATION_SMTP_SECURITY=local` con una captura que escuche en loopback dentro del mismo entorno de red que el router. La prueba HTTP arranca esa captura en `127.0.0.1`, canjea los enlaces capturados con identidades Auth0 de prueba y comprueba la recuperación tras rechazar un mensaje.
+
+```sh
+docker compose run --rm --no-deps api-router pnpm test --runInBand --runTestsByPath test/person-invitation-mail.e2e-spec.ts
+```
+
+Para comprobar la verificación en el tenant Auth0 de staging, usa un buzón de prueba dedicado.
 
 ## Próxima clase del alumno
 

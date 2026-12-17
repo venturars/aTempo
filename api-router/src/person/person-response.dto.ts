@@ -1,5 +1,11 @@
-import { ApiProperty } from '@nestjs/swagger'
-import type { InvitationStatus, Person, PersonRole } from 'atempo-sdk'
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
+import type {
+  InvitationDeliveryStatus,
+  InvitationStatus,
+  Person,
+  PersonForAdministration,
+  PersonRole,
+} from 'atempo-sdk'
 
 export class PersonResponseDto {
   @ApiProperty({ format: 'uuid' })
@@ -36,6 +42,14 @@ export class PersonResponseDto {
   invitation_status!: InvitationStatus
 }
 
+export class AdminPersonResponseDto extends PersonResponseDto {
+  @ApiPropertyOptional({ enum: ['unsent', 'sending', 'sent', 'failed'] })
+  invitation_delivery_status?: InvitationDeliveryStatus
+
+  @ApiPropertyOptional({ type: Boolean })
+  invitation_expired?: boolean
+}
+
 export function toPersonJson(person: Person): PersonResponseDto {
   return {
     id: person.id,
@@ -48,5 +62,19 @@ export function toPersonJson(person: Person): PersonResponseDto {
     phone: person.phone,
     roles: person.roles,
     invitation_status: person.invitationStatus,
+  }
+}
+
+export function toAdminPersonJson(
+  person: PersonForAdministration,
+): AdminPersonResponseDto {
+  return {
+    ...toPersonJson(person),
+    ...(person.invitationDeliveryStatus === undefined
+      ? {}
+      : { invitation_delivery_status: person.invitationDeliveryStatus }),
+    ...(person.invitationExpired === undefined
+      ? {}
+      : { invitation_expired: person.invitationExpired }),
   }
 }

@@ -138,7 +138,7 @@ async function adminNav(page: Page, name: string): Promise<void> {
 let documentNumber = 0
 
 // name es el nombre completo: la primera palabra va a Nombre y el resto a Apellidos.
-async function invite(
+async function submitInvitation(
   page: Page,
   name: string,
   email: string,
@@ -157,6 +157,16 @@ async function invite(
   await page.getByLabel('Correo', { exact: true }).fill(email)
   await page.getByLabel('Rol', { exact: true }).selectOption(role)
   await page.getByRole('button', { name: 'Preparar invitación', exact: true }).click()
+}
+
+async function invite(
+  page: Page,
+  name: string,
+  email: string,
+  role: 'teacher' | 'student',
+  document?: string
+): Promise<void> {
+  await submitInvitation(page, name, email, role, document)
   await expect(page.getByRole('status')).toContainText(`Invitación preparada para ${name}`)
   await expect(page.getByRole('row').filter({ hasText: email })).toContainText(
     'Invitación pendiente'
@@ -2349,6 +2359,157 @@ test.describe('people through api-router', () => {
     expect(api.people.find((person) => person.email === 'nora@clase.test')?.invitation_status).toBe(
       'pending'
     )
+    const row = page.getByRole('row').filter({ hasText: 'nora@clase.test' })
+    await expect(row.getByRole('status')).toHaveCount(0)
+    await expect(row.getByRole('button', { name: /reintentar envío/i })).toHaveCount(0)
+  })
+
+  test('recovers a failed invitation delivery from the same filtered row', async ({ page }) => {
+    api.invitationDeliveryStatus = 'failed'
+    const email = 'nora@clase.test'
+    await enterAdmin(page)
+    await submitInvitation(page, 'Nora Nueva', email, 'teacher')
+
+    const row = page.getByRole('row').filter({ hasText: email })
+    await expect(row.getByRole('status')).toHaveText(/No se pudo enviar/i)
+    await expect(row).toContainText('Invitación pendiente')
+    await page.getByLabel('Nombre', { exact: true }).fill('Nora')
+    const person = api.people.find((entry) => entry.email === email)!
+    const retryPath = `/organizations/org-neoland/people/${person.id}/invitation/retry`
+    const release = Promise.withResolvers<void>()
+    await page.route(
+      `**/api${retryPath}`,
+      async (route) => {
+        await release.promise
+        const request = route.request()
+        const response = api.handle(
+          request.method(),
+          retryPath,
+          request.postDataJSON() ?? undefined
+        )
+        await route.fulfill({ status: response.status, json: response.json })
+      },
+      { times: 1 }
+    )
+    const retry = row.getByRole('button', { name: /reintentar envío a Nora Nueva/i })
+    const requested = page.waitForRequest(`**/api${retryPath}`)
+    try {
+      await retry.click()
+      expect((await requested).method()).toBe('POST')
+      await expect(retry).toBeDisabled()
+      await expect(row.getByRole('status')).toHaveText(/No se pudo enviar/i)
+    } finally {
+      release.resolve()
+    }
+
+    await expect(row.getByRole('status')).toHaveText(/Correo enviado/i)
+    await expect(row).toContainText('Invitación pendiente')
+    await expect(retry).toHaveCount(0)
+    await expect(page.getByLabel('Nombre', { exact: true })).toHaveValue('Nora')
+    await expect(page.getByRole('row')).toHaveCount(2)
+    expect(api.requests.filter(({ path }) => path === retryPath)).toEqual([
+      { method: 'POST', path: retryPath, body: undefined }
+    ])
+    expect(api.people.filter((entry) => entry.email === email).map(({ id }) => id)).toEqual([
+      person.id
+    ])
+  })
+
+  test('confirms an accepted invitation email while the person is pending', async ({ page }) => {
+    api.invitationDeliveryStatus = 'sent'
+    const email = 'lola@clase.test'
+    await enterAdmin(page)
+    await submitInvitation(page, 'Lola Nueva', email, 'student')
+
+    const row = page.getByRole('row').filter({ hasText: email })
+    await expect(row.getByRole('status')).toHaveText(/Correo enviado/i)
+    await expect(row).toContainText('Invitación pendiente')
+    await expect(row.getByRole('button', { name: /reintentar envío/i })).toHaveCount(0)
+  })
+
+  test('checks a sent invitation and renews it from the same row when it expires', async ({
+    page
+  }) => {
+    api.invitationDeliveryStatus = 'sent'
+    const email = 'lola@clase.test'
+    await enterAdmin(page)
+    await submitInvitation(page, 'Lola Nueva', email, 'student')
+
+    const peoplePath = '/organizations/org-neoland/people'
+    const person = api.people.find((entry) => entry.email === email)!
+    const retryPath = `${peoplePath}/${person.id}/invitation/retry`
+    const row = page.getByRole('row').filter({ hasText: email })
+    const status = row.getByRole('status')
+    const renew = row.getByRole('button', { name: /renovar enlace para Lola Nueva/i })
+
+    person.invitation_expired = false
+    await page.reload()
+    await expect(status).toHaveText(/Correo enviado/i)
+    await expect(renew).toHaveCount(0)
+
+    person.invitation_expired = true
+    const requestCount = api.requests.length
+    await row.getByRole('button', { name: /comprobar envío a Lola Nueva/i }).click()
+    await expect(status).toContainText('Correo enviado')
+    await expect(status).toContainText('El enlace ha caducado')
+    expect(
+      api.requests.slice(requestCount).filter(({ path }) => path.startsWith(peoplePath))
+    ).toEqual([{ method: 'GET', path: peoplePath, body: undefined }])
+
+    await page.route(
+      `**/api${retryPath}`,
+      async (route) => {
+        const response = api.handle(route.request().method(), retryPath)
+        person.invitation_expired = false
+        await route.fulfill({ status: response.status, json: response.json })
+      },
+      { times: 1 }
+    )
+    await renew.click()
+    await expect(status).toHaveText(/Correo enviado/i)
+    await expect(row).toContainText('Invitación pendiente')
+    await expect(renew).toHaveCount(0)
+    expect(api.requests.filter(({ path }) => path === retryPath)).toEqual([
+      { method: 'POST', path: retryPath, body: undefined }
+    ])
+    expect(api.people.filter((entry) => entry.email === email).map(({ id }) => id)).toEqual([
+      person.id
+    ])
+  })
+
+  test('recovers a lost invitation creation response by checking delivery without resending', async ({
+    page
+  }) => {
+    api.invitationDeliveryStatus = 'sending'
+    const email = 'lola@clase.test'
+    const peoplePath = '/organizations/org-neoland/people'
+    await page.route(`**/api${peoplePath}`, async (route) => {
+      const request = route.request()
+      if (request.method() !== 'POST') {
+        await route.fallback()
+        return
+      }
+      api.handle('POST', peoplePath, request.postDataJSON())
+      await route.abort()
+    })
+    await enterAdmin(page)
+    const requestCount = api.requests.length
+    await submitInvitation(page, 'Lola Nueva', email, 'student')
+
+    const row = page.getByRole('row').filter({ hasText: email })
+    await expect(row.getByRole('status')).toHaveText(/Envío en curso/i)
+    const person = api.people.find((entry) => entry.email === email)!
+    person.invitation_delivery_status = 'sent'
+    await row.getByRole('button', { name: /comprobar envío a Lola Nueva/i }).click()
+    await expect(row.getByRole('status')).toHaveText(/Correo enviado/i)
+    expect(
+      api.requests.slice(requestCount).filter(({ path }) => path.startsWith(peoplePath))
+    ).toEqual([
+      expect.objectContaining({ method: 'POST', path: peoplePath }),
+      expect.objectContaining({ method: 'GET', path: peoplePath }),
+      expect.objectContaining({ method: 'GET', path: peoplePath })
+    ])
+    expect(api.people.filter((entry) => entry.email === email)).toHaveLength(1)
   })
 
   test('shows the API message when the invitation fails', async ({ page }) => {

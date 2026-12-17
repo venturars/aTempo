@@ -17,7 +17,10 @@ import {
 } from '@nestjs/swagger'
 import { AdminDirectoryGuard } from '../auth/admin-directory.guard'
 import { PatchPersonDto } from './patch-person.dto'
-import { PersonResponseDto } from './person-response.dto'
+import {
+  AdminPersonResponseDto,
+  PersonResponseDto,
+} from './person-response.dto'
 import { PersonService } from './person.service'
 
 @ApiTags('people')
@@ -34,11 +37,11 @@ export class PersonController {
   }
 
   @Patch(':personId')
-  @ApiOkResponse({ type: PersonResponseDto })
+  @ApiOkResponse({ type: AdminPersonResponseDto })
   patch(
     @Param('personId') personId: string,
     @Body() body: PatchPersonDto,
-  ): Promise<PersonResponseDto> {
+  ): Promise<AdminPersonResponseDto> {
     return this.people.patch(personId, body)
   }
 
