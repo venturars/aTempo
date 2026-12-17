@@ -36,7 +36,9 @@ Si arrancas el router aislado con `pnpm run atempo --router-only --port 3005`, p
 
 ## Probar administración
 
-Abre <http://localhost:5191/admin>. **Crear cuenta** pide el nombre de la organización, el nombre y apellidos de su administrador, el documento (CIF, NIF, NIE o pasaporte), el correo y la contraseña. Crea el acceso en Auth0 y guarda la organización y su administrador por la API. Si tu cuenta ya tiene organización, entra con sus credenciales. Para crear una organización de prueba con una cuenta Auth0 existente, sigue el [alta manual en el router](../api-router/README.md#dar-de-alta-una-organización-con-una-cuenta-existente).
+Abre <http://localhost:5191/admin>. **Crear cuenta** pide el nombre de la organización, el nombre y apellidos de su administrador, el documento (CIF, NIF, NIE o pasaporte), el correo y la contraseña. Crea el acceso en Auth0 y guarda la organización y su administrador por la API. Si tu cuenta ya tiene organización, entra con sus credenciales.
+
+El alta requiere que el correo de Auth0 esté verificado. Si la cuenta se crea con el correo aún sin verificar, sigue el enlace de verificación de Auth0 y vuelve a enviar el formulario con el mismo correo y contraseña. Si recargas la página, vuelve a rellenar los datos: la contraseña no se guarda entre visitas. También puedes reanudar el alta con una cuenta Auth0 existente sin organización usando sus credenciales. La organización no se crea hasta que el router confirma la titularidad del correo.
 
 El panel incluye **Personas**, **Cursos** y **Mis clases**. En **Personas**, **Invitar persona** guarda una ficha pendiente en la API. Después del [canje](#aceptar-una-invitación), vuelve a abrir **Personas** o recarga la página para ver la misma ficha como activa. Al crear o editar un curso de esa organización, puede seleccionarse según su rol. Si desaparece un curso mientras se consultan sus sesiones, el panel vuelve a consultar la lista una vez y muestra los cursos con sus sesiones confirmadas.
 

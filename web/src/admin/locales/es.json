@@ -25,7 +25,7 @@
   },
   "signUp": {
     "title": "Crear cuenta",
-    "intro": "Registra tu organización en aTempo. Entrarás como su administrador.",
+    "intro": "Registra tu organización en aTempo. Si te lo pedimos, verifica tu correo y vuelve a este formulario con el mismo correo y contraseña para terminar.",
     "organizationName": "Nombre de la organización",
     "document": "Documento de identidad (CIF, NIF, NIE o pasaporte)",
     "firstName": "Nombre",
@@ -47,7 +47,9 @@
       "existingAccount": "Ya hay una cuenta con este correo.",
       "existingDocument": "Ya hay una cuenta con este documento.",
       "weakPassword": "Esa contraseña no es lo bastante segura. Prueba con una más larga, con letras y cifras.",
-      "connection": "No se ha podido conectar con aTempo. Prueba otra vez."
+      "connection": "No se ha podido conectar con aTempo. Prueba otra vez.",
+      "verifyEmail": "Verifica tu correo con el mensaje de Auth0 y vuelve a enviar este formulario. Comprueba que el correo coincide con tu cuenta.",
+      "invalidCredentials": "El correo o la contraseña no son correctos. Compruébalos e inténtalo de nuevo."
     }
   },
   "common": {

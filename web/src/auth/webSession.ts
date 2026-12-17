@@ -196,21 +196,57 @@ export async function loginWebSession(
 }
 
 // Crear cuenta: Auth0 crea el acceso y el router deja la sesión web abierta, como en el login.
-export async function registerWebSession(email: string, password: string): Promise<string> {
+export async function registerWebSession(
+  email: string,
+  password: string,
+  expectedRevision: string
+): Promise<string> {
   await pendingLogout?.catch(() => undefined)
   return withSessionCookieLock(async (signal) => {
+    if (pendingLogout !== null || webSessionRevision() !== expectedRevision)
+      throw sessionCheckError()
     const response = await jsonRequest(
       '/auth/register',
       'POST',
       { email: email.trim().toLowerCase(), password },
       signal
     )
+    const stale = webSessionRevision() !== expectedRevision || pendingLogout !== null
     const revision = response.ok ? publishWebSessionChange() : null
     await response.body?.cancel().catch(() => undefined)
+    if (stale) throw sessionCheckError()
     if (revision !== null) return revision
     if (response.status === 409) throw new Error(registerErrorCodes.existingAccount)
     if (response.status === 400) throw new Error(registerErrorCodes.weakPassword)
     throw new Error(registerErrorCodes.failed)
+  })
+}
+
+// Autentica una cuenta ya creada sin exigir una ficha, para terminar el alta de su organización.
+export async function resumeAdminRegistration(
+  email: string,
+  password: string,
+  expectedRevision: string
+): Promise<string> {
+  await pendingLogout?.catch(() => undefined)
+  return withSessionCookieLock(async (signal) => {
+    if (pendingLogout !== null || webSessionRevision() !== expectedRevision)
+      throw sessionCheckError()
+    const response = await jsonRequest(
+      '/auth/invitations/login',
+      'POST',
+      { email: email.trim().toLowerCase(), password },
+      signal
+    )
+    if (!response.ok) {
+      await consumeResponse(response)
+      throw new Error(response.status === 401 ? invalidLoginErrorCode : 'WEB_LOGIN_FAILED')
+    }
+    const stale = webSessionRevision() !== expectedRevision || pendingLogout !== null
+    const revision = publishWebSessionChange()
+    await consumeResponse(response)
+    if (stale) throw sessionCheckError()
+    return revision
   })
 }
 
