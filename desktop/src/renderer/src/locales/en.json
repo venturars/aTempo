@@ -47,8 +47,23 @@
     "activate": {
       "greeting": "Hi, {name}",
       "intro": "You've been invited to aTempo. Choose a password to log in with {email}.",
-      "passwordHint": "At least 8 characters.",
-      "authOnly": "Invitations aren't available for your organization yet. Log in with your account."
+      "passwordHint": "At least 8 characters."
+    },
+    "authInvitation": {
+      "title": "Accept invitation",
+      "createTitle": "Create an account to accept the invitation",
+      "create": "Create account",
+      "haveAccount": "I already have an account",
+      "accept": "Sign in and accept",
+      "waiting": "Please wait…",
+      "verify": "Your account is ready. Verify your email, then come back to sign in and accept the invitation.",
+      "notConfigured": "This installation cannot reach the invitation service. Open the link on the web.",
+      "passwordPolicy": "The password does not meet the requirements. Choose another one and try again.",
+      "existingAccount": "An account already uses this email. Sign in with it to accept the invitation.",
+      "forbidden": "Sign in with the email that received the invitation and make sure it is verified.",
+      "expired": "The invitation has expired. Ask your organization for a new one.",
+      "unavailable": "The invitation could not be completed. Try again.",
+      "return": "Back to sign-in"
     },
     "errors": {
       "emailRequired": "Email is required.",
@@ -253,6 +268,10 @@
     "backToAdministration": "Back to administration"
   },
   "panel": {
+    "accountHome": {
+      "title": "Teacher panel",
+      "attendanceUnavailable": "Attendance for your organization is not available yet."
+    },
     "nav": {
       "sections": "Sections",
       "dashboard": "Dashboard",
@@ -277,6 +296,8 @@
     },
     "today": {
       "loading": "Loading today's class",
+      "selectSession": "Choose a class",
+      "selectedSession": "Selected",
       "retry": "Try again",
       "noClasses": "You have no classes today.",
       "attendanceRefreshPending": "The attendance register is waiting to refresh.",

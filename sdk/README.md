@@ -24,10 +24,10 @@ La SDK decide el perfil web y normaliza el correo. `api-router/` llama a estas f
 
 - `normalizeEmail(value)` recorta los espacios y pasa el correo a minúsculas, sin validar el formato. `parseEmail` la usa y después valida.
 - `findDemoWebProfile(email)` da el perfil de una cuenta de la demo cuando el directorio está en memoria. Con un directorio persistente, o si el correo no es de la demo, devuelve `undefined`.
-- `findWebProfile({ email, person })` da el perfil de la demo cuando el directorio está en memoria y el correo pertenece a una cuenta de la demo. En los demás casos devuelve `admin` si `person` tiene el rol `organization_admin`; con un directorio persistente, devuelve también `student` para el rol `student`. Si no corresponde ningún perfil, devuelve `undefined`. Para una sesión persistente, el router obtiene `person` mediante `afterAuth`, que solo devuelve fichas activas.
-- `getNewAccountWebProfile()` da el perfil de quien se da de alta desde la web: `admin`.
+- `findWebProfile({ email, person })` da prioridad a la ficha activa y solo resuelve los correos de ejemplo si no hay ficha y el directorio es de demo. `createSdk()` fija la disponibilidad de demo según su configuración de directorio. La función de dominio admite además `allowDemo`, pero la composición de la SDK decide ese valor. El router obtiene `person` mediante `afterAuth`, que devuelve la ficha activa o `null`; solo permite demo en el directorio aislado y comprueba también que no exista una ficha pendiente. El rol de la ficha determina el perfil web. `organization_admin` abre Administración, `student` abre el portal del alumno y `teacher` abre la entrada al panel de Electron. Sin ficha activa, la búsqueda persistente devuelve `undefined`, también para los correos de ejemplo.
+- `getNewAccountWebProfile()` devuelve `admin` para la sesión provisional del alta web de una organización.
 
-Las dos funciones `find` normalizan el correo que reciben. `src/index.ts` exporta el tipo `WebProfile` (`'admin' | 'student'`).
+Las dos funciones `find` normalizan el correo que reciben. `src/index.ts` exporta el tipo `WebProfile` (`'admin' | 'student' | 'teacher'`).
 
 El dominio tiene también las reglas de sesión y asistencia de la pestaña Hoy. Son funciones puras: reciben la sesión, los alumnos, los registros y la hora, y devuelven un `Result` sin leer el reloj ni guardar nada. `createSdk()` expone `openSession`, `closeSession`, `getCheckInCode`, `validateCheckInCode`, `registerArrival`, `validateAttendanceCorrection`, `correctAttendance` y `createPendingRecord`.
 
@@ -39,9 +39,9 @@ El dominio tiene también las reglas de sesión y asistencia de la pestaña Hoy.
 
 Los errores salen de `attendanceError` (`attendance-errors.ts`) con un `reason` estable en `AppError`, como `SESSION_NOT_OPEN` o `CHECK_IN_CODE_EXPIRED`.
 
-`createSdk().teacherSessions` aplica las reglas del dominio sobre el estado leído mediante `TeacherSessionRepository`. Su adaptador HTTP en `src/infrastructure/sqlite-teacher-session-client.ts` usa `API_SQLITE_URL`. La escritura reúne la sesión, la hora de apertura y los registros. Si cambia la revisión durante una escritura, la SDK vuelve a leer el estado y aplica de nuevo la operación con un máximo de tres intentos.
+`createSdk().teacherSessions` aplica las reglas del dominio sobre el estado leído mediante `TeacherSessionRepository`. En el router, la SDK de asistencia de ejemplo usa repositorios separados en memoria para sesiones y avisos: no lee ni modifica históricos, pierde su estado al reiniciar y no lo comparte entre instancias. Para la asistencia persistente, el adaptador HTTP `src/infrastructure/sqlite-teacher-session-client.ts` usa `API_SQLITE_URL`. La escritura reúne la sesión, la hora de apertura y los registros. Si cambia la revisión durante una escritura, la SDK vuelve a leer el estado y aplica de nuevo la operación con un máximo de tres intentos.
 
-`getTeacherAttendanceContexts` resuelve las sesiones y los alumnos activos de los cursos asignados al profesor activo de la organización. `getTeacherCourseContext` aplica el mismo alcance al curso. `listStudentPlannedSessions` devuelve las sesiones de los cursos a los que está asignado el alumno activo, con la identidad persistente y los datos del curso. Estas lecturas de planificación sirven para autorizar el panel, el fichaje y los avisos en modo persistente. Al convertir las horas civiles de una sesión para el panel, `getTeacherAttendanceContexts` usa `Europe/Madrid` y su desfase en la fecha programada. Rechaza una hora inexistente por el cambio al horario de verano y elige la primera ocurrencia de una hora repetida al volver al horario de invierno.
+`getTeacherAttendanceContexts` resuelve las sesiones y los alumnos activos de los cursos asignados al profesor activo de la organización. `getTeacherCourseContext` aplica el mismo alcance al curso. `listStudentPlannedSessions` devuelve las sesiones de los cursos a los que está asignado el alumno activo, con la identidad persistente y los datos del curso. Estas lecturas de planificación sirven para autorizar el panel, el fichaje y el envío de avisos en modo persistente. `listStudentCourses({ actorEmail })` exige una ficha activa de alumno y devuelve sus datos y los identificadores y nombres de los cursos de su organización en los que está matriculado, con independencia de sus sesiones; si no tiene una ficha activa de alumno, devuelve `FORBIDDEN`. El router usa esos cursos para limitar la lectura de avisos a las matrículas actuales. Al convertir las horas civiles de una sesión para el panel, `getTeacherAttendanceContexts` usa `Europe/Madrid` y su desfase en la fecha programada. Rechaza una hora inexistente por el cambio al horario de verano y elige la primera ocurrencia de una hora repetida al volver al horario de invierno.
 
 `teacherSessions.listStudentAttendances({ email, students })` busca el correo verificado en la lista recibida con la misma normalización que el check-in. Si no encuentra al alumno, devuelve `STUDENT_NOT_ENROLLED`. Para el alumno encontrado, llama a `TeacherSessionRepository.listAttendancesForStudent({ studentId })`. El adaptador HTTP consulta `GET /teacher-sessions/attendances/by-student?studentId=…` en `api-sqlite` y valida la lista. El caso de uso omite `pending`, ordena por el instante de inicio descendente y desempata por `sessionId`. Devuelve `{ sessionId, date, checkedInAt, status }` por sesión. `date` conserva la fecha `YYYY-MM-DD` del `startsAt` guardado y `checkedInAt` conserva la hora registrada o `null`.
 
@@ -65,20 +65,22 @@ La emisión y la reemisión devuelven `{ person, token, expiresAt }` al servicio
 
 ## Avisos de retraso y ausencia
 
-`createSdk()` expone tres casos de uso. Reciben la clase (`id`, `courseName`, `startsAt`, `endsAt`, `teacherEmail`), los alumnos y el correo verificado de quien llama.
+`createSdk()` expone tres casos de uso. Reciben los alumnos, el correo verificado de quien llama y datos de la clase. Para leer los avisos del alumno bastan el identificador y el nombre del curso; el envío recibe también sus horarios y el correo del profesor.
+
+El router inyecta repositorios independientes en memoria para los avisos y sesiones de la demo. Sus datos desaparecen al reiniciar el router y no se comparten entre instancias; no se mezclan con los registros históricos de SQLite. Los adaptadores SQLite de la SDK siguen disponibles para otros usos autorizados.
 
 - `submitNotice` identifica al alumno por ese correo, aplica las reglas y guarda el aviso. Recibe además `today` y `createdAt`, y devuelve `{ notice, created }`.
 - `listStudentNotices` devuelve solo los avisos del alumno de ese correo. La opción `courses` permite asociar cada aviso con el nombre de su curso; cuando ya no está disponible, usa «Curso no disponible».
 - `listCourseNotices` devuelve los avisos de la clase solo si el correo es `teacherEmail`; con otro, `FORBIDDEN`.
 
-Sin matrícula, los dos primeros devuelven `STUDENT_NOT_ENROLLED`. Las respuestas añaden `courseName` y `studentName` a cada aviso.
+Si el correo no corresponde a ningún alumno de la lista recibida, los dos primeros devuelven `STUDENT_NOT_ENROLLED`. En el router con directorio persistente, el envío exige una única sesión programada en la fecha para un curso de la matrícula; la lectura filtra los avisos por los cursos de la matrícula actual, incluso si ya no tienen sesiones. Sin cursos matriculados, la lectura devuelve una lista vacía. Las respuestas añaden `courseName` y `studentName` a cada aviso.
 
-Las reglas están en `src/domain/class-notice.ts`. La fecha es de hoy o posterior, de lunes a viernes. Un retraso lleva una hora estrictamente entre `startsAt` y `endsAt`; una ausencia va sin hora. El motivo se recorta, admite hasta 500 caracteres y, vacío, queda en `null`. Reenviar el mismo `id` con el mismo contenido devuelve el aviso guardado, mientras los datos sigan cumpliendo las reglas.
+Las reglas están en `src/domain/class-notice.ts`. La fecha es de hoy o posterior. Por defecto y en la composición de demo se rechazan los fines de semana. La composición con directorio persistente permite también sábado y domingo; la SDK no comprueba por sí sola la planificación y el llamador debe autorizarla. En el router, el envío exige la sesión programada única de la matrícula descrita arriba. Un retraso lleva una hora estrictamente entre `startsAt` y `endsAt`; una ausencia va sin hora. El motivo se recorta, admite hasta 500 caracteres y, vacío, queda en `null`. Reenviar el mismo `id` con el mismo contenido devuelve el aviso guardado, mientras los datos sigan cumpliendo las reglas.
 
 | `reason` | Categoría | Caso |
 | --- | --- | --- |
 | `NOTICE_DATE_PAST` | `VALIDATION` | Fecha anterior a hoy |
-| `NOTICE_NO_CLASS_THAT_DAY` | `VALIDATION` | Sábado o domingo |
+| `NOTICE_NO_CLASS_THAT_DAY` | `VALIDATION` | Sábado o domingo cuando la composición no admite fines de semana |
 | `NOTICE_ARRIVAL_REQUIRED` | `VALIDATION` | Retraso sin hora |
 | `NOTICE_ARRIVAL_OUT_OF_CLASS` | `VALIDATION` | Hora fuera del horario de la clase |
 | `NOTICE_ARRIVAL_NOT_ALLOWED` | `VALIDATION` | Ausencia con hora |

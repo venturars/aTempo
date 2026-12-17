@@ -2,12 +2,13 @@ import type { ApiPerson } from '../shared/apiPerson'
 import { apiUrl } from '../shared/apiUrl'
 import { withSessionCookieLock } from './sessionCookieLock'
 
-export type WebProfile = 'admin' | 'student'
+export type WebProfile = 'admin' | 'student' | 'teacher'
 
 export type WebSession = {
   email: string
   profile: WebProfile
   person: ApiPerson | null
+  demoStudent?: true
 }
 
 export const invalidLoginErrorCode = 'WEB_LOGIN_INVALID_CREDENTIALS'
@@ -95,6 +96,7 @@ function jsonRequest(
     method,
     credentials: 'include',
     cache: 'no-store',
+    redirect: path.startsWith('/auth/invitations/') ? 'error' : 'follow',
     keepalive: false,
     signal,
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
@@ -184,8 +186,7 @@ export async function loginWebSession(
       cookiesConfirmed = true
       onCookieChange(publishWebSessionChange())
       const session = (await response.json()) as WebSession | null
-      if (typeof session?.email !== 'string') return null
-      return session.profile === 'admin' || session.profile === 'student' ? session : null
+      return isWebSession(session) ? session : null
     })
   } catch (error) {
     // Las cookies ya cambiaron aunque se pierda el cuerpo. El llamador comprueba la identidad vigente.
@@ -195,22 +196,179 @@ export async function loginWebSession(
 }
 
 // Crear cuenta: Auth0 crea el acceso y el router deja la sesión web abierta, como en el login.
-export async function registerWebSession(email: string, password: string): Promise<string> {
+export async function registerWebSession(
+  email: string,
+  password: string,
+  expectedRevision: string
+): Promise<string> {
   await pendingLogout?.catch(() => undefined)
   return withSessionCookieLock(async (signal) => {
+    if (pendingLogout !== null || webSessionRevision() !== expectedRevision)
+      throw sessionCheckError()
     const response = await jsonRequest(
       '/auth/register',
       'POST',
       { email: email.trim().toLowerCase(), password },
       signal
     )
+    const stale = webSessionRevision() !== expectedRevision || pendingLogout !== null
     const revision = response.ok ? publishWebSessionChange() : null
     await response.body?.cancel().catch(() => undefined)
+    if (stale) throw sessionCheckError()
     if (revision !== null) return revision
     if (response.status === 409) throw new Error(registerErrorCodes.existingAccount)
     if (response.status === 400) throw new Error(registerErrorCodes.weakPassword)
     throw new Error(registerErrorCodes.failed)
   })
+}
+
+// Autentica una cuenta ya creada sin exigir una ficha, para terminar el alta de su organización.
+export async function resumeAdminRegistration(
+  email: string,
+  password: string,
+  expectedRevision: string
+): Promise<string> {
+  await pendingLogout?.catch(() => undefined)
+  return withSessionCookieLock(async (signal) => {
+    if (pendingLogout !== null || webSessionRevision() !== expectedRevision)
+      throw sessionCheckError()
+    const response = await jsonRequest(
+      '/auth/invitations/login',
+      'POST',
+      { email: email.trim().toLowerCase(), password },
+      signal
+    )
+    if (!response.ok) {
+      await consumeResponse(response)
+      throw new Error(response.status === 401 ? invalidLoginErrorCode : 'WEB_LOGIN_FAILED')
+    }
+    const stale = webSessionRevision() !== expectedRevision || pendingLogout !== null
+    const revision = publishWebSessionChange()
+    await consumeResponse(response)
+    if (stale) throw sessionCheckError()
+    return revision
+  })
+}
+
+function isPerson(value: unknown): value is ApiPerson {
+  if (value === null || typeof value !== 'object') return false
+  const person = value as Record<string, unknown>
+  return (
+    typeof person.id === 'string' &&
+    typeof person.organization_id === 'string' &&
+    typeof person.first_name === 'string' &&
+    typeof person.last_name === 'string' &&
+    typeof person.identification_document === 'string' &&
+    typeof person.email === 'string' &&
+    (person.birth_date === null || typeof person.birth_date === 'string') &&
+    (person.phone === null || typeof person.phone === 'string') &&
+    Array.isArray(person.roles) &&
+    person.roles.every(
+      (role: unknown) => role === 'organization_admin' || role === 'teacher' || role === 'student'
+    ) &&
+    (person.invitation_status === 'pending' || person.invitation_status === 'active')
+  )
+}
+
+function hasEmail(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0
+}
+
+function isWebSession(value: unknown): value is WebSession {
+  if (value === null || typeof value !== 'object') return false
+  const session = value as Record<string, unknown>
+  return (
+    hasEmail(session.email) &&
+    (session.profile === 'admin' ||
+      session.profile === 'student' ||
+      session.profile === 'teacher') &&
+    (session.person === null || isPerson(session.person)) &&
+    (session.demoStudent === undefined || session.demoStudent === true)
+  )
+}
+
+type InvitationCredentials = { email: string; password: string }
+
+export class WebInvitationError extends Error {
+  constructor(readonly code: string) {
+    super(code)
+  }
+}
+
+export async function registerInvitedWebAccount(credentials: InvitationCredentials): Promise<void> {
+  const response = await jsonRequest('/auth/invitations/register', 'POST', {
+    ...credentials,
+    email: credentials.email.trim().toLowerCase()
+  })
+  if (response.status === 409) throw new WebInvitationError('INVITATION_ACCOUNT_EXISTS')
+  if (response.status === 400) throw new WebInvitationError('INVITATION_SIGNUP_INVALID')
+  if (!response.ok) throw new WebInvitationError('INVITATION_UNAVAILABLE')
+}
+
+export async function acceptWebInvitation(
+  token: string,
+  confirmedEmail: string,
+  credentials: InvitationCredentials | undefined,
+  onCookieChange: () => void,
+  isInvitationCurrent: () => boolean
+): Promise<WebSession> {
+  await pendingLogout?.catch(() => undefined)
+  return withSessionCookieLock(async (signal) => {
+    if (!isInvitationCurrent()) throw sessionCheckError()
+    if (credentials !== undefined) {
+      const login = await jsonRequest(
+        '/auth/invitations/login',
+        'POST',
+        { ...credentials, email: credentials.email.trim().toLowerCase() },
+        signal
+      )
+      if (login.status === 401) throw new WebInvitationError('INVALID_CREDENTIALS')
+      if (!login.ok) throw new WebInvitationError('INVITATION_UNAVAILABLE')
+      publishWebSessionChange()
+      onCookieChange()
+    }
+
+    if (!isInvitationCurrent()) throw sessionCheckError()
+    const expectedEmail = confirmedEmail.trim().toLowerCase()
+    const identity = await jsonRequest('/auth/invitations/identity', 'GET', undefined, signal)
+    if (!identity.ok) await throwInvitationResponseError(identity)
+    const { email } = (await identity.json()) as { email?: unknown }
+    if (email !== expectedEmail) throw new WebInvitationError('WEB_SESSION_CHANGED')
+    if (!isInvitationCurrent()) throw sessionCheckError()
+    const redeem = await jsonRequest(
+      '/auth/invitations/redeem',
+      'POST',
+      { token, expected_email: expectedEmail },
+      signal
+    )
+    if (!redeem.ok) await throwInvitationResponseError(redeem)
+
+    // Las otras pestañas vuelven a verificar su sesión cuando se confirma el canje.
+    const revision = publishWebSessionChange()
+    const person = (await redeem.json()) as ApiPerson | null
+    const response = await jsonRequest('/auth/me', 'GET', undefined, signal)
+    if (!response.ok) throw sessionCheckError()
+    const session = (await response.json()) as WebSession | null
+    assertCurrentRevision(revision)
+    if (
+      !isWebSession(session) ||
+      session.email !== expectedEmail ||
+      (session.profile !== 'student' && session.profile !== 'teacher') ||
+      person?.invitation_status !== 'active' ||
+      session.person?.invitation_status !== 'active' ||
+      session.person.id !== person.id ||
+      session.person.organization_id !== person.organization_id ||
+      !session.person.roles.includes(session.profile)
+    ) {
+      throw sessionCheckError()
+    }
+    return session
+  })
+}
+
+async function throwInvitationResponseError(response: Response): Promise<never> {
+  const code = await errorCode(response)
+  throw new WebInvitationError(typeof code === 'string' ? code : 'INVITATION_UNAVAILABLE')
 }
 
 function sessionCheckError(): Error {
@@ -224,7 +382,9 @@ export class WebSessionRenewalError extends Error {
 }
 
 async function errorCode(response: Response): Promise<unknown> {
-  const error = (await response.json().catch(() => null)) as { code?: unknown } | null
+  const error = (await response.json().catch(() => null)) as {
+    code?: unknown
+  } | null
   return error?.code
 }
 
@@ -318,14 +478,19 @@ export async function readWebSession({
     return null
   }
   if (!response.ok) throw sessionCheckError()
-  const session = (await response.json()) as WebSession | null
+  const session: unknown = await response.json()
   assertCurrentRevision(revision)
   if (
-    typeof session?.email !== 'string' ||
-    (session.profile !== 'admin' && session.profile !== 'student')
-  ) {
-    throw sessionCheckError()
-  }
+    session !== null &&
+    typeof session === 'object' &&
+    'email' in session &&
+    hasEmail(session.email) &&
+    'person' in session &&
+    session.person === null &&
+    !('profile' in session)
+  )
+    return null
+  if (!isWebSession(session)) throw sessionCheckError()
   return session
 }
 

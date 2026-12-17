@@ -25,7 +25,7 @@
   },
   "signUp": {
     "title": "Create account",
-    "intro": "Register your organization in aTempo. You'll sign in as its administrator.",
+    "intro": "Register your organization in aTempo. Verify your email if asked, then return to this form and use the same email and password to finish.",
     "organizationName": "Organization name",
     "document": "ID document (CIF, NIF, NIE or passport)",
     "firstName": "First name",
@@ -47,7 +47,9 @@
       "existingAccount": "There's already an account with this email.",
       "existingDocument": "There's already an account with this document.",
       "weakPassword": "That password isn't strong enough. Try a longer one with letters and numbers.",
-      "connection": "Couldn't connect to aTempo. Try again."
+      "connection": "Couldn't connect to aTempo. Try again.",
+      "verifyEmail": "Verify your email using the message from Auth0, then submit this form again. Check that the email matches your account.",
+      "invalidCredentials": "The email or password is incorrect. Check them and try again."
     }
   },
   "common": {

@@ -13,7 +13,7 @@ export type ListStudentNoticesInput = {
   /** Correo verificado de quien consulta: solo recibe sus avisos. */
   readonly email: string
   readonly students: readonly ClassStudent[]
-  readonly course: NoticeClass
+  readonly course: Pick<NoticeClass, 'id' | 'courseName'>
   readonly courses?: readonly Pick<NoticeClass, 'id' | 'courseName'>[]
 }
 

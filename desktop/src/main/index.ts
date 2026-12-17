@@ -7,13 +7,30 @@ import {
   belongsToAdminOrganization,
   isAdminRequest,
   isContractRequest,
+  sendRouterRequest,
   sendWithRefresh,
   type AccessTokenRenewal
 } from './routerRequest'
-import type { AuthLogoutResult, AuthPerson, AuthUser } from '../preload/auth'
+import { parseInvitationLink } from './invitationLink'
+import { resolveConfiguredRouterUrl } from './routerConfig'
+import routerConfig from './routerConfig.json'
+import type {
+  AuthCredentials,
+  AuthLogoutResult,
+  AuthPerson,
+  AuthUser,
+  InvitationFailure,
+  InvitationPrompt,
+  InvitationResult
+} from '../preload/auth'
 import type { RouterResponse } from '../preload/router'
 
-type LoginCredentials = { email: string; password: string }
+type PendingInvitation = { prompt: InvitationPrompt; token: string | null }
+
+let pendingInvitation: PendingInvitation | null = null
+let nextInvitationId = 0
+let processingInvitationId: number | null = null
+let desktopReady = false
 
 let encryptedAccessToken: Buffer | null = null
 let encryptedRefreshToken: Buffer | null = null
@@ -24,7 +41,9 @@ let adminAccess = false
 let adminAccessVersion = 0
 let pendingRefresh: Promise<AccessTokenRenewal> | null = null
 
-const apiRouterUrl = process.env.ATEMPO_API_ROUTER_URL?.replace(/\/$/, '') ?? ''
+const apiRouterUrl = app.isPackaged
+  ? routerConfig.apiRouterUrl
+  : (process.env.ATEMPO_API_ROUTER_URL ?? routerConfig.apiRouterUrl)
 const requestTimeout = 10_000
 const routerBudget = 9_500
 
@@ -47,29 +66,20 @@ function authError(code: string): Error {
 }
 
 function resolveApiRouterUrl(): string {
-  if (apiRouterUrl === '') throw authError('AUTH_NOT_CONFIGURED')
+  return resolveConfiguredRouterUrl(
+    routerConfig.apiRouterUrl,
+    process.env.ATEMPO_API_ROUTER_URL,
+    app.isPackaged
+  )
+}
 
-  let url: URL
+function hasSafeRouterConfiguration(): boolean {
   try {
-    url = new URL(apiRouterUrl)
+    resolveApiRouterUrl()
+    return true
   } catch {
-    throw authError('AUTH_ROUTER_URL_UNSAFE')
+    return false
   }
-
-  const isLoopback = ['localhost', '127.0.0.1', '::1', '[::1]'].includes(url.hostname)
-  const usesSecureTransport = url.protocol === 'https:'
-  const usesDevelopmentLoopback = url.protocol === 'http:' && isLoopback
-  if (
-    url.username !== '' ||
-    url.password !== '' ||
-    url.search !== '' ||
-    url.hash !== '' ||
-    (!usesSecureTransport && !usesDevelopmentLoopback)
-  ) {
-    throw authError('AUTH_ROUTER_URL_UNSAFE')
-  }
-
-  return url.toString().replace(/\/$/, '')
 }
 
 function isSecureStorageReady(): boolean {
@@ -193,6 +203,8 @@ function readPerson(value: unknown): AuthPerson | undefined {
   return {
     id,
     organization_id,
+    ...(typeof value.first_name === 'string' ? { first_name: value.first_name } : {}),
+    ...(typeof value.last_name === 'string' ? { last_name: value.last_name } : {}),
     roles: roles.filter(
       (role) => role === 'organization_admin' || role === 'teacher' || role === 'student'
     ),
@@ -248,7 +260,11 @@ async function requestCurrentUser(
     currentAdmin.organization_id === adminPerson.organization_id
   if (adminAccess && !stillHasAccess) adminAccessVersion += 1
   adminAccess = stillHasAccess
-  return person ? { email, person } : { email }
+  return {
+    email,
+    ...(person ? { person } : {}),
+    ...(body.demoAccount === true ? { demoAccount: true } : {})
+  }
 }
 
 function activeAdministrator(person: AuthPerson | undefined): AuthPerson | undefined {
@@ -282,50 +298,200 @@ async function completeAuthenticatedSession(
   return user
 }
 
-function registerAuthHandlers(): void {
-  ipcMain.handle('auth:is-configured', () => apiRouterUrl !== '')
+function readCredentials(input: unknown): AuthCredentials {
+  if (
+    !isRecord(input) ||
+    typeof input.email !== 'string' ||
+    typeof input.password !== 'string' ||
+    input.email.trim() === '' ||
+    input.password === ''
+  )
+    throw authError('INVALID_CREDENTIALS')
+  return { email: normalizeAuthEmail(input.email), password: input.password }
+}
 
-  ipcMain.handle('auth:login', async (_event, credentials: LoginCredentials): Promise<AuthUser> => {
-    const routerUrl = resolveApiRouterUrl()
-    if (!isSecureStorageReady()) throw authError('SECURE_STORAGE_UNAVAILABLE')
-    if (
-      typeof credentials?.email !== 'string' ||
-      typeof credentials.password !== 'string' ||
-      credentials.email.trim() === '' ||
-      credentials.password === ''
-    ) {
-      throw authError('INVALID_CREDENTIALS')
-    }
-    clearAuthSession()
-    const sessionVersion = authSessionVersion
+async function requestLoginTokens(
+  routerUrl: string,
+  credentials: AuthCredentials
+): Promise<{
+  accessToken: string
+  refreshToken?: string
+}> {
+  const result = await sendRouterRequest(
+    routerUrl,
+    null,
+    { method: 'POST', path: '/auth/login', body: credentials },
+    requestTimeout,
+    'error'
+  )
+  if (result.kind === 'no-response') throw authError('AUTH_SERVICE_UNAVAILABLE')
+  if (result.status === 401) throw authError('INVALID_CREDENTIALS')
+  if (result.status !== 200) throw authError('AUTH_SERVICE_UNAVAILABLE')
 
-    let response: Response
-    try {
-      response = await fetch(`${routerUrl}/auth/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(credentials),
-        signal: AbortSignal.timeout(requestTimeout)
-      })
-    } catch {
-      throw authError('AUTH_SERVICE_UNAVAILABLE')
-    }
-
-    if (response.status === 401) throw authError('INVALID_CREDENTIALS')
-    if (!response.ok) throw authError('AUTH_SERVICE_UNAVAILABLE')
-
-    const body: unknown = await response.json()
-    if (!isRecord(body) || typeof body.accessToken !== 'string' || body.accessToken === '') {
-      throw authError('AUTH_RESPONSE_INVALID')
-    }
-
-    const refreshToken =
+  const { body } = result
+  if (!isRecord(body) || typeof body.accessToken !== 'string' || body.accessToken === '') {
+    throw authError('AUTH_RESPONSE_INVALID')
+  }
+  return {
+    accessToken: body.accessToken,
+    refreshToken:
       typeof body.refreshToken === 'string' && body.refreshToken !== ''
         ? body.refreshToken
         : undefined
+  }
+}
+
+function invitationFailure(reason: InvitationFailure): InvitationResult {
+  return { kind: 'failed', reason }
+}
+
+async function registerInvitedAccount(
+  routerUrl: string,
+  credentials: AuthCredentials
+): Promise<InvitationResult> {
+  const result = await sendRouterRequest(
+    routerUrl,
+    null,
+    { method: 'POST', path: '/auth/invitations/register', body: credentials },
+    requestTimeout,
+    'error'
+  )
+  if (result.kind !== 'response') return invitationFailure('unavailable')
+  if (result.status === 409) return invitationFailure('existing-account')
+  if (result.status === 400) return invitationFailure('password-policy')
+  return result.status === 201 ? { kind: 'registered' } : invitationFailure('unavailable')
+}
+
+async function redeemInvitation(
+  routerUrl: string,
+  credentials: AuthCredentials,
+  invitation: { id: number; token: string }
+): Promise<InvitationResult> {
+  if (!isSecureStorageReady()) return invitationFailure('secure-storage')
+  const sessionVersion = authSessionVersion
+  const isCurrent = (): boolean =>
+    invitation.id === pendingInvitation?.prompt.id && sessionVersion === authSessionVersion
+  const { accessToken, refreshToken } = await requestLoginTokens(routerUrl, credentials)
+  if (!isCurrent()) return invitationFailure('unavailable')
+
+  const result = await sendRouterRequest(
+    routerUrl,
+    accessToken,
+    { method: 'POST', path: '/auth/invitations/redeem', body: { token: invitation.token } },
+    requestTimeout,
+    'error'
+  )
+  if (result.kind !== 'response' || !isCurrent()) return invitationFailure('unavailable')
+  const { status, body } = result
+  const code = isRecord(body) ? body.code : undefined
+  if (status === 401) return invitationFailure('credentials')
+  if (status === 403) return invitationFailure('forbidden')
+  if (status === 404 || status === 400) return invitationFailure('invalid-link')
+  if (status === 409 && code === 'INVITATION_EXPIRED') return invitationFailure('expired')
+  if (status === 409 && code === 'INVITATION_ALREADY_USED') return invitationFailure('used')
+
+  const redeemedPerson = readPerson(body)
+  const redeemedRole = redeemedPerson?.roles.find(
+    (role) => role === 'teacher' || role === 'student'
+  )
+  if (
+    status !== 200 ||
+    redeemedPerson?.invitation_status !== 'active' ||
+    redeemedRole === undefined
+  ) {
+    return invitationFailure('unavailable')
+  }
+  const currentUser = await sendRouterRequest(
+    routerUrl,
+    accessToken,
+    { method: 'GET', path: '/auth/me' },
+    requestTimeout,
+    'error'
+  )
+  if (
+    !isCurrent() ||
+    currentUser.kind !== 'response' ||
+    currentUser.status !== 200 ||
+    !isRecord(currentUser.body) ||
+    typeof currentUser.body.email !== 'string'
+  ) {
+    return invitationFailure('unavailable')
+  }
+  const email = normalizeAuthEmail(currentUser.body.email)
+  const person = readPerson(currentUser.body.person)
+  if (
+    email !== credentials.email ||
+    person?.invitation_status !== 'active' ||
+    person.id !== redeemedPerson.id ||
+    person.organization_id !== redeemedPerson.organization_id ||
+    person.roles.length !== 1 ||
+    person.roles[0] !== redeemedRole
+  )
+    return invitationFailure('unavailable')
+
+  clearAuthSession()
+  storeTokens(accessToken, refreshToken)
+  authenticatedEmail = email
+  pendingInvitation = null
+  return { kind: 'accepted', user: { email, person } }
+}
+
+async function respondToInvitation(
+  id: unknown,
+  input: unknown,
+  action: 'register' | 'accept'
+): Promise<InvitationResult> {
+  const invitation = pendingInvitation
+  if (invitation === null || invitation.prompt.id !== id || invitation.token === null) {
+    return invitationFailure('invalid-link')
+  }
+  if (processingInvitationId === invitation.prompt.id) return invitationFailure('unavailable')
+  processingInvitationId = invitation.prompt.id
+  try {
+    const routerUrl = resolveApiRouterUrl()
+    const credentials = readCredentials(input)
+    if (action === 'register') return await registerInvitedAccount(routerUrl, credentials)
+    return await redeemInvitation(routerUrl, credentials, {
+      id: invitation.prompt.id,
+      token: invitation.token
+    })
+  } catch (error) {
+    return invitationFailure(
+      error instanceof Error && error.message === 'INVALID_CREDENTIALS'
+        ? 'credentials'
+        : 'unavailable'
+    )
+  } finally {
+    if (processingInvitationId === invitation.prompt.id) processingInvitationId = null
+  }
+}
+
+function registerInvitationHandlers(): void {
+  ipcMain.handle('invitation:current', () => pendingInvitation?.prompt ?? null)
+  ipcMain.handle('invitation:dismiss', (_event, id: unknown) => {
+    if (pendingInvitation?.prompt.id === id) pendingInvitation = null
+  })
+  ipcMain.handle('invitation:register', (_event, id: unknown, input: unknown) =>
+    respondToInvitation(id, input, 'register')
+  )
+  ipcMain.handle('invitation:accept', (_event, id: unknown, input: unknown) =>
+    respondToInvitation(id, input, 'accept')
+  )
+}
+
+function registerAuthHandlers(): void {
+  ipcMain.handle('auth:is-configured', () => apiRouterUrl !== '')
+
+  ipcMain.handle('auth:login', async (_event, input: unknown): Promise<AuthUser> => {
+    const routerUrl = resolveApiRouterUrl()
+    if (!isSecureStorageReady()) throw authError('SECURE_STORAGE_UNAVAILABLE')
+    const credentials = readCredentials(input)
+    clearAuthSession()
+    const sessionVersion = authSessionVersion
+    const { accessToken, refreshToken } = await requestLoginTokens(routerUrl, credentials)
     return completeAuthenticatedSession(
-      body.accessToken,
-      credentials.email.trim().toLowerCase(),
+      accessToken,
+      credentials.email,
       sessionVersion,
       refreshToken
     )
@@ -333,7 +499,7 @@ function registerAuthHandlers(): void {
 
   ipcMain.handle(
     'auth:register',
-    async (_event, credentials: LoginCredentials): Promise<AuthUser> => {
+    async (_event, credentials: AuthCredentials): Promise<AuthUser> => {
       const routerUrl = resolveApiRouterUrl()
       if (!isSecureStorageReady()) throw authError('SECURE_STORAGE_UNAVAILABLE')
       if (
@@ -480,7 +646,8 @@ function startupHash(): string | undefined {
     return '/organization/dashboard'
   }
 
-  // Abre el login como lo abre el enlace del correo de invitación: --invitation=731905.
+  // El código de la CLI solo abre la demo aislada.
+  if (apiRouterUrl !== '' || flagValue('api-transport') === 'http') return undefined
   const invitation = process.argv.find((arg) => arg.startsWith('--invitation='))
   const code = invitation?.slice('--invitation='.length) ?? ''
   if (/^[A-Za-z0-9-]+$/.test(code)) {
@@ -499,7 +666,7 @@ function flagValue(name: string): string | undefined {
 function apiQuery(): Record<string, string> {
   const query: Record<string, string> = {}
   const fixture = flagValue('api-fixture')
-  const transport = flagValue('api-transport')
+  const transport = flagValue('api-transport') ?? (apiRouterUrl === '' ? undefined : 'http')
   if (fixture !== undefined) {
     query.apiFixture = fixture
   }
@@ -554,31 +721,67 @@ function createWindow(): void {
   }
 }
 
-// This method will be called when Electron has finished
-// initialization and is ready to create browser windows.
-// Some APIs can only be used after this event occurs.
-app.whenReady().then(() => {
-  // Set app user model id for windows
-  electronApp.setAppUserModelId('com.electron')
+function focusMainWindow(): BrowserWindow | undefined {
+  if (!desktopReady) return undefined
+  const window = BrowserWindow.getAllWindows()[0]
+  if (window === undefined) {
+    createWindow()
+    return undefined
+  }
+  if (window.isMinimized()) window.restore()
+  window.focus()
+  return window
+}
 
-  // Default open or close DevTools by F12 in development
-  // and ignore CommandOrControl + R in production.
-  // see https://github.com/alex8088/electron-toolkit/tree/master/packages/utils
-  app.on('browser-window-created', (_, window) => {
-    optimizer.watchWindowShortcuts(window)
+function openDesktopLink(value: string): boolean {
+  const link = parseInvitationLink(value)
+  if (link === null) return false
+  if (link.kind === 'open') {
+    focusMainWindow()
+    return true
+  }
+
+  const prompt: InvitationPrompt = {
+    id: ++nextInvitationId,
+    state: link.token === null ? 'invalid' : hasSafeRouterConfiguration() ? 'ready' : 'unconfigured'
+  }
+  pendingInvitation = { prompt, token: prompt.state === 'ready' ? link.token : null }
+  focusMainWindow()?.webContents.send('invitation:opened', prompt)
+  return true
+}
+
+function startDesktopApp(): void {
+  if (app.isPackaged) app.setAsDefaultProtocolClient('atempo')
+  app.on('open-url', (event, url) => {
+    event.preventDefault()
+    openDesktopLink(url)
   })
+  app.on('second-instance', (_event, argv) => {
+    if (!argv.some(openDesktopLink)) focusMainWindow()
+  })
+  process.argv.some(openDesktopLink)
 
-  openDatabase()
-  registerAuthHandlers()
-  registerRouterHandlers()
-  createWindow()
+  void app.whenReady().then(() => {
+    electronApp.setAppUserModelId('com.electron')
+    app.on('browser-window-created', (_, window) => {
+      optimizer.watchWindowShortcuts(window)
+    })
 
-  app.on('activate', function () {
-    // On macOS it's common to re-create a window in the app when the
-    // dock icon is clicked and there are no other windows open.
+    openDatabase()
+    registerAuthHandlers()
+    registerInvitationHandlers()
+    registerRouterHandlers()
+    desktopReady = true
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
+
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow()
+    })
   })
-})
+}
+
+if (!app.isPackaged || app.requestSingleInstanceLock()) startDesktopApp()
+else app.quit()
 
 // Quit when all windows are closed, except on macOS. There, it's common
 // for applications and their menu bar to stay active until the user quits

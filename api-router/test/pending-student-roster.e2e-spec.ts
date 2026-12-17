@@ -110,7 +110,9 @@ describe('Example course roster isolation (HTTP)', () => {
 
     for (const route of requests) {
       const response = await route().set(teacher).expect(403)
-      expect(response.body).toMatchObject({ code: 'FORBIDDEN' })
+      expect(response.body).toMatchObject({
+        code: 'FORBIDDEN',
+      })
       for (const student of state.people) {
         expect(response.text).not.toContain(student.email)
         expect(response.text).not.toContain(student.id)
@@ -233,6 +235,15 @@ describe('Example course roster isolation (HTTP)', () => {
   })
 })
 
+it('fails closed without isolated demo storage', async () => {
+  const service = new AttendanceService(createSdk())
+  await expect(
+    service.listStudentAttendances('student@example.test'),
+  ).rejects.toMatchObject({
+    status: 403,
+  })
+})
+
 it('does not expose a pending student through the mock roster when the directory is persistent', async () => {
   const pending = {
     id: 'student-id',
@@ -247,7 +258,22 @@ it('does not expose a pending student through the mock roster when the directory
   const sdk = {
     usesPersistentDirectory: true,
     normalizeEmail: (email: string) => email.trim().toLowerCase(),
-    listRosterStudents: async () => ({ ok: true, value: [pending] }),
+    listStudentPlannedSessions: async () => ({
+      ok: true,
+      value:
+        pending.invitationStatus === 'active'
+          ? [
+              {
+                session: { id: 'real-session' },
+                student: {
+                  studentId: pending.id,
+                  email: pending.email,
+                  name: 'Ada López',
+                },
+              },
+            ]
+          : [],
+    }),
     teacherSessions: { listStudentAttendances },
   } as unknown as Sdk
   const service = new AttendanceService(sdk, [
@@ -256,9 +282,7 @@ it('does not expose a pending student through the mock roster when the directory
 
   await service.listStudentAttendances(pending.email)
 
-  expect(listStudentAttendances).toHaveBeenCalledWith(
-    expect.objectContaining({ students: [] }),
-  )
+  expect(listStudentAttendances).not.toHaveBeenCalled()
 
   pending.invitationStatus = 'active'
   await service.listStudentAttendances(pending.email)

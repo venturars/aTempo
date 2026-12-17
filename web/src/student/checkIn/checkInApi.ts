@@ -122,9 +122,14 @@ async function readCheckInAnswer(response: Response, isReceipt: boolean): Promis
 
 // El servidor registra la llegada y el historial vuelve a consultar sus datos vigentes.
 export async function checkInWithCode(attempt: CheckInAttempt): Promise<CheckInOutcome> {
-  const code = readClassCode(attempt.code, todayClass.id)
+  const { email, profile, isLoggingOut, isReady, sessionVersion, demoStudent } =
+    useSessionStore.getState()
+  const code = demoStudent
+    ? readClassCode(attempt.code, todayClass.id)
+    : /^\d{6}$/.test(attempt.code.trim())
+      ? attempt.code.trim()
+      : null
   if (code === null) return { problem: 'wrong-class' }
-  const { email, profile, isLoggingOut, isReady, sessionVersion } = useSessionStore.getState()
   if (email === null || profile !== 'student') return { problem: 'signed-out' }
   if (isLoggingOut || !isReady) return { discarded: true }
   if (attempt.submittedBy !== undefined && attempt.submittedBy !== email) return { discarded: true }
@@ -159,7 +164,10 @@ async function submitCheckIn(
   const canRetry = (): boolean =>
     matchesSession() && !useSessionStore.getState().isLoggingOut && isActiveCheckIn(attempt)
   const lookup = () => requestCheckIn('/check-ins/receipt', identity)
-  let reply: { status: number; answer: CheckInAnswer } = { status: 0, answer: 'no-receipt' }
+  let reply: { status: number; answer: CheckInAnswer } = {
+    status: 0,
+    answer: 'no-receipt'
+  }
   if (resuming) reply = await lookup()
   if (reply.answer === 'no-receipt' && canRetry()) {
     reply = await requestCheckIn('/check-ins', { ...identity, code })
@@ -188,7 +196,7 @@ async function submitCheckIn(
   }
   // Un fichaje confirmado actualiza el historial aunque el lector ya se haya cerrado.
   const receipt = {
-    classId: todayClass.id,
+    classId: useSessionStore.getState().demoStudent ? todayClass.id : null,
     sessionId: answer.sessionId,
     date: answer.sessionDate ?? answer.checkedInAt.slice(0, 10),
     arrival: clockTime(answer.checkedInAt)
@@ -201,7 +209,10 @@ async function submitCheckIn(
   return {
     result: {
       registered: false,
-      message: { key: 'checkIn.errors.alreadyInsideSince', time: receipt.arrival }
+      message: {
+        key: 'checkIn.errors.alreadyInsideSince',
+        time: receipt.arrival
+      }
     }
   }
 }

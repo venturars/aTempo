@@ -6,6 +6,7 @@ import {
   HttpCode,
   Post,
   Res,
+  UseGuards,
 } from '@nestjs/common'
 import type { Response } from 'express'
 import {
@@ -18,24 +19,21 @@ import {
   ApiTags,
 } from '@nestjs/swagger'
 import { AuthService } from '../auth/auth.service'
-import { conflict, ContractException } from '../contract/contract-exception'
-import {
-  accessCookieName,
-  configuredWebOrigin,
-  readCookie,
-} from '../shared/cookies'
+import { conflict } from '../contract/contract-exception'
 import {
   AttendanceRecordDto,
   CheckInReceiptDto,
   CheckInReceiptRequestDto,
   CheckInRequestDto,
 } from './dto'
+import { BearerGuard } from '../shared/bearer.guard'
+import { checkInCookieBearer, DemoCheckInGuard } from './demo-attendance.guard'
 import { AttendanceService } from './attendance.service'
 
-// A diferencia del resto de las rutas de asistencia, aquí hace falta saber quién es el alumno: el token se valida
-// con Auth0 y su correo identifica al alumno. Vale el Bearer de Electron o la cookie de la web.
+// El correo verificado identifica al alumno en el roster de demostración.
 @ApiTags('check-ins')
 @ApiBearerAuth()
+@UseGuards(BearerGuard, DemoCheckInGuard)
 @Controller('check-ins')
 export class CheckInsController {
   constructor(
@@ -71,10 +69,10 @@ export class CheckInsController {
     const email =
       expectedEmail === undefined
         ? await this.authService.getCheckInEmail(
-            authorization || this.cookieBearer(cookieHeader, origin),
+            authorization ?? checkInCookieBearer(cookieHeader, origin),
           )
         : await this.authService.getCheckInStudentEmail(
-            this.cookieBearer(cookieHeader, origin),
+            checkInCookieBearer(cookieHeader, origin),
           )
     if (
       hasHeaderPrecondition &&
@@ -123,7 +121,7 @@ export class CheckInsController {
     @Res({ passthrough: true }) response: Response,
   ): Promise<CheckInReceiptDto> {
     const email = await this.authService.getCheckInStudentEmail(
-      this.cookieBearer(cookieHeader, origin),
+      checkInCookieBearer(cookieHeader, origin),
     )
     this.assertExpectedEmail(body.expected_email, email)
     const result = await this.attendance.getCheckInReceipt(
@@ -153,30 +151,5 @@ export class CheckInsController {
         'La cuenta de la sesión cambió.',
       )
     }
-  }
-
-  private cookieBearer(
-    cookieHeader: string | undefined,
-    origin: string | undefined,
-  ): string {
-    const accessToken = readCookie(cookieHeader, accessCookieName)
-    if (accessToken === undefined) {
-      throw new ContractException(
-        401,
-        'Unauthorized',
-        'UNAUTHENTICATED',
-        'La sesión no es válida o ha caducado.',
-      )
-    }
-    // La cookie viaja sola en cualquier petición del navegador: solo vale desde la web (CSRF).
-    if (origin !== configuredWebOrigin()) {
-      throw new ContractException(
-        403,
-        'Forbidden',
-        'WEB_ORIGIN_NOT_ALLOWED',
-        'La petición no viene de la web de aTempo.',
-      )
-    }
-    return `Bearer ${accessToken}`
   }
 }

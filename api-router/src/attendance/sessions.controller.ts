@@ -11,7 +11,6 @@ import {
   UseGuards,
 } from '@nestjs/common'
 import { ApiBearerAuth, ApiOkResponse, ApiTags } from '@nestjs/swagger'
-import { BearerGuard } from '../shared/bearer.guard'
 import type { Request } from 'express'
 import { AuthService } from '../auth/auth.service'
 import { directoryAuthorization } from '../auth/directory-authorization'
@@ -22,11 +21,13 @@ import {
   SessionDto,
   SessionsQueryDto,
 } from './dto'
+import { BearerGuard } from '../shared/bearer.guard'
+import { ScopedTeacherAttendanceGuard } from './demo-attendance.guard'
 import { AttendanceService } from './attendance.service'
 
 @ApiTags('sessions')
 @ApiBearerAuth()
-@UseGuards(BearerGuard)
+@UseGuards(BearerGuard, ScopedTeacherAttendanceGuard)
 @Controller('sessions')
 export class SessionsController {
   constructor(

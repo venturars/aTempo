@@ -9,6 +9,7 @@ import {
   createGetTeacherAttendanceContexts,
   createGetTeacherCourseContext,
 } from '../application/get-teacher-attendance-contexts'
+import { createListStudentCourses } from '../application/list-student-courses'
 import { createListStudentPlannedSessions } from '../application/list-student-planned-sessions'
 import { createGetOrganization } from '../application/get-organization'
 import { createGetOrganizationDashboard } from '../application/get-organization-dashboard'
@@ -30,6 +31,7 @@ import {
   type AssignedCourseCount,
 } from '../domain/assigned-course-count'
 import type { CourseRepository } from '../domain/course-repository'
+import { normalizeEmail } from '../domain/email'
 import type { EnrollmentRepository } from '../domain/enrollment-repository'
 import type { OperationalSessionRepository } from '../domain/operational-session-repository'
 import type { OrganizationRepository } from '../domain/organization-repository'
@@ -91,6 +93,8 @@ export function createDirectory(input: DirectoryInput) {
 
   return {
     afterAuth,
+    hasDirectoryPerson: async ({ email }: { email: string }) =>
+      ok((await persons.findByEmail(normalizeEmail(email))) !== null),
     createOrganization: createCreateOrganization(directory),
     getOrganization: createGetOrganization({ organizations }),
     patchOrganization: createPatchOrganization({ organizations }),
@@ -132,6 +136,7 @@ export function createDirectory(input: DirectoryInput) {
       persons,
       planning,
     }),
+    listStudentCourses: createListStudentCourses({ persons, planning }),
     listStudentPlannedSessions: createListStudentPlannedSessions({
       persons,
       planning,

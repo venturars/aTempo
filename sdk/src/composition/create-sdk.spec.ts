@@ -187,6 +187,38 @@ const state: AdminDirectoryState = {
 }
 
 describe('persistent getNextScheduledSession', () => {
+  it('finds active and pending people in the persistent directory and propagates failures', async () => {
+    const error = new AppError('PERSISTENCE', 'Directorio no disponible.')
+    const existing = state.people[0]
+    const read = jest
+      .fn<ReturnType<AdminDirectoryStore['read']>, []>()
+      .mockResolvedValueOnce(ok({ revision: 1, state }))
+      .mockResolvedValueOnce(
+        ok({
+          revision: 2,
+          state: {
+            ...state,
+            people: [{ ...existing, invitationStatus: 'pending' }],
+          },
+        }),
+      )
+      .mockResolvedValueOnce(err(error))
+    const save = jest.fn<
+      ReturnType<AdminDirectoryStore['save']>,
+      Parameters<AdminDirectoryStore['save']>
+    >()
+    const sdk = createSdk({ adminState: { read, save } })
+
+    expect(await sdk.hasDirectoryPerson({ email: existing.email })).toEqual(
+      ok(true),
+    )
+    expect(await sdk.hasDirectoryPerson({ email: existing.email })).toEqual(
+      ok(true),
+    )
+    expect(await sdk.hasDirectoryPerson({ email: existing.email })).toEqual(
+      err(error),
+    )
+  })
   it('uses the current directory revision with one read and no writes per query', async () => {
     const [course] = state.planningCourses
     const [session] = state.sessions

@@ -13,10 +13,15 @@ const attemptId = expect.stringMatching(
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 )
 const studentEmail = 'ada.lopez@clase.test'
-const studentSession = { email: studentEmail, profile: 'student', person: null } as const
+const studentSession = {
+  email: studentEmail,
+  profile: 'student',
+  person: null,
+  demoStudent: true
+} as const
 
 type WebProfile = 'admin' | 'student'
-type WebSession = { email: string; profile: WebProfile }
+type WebSession = { email: string; profile: WebProfile; demoStudent?: true }
 type MockSessionState = {
   session: WebSession | null
   directoryUnavailable: boolean
@@ -54,7 +59,11 @@ async function mockWebSession(context: BrowserContext): Promise<MockSessionState
         await route.fulfill({ status: 401, json: { code: 'INVALID_CREDENTIALS' } })
         return
       }
-      state.session = { email: email!, profile }
+      state.session = {
+        email: email!,
+        profile,
+        ...(profile === 'student' ? { demoStudent: true as const } : {})
+      }
       await route.fulfill({
         status: 200,
         json: withPerson(state.session),
@@ -1696,11 +1705,4 @@ test('keeps the authenticated area open when the router cannot complete logout',
   await page.getByLabel('Cuenta', { exact: true }).click()
   await page.getByRole('button', { name: 'Cerrar sesión', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Entrar', exact: true })).toBeVisible()
-})
-
-// Crear cuenta ya registra la organización en la API (#238); sus pruebas están en admin-web.spec.ts.
-test('blocks invitation activation', async ({ page }) => {
-  await page.goto('/?invitation=731905')
-  await expect(page.getByRole('status')).toContainText(/todavía no está disponible/i)
-  await expect(page.getByLabel('Documento de identidad', { exact: true })).toHaveCount(0)
 })

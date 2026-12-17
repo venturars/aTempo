@@ -1,9 +1,8 @@
 import { normalizeEmail } from './email'
 import type { PersonRole } from './person-role'
-import { isOrganizationAdmin } from './roles'
+import { isOrganizationAdmin, isStudent, isTeacher } from './roles'
 
-/** Web a la que entra una cuenta: administración o alumnado. */
-export type WebProfile = 'admin' | 'student'
+export type WebProfile = 'admin' | 'student' | 'teacher'
 
 const DEMO_WEB_PROFILES: Readonly<Record<string, WebProfile>> = {
   'profesor@atempo.test': 'admin',
@@ -15,26 +14,21 @@ export function findDemoWebProfile(email: string): WebProfile | undefined {
   return DEMO_WEB_PROFILES[normalizeEmail(email)]
 }
 
-/**
- * Perfil web de una cuenta. La demo manda sobre el rol; fuera de ella,
- * entra en la administración quien administra una organización.
- */
+/** Perfil web de la ficha activa o de una cuenta de demo. */
 export function findWebProfile(input: {
   email: string
   person: { roles: readonly PersonRole[] } | null
   allowDemo?: boolean
 }): WebProfile | undefined {
-  const demoProfile =
-    input.allowDemo === false ? undefined : findDemoWebProfile(input.email)
-  if (demoProfile !== undefined) {
-    return demoProfile
+  if (input.person === null) {
+    return input.allowDemo === false
+      ? undefined
+      : findDemoWebProfile(input.email)
   }
-  if (input.person !== null && isOrganizationAdmin(input.person.roles)) {
-    return 'admin'
-  }
-  if (input.allowDemo === false && input.person?.roles.includes('student')) {
-    return 'student'
-  }
+  const { roles } = input.person
+  if (isOrganizationAdmin(roles)) return 'admin'
+  if (isStudent(roles)) return 'student'
+  if (isTeacher(roles)) return 'teacher'
   return undefined
 }
 

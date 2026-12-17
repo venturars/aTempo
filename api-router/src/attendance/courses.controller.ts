@@ -4,12 +4,13 @@ import { AuthService } from '../auth/auth.service'
 import { directoryAuthorization } from '../auth/directory-authorization'
 import { ApiBearerAuth, ApiOkResponse, ApiTags } from '@nestjs/swagger'
 import { BearerGuard } from '../shared/bearer.guard'
+import { ScopedTeacherAttendanceGuard } from './demo-attendance.guard'
 import { AttendanceService } from './attendance.service'
 import { CourseStudentDto } from './dto'
 
 @ApiTags('courses')
 @ApiBearerAuth()
-@UseGuards(BearerGuard)
+@UseGuards(BearerGuard, ScopedTeacherAttendanceGuard)
 @Controller('courses')
 export class CoursesController {
   constructor(

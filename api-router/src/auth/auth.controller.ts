@@ -3,6 +3,7 @@ import {
   Controller,
   ForbiddenException,
   Get,
+  Header,
   Headers,
   HttpCode,
   HttpStatus,
@@ -18,6 +19,7 @@ import {
   ApiCreatedResponse,
   ApiForbiddenResponse,
   ApiHeader,
+  ApiNoContentResponse,
   ApiOkResponse,
   ApiOperation,
   ApiResponse,
@@ -39,6 +41,7 @@ import { CheckInSessionDto, WebSessionDto } from './web-session.dto'
 import { WebSessionService } from './web-session.service'
 import {
   accessCookieName,
+  authCookieOptions,
   clearAuthCookies,
   refreshCookieName,
   readCookie,
@@ -73,15 +76,65 @@ export class AuthController {
     if (isWebOrigin(origin)) {
       response.setHeader('Cache-Control', 'no-store')
       const previousRefresh = readCookie(cookieHeader, refreshCookieName)
-      await this.webSessionService.revoke(previousRefresh)
       const result = await this.webSessionService.register(
         body.email,
         body.password,
       )
+      if (previousRefresh !== result.cookies.refreshToken)
+        await this.webSessionService.revoke(previousRefresh)
       setAuthCookies(response, request, result.cookies)
       return result.user
     }
     return this.authService.register(body.email, body.password)
+  }
+
+  @Post('invitations/register')
+  @HttpCode(HttpStatus.CREATED)
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'Crea la cuenta Auth0 del invitado' })
+  @ApiBody({ type: RegisterRequestDto })
+  @ApiCreatedResponse({
+    description: 'Cuenta creada. Requiere verificar el correo en Auth0.',
+  })
+  @ApiConflictResponse({ description: 'El email ya existe' })
+  @ApiResponse(apiDocs.auth0UnavailableResponse)
+  async registerInvitationAccount(
+    @Body() body: RegisterRequestDto,
+    @Headers('origin') origin: string | undefined,
+  ): Promise<void> {
+    rejectForeignOrigin(origin)
+    await this.authService.registerInvitationAccount(body.email, body.password)
+  }
+
+  @Post('invitations/login')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'Abre una sesión web para canjear una invitación' })
+  @ApiBody({ type: LoginRequestDto })
+  @ApiNoContentResponse({ description: 'Sesión Auth0 en cookies HttpOnly' })
+  @ApiForbiddenResponse({ description: 'Origen web no permitido' })
+  @ApiUnauthorizedResponse({ description: 'Credenciales no válidas' })
+  @ApiResponse(apiDocs.auth0UnavailableResponse)
+  async loginForInvitation(
+    @Body() body: LoginRequestDto,
+    @Headers('origin') origin: string | undefined,
+    @Headers('cookie') cookieHeader: string | undefined,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<void> {
+    if (!isWebOrigin(origin)) {
+      throw new ForbiddenException({ code: 'WEB_ORIGIN_NOT_ALLOWED' })
+    }
+    const previousRefresh = readCookie(cookieHeader, refreshCookieName)
+    const cookies = await this.webSessionService.loginForInvitation(
+      body.email,
+      body.password,
+      previousRefresh,
+    )
+    if (previousRefresh !== cookies.refreshToken) {
+      await this.webSessionService.revoke(previousRefresh)
+    }
+    setAuthCookies(response, request, cookies)
   }
 
   @Post('logout')
@@ -131,7 +184,16 @@ export class AuthController {
         throw new UnauthorizedException({ code: 'INVALID_CREDENTIALS' })
       }
       try {
-        const cookies = await this.webSessionService.refresh(refreshToken)
+        const cookies = await this.webSessionService.refresh(
+          refreshToken,
+          (token) => {
+            response.cookie(
+              refreshCookieName,
+              token,
+              authCookieOptions(request),
+            )
+          },
+        )
         setAuthCookies(response, request, cookies)
         return {}
       } catch (error) {
@@ -162,11 +224,13 @@ export class AuthController {
     if (isWebOrigin(origin)) {
       response.setHeader('Cache-Control', 'no-store')
       const previousRefresh = readCookie(cookieHeader, refreshCookieName)
-      await this.webSessionService.revoke(previousRefresh)
       const result = await this.webSessionService.login(
         body.email,
         body.password,
+        previousRefresh,
       )
+      if (previousRefresh !== result.cookies.refreshToken)
+        await this.webSessionService.revoke(previousRefresh)
       setAuthCookies(response, request, result.cookies)
       return result.user
     }
@@ -222,7 +286,14 @@ export class AuthController {
     const email = await this.authService.getCheckInStudentEmail(
       `Bearer ${accessToken}`,
     )
-    return { email, profile: 'student', person: null }
+    return {
+      email,
+      profile: 'student',
+      person: null,
+      ...((await this.webSessionService.isDemoStudent(email))
+        ? { demoStudent: true }
+        : {}),
+    }
   }
 
   private readBodyRefreshToken(body?: { refreshToken?: string }): string {

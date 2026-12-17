@@ -1,4 +1,4 @@
-import { Controller, Get, Headers, Res } from '@nestjs/common'
+import { Controller, Get, Headers, Res, UseGuards } from '@nestjs/common'
 import {
   ApiBearerAuth,
   ApiOkResponse,
@@ -12,10 +12,13 @@ import { isWebOrigin } from '../auth/web-origin'
 import { ContractException } from '../contract/contract-exception'
 import { accessCookieName, readCookie } from '../shared/cookies'
 import { StudentAttendanceDto } from './dto'
+import { BearerGuard } from '../shared/bearer.guard'
+import { DemoStudentAttendanceGuard } from './demo-attendance.guard'
 import { AttendanceService } from './attendance.service'
 
 @ApiTags('student attendances')
 @ApiBearerAuth()
+@UseGuards(BearerGuard, DemoStudentAttendanceGuard)
 @Controller('students/me/attendances')
 export class StudentAttendancesController {
   constructor(
@@ -47,7 +50,7 @@ export class StudentAttendancesController {
     @Res({ passthrough: true }) response: Response,
   ): Promise<StudentAttendanceDto[]> {
     response.setHeader('Cache-Control', 'no-store')
-    const bearer = authorization || this.cookieBearer(cookieHeader, origin)
+    const bearer = authorization ?? this.cookieBearer(cookieHeader, origin)
     const email = await this.authService.requireEmailOwnership(bearer)
     const attendances = await this.attendance.listStudentAttendances(email)
     if (!authorization) {

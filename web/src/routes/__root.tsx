@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
   createRootRoute,
   Outlet,
@@ -6,9 +6,16 @@ import {
   useRouter,
   useRouterState
 } from '@tanstack/react-router'
-import { subscribeToWebSessionChanges } from '../auth/webSession'
+import { subscribeToWebSessionChanges, type WebSession } from '../auth/webSession'
 import { useText } from '../lang/useText'
+import { InvitationScreen } from '../login/InvitationScreen'
+import {
+  forgetInitialInvitationLink,
+  readInitialInvitationLink,
+  takeInvitationLink
+} from '../login/invitationLink'
 import { LoginScreen } from '../login/LoginScreen'
+import { TeacherEntry } from '../login/TeacherEntry'
 import {
   invalidateWebSession,
   rehydrateWebSession,
@@ -31,6 +38,7 @@ function isCheckInPath(pathname: string): boolean {
 // Restaura la cookie antes de montar pantallas privadas y mantiene cada perfil en su área.
 function RootLayout(): React.JSX.Element {
   const t = useText()
+  const [invitation, setInvitation] = useState(readInitialInvitationLink)
   const isReady = useSessionStore((state) => state.isReady)
   const verificationFailed = useSessionStore((state) => state.requiredVerification?.failed)
   const profile = useSessionStore((state) => state.profile)
@@ -85,15 +93,51 @@ function RootLayout(): React.JSX.Element {
   }, [restoreSession, router])
 
   useEffect(() => {
-    if (!isReady || profile === null) return
+    forgetInitialInvitationLink()
+    const openInvitation = (): void => {
+      const link = takeInvitationLink()
+      if (link === null) return
+      router.history.replace(window.location.pathname + window.location.search)
+      setInvitation(link)
+    }
+    openInvitation()
+    window.addEventListener('hashchange', openInvitation)
+    return () => window.removeEventListener('hashchange', openInvitation)
+  }, [router])
+
+  useEffect(() => {
+    if (invitation !== null || !isReady || profile === null) return
     if (profile === 'admin' && (pathname === '/' || pathname.startsWith('/student/'))) {
       void navigate({ to: '/admin', replace: true })
     } else if (profile === 'student' && pathname.startsWith('/admin')) {
       void navigate({ to: '/student/dashboard', replace: true })
     } else if (profile === 'student' && pathname === '/' && !hasPendingCheckIn()) {
       void navigate({ to: '/student/dashboard', replace: true })
+    } else if (profile === 'teacher' && pathname !== '/') {
+      void navigate({ to: '/', replace: true })
     }
-  }, [isReady, navigate, pathname, profile])
+  }, [invitation, isReady, navigate, pathname, profile])
+
+  function onInvitationAccepted(session: WebSession): void {
+    useSessionStore.getState().setSession(session)
+    setInvitation(null)
+    const to = session.profile === 'student' ? '/student/dashboard' : '/'
+    void navigate({ to, replace: true })
+  }
+
+  if (invitation !== null) {
+    return (
+      <InvitationScreen
+        key={invitation.token ?? ''}
+        token={invitation.token}
+        onClose={() => {
+          setInvitation(null)
+          restoreSession()
+        }}
+        onAccepted={onInvitationAccepted}
+      />
+    )
+  }
 
   if (!isReady) {
     if (verificationFailed) {
@@ -123,5 +167,5 @@ function RootLayout(): React.JSX.Element {
     )
   }
 
-  return <Outlet />
+  return profile === 'teacher' ? <TeacherEntry /> : <Outlet />
 }

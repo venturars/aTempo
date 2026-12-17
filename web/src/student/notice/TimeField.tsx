@@ -33,12 +33,14 @@ export function TimeField({
   id,
   value,
   invalid,
-  onChange
+  onChange,
+  initialHour = firstVisibleHour
 }: {
   id: string
   value: string
   invalid: boolean
   onChange: (value: string) => void
+  initialHour?: string
 }): React.JSX.Element {
   const t = useText()
   const popoverId = useId()
@@ -50,7 +52,7 @@ export function TimeField({
   }
 
   function chooseMinute(next: string): void {
-    onChange(`${hour === '' ? firstVisibleHour : hour}:${next}`)
+    onChange(`${hour === '' ? initialHour : hour}:${next}`)
     popover.current?.hidePopover()
   }
 
@@ -120,7 +122,7 @@ export function TimeField({
               title={t('notice.hourColumn')}
               options={hours}
               selected={hour}
-              start={firstVisibleHour}
+              start={initialHour}
               onChoose={chooseHour}
             />
             <TimeColumn

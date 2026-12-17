@@ -623,7 +623,7 @@ test.describe('browser session cookies', () => {
         await route.fulfill({
           status: 200,
           headers: accessHeader('student-access'),
-          json: { email: studentEmail, profile: 'student', person: null }
+          json: { email: studentEmail, profile: 'student', person: null, demoStudent: true }
         })
         return
       }
@@ -649,7 +649,7 @@ test.describe('browser session cookies', () => {
       } else if (access === 'student-access') {
         await route.fulfill({
           status: 200,
-          json: { email: studentEmail, profile: 'student', person: null }
+          json: { email: studentEmail, profile: 'student', person: null, demoStudent: true }
         })
       } else {
         if (access === 'expired-admin-access') expiredIdentityReads += 1
@@ -1870,14 +1870,217 @@ test.describe('organization sign-up', () => {
     }
   })
 
-  test('an email that already has an account shows its own message', async ({ page }) => {
+  test('an existing account requires valid credentials before creating an organization', async ({
+    context,
+    page
+  }) => {
+    const logins: unknown[] = []
+    await context.route('**/api/auth/invitations/login', async (route) => {
+      logins.push(route.request().postDataJSON())
+      await route.fulfill({ status: 401, json: { code: 'INVALID_CREDENTIALS' } })
+    })
     await openSignUp(page)
     await fillSignUp(page, { email: 'profesor@atempo.test' })
     await submit(page)
     await expect(
-      page.getByText('Ya hay una cuenta con este correo.', { exact: true })
+      page.getByText(
+        'El correo o la contraseña no son correctos. Compruébalos e inténtalo de nuevo.'
+      )
     ).toBeVisible()
+    expect(logins).toHaveLength(1)
     expect(api.requests).toEqual([])
+  })
+
+  test('resumes unverified signup after verification and a reload', async ({ context, page }) => {
+    let verified = false
+    let accountExists = false
+    let organizationAttempts = 0
+    const logins: unknown[] = []
+    await context.route('**/api/auth/register', async (route) => {
+      const { email } = route.request().postDataJSON() as { email: string }
+      registrations.push(email)
+      if (accountExists) return route.fulfill({ status: 409, json: { code: 'USER_EXISTS' } })
+      accountExists = true
+      signedUp = email
+      return route.fulfill({
+        status: 201,
+        json: { email, profile: 'admin', person: null },
+        headers: { 'set-cookie': 'atempo_access=test-access; Path=/; HttpOnly; SameSite=Lax' }
+      })
+    })
+    await context.route('**/api/auth/invitations/login', async (route) => {
+      logins.push(route.request().postDataJSON())
+      await route.fulfill({
+        status: 204,
+        headers: { 'set-cookie': 'atempo_access=test-access; Path=/; HttpOnly; SameSite=Lax' }
+      })
+    })
+    await context.route('**/api/organizations', async (route) => {
+      organizationAttempts++
+      if (!verified) return route.fulfill({ status: 403, json: { code: 'FORBIDDEN' } })
+      return route.fulfill(api.handle('POST', '/organizations', route.request().postDataJSON()))
+    })
+    await openSignUp(page)
+    await fillSignUp(page)
+    await submit(page)
+    await expect(page.getByText(/Verifica tu correo con el mensaje de Auth0/)).toBeVisible()
+    expect(api.requests).toEqual([])
+    expect(
+      await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))
+    ).not.toContain('texto-visible')
+    await submit(page)
+    await expect(page.getByText(/Verifica tu correo con el mensaje de Auth0/)).toBeVisible()
+    expect(api.requests).toEqual([])
+    verified = true
+    await page.reload()
+    await openSignUp(page)
+    await fillSignUp(page)
+    await submit(page)
+    await expect(
+      page.getByRole('navigation', { name: 'Administración', exact: true })
+    ).toBeVisible()
+    expect(logins).toEqual([
+      { email: 'nora@escuela.example', password: 'texto-visible' },
+      { email: 'nora@escuela.example', password: 'texto-visible' }
+    ])
+    expect(organizationAttempts).toBe(3)
+    expect(api.requests.filter((request) => request.path === '/organizations')).toHaveLength(1)
+  })
+
+  test('renews expired signup identity before retrying organization creation', async ({
+    context,
+    page
+  }) => {
+    let attempts = 0
+    const logins: unknown[] = []
+    await context.route('**/api/auth/invitations/login', async (route) => {
+      logins.push(route.request().postDataJSON())
+      await route.fulfill({
+        status: 204,
+        headers: { 'set-cookie': 'atempo_access=test-access; Path=/; HttpOnly; SameSite=Lax' }
+      })
+    })
+    await context.route('**/api/organizations', async (route) => {
+      attempts++
+      if (attempts === 1) return route.fulfill({ status: 401, json: { code: 'INVALID_TOKEN' } })
+      expect(logins).toHaveLength(1)
+      return route.fulfill(api.handle('POST', '/organizations', route.request().postDataJSON()))
+    })
+    await openSignUp(page)
+    await fillSignUp(page)
+    await submit(page)
+    await expect(page.getByText('La sesión ha caducado. Vuelve a entrar.')).toBeVisible()
+    expect(attempts).toBe(1)
+    expect(logins).toEqual([])
+    expect(api.requests).toEqual([])
+    await submit(page)
+    await expect(adminNavigation(page)).toBeVisible()
+    expect(registrations).toEqual(['nora@escuela.example'])
+    expect(logins).toEqual([{ email: 'nora@escuela.example', password: 'texto-visible' }])
+    expect(attempts).toBe(2)
+    expect(api.requests.filter((request) => request.path === '/organizations')).toHaveLength(1)
+  })
+
+  test('does not reuse the expired identity when the signup email changes', async ({
+    context,
+    page
+  }) => {
+    let attempts = 0
+    let logins = 0
+    await context.route('**/api/auth/invitations/login', async (route) => {
+      logins++
+      await route.fulfill({ status: 401, json: { code: 'INVALID_CREDENTIALS' } })
+    })
+    await context.route('**/api/organizations', async (route) => {
+      attempts++
+      if (attempts === 1) return route.fulfill({ status: 401, json: { code: 'INVALID_TOKEN' } })
+      return route.fulfill(api.handle('POST', '/organizations', route.request().postDataJSON()))
+    })
+    await openSignUp(page)
+    await fillSignUp(page)
+    await submit(page)
+    await expect(page.getByText('La sesión ha caducado. Vuelve a entrar.')).toBeVisible()
+    await page.getByLabel('Correo', { exact: true }).fill('otra@escuela.example')
+    await submit(page)
+    await expect(adminNavigation(page)).toBeVisible()
+    expect(registrations).toEqual(['nora@escuela.example', 'otra@escuela.example'])
+    expect(logins).toBe(0)
+    expect(api.requests.filter((request) => request.path === '/organizations')).toHaveLength(1)
+    expect(api.requests[0].body).toMatchObject({ email: 'otra@escuela.example' })
+  })
+
+  test('does not retry after an expired signup session changes in another tab', async ({
+    context,
+    page
+  }) => {
+    let attempts = 0
+    const loginStarted = Promise.withResolvers<void>()
+    const finishLogin = Promise.withResolvers<void>()
+    await context.route('**/api/organizations', async (route) => {
+      attempts++
+      await route.fulfill({ status: 401, json: { code: 'INVALID_TOKEN' } })
+    })
+    await context.route('**/api/auth/invitations/login', async (route) => {
+      loginStarted.resolve()
+      await finishLogin.promise
+      await route.fulfill({
+        status: 204,
+        headers: { 'set-cookie': 'atempo_access=test-access; Path=/; HttpOnly; SameSite=Lax' }
+      })
+    })
+    const other = await context.newPage()
+    try {
+      await other.goto('/admin')
+      await openSignUp(page)
+      await fillSignUp(page)
+      await submit(page)
+      await expect(page.getByText('La sesión ha caducado. Vuelve a entrar.')).toBeVisible()
+      await submit(page)
+      await loginStarted.promise
+      await other.evaluate(() => localStorage.setItem('atempo-web-session-change', 'other-session'))
+      finishLogin.resolve()
+      await expect(page.getByRole('alert')).toBeVisible()
+      expect(attempts).toBe(1)
+      expect(registrations).toEqual(['nora@escuela.example'])
+      expect(api.requests).toEqual([])
+    } finally {
+      finishLogin.resolve()
+      await other.close()
+    }
+  })
+
+  test('does not create an organization when the session changes during account recovery', async ({
+    context,
+    page
+  }) => {
+    const loginStarted = Promise.withResolvers<void>()
+    const finishLogin = Promise.withResolvers<void>()
+    await context.route('**/api/auth/invitations/login', async (route) => {
+      loginStarted.resolve()
+      await finishLogin.promise
+      await route.fulfill({
+        status: 204,
+        headers: { 'set-cookie': 'atempo_access=test-access; Path=/; HttpOnly; SameSite=Lax' }
+      })
+    })
+    const other = await context.newPage()
+    try {
+      await other.goto('/admin')
+      await openSignUp(page)
+      await fillSignUp(page, { email: 'profesor@atempo.test' })
+      await submit(page)
+      await loginStarted.promise
+      await other.evaluate(() => localStorage.setItem('atempo-web-session-change', 'other-session'))
+      finishLogin.resolve()
+      await expect(
+        page.getByRole('navigation', { name: 'Administración', exact: true })
+      ).toHaveCount(0)
+      await expect(page.getByRole('alert')).toBeVisible()
+      expect(api.requests).toEqual([])
+    } finally {
+      finishLogin.resolve()
+      await other.close()
+    }
   })
 
   test('a document that already has an organization shows its own message', async ({ page }) => {

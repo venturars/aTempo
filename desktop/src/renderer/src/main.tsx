@@ -1,6 +1,6 @@
 import './styles/app.css'
 
-import { StrictMode, useEffect, useState } from 'react'
+import { StrictMode, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Button } from 'atempo-ui'
 import {
@@ -14,6 +14,8 @@ import { configureApiBaseUrl } from '@web/shared/apiUrl'
 import { routeTree } from './routeTree.gen'
 import { useText } from './lang/useText'
 import { startAuthenticatedSession } from './login/authenticatedSession'
+import { AuthInvitationScreen } from './login/AuthInvitationScreen'
+import type { AuthUser, InvitationPrompt } from '../../preload/auth'
 import { usePanelStore } from './panel/panelStore'
 import { dashboardPathForProfile, useSessionStore } from './session/sessionStore'
 import { applySavedTheme } from './theme'
@@ -64,11 +66,41 @@ export function AuthSessionBootstrap(): React.JSX.Element {
   const t = useText()
   const authConfigured = useSessionStore((state) => state.authConfigured)
   const [checkingAuth, setCheckingAuth] = useState(true)
+  const [invitation, setInvitation] = useState<InvitationPrompt | null>(null)
+  const [checkingInvitation, setCheckingInvitation] = useState(() => Boolean(window.api.invitation))
+  const invitationRef = useRef<InvitationPrompt | null>(null)
   const profile = useSessionStore((state) => state.profile)
   const pathname = useRouterState({ router, select: (state) => state.location.pathname })
 
   const isAdministration = pathname === '/admin' || pathname.startsWith('/admin/')
   const isOrganization = pathname === '/organization/dashboard'
+
+  useEffect(() => {
+    const bridge = window.api.invitation
+    if (!bridge) return
+    let active = true
+    let opened = false
+    const stop = bridge.onOpen((prompt) => {
+      opened = true
+      invitationRef.current = prompt
+      setInvitation(prompt)
+    })
+    void bridge
+      .current()
+      .then((prompt) => {
+        if (!active || opened) return
+        invitationRef.current = prompt
+        setInvitation(prompt)
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (active) setCheckingInvitation(false)
+      })
+    return () => {
+      active = false
+      stop()
+    }
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -116,6 +148,34 @@ export function AuthSessionBootstrap(): React.JSX.Element {
   function logOut(): void {
     useSessionStore.getState().endSession()
     void router.navigate({ to: '/', replace: true })
+  }
+
+  function closeInvitation(id: number): void {
+    if (invitationRef.current?.id !== id) return
+    invitationRef.current = null
+    setInvitation(null)
+    void window.api.invitation.dismiss(id).catch(() => undefined)
+  }
+
+  function acceptInvitation(id: number, user: AuthUser): boolean {
+    if (invitationRef.current?.id !== id) return false
+    const acceptedProfile = startAuthenticatedSession(user)
+    if (acceptedProfile === null) return false
+    void router.navigate({ to: dashboardPathForProfile(acceptedProfile), replace: true })
+    closeInvitation(id)
+    return true
+  }
+
+  if (checkingInvitation) return <></>
+  if (invitation !== null) {
+    return (
+      <AuthInvitationScreen
+        key={invitation.id}
+        invitation={invitation}
+        onClose={() => closeInvitation(invitation.id)}
+        onAccepted={(user) => acceptInvitation(invitation.id, user)}
+      />
+    )
   }
 
   return (

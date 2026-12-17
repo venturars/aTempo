@@ -48,19 +48,19 @@ Para conectar Hoy y Administración con `api-router`, arráncalo desde la raíz 
 ATEMPO_API_ROUTER_URL=http://localhost:3000 pnpm exec electron-vite dev -- --api-transport=http
 ```
 
-Usa una cuenta de Auth0 con un perfil admitido en el [login](#login-con-auth0). El proceso principal añade el token de acceso del login a las peticiones. Si falta, el router responde `401` y la app vuelve al login. Las personas administradoras activas pueden abrir su directorio y planificación en [Administración HTTP](#administración-http). `api-sqlite` guarda las sesiones, los fichajes y los datos de la última corrección de cada registro entre reinicios del router. «Simular llegada» y «Volver a abrir» son controles del modo demo y quedan desactivados con HTTP. El ejemplo usa macOS/Linux; en PowerShell, asigna la variable con `$env:` antes de ejecutar `pnpm`.
+Usa una cuenta de Auth0 con un perfil admitido en el [login](#login-con-auth0). El proceso principal añade el token de acceso del login a las peticiones. Si falta, el router responde `401` y la app vuelve al login. Las personas administradoras activas pueden abrir su directorio y planificación en [Administración HTTP](#administración-http). Con una ficha docente activa, Hoy consulta las sesiones del día y permite elegir entre ellas cuando hay más de una. Muestra el alumnado y los avisos del curso de la sesión elegida mediante las rutas persistentes del router, con autorización por rol y organización. Permite abrir y cerrar lista, obtener el código y corregir marcas. Las vistas y datos de ejemplo quedan reservados a la demo aislada, cuyo estado en memoria se pierde al reiniciar el router y no se comparte entre instancias. «Simular llegada» y «Volver a abrir» son controles del modo demo y quedan desactivados con HTTP. El ejemplo usa macOS/Linux; en PowerShell, asigna la variable con `$env:` antes de ejecutar `pnpm`.
 
 ## Login con Auth0
 
-Con `ATEMPO_API_ROUTER_URL=http://localhost:3000` en el entorno del proceso Electron, el login y el registro llaman al router mediante el proceso principal de Electron. El Access Token y el Refresh Token se cifran con `safeStorage` y solo permanecen en memoria del proceso principal hasta salir o cerrar la aplicación. El renderer no recibe los tokens. Para otros hosts, la URL del router debe usar HTTPS; HTTP solo se admite en loopback para desarrollo. En Linux se rechaza el backend `basic_text` de `safeStorage`. Si la variable no está configurada, el login y el registro mantienen las cuentas de ejemplo para la demo y Playwright.
+En desarrollo, con `ATEMPO_API_ROUTER_URL=http://localhost:3000` en el entorno del proceso Electron, el login y el registro llaman al router mediante el proceso principal de Electron. La aplicación empaquetada usa la URL incorporada durante la [preparación del paquete](#build) y no la variable del entorno. El Access Token y el Refresh Token se cifran con `safeStorage` y solo permanecen en memoria del proceso principal hasta salir o cerrar la aplicación. El renderer no recibe los tokens. El paquete exige HTTPS; en desarrollo también se admite HTTP en loopback. En Linux se rechaza el backend `basic_text` de `safeStorage`. Sin una URL configurada, el login y el registro mantienen las cuentas de ejemplo para la demo y Playwright; una invitación muestra el servicio como no configurado.
 
-Tras el login, el proceso principal verifica con `GET /auth/me` que el correo autenticado coincide con el correo normalizado del formulario. En modo HTTP, Administración requiere una persona activa con el rol `organization_admin`. Las cuentas Auth0 de ejemplo de profesor y alumno también abren sus paneles. Si la identidad carece de un perfil admitido, Electron cierra la sesión recién abierta y vuelve al login.
+Tras el login, el proceso principal verifica con `GET /auth/me` que el correo autenticado coincide con el correo normalizado del formulario. Al entrar o restaurar una sesión HTTP, Electron abre un perfil de ejemplo para su alias Auth0 solo si el router devuelve `demoAccount: true`. Si falta ese campo, exige una ficha activa y abre el espacio de su rol. Administración requiere `organization_admin`. Si el login habitual no reconoce un perfil admitido, Electron cierra esa sesión y vuelve al login. Una ficha pendiente se activa desde su enlace de invitación.
 
 Ante `401`, el proceso principal comparte la renovación en curso (`POST /auth/refresh`) y repite cada petición una vez con el nuevo token. Si el servicio de renovación falla temporalmente, se conservan la sesión y el formulario de administración para reintentar. Si la renovación se rechaza o el nuevo token vuelve a recibir `401`, se cierra esa sesión. «Cerrar sesión» limpia los tokens locales y vuelve al login aunque falle la revocación en el servidor. Si puede leer el refresh token guardado, el proceso principal solicita su revocación con `POST /auth/logout`. Las contraseñas de las cuentas de Auth0 no se guardan en el repositorio. La [web](../web/README.md), en cambio, guarda los tokens en cookies `HttpOnly`.
 
 ## Administración HTTP
 
-Con `--api-transport=http`, Personas, Cursos y Mis clases usan el mismo directorio y planificación en PostgreSQL que la web. Las sesiones de asistencia y los fichajes de Hoy usan SQLite.
+Con `--api-transport=http`, Personas, Cursos y Mis clases usan el mismo directorio y planificación en PostgreSQL que la web. Hoy usa las operaciones persistentes de asistencia sujetas al rol, la organización y la asignación del docente. Las sesiones y los fichajes de ejemplo de la demo aislada usan memoria transitoria del router, separada de SQLite.
 
 ### Acceso y sesión
 
@@ -80,7 +80,17 @@ Si se pierde la respuesta al programar una sesión única, envía otra vez los m
 
 Si la respuesta de un lote semanal llega después de otro cambio confirmado en el mismo curso, la app vuelve a leer las sesiones del curso en lugar de aplicar las de la respuesta. Así, una sesión borrada mientras tanto no reaparece. El aviso de sesiones creadas cuenta las que creó el lote, incluida esa. Si la lectura falla, se muestra el error; al repetir el envío, las fechas ya guardadas se omiten y el calendario se vuelve a leer.
 
-## Probar la invitación de profesor
+## Aceptar una invitación en Electron
+
+La aplicación instalada debe estar registrada para el esquema `atempo:` y tener incorporada la URL del router durante la [preparación del paquete](#build). Usa la aplicación empaquetada para probar el enlace del navegador en macOS y Linux. [Enlaces de protocolo en Electron](https://www.electronjs.org/docs/latest/tutorial/launch-app-from-url-in-another-app)
+
+1. Abre el enlace de correo en la web y elige abrir aTempo. El enlace de escritorio tiene la forma `atempo://invite#token=<token>`. Puede abrir la aplicación o traer al frente una instancia que ya esté abierta.
+2. Entra con la cuenta Auth0 del destinatario. Si necesitas crear la cuenta, hazlo en el formulario de invitación, verifica el correo en Auth0 y vuelve al enlace para entrar. La ficha y sus permisos se activan al confirmar el canje. [Verificación de correo en Auth0](https://auth0.com/docs/manage-users/user-accounts/verify-emails)
+3. Comprueba que se abre **Panel docente** para el profesor o el portal del alumno. En **Hoy**, el profesor activo puede elegir entre las sesiones del día y ver el alumnado del curso seleccionado; las vistas de ejemplo quedan reservadas a la demo. Cierra sesión y vuelve a entrar con la misma cuenta. Puedes reabrir el enlace tras abandonar el intento, mientras siga vigente. Si el enlace ya se usó, vuelve al login. Si caducó, pide otro a tu organización.
+
+Prueba con un enlace de captura local y un doble de Auth0. Usa un buzón de prueba dedicado para comprobar el correo de verificación con Auth0.
+
+## Probar la invitación en la demo aislada
 
 Con las dependencias de `desktop/` instaladas, detén el arranque normal y abre la demo con este comando desde `desktop/`:
 
@@ -92,7 +102,7 @@ pnpm dev -- --invitation=731905
 2. Pulsa tu nombre al pie de la barra lateral y selecciona **Cerrar sesión**. Vuelve a entrar con el correo de Lucía y la contraseña que elegiste.
 3. Si vuelves a abrir la misma invitación durante ese arranque, aparece el login con un aviso de que la cuenta ya está activada.
 
-El comando simula el enlace de invitación. El envío de correo y la apertura de Electron desde un enlace real están pendientes. Usa `--invitation=264018` para probar a Bruno Sanz como alumno o `--invitation=000000` para ver el aviso de enlace no válido.
+El comando simula una invitación de la demo con datos locales. Usa `--invitation=264018` para probar a Bruno Sanz como alumno o `--invitation=000000` para ver el aviso de enlace no válido.
 
 ## Cambiar la contraseña del profesor
 
@@ -100,11 +110,11 @@ El comando simula el enlace de invitación. El envío de correo y la apertura de
 2. Escribe la contraseña actual y una nueva de al menos 8 caracteres. Repite la nueva y pulsa **Guardar contraseña**.
 3. Usa **Cerrar sesión** para comprobar que la contraseña anterior se rechaza y que la nueva abre el panel.
 
-Las invitaciones activadas y los cambios de contraseña duran hasta que recargas el renderer o reinicias Electron.
+En la demo aislada, las invitaciones activadas y los cambios de contraseña duran hasta que recargas el renderer o reinicias Electron.
 
 ## Probar Próxima clase en Electron
 
-1. Arranca `pnpm run atempo` con la configuración de [Auth0 de prueba](../README.md#arranque-rápido-con-auth0) y usa cuentas de prueba autorizadas. La cuenta de alumno tiene que ser `ada.lopez@clase.test`, la única que admite Electron con Auth0. Un administrador del tenant debe marcar su correo como verificado, porque el dominio `.test` no puede recibir el mensaje de verificación. Auth0 debe emitir el token de acceso del alumno con su `sub`, su `email` y el indicador booleano `email_verified` en `true`. Entra en la [administración web](http://localhost:5191/admin) con la cuenta administradora de una organización de prueba.
+1. Arranca `pnpm run atempo` con la configuración de [Auth0 de prueba](../README.md#arranque-rápido-con-auth0) y usa cuentas de prueba autorizadas. Esta prueba usa la cuenta de ejemplo `ada.lopez@clase.test`. Un administrador del tenant debe marcar su correo como verificado, porque el dominio `.test` no puede recibir el mensaje de verificación. Auth0 debe emitir el token de acceso del alumno con su `sub`, su `email` y el indicador booleano `email_verified` en `true`. Entra en la [administración web](http://localhost:5191/admin) con la cuenta administradora de una organización de prueba.
 2. En **Personas**, da de alta a un profesor y registra al alumno como `ada.lopez@clase.test`. En **Cursos**, crea tres cursos con ese profesor y selecciona al alumno al guardar dos de ellos.
 3. En la ficha de cada curso, usa **Programar sesión**. Programa una sesión pasada y dos futuras entre los cursos con matrícula. En el curso sin matrícula, programa una sesión futura que empiece antes que las otras dos. Usa la fecha y hora locales del equipo que ejecuta Electron.
 4. En Electron, inicia sesión con la cuenta Auth0 `ada.lopez@clase.test` y abre **Próxima clase** desde `#/student/dashboard`. Comprueba que muestra el curso, la fecha y la hora de inicio de la primera sesión futura de sus cursos. Pulsa **Volver** para regresar al dashboard.
@@ -125,18 +135,22 @@ La demo aislada abre el Resumen con los datos de ejemplo y la insignia de protot
 
 ## Probar los avisos
 
-Los avisos necesitan el router con Auth0. Arranca `pnpm run atempo` desde la raíz, que abre Electron con `--api-transport=http`. Un administrador del tenant tiene que marcar como verificados los correos de `profesor@atempo.test` y `ada.lopez@clase.test` en Auth0, y el token de acceso tiene que llevar `email_verified: true`.
+Los avisos de ejemplo necesitan el router con Auth0, directorio en modo demo y cuentas de ejemplo sin ficha pendiente ni activa. El router admite también avisos persistentes acotados por matrícula y asignación, sin convertir la clase de ejemplo en curso real. Arranca `pnpm run atempo` desde la raíz, que abre Electron con `--api-transport=http`. Un administrador del tenant tiene que marcar como verificados los correos de `profesor@atempo.test` y `ada.lopez@clase.test` en Auth0, y el token de acceso tiene que llevar `email_verified: true`.
 
 1. Entra como `ada.lopez@clase.test` y pulsa **Avisar de retrasos o ausencias** (`#/student/notice`).
 2. Elige **Llego tarde** o **No puedo ir**, el día y, en un retraso, la hora de llegada, después de las 09:00 y antes de las 18:00. El motivo es opcional. Pulsa **Enviar**.
 3. La confirmación aparece solo cuando el servidor tiene el aviso guardado. Si el envío falla, el formulario conserva lo escrito; reenviar los mismos datos deja un solo aviso. Si la sesión caduca y no se puede renovar, la app vuelve al login y descarta el borrador.
 4. Entra como `profesor@atempo.test`. En **Hoy**, **Avisos de la clase** muestra alumno, tipo, clase, fecha, hora prevista en un retraso, motivo y momento de recepción, con los de la fecha de clase más reciente primero. La lista se vuelve a leer al entrar en **Hoy** y al recuperar el foco de la ventana. Si falla, ofrece **Reintentar**.
 
-La demo aislada abre el formulario, pero el envío falla porque no tiene router. **Avisos de la clase** solo aparece con `--api-transport=http`. Los avisos viven en memoria en la app y persisten en la SQLite del servicio.
+Con una ficha docente real, **Hoy** muestra los avisos del curso de la sesión seleccionada. Si no hay sesión, no muestra avisos de otro curso. Al cambiar de curso o de cuenta, descarta los avisos anteriores; al volver a **Hoy**, recuperar el foco o pulsar **Reintentar**, consulta el curso actual. La demo conserva los avisos de su curso de ejemplo incluso sin sesión seleccionada.
+
+La demo local de Electron sin router abre el formulario, pero el envío falla. **Avisos de la clase** solo aparece con `--api-transport=http`. La app mantiene los avisos cargados en memoria. Los avisos de ejemplo se guardan en memoria del router, separada de SQLite, se pierden al reiniciarlo y no se comparten entre instancias.
+
+En esta primera versión, el formulario de avisos de Electron aplica el calendario y horario de la demo también a alumnos de cursos reales: rechaza los fines de semana y algunas horas de llegada válidas para su clase. El formulario web admite las fechas y horas de la sesión real.
 
 ## Probar el QR, el historial y las correcciones
 
-1. Arranca `pnpm run atempo` desde la raíz. Como profesor en Electron, entra en **Hoy** y pulsa **Abrir lista**. El QR y el código de seis cifras cambian cada 30 segundos.
+1. Arranca `pnpm run atempo` desde la raíz. Como profesor de demo en Electron, entra en **Hoy** y pulsa **Abrir lista**. El QR y el código de seis cifras cambian cada 30 segundos. En cursos reales se muestran solo las seis cifras para introducirlas en la web.
 2. En la web del alumno, inicia sesión con Auth0 como Ada López (`ada.lopez@clase.test`). Abre el enlace del QR o escribe el código en **Registrar asistencia**. Comprueba en **Hoy** que la llegada de Ada aparece en unos segundos.
 3. Abre **Resumen** en la web y compara la fecha, la hora y el estado con la marca de **Hoy**. Puedes abrir el resumen en otro navegador con la misma cuenta. En Electron integrado, inicia sesión como Ada y abre **Resumen de asistencia**. Ambos historiales muestran la hora guardada, también si un espacio separa la fecha de la hora. Si quieres ver el panel del profesor y el historial de Electron en la misma ventana, alterna las cuentas. **Registrar asistencia** en Electron lleva a las instrucciones y al enlace para abrir el portal web.
 4. Como profesor, cambia el estado o la hora con la lista abierta o cerrada. Puedes añadir un motivo y consultar la corrección al pasar el ratón por el estado. Comprueba la marca corregida al volver a abrir **Resumen** en la web o **Resumen de asistencia** en Electron. Si el historial de Electron ya está abierto, se actualiza al recuperar el foco de la ventana.
@@ -199,6 +213,12 @@ pnpm run test:visual --workers=1 --retries=0 --global-timeout=300000 --update-sn
 La suite del sistema visual sirve `docs/storybook/storybook-static` en `http://127.0.0.1:6006` y lo cierra al terminar, aunque falle. El puerto 6006 tiene que estar libre: si tienes Storybook en Docker, páralo antes con `docker compose stop storybook`.
 
 ## Build
+
+Antes de construir una distribución, establece `apiRouterUrl` en `desktop/src/main/routerConfig.json` con la URL HTTPS del router de confianza de ese entorno. La configuración se incorpora al proceso principal durante la compilación; no pongas credenciales, parámetros de consulta ni fragmentos en la URL. El valor inicial está vacío: un paquete construido así muestra la invitación como servicio no configurado y no envía el token. Cambiar el fichero después de construir no modifica el paquete: vuelve a compilarlo y distribuirlo.
+
+Para una distribución conectada al router, configura también `VITE_STUDENT_SITE_URL` en el entorno de compilación con el origen HTTPS del portal web del alumno, por ejemplo `export VITE_STUDENT_SITE_URL=https://alumnos.example.org`. En PowerShell usa `$env:VITE_STUDENT_SITE_URL = "https://alumnos.example.org"`. Usa el origen real del entorno, sin ruta, credenciales, consulta ni fragmento. Los comandos de empaquetado detienen la compilación si falta, no es HTTPS o apunta a localhost. El valor queda incorporado al paquete: cambiar la variable después de construir no cambia el enlace. Una distribución de demo sin router configurado no exige esta variable; el desarrollo conserva su valor local por defecto.
+
+Para verificar la distribución, instala el paquete, cierra completamente aTempo y abre un enlace de invitación de prueba desde el navegador, sin depender de `ATEMPO_API_ROUTER_URL` ni `VITE_STUDENT_SITE_URL` en la sesión del sistema. Comprueba que aparece el formulario de invitación y que el canje llega al router previsto por HTTPS. Desde una ficha de alumno activa, pulsa **Registrar asistencia** y **Abrir en la web** y verifica que se abre el formulario en el origen HTTPS configurado, no en localhost. Repite la invitación con la aplicación ya abierta. Las pruebas automatizadas no sustituyen esta comprobación del enlace instalado ni de HTTPS de extremo a extremo.
 
 ```bash
 # For windows

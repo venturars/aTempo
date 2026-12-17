@@ -1,5 +1,4 @@
-// La clase de ejemplo del servidor.
-const courseId = 'course-ai-engineering'
+export const demoNoticesCourseId = 'course-ai-engineering'
 
 export type CourseNotice = {
   id: string
@@ -37,11 +36,11 @@ function isCourseNotice(value: unknown): value is CourseNotice {
 }
 
 // El servidor los devuelve por fecha de clase y, dentro de cada día, el último recibido primero.
-export async function listCourseNotices(): Promise<CourseNoticesResult> {
+export async function listCourseNotices(courseId: string): Promise<CourseNoticesResult> {
   try {
     const response = await window.api.router.request({
       method: 'GET',
-      path: `/courses/${courseId}/notices`
+      path: `/courses/${encodeURIComponent(courseId)}/notices`
     })
     if (response.kind === 'no-response') return { kind: 'error' }
     if (response.status === 401) return { kind: 'signed-out' }

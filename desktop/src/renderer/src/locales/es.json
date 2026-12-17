@@ -47,8 +47,23 @@
     "activate": {
       "greeting": "Hola, {name}",
       "intro": "Te han invitado a aTempo. Elige una contraseña para entrar con {email}.",
-      "passwordHint": "Al menos 8 caracteres.",
-      "authOnly": "Las invitaciones todavía no están disponibles con tu organización. Entra con tu cuenta."
+      "passwordHint": "Al menos 8 caracteres."
+    },
+    "authInvitation": {
+      "title": "Aceptar invitación",
+      "createTitle": "Crear cuenta para aceptar la invitación",
+      "create": "Crear cuenta",
+      "haveAccount": "Ya tengo cuenta",
+      "accept": "Entrar y aceptar",
+      "waiting": "Un momento…",
+      "verify": "La cuenta está creada. Verifica tu correo y vuelve para entrar y aceptar la invitación.",
+      "notConfigured": "Esta instalación no tiene acceso al servicio de invitaciones. Abre el enlace en la web.",
+      "passwordPolicy": "La contraseña no cumple los requisitos. Elige otra e inténtalo de nuevo.",
+      "existingAccount": "Ya hay una cuenta con ese correo. Entra con ella para aceptar la invitación.",
+      "forbidden": "Entra con el correo al que enviamos la invitación y comprueba que esté verificado.",
+      "expired": "La invitación ha caducado. Pide otra a tu organización.",
+      "unavailable": "No se pudo completar la invitación. Inténtalo otra vez.",
+      "return": "Volver a entrar"
     },
     "errors": {
       "emailRequired": "El correo es obligatorio.",
@@ -253,6 +268,10 @@
     "backToAdministration": "Volver a la administración"
   },
   "panel": {
+    "accountHome": {
+      "title": "Panel docente",
+      "attendanceUnavailable": "La asistencia de tu organización todavía no está disponible."
+    },
     "nav": {
       "sections": "Secciones",
       "dashboard": "Dashboard",
@@ -277,6 +296,8 @@
     },
     "today": {
       "loading": "Cargando la clase de hoy",
+      "selectSession": "Elegir una clase",
+      "selectedSession": "Seleccionada",
       "retry": "Reintentar",
       "noClasses": "No tienes clases hoy.",
       "attendanceRefreshPending": "La actualización de las asistencias está pendiente.",

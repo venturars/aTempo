@@ -12,9 +12,20 @@ import { useFlashStore } from '../flashStore'
 import type { ClassEntry } from '../studentExample'
 import { listStudentAttendances, type StudentAttendance } from './studentAttendancesApi'
 
-type CheckInReceipt = { classId: string; sessionId: string | null; date: string; arrival: string }
-type ConfirmedClassSession = { classId: string; sessionId: string; date: string }
-type AttendanceConfirmation = ConfirmedClassSession & { entryKey: string | null }
+type CheckInReceipt = {
+  classId: string | null
+  sessionId: string | null
+  date: string
+  arrival: string
+}
+type ConfirmedClassSession = {
+  classId: string | null
+  sessionId: string
+  date: string
+}
+type AttendanceConfirmation = ConfirmedClassSession & {
+  entryKey: string | null
+}
 
 type StudentAttendancesState = {
   attendances: StudentAttendance[]
@@ -125,7 +136,11 @@ export const useStudentAttendancesStore = create<StudentAttendancesState>((set, 
       }
     }
     if (result.kind === 'ready') {
-      set({ status: 'ready', attendances: result.attendances, checkInReceipt: null })
+      set({
+        status: 'ready',
+        attendances: result.attendances,
+        checkInReceipt: null
+      })
     } else {
       set({ status: 'error' })
     }

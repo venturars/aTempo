@@ -29,6 +29,7 @@ import { JustificationAccess } from './JustificationAccess'
 import { MarkControl } from './markControl'
 import { CorrectionDialog, type CorrectionDraft } from './markCorrection'
 import { CourseNotices } from './CourseNotices'
+import { demoNoticesCourseId } from './courseNoticesApi'
 import { SettingsView } from './SettingsView'
 import { SessionQr } from './sessionQr'
 import { SessionsListView } from './SessionsListView'
@@ -80,12 +81,17 @@ function shownTime(time: string): string {
   return time === '—' ? time : formatTime(time)
 }
 
-export function PanelScreen(): React.JSX.Element {
+export function PanelScreen({ demoMode = true }: { demoMode?: boolean }): React.JSX.Element {
   const t = useText()
-  const tab = usePanelStore((state) => state.tab)
+  const storedTab = usePanelStore((state) => state.tab)
+  const tab = demoMode ? storedTab : 0
   const classId = usePanelStore((state) => state.classId)
-  const studentName = usePanelStore((state) => state.studentName)
+  const storedStudentName = usePanelStore((state) => state.studentName)
+  const studentName = demoMode ? storedStudentName : null
   const todayLoad = usePanelStore((state) => state.todayLoad)
+  const courseId = usePanelStore((state) => state.session?.courseId ?? null)
+  const noticesCourseId = demoMode ? demoNoticesCourseId : todayLoad === 'ready' ? courseId : null
+  const sessionVersion = useSessionStore((state) => state.sessionVersion)
   const setTab = usePanelStore((state) => state.setTab)
   const goBack = usePanelStore((state) => state.goBack)
   const selected = sessionsListDemo.find((session) => session.id === classId) ?? null
@@ -145,7 +151,7 @@ export function PanelScreen(): React.JSX.Element {
         </button>
         <nav aria-label={t('panel.nav.sections')}>
           <ul className="menu w-full px-2">
-            {sections.map((item) => (
+            {(demoMode ? sections : sections.filter((item) => item.id === 0)).map((item) => (
               <li key={item.id}>
                 <button
                   type="button"
@@ -165,7 +171,7 @@ export function PanelScreen(): React.JSX.Element {
         </nav>
         <AccountMenu
           name={teacherName}
-          onOpenSettings={() => setTab(3)}
+          onOpenSettings={demoMode ? () => setTab(3) : undefined}
           onOpenAdministration={canOpenAdministration ? openAdministration : undefined}
           onChangePassword={
             signedIn && !authConfigured
@@ -214,8 +220,15 @@ export function PanelScreen(): React.JSX.Element {
           <StudentFile name={studentName} />
         ) : tab === 0 ? (
           <>
-            <TodayView leavingPanelRef={leavingPanelRef} />
-            {usesHttpTransport() ? <CourseNotices onSignedOut={leaveSignedOutPanel} /> : null}
+            <TodayView leavingPanelRef={leavingPanelRef} demoMode={demoMode} />
+            {usesHttpTransport() && noticesCourseId !== null ? (
+              <CourseNotices
+                key={`${sessionVersion}:${demoMode}:${noticesCourseId}`}
+                courseId={noticesCourseId}
+                demoMode={demoMode}
+                onSignedOut={leaveSignedOutPanel}
+              />
+            ) : null}
           </>
         ) : tab === 1 ? (
           <ClassesView selected={selected} />
@@ -266,9 +279,11 @@ function backLabel(
 }
 
 function TodayView({
-  leavingPanelRef
+  leavingPanelRef,
+  demoMode
 }: {
   leavingPanelRef: React.RefObject<boolean>
+  demoMode: boolean
 }): React.JSX.Element {
   const t = useText()
   const todayLoad = usePanelStore((state) => state.todayLoad)
@@ -276,6 +291,12 @@ function TodayView({
   const todayError = usePanelStore((state) => state.todayError)
   const correctionOpen = usePanelStore((state) => state.pendingCorrection !== null)
   const loadToday = usePanelStore((state) => state.loadToday)
+  const sessions = usePanelStore((state) => state.todaySessions)
+  const selectedSessionId = usePanelStore((state) => state.selectedSessionId)
+  const session = usePanelStore((state) => state.session)
+  const busy = usePanelStore((state) => state.busy)
+  const confirmClose = usePanelStore((state) => state.confirmClose)
+  const selectSession = usePanelStore((state) => state.selectTodaySession)
 
   useEffect(() => {
     if (todayLoad === 'loading' && !leavingPanelRef.current) {
@@ -324,15 +345,43 @@ function TodayView({
   return (
     <>
       {alert}
-      {correctionOpen ? null : <AttendanceRefreshNotice />}
-      <TodayClass />
+      {sessions.length > 1 ? (
+        <div
+          role="group"
+          aria-label={t('panel.today.selectSession')}
+          className="flex flex-wrap gap-2"
+        >
+          {sessions.map((item) => (
+            <Button
+              key={item.id}
+              type="button"
+              aria-pressed={selectedSessionId === item.id}
+              tone={selectedSessionId === item.id ? 'primary' : undefined}
+              disabled={busy || correctionOpen || confirmClose}
+              onClick={() => void selectSession(item.id)}
+            >
+              {item.courseName} · {formatTime(clockTime(item.startsAt))}–
+              {formatTime(clockTime(item.endsAt))}
+              {selectedSessionId === item.id ? ` · ${t('panel.today.selectedSession')}` : null}
+            </Button>
+          ))}
+        </div>
+      ) : null}
+      {session === null ? (
+        <Spinner label={t('panel.today.loading')} />
+      ) : (
+        <>
+          {correctionOpen ? null : <AttendanceRefreshNotice />}
+          <TodayClass demoMode={demoMode} />
+        </>
+      )}
     </>
   )
 }
 
 const attendanceRefreshMilliseconds = 5000
 
-function TodayClass(): React.JSX.Element {
+function TodayClass({ demoMode }: { demoMode: boolean }): React.JSX.Element {
   const t = useText()
   const session = usePanelStore((state) => state.session)
   const students = usePanelStore((state) => state.students)
@@ -344,7 +393,7 @@ function TodayClass(): React.JSX.Element {
   const openSession = usePanelStore((state) => state.openSession)
   const askClose = usePanelStore((state) => state.askClose)
   const reopenSession = usePanelStore((state) => state.reopenSession)
-  const canReopen = getDemoControls() !== null
+  const canReopen = demoMode && getDemoControls() !== null
   const refreshCheckInCode = usePanelStore((state) => state.refreshCheckInCode)
   const refreshAttendances = usePanelStore((state) => state.refreshAttendances)
   const sessionRefreshPending = usePanelStore(
@@ -400,13 +449,15 @@ function TodayClass(): React.JSX.Element {
           ) : null}
           {phase === 'abierta' ? (
             <div className="flex flex-wrap gap-2">
-              <Button
-                type="button"
-                disabled={busy || !canSimulateArrival}
-                onClick={() => void simulateArrival()}
-              >
-                {t('panel.today.simulateArrival')}
-              </Button>
+              {demoMode ? (
+                <Button
+                  type="button"
+                  disabled={busy || !canSimulateArrival}
+                  onClick={() => void simulateArrival()}
+                >
+                  {t('panel.today.simulateArrival')}
+                </Button>
+              ) : null}
               <Button type="button" tone="primary" disabled={busy} onClick={askClose}>
                 {t('panel.today.closeList')}
               </Button>
@@ -415,7 +466,7 @@ function TodayClass(): React.JSX.Element {
           {phase === 'cancelada' ? (
             <Badge variant="ghost">{t('panel.today.cancelled')}</Badge>
           ) : null}
-          {phase === 'cerrada' ? (
+          {phase === 'cerrada' && demoMode ? (
             <Button
               type="button"
               disabled={busy || !canReopen}
@@ -428,6 +479,7 @@ function TodayClass(): React.JSX.Element {
         {phase === 'abierta' ? (
           <div className="flex justify-center py-2">
             <SessionQr
+              showQr={demoMode}
               code={checkInCode?.code ?? null}
               expiresAt={checkInCode?.expiresAt ?? null}
               onExpire={refreshCheckInCode}
@@ -445,7 +497,7 @@ function TodayClass(): React.JSX.Element {
       <RosterTable
         roster={roster}
         phase={phase}
-        openStudent={openStudent}
+        openStudent={demoMode ? openStudent : undefined}
         requestMark={requestMark}
         requestTime={requestTime}
         changes={changes.filter((change) => change.sessionId === session?.id)}
@@ -467,7 +519,7 @@ function RosterTable({
 }: {
   roster: (TodayStudent & { mark: Attendance | 'none'; time: string; checkedIn: boolean })[]
   phase: Phase
-  openStudent: (name: string) => void
+  openStudent?: (name: string) => void
   requestMark: (studentId: string, mark: Attendance) => void
   requestTime: (studentId: string, time: string) => void
   changes: MarkChange[]
@@ -508,16 +560,25 @@ function RosterTable({
             <tr key={studentId}>
               <td>
                 <div className="flex w-full items-center gap-3">
-                  <button
-                    type="button"
-                    aria-label={name}
-                    className="flex cursor-pointer items-center gap-3 border-0 bg-transparent p-0 text-left font-medium text-inherit"
-                    onClick={() => openStudent(name)}
-                  >
-                    <Avatar name={name} compact={compact} />
-                    <span className="whitespace-nowrap">{name}</span>
-                  </button>
-                  {status === 'none' || status === 'pendiente' ? <RiskHint name={name} /> : null}
+                  {openStudent ? (
+                    <button
+                      type="button"
+                      aria-label={name}
+                      className="flex cursor-pointer items-center gap-3 border-0 bg-transparent p-0 text-left font-medium text-inherit"
+                      onClick={() => openStudent(name)}
+                    >
+                      <Avatar name={name} compact={compact} />
+                      <span className="whitespace-nowrap">{name}</span>
+                    </button>
+                  ) : (
+                    <span className="flex items-center gap-3 font-medium">
+                      <Avatar name={name} compact={compact} />
+                      <span className="whitespace-nowrap">{name}</span>
+                    </span>
+                  )}
+                  {openStudent && (status === 'none' || status === 'pendiente') ? (
+                    <RiskHint name={name} />
+                  ) : null}
                 </div>
               </td>
               {started ? (

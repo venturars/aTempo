@@ -178,7 +178,10 @@ export function createSdk(input: CreateSdkInput = {}) {
     usesPersistentDirectory: input.adminState !== undefined,
     detectAttendanceTrends,
     teacherSessions,
-    submitNotice: createSubmitNotice({ notices }),
+    submitNotice: createSubmitNotice({
+      notices,
+      allowWeekendClasses: input.adminState !== undefined,
+    }),
     listCourseNotices: createListCourseNotices({ notices }),
     listStudentNotices: createListStudentNotices({ notices }),
     persons,
@@ -186,7 +189,10 @@ export function createSdk(input: CreateSdkInput = {}) {
     findDemoWebProfile: (email: string) =>
       input.adminState ? undefined : findDemoWebProfile(email),
     findWebProfile: (profile: Parameters<typeof findWebProfile>[0]) =>
-      findWebProfile({ ...profile, allowDemo: !input.adminState }),
+      findWebProfile({
+        ...profile,
+        allowDemo: !input.adminState && profile.allowDemo !== false,
+      }),
     getNewAccountWebProfile,
     // Reglas de sesión y asistencia: funciones puras sin estado.
     openSession,
@@ -248,6 +254,7 @@ function createPersistentDirectory(
   const { read, mutate } = createAdminDirectoryRunner({ store, open })
   return {
     afterAuth: read((directory) => directory.afterAuth),
+    hasDirectoryPerson: read((directory) => directory.hasDirectoryPerson),
     createOrganization: mutate((directory) => directory.createOrganization),
     getOrganization: read((directory) => directory.getOrganization),
     getOrganizationDashboard: read(
@@ -280,6 +287,7 @@ function createPersistentDirectory(
     listCoursePeople: read((directory) => directory.listCoursePeople),
     listCourseStudents: read((directory) => directory.listCourseStudents),
     listRosterStudents: read((directory) => directory.listRosterStudents),
+    listStudentCourses: read((directory) => directory.listStudentCourses),
     listStudentPlannedSessions: read(
       (directory) => directory.listStudentPlannedSessions,
     ),

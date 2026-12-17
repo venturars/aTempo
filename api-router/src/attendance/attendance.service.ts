@@ -1,5 +1,5 @@
 import { Inject, Injectable, Optional } from '@nestjs/common'
-import type { ClassStudent, Person, Result, Sdk } from 'atempo-sdk'
+import type { ClassStudent, Result, Sdk } from 'atempo-sdk'
 import { ContractException, notFound } from '../contract/contract-exception'
 import { ATEMPO_SDK } from '../shared/atempo-sdk.token'
 import type {
@@ -12,8 +12,9 @@ import type {
   StudentAttendanceDto,
   SubmitNoticeRequestDto,
 } from './dto'
+import { attendanceScopeUnavailable } from './demo-attendance.guard'
 import { mapAttendanceError } from './map-attendance-error'
-import { MOCK_ROSTER } from './mock-roster.token'
+import { MOCK_ATTENDANCE_SDK, MOCK_ROSTER } from './mock-roster.token'
 import {
   sampleCourse,
   sampleDay,
@@ -27,14 +28,6 @@ function unwrapAttendance<T>(result: Result<T>): T {
     return result.value
   }
   throw mapAttendanceError(result.error)
-}
-
-function toClassStudent(person: Person): ClassStudent {
-  return {
-    studentId: person.id,
-    name: `${person.firstName} ${person.lastName}`,
-    email: person.email,
-  }
 }
 
 const madridDate = new Intl.DateTimeFormat('en-CA', {
@@ -66,40 +59,29 @@ export class AttendanceService {
     @Optional()
     @Inject(MOCK_ROSTER)
     private readonly mockRoster?: CourseStudentDto[],
+    @Optional()
+    @Inject(MOCK_ATTENDANCE_SDK)
+    private readonly demoSdk?: Sdk,
   ) {}
 
-  private async samplePanelRoster(): Promise<ClassStudent[]> {
-    if (this.sdk.usesPersistentDirectory) {
-      throw new ContractException(
-        403,
-        'Forbidden',
-        'FORBIDDEN',
-        'La lista de la clase de ejemplo solo está disponible en modo demo.',
-      )
-    }
-    if (this.mockRoster) {
-      return this.mockRoster.map((student) => ({ ...student }))
-    }
-    return unwrapAttendance(await this.sdk.listRosterStudents(undefined)).map(
-      toClassStudent,
-    )
+  private get attendanceSdk(): Sdk {
+    if (this.sdk.usesPersistentDirectory === true) return this.sdk
+    if (this.sdk.usesPersistentDirectory !== false)
+      throw attendanceScopeUnavailable()
+    if (!this.demoSdk) throw attendanceScopeUnavailable()
+    return this.demoSdk
   }
 
-  private async activeStudentRoster(): Promise<ClassStudent[]> {
-    if (this.mockRoster && !this.sdk.usesPersistentDirectory) {
-      return this.mockRoster.map((student) => ({ ...student }))
-    }
-    const activeStudents = unwrapAttendance(
-      await this.sdk.listRosterStudents(undefined),
-    ).filter((person) => person.invitationStatus === 'active')
-    return activeStudents.map(toClassStudent)
+  private sampleRoster(): ClassStudent[] {
+    if (!this.mockRoster) throw attendanceScopeUnavailable()
+    return this.mockRoster.map((student) => ({ ...student }))
   }
 
   private async teacherContext(sessionId: string, actorEmail: string) {
-    if (!this.sdk.usesPersistentDirectory) {
+    if (this.sdk.usesPersistentDirectory === false) {
       return {
         session: sampleSession(sampleDay()),
-        students: await this.samplePanelRoster(),
+        students: this.sampleRoster(),
       }
     }
     const contexts = unwrapAttendance(
@@ -130,7 +112,7 @@ export class AttendanceService {
       return sessions
     }
     return unwrapAttendance(
-      await this.sdk.teacherSessions.listSessions({
+      await this.attendanceSdk.teacherSessions.listSessions({
         sessionId: sampleSession(date).id,
         dailySession: sampleSession(sampleDay()),
       }),
@@ -140,7 +122,7 @@ export class AttendanceService {
   async getSession(sessionId: string, actorEmail: string): Promise<SessionDto> {
     const { session } = await this.teacherContext(sessionId, actorEmail)
     return unwrapAttendance(
-      await this.sdk.teacherSessions.getSession({
+      await this.attendanceSdk.teacherSessions.getSession({
         sessionId,
         dailySession: session,
       }),
@@ -156,7 +138,7 @@ export class AttendanceService {
       actorEmail,
     )
     return unwrapAttendance(
-      await this.sdk.teacherSessions.listAttendances({
+      await this.attendanceSdk.teacherSessions.listAttendances({
         sessionId,
         dailySession: session,
         students,
@@ -165,10 +147,24 @@ export class AttendanceService {
   }
 
   async listStudentAttendances(email: string): Promise<StudentAttendanceDto[]> {
+    if (this.sdk.usesPersistentDirectory === true) {
+      const contexts = unwrapAttendance(
+        await this.sdk.listStudentPlannedSessions({ actorEmail: email }),
+      )
+      if (contexts.length === 0) return []
+      const records = unwrapAttendance(
+        await this.sdk.teacherSessions.listStudentAttendances({
+          email,
+          students: [contexts[0].student],
+        }),
+      )
+      const sessionIds = new Set(contexts.map(({ session }) => session.id))
+      return records.filter(({ sessionId }) => sessionIds.has(sessionId))
+    }
     return unwrapAttendance(
-      await this.sdk.teacherSessions.listStudentAttendances({
+      await this.attendanceSdk.teacherSessions.listStudentAttendances({
         email,
-        students: await this.activeStudentRoster(),
+        students: this.sampleRoster(),
       }),
     )
   }
@@ -186,7 +182,7 @@ export class AttendanceService {
       actorEmail,
     )
     return unwrapAttendance(
-      await this.sdk.teacherSessions.openSession({
+      await this.attendanceSdk.teacherSessions.openSession({
         sessionId,
         dailySession: session,
         today,
@@ -203,7 +199,7 @@ export class AttendanceService {
     const now = Date.now()
     const { session } = await this.teacherContext(sessionId, actorEmail)
     return unwrapAttendance(
-      await this.sdk.teacherSessions.closeSession({
+      await this.attendanceSdk.teacherSessions.closeSession({
         sessionId,
         dailySession: session,
         closedAt: new Date(now).toISOString(),
@@ -218,7 +214,7 @@ export class AttendanceService {
     const now = Date.now()
     const { session } = await this.teacherContext(sessionId, actorEmail)
     return unwrapAttendance(
-      await this.sdk.teacherSessions.checkInCode({
+      await this.attendanceSdk.teacherSessions.checkInCode({
         sessionId,
         dailySession: session,
         now,
@@ -297,11 +293,11 @@ export class AttendanceService {
       )
     }
     return unwrapAttendance(
-      await this.sdk.teacherSessions.checkIn({
+      await this.attendanceSdk.teacherSessions.checkIn({
         email,
         code,
         attemptId,
-        students: await this.activeStudentRoster(),
+        students: this.sampleRoster(),
         now: Date.now(),
       }),
     )
@@ -312,12 +308,49 @@ export class AttendanceService {
     attemptId: string,
     sessionId?: string,
   ) {
+    if (this.sdk.usesPersistentDirectory === true) {
+      const contexts = unwrapAttendance(
+        await this.sdk.listStudentPlannedSessions({ actorEmail: email }),
+      )
+      const student = contexts[0]?.student
+      if (!student)
+        throw notFound(
+          'CHECK_IN_RECEIPT_NOT_FOUND',
+          'No hay recibo para este intento.',
+        )
+      if (
+        sessionId !== undefined &&
+        !contexts.some(({ session }) => session.id === sessionId)
+      )
+        throw notFound(
+          'CHECK_IN_RECEIPT_NOT_FOUND',
+          'No hay recibo para este intento.',
+        )
+      const found = unwrapAttendance(
+        await this.sdk.teacherSessions.getCheckInReceipt({
+          email,
+          attemptId,
+          sessionId,
+          students: [student],
+        }),
+      )
+      if (
+        !found ||
+        !contexts.some(({ session }) => session.id === found.sessionId)
+      ) {
+        throw notFound(
+          'CHECK_IN_RECEIPT_NOT_FOUND',
+          'No hay recibo para este intento.',
+        )
+      }
+      return found
+    }
     const receipt = unwrapAttendance(
-      await this.sdk.teacherSessions.getCheckInReceipt({
+      await this.attendanceSdk.teacherSessions.getCheckInReceipt({
         email,
         attemptId,
         sessionId,
-        students: await this.activeStudentRoster(),
+        students: this.sampleRoster(),
       }),
     )
     if (receipt === null) {
@@ -341,7 +374,7 @@ export class AttendanceService {
       actorEmail,
     )
     return unwrapAttendance(
-      await this.sdk.teacherSessions.correctAttendance({
+      await this.attendanceSdk.teacherSessions.correctAttendance({
         sessionId,
         dailySession: session,
         studentId,
@@ -371,7 +404,7 @@ export class AttendanceService {
       return context.students
     }
     this.requireSampleCourse(courseId)
-    return this.samplePanelRoster()
+    return this.sampleRoster()
   }
 
   async submitNotice(
@@ -407,9 +440,9 @@ export class AttendanceService {
       )
     }
     return unwrapAttendance(
-      await this.sdk.submitNotice({
+      await this.attendanceSdk.submitNotice({
         email,
-        students: await this.activeStudentRoster(),
+        students: this.sampleRoster(),
         course: sampleNoticeClass,
         submission,
         today: sampleDay(now),
@@ -419,17 +452,27 @@ export class AttendanceService {
   }
 
   async listStudentNotices(email: string): Promise<NoticeDto[]> {
-    const courses = this.sdk.usesPersistentDirectory
-      ? unwrapAttendance(
-          await this.sdk.listStudentPlannedSessions({ actorEmail: email }),
-        ).map(({ course }) => course)
-      : undefined
+    if (this.sdk.usesPersistentDirectory === true) {
+      const { courses, student } = unwrapAttendance(
+        await this.sdk.listStudentCourses({ actorEmail: email }),
+      )
+      if (courses.length === 0) return []
+      const notices = unwrapAttendance(
+        await this.sdk.listStudentNotices({
+          email,
+          students: [student],
+          course: courses[0],
+          courses,
+        }),
+      )
+      const courseIds = new Set(courses.map(({ id }) => id))
+      return notices.filter(({ courseId }) => courseIds.has(courseId))
+    }
     return unwrapAttendance(
-      await this.sdk.listStudentNotices({
+      await this.attendanceSdk.listStudentNotices({
         email,
-        students: await this.activeStudentRoster(),
+        students: this.sampleRoster(),
         course: sampleNoticeClass,
-        courses,
       }),
     )
   }
@@ -449,9 +492,9 @@ export class AttendanceService {
     }
     this.requireSampleCourse(courseId)
     return unwrapAttendance(
-      await this.sdk.listCourseNotices({
+      await this.attendanceSdk.listCourseNotices({
         email,
-        students: await this.samplePanelRoster(),
+        students: this.sampleRoster(),
         course: sampleNoticeClass,
       }),
     )

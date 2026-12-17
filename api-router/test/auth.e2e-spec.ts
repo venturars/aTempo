@@ -12,6 +12,7 @@ import request from 'supertest'
 import { App } from 'supertest/types'
 import { AppModule } from '../src/app.module'
 import { ATEMPO_SDK } from '../src/shared/atempo-sdk.token'
+import { MOCK_ATTENDANCE_SDK } from '../src/attendance/mock-roster.token'
 import { configureApp } from '../src/configure-app'
 import { MockApiModule } from '../src/mock-api/mock-api.module'
 import { IdentityProvider } from '../src/auth/identity-provider'
@@ -72,7 +73,10 @@ describe('Authentication (e2e)', () => {
     const builder = Test.createTestingModule({
       imports: [rootModule],
     })
-    if (sdk !== undefined) builder.overrideProvider(ATEMPO_SDK).useValue(sdk)
+    if (sdk !== undefined) {
+      builder.overrideProvider(ATEMPO_SDK).useValue(sdk)
+      builder.overrideProvider(MOCK_ATTENDANCE_SDK).useValue(sdk)
+    }
     const moduleFixture: TestingModule = await builder.compile()
     const instance =
       moduleFixture.createNestApplication<INestApplication<App>>()
@@ -236,15 +240,30 @@ describe('Authentication (e2e)', () => {
       api = request(app.getHttpServer())
       directory.mockClear()
 
+      directory.mockImplementation(() =>
+        auth0Response({ revision: 0, state: null }),
+      )
+
       await api
         .post('/auth/check-in-session')
         .set('Cookie', unverifiedCookie)
+        .set('Origin', origin)
+        .expect(403)
+        .expect(({ body }) => expect(body.code).toBe('FORBIDDEN'))
+      directory.mockImplementation(() =>
+        auth0Response({ revision: 0, state: null }),
+      )
+
+      await api
+        .post('/auth/check-in-session')
+        .set('Cookie', cookie)
         .set('Origin', origin)
         .expect('Cache-Control', 'no-store')
         .expect(200, {
           email: 'ada.lopez@clase.test',
           profile: 'student',
           person: null,
+          demoStudent: true,
         })
       for (const foreignOrigin of ['https://other.example.test', null]) {
         const check = api.post('/auth/check-in-session').set('Cookie', cookie)
@@ -311,7 +330,7 @@ describe('Authentication (e2e)', () => {
         .send(webCheckIn)
         .expect(403)
         .expect(({ body }) =>
-          expect(body.code).toBe('CHECK_IN_STUDENT_REQUIRED'),
+          expect(body.code).toBe('ATTENDANCE_SCOPE_UNAVAILABLE'),
         )
       await api
         .post('/check-ins')
@@ -327,8 +346,10 @@ describe('Authentication (e2e)', () => {
         .post('/check-ins')
         .set('Authorization', `Bearer ${invalidEmailToken}`)
         .send(code)
-        .expect(400)
-        .expect(({ body }) => expect(body.code).toBe('VALIDATION'))
+        .expect(403)
+        .expect(({ body }) =>
+          expect(body.code).toBe('ATTENDANCE_SCOPE_UNAVAILABLE'),
+        )
       postgresAvailable = false
       await api
         .post('/auth/check-in-session')
@@ -720,12 +741,50 @@ describe('Authentication (e2e)', () => {
       .get('/auth/me')
       .set('Authorization', `Bearer ${token}`)
       .expect(200)
-      .expect({ email: 'profesor@atempo.test', person: null })
+      .expect({
+        email: 'profesor@atempo.test',
+        person: null,
+        demoAccount: true,
+      })
       .expect(({ body }) => {
         expect(body).not.toHaveProperty('sub')
-        expect(Object.keys(body as object).sort()).toEqual(['email', 'person'])
+        expect(Object.keys(body as object).sort()).toEqual([
+          'demoAccount',
+          'email',
+          'person',
+        ])
       })
   })
+
+  it.each([
+    ['unverified email', false, false],
+    ['existing pending directory person', true, true],
+  ])(
+    'does not mark a demo account with %s',
+    async (_label, emailVerified, exists) => {
+      mockJwks()
+      const directory = jest
+        .spyOn(app.get<Sdk>(ATEMPO_SDK), 'hasDirectoryPerson')
+        .mockResolvedValue({ ok: true, value: exists })
+      const token = createAccessToken({
+        iss: 'https://tenant.example.test/',
+        aud: auth0Config.AUTH0_AUDIENCE,
+        email_verified: emailVerified,
+        exp: Math.floor(Date.now() / 1000) + 300,
+        sub: 'auth0|test-user',
+        email: 'profesor@atempo.test',
+      })
+      try {
+        await request(app.getHttpServer())
+          .get('/auth/me')
+          .set('Authorization', `Bearer ${token}`)
+          .expect(200)
+          .expect(({ body }) => expect(body).not.toHaveProperty('demoAccount'))
+      } finally {
+        directory.mockRestore()
+      }
+    },
+  )
 
   it('me calls afterAuth and keeps current body', async () => {
     mockJwks()
@@ -744,7 +803,11 @@ describe('Authentication (e2e)', () => {
         .get('/auth/me')
         .set('Authorization', `Bearer ${token}`)
         .expect(200)
-        .expect({ email: 'profesor@atempo.test', person: null })
+        .expect({
+          email: 'profesor@atempo.test',
+          person: null,
+          demoAccount: true,
+        })
 
       expect(afterAuth).toHaveBeenCalledWith({
         email: 'profesor@atempo.test',

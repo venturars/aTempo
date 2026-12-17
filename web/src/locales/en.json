@@ -25,12 +25,10 @@
   "login": {
     "title": "Welcome back",
     "fromClassQr": "Sign in to record your attendance.",
-    "invitationUnavailable": "Activating invitations isn't available yet.",
     "email": "Email",
     "password": "Password",
     "submit": "Sign in",
     "submitting": "Signing in…",
-    "newAccountsUnavailable": "New accounts and invitations aren't available yet.",
     "errors": {
       "emailRequired": "Enter your email.",
       "emailInvalid": "That email doesn't look right.",
@@ -38,6 +36,30 @@
       "wrongCredentials": "The email or password isn't right. Check them and try again.",
       "unavailable": "We couldn't sign you in. Try again in a moment."
     }
+  },
+  "invitation": {
+    "title": "Accept your invitation",
+    "signIn": "Sign in and accept",
+    "working": "One moment…",
+    "createAccount": "Create account",
+    "haveAccount": "I already have an account",
+    "needAccount": "I need to create an account",
+    "useSession": "Accept as {email}",
+    "openDesktop": "Open in aTempo",
+    "cancel": "Cancel",
+    "backToLogin": "Back to sign-in",
+    "verifyEmail": "Open the Auth0 message and verify your email. Then sign in to accept the invitation.",
+    "invalid": "This link is invalid. Ask for a new invitation.",
+    "expired": "This invitation has expired. Ask for a new one.",
+    "used": "This invitation has already been used. Sign in with your account.",
+    "refused": "Sign in with the verified email address that received the invitation.",
+    "unavailable": "We couldn’t complete the invitation. Try again.",
+    "accountExists": "An account already uses this email address. Sign in with it.",
+    "invalidSignup": "Check the email address and choose a password that meets Auth0’s requirements.",
+    "signInRequired": "Sign in with your account to accept the invitation.",
+    "teacherTitle": "Teacher panel",
+    "teacherDesktop": "Open the panel in aTempo for desktop and sign in as {email}.",
+    "openEmailLink": "Open the link in your invitation to create an account."
   },
   "account": {
     "mainNav": "Main",
@@ -70,6 +92,7 @@
     },
     "subtitle": {
       "noClass": "No class today",
+      "scheduleUnavailable": "Your class information isn't available here yet.",
       "inClassSince": "{course} · In class since {time}",
       "absentNotice": "{course} · You said you can't come today",
       "classOver": "{course} · Today's class is over",
