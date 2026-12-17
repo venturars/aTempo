@@ -25,6 +25,7 @@ export type CheckInProblem =
   | 'not-enrolled'
   | 'already-marked'
   | 'unavailable'
+  | 'fresh-code-required'
   | 'signed-out'
   | 'session-changed'
 
@@ -157,7 +158,10 @@ async function readCheckInAnswer(
 }
 
 // El servidor registra la llegada y el historial vuelve a consultar sus datos vigentes.
-export async function checkInWithCode(attempt: CheckInAttempt): Promise<CheckInOutcome> {
+export async function checkInWithCode(
+  attempt: CheckInAttempt,
+  explicitRetry = false
+): Promise<CheckInOutcome> {
   const { email, profile, isLoggingOut, isReady, sessionVersion } = useSessionStore.getState()
   if (
     attempt.rejected ||
@@ -177,7 +181,7 @@ export async function checkInWithCode(attempt: CheckInAttempt): Promise<CheckInO
     rememberSubmittedCheckIn(attempt)
     attempt.submission = {
       generation: sessionVersion,
-      response: submitCheckIn(attempt, code, email, sessionVersion, resuming)
+      response: submitCheckIn(attempt, code, email, sessionVersion, resuming, explicitRetry)
     }
   }
   return attempt.submission.response
@@ -188,7 +192,8 @@ async function submitCheckIn(
   code: string,
   email: string,
   sessionVersion: number,
-  resuming: boolean
+  resuming: boolean,
+  explicitRetry: boolean
 ): Promise<CheckInOutcome> {
   const revision = webSessionRevision()
   const identity = {
@@ -221,7 +226,9 @@ async function submitCheckIn(
     reply = await lookup()
     // The original request may still be committing. Its code may already have
     // rotated, so retain the receipt reference and let the student retry lookup.
-    if (reply.answer === 'no-receipt') return { problem: 'unavailable' }
+    if (reply.answer === 'no-receipt') {
+      return { problem: explicitRetry && canRetry() ? 'fresh-code-required' : 'unavailable' }
+    }
   }
   if (reply.answer === 'no-receipt' && canRetry()) {
     // Un recibo existente puede recuperarse tarde, pero un escaneo vencido no se reenvía.

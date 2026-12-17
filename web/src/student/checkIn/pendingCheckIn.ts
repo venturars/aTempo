@@ -78,7 +78,8 @@ export function startScannerCheckIn(
   payload: string,
   mode: ScannerMode,
   email: string | null,
-  sessionId?: string
+  sessionId?: string,
+  fresh = false
 ): CheckInAttempt {
   const target = readCheckInTarget(payload, sessionId)
   const saved = [...readSubmitted()]
@@ -87,7 +88,8 @@ export function startScannerCheckIn(
       (item) =>
         item.scannerMode !== undefined && item.submittedBy === email && sameTarget(item, target)
     )
-  const prior = saved?.scannerMode !== undefined && saved.submittedBy === email ? saved : null
+  const prior =
+    !fresh && saved?.scannerMode !== undefined && saved.submittedBy === email ? saved : null
   const attempt = startCheckIn(target, Date.now(), prior)
   attempt.scannerMode = mode
   return attempt

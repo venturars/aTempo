@@ -347,6 +347,89 @@ test.beforeEach(async ({ context }) => {
   )
 })
 
+test('a missing retry receipt asks for a fresh code and keeps the original attempt', async ({
+  page,
+  context
+}) => {
+  const saved: StudentAttendance[] = []
+  await mockStudentAttendances(context, saved)
+  await page.goto('/')
+  await signIn(page, studentEmail)
+  await expect(page).toHaveURL(/\/student\/dashboard/)
+  const attempts: string[] = []
+  await mockMissingReceipt(page)
+  await page.route('**/api/check-ins', async (route) => {
+    const body = route.request().postDataJSON() as { attempt_id: string }
+    attempts.push(body.attempt_id)
+    if (attempts.length === 1) return route.abort('failed')
+    const response = checkInRecord('present', new Date())
+    saved.push(response.savedAttendance!)
+    await fulfillCheckIn(route, response)
+  })
+  await page.goto('/student/check-in?code=ATEMPO-CLASE-1109-123456')
+  await page.getByRole('button', { name: 'Reintentar', exact: true }).click()
+  await expect(
+    page.getByRole('heading', { name: 'Estamos comprobando tu fichaje' })
+  ).toBeVisible()
+  expect(attempts).toHaveLength(1)
+  await page.getByRole('link', { name: 'Escribir el código' }).click()
+  await page.getByLabel('Código de la clase').fill('123456')
+  await page.getByRole('button', { name: 'Registrar', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Disfruta la clase' })).toBeVisible()
+  expect(attempts).toHaveLength(2)
+  expect(attempts[1]).not.toBe(attempts[0])
+  const pending = await page.evaluate(
+    (key) => JSON.parse(sessionStorage.getItem(key) ?? '[]'),
+    storageKeys.submittedCheckIn
+  )
+  expect(pending).toEqual(
+    expect.arrayContaining([expect.objectContaining({ attemptId: attempts[0], submittedBy: studentEmail })])
+  )
+})
+
+test('manual scanner checks an existing receipt before asking for a fresh code', async ({
+  page,
+  context
+}) => {
+  const saved: StudentAttendance[] = []
+  await mockStudentAttendances(context, saved)
+  await page.goto('/')
+  await signIn(page, studentEmail)
+  await expect(page).toHaveURL(/\/student\/dashboard/)
+  const attempts: string[] = []
+  await mockMissingReceipt(page)
+  await page.route('**/api/check-ins', async (route) => {
+    const body = route.request().postDataJSON() as { attempt_id: string }
+    attempts.push(body.attempt_id)
+    if (attempts.length === 1) return route.abort('failed')
+    const response = checkInRecord('present', new Date())
+    saved.push(response.savedAttendance!)
+    await fulfillCheckIn(route, response)
+  })
+  await page.goto('/student/scan?escribir=true')
+  const code = page.getByLabel('Código de la clase')
+  const register = page.getByRole('button', { name: 'Registrar', exact: true })
+  await code.fill('123456')
+  await register.click()
+  await expect(page.getByText('No hay conexión con aTempo. Prueba otra vez en un momento.')).toBeVisible()
+  await register.click()
+  await expect(page.getByText(/Seguimos comprobando tu fichaje anterior/)).toBeVisible()
+  expect(attempts).toHaveLength(1)
+  await expect(code).toHaveValue('')
+  await code.fill('123456')
+  await register.click()
+  await expect(page.getByRole('heading', { name: 'Disfruta la clase' })).toBeVisible()
+  expect(attempts).toHaveLength(2)
+  expect(attempts[1]).not.toBe(attempts[0])
+  const pending = await page.evaluate(
+    (key) => JSON.parse(sessionStorage.getItem(key) ?? '[]'),
+    storageKeys.submittedCheckIn
+  )
+  expect(pending).toEqual(
+    expect.arrayContaining([expect.objectContaining({ attemptId: attempts[0], submittedBy: studentEmail })])
+  )
+})
+
 test('Auth0 profiles enter their own web area and cannot open the other profile routes', async ({
   page
 }) => {
@@ -2443,6 +2526,8 @@ test.describe('class QR check-in through the router', () => {
     context,
     page
   }) => {
+    const saved: StudentAttendance[] = []
+    await mockStudentAttendances(context, saved)
     const qrTab = await context.newPage()
     const requested = Promise.withResolvers<void>()
     const release = Promise.withResolvers<void>()
@@ -2454,7 +2539,9 @@ test.describe('class QR check-in through the router', () => {
         await release.promise
         await route.fulfill(checkInError(401, 'INVALID_TOKEN'))
       } else {
-        await fulfillCheckIn(route, checkInRecord('present', scannedAt))
+        const answer = checkInRecord('present', scannedAt)
+        saved.push(answer.savedAttendance!)
+        await fulfillCheckIn(route, answer)
       }
     })
     await mockMissingReceipt(qrTab)

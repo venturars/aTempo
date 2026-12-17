@@ -37,7 +37,8 @@ const scanProblemMessage: Record<Exclude<CheckInProblem, 'signed-out'>, TextKey>
   'not-enrolled': 'scan.errors.notEnrolled',
   'session-changed': 'checkIn.errors.sessionChanged',
   'already-marked': 'scan.errors.alreadyMarked',
-  unavailable: 'scan.errors.unavailable'
+  unavailable: 'scan.errors.unavailable',
+  'fresh-code-required': 'checkIn.errors.freshCode'
 }
 
 // Safari no sabe leer QR desde una página web, y sin https no hay cámara.
@@ -58,28 +59,37 @@ function cameraProblemFor(caught: unknown): TextKey {
 
 // Primero se comprueba la sesión: sin ella, se va al login sin pedir la cámara.
 export function ScanScreen({
-  startWithCode = false
+  startWithCode = false,
+  startFresh = false
 }: {
   startWithCode?: boolean
+  startFresh?: boolean
 }): React.JSX.Element {
   const sessionVersion = useSessionStore((state) => state.sessionVersion)
   return (
     <RequireStudent>
-      <ScanView key={sessionVersion} startWithCode={startWithCode} />
+      <ScanView key={sessionVersion} startWithCode={startWithCode} startFresh={startFresh} />
     </RequireStudent>
   )
 }
 
-function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Element {
+function ScanView({
+  startWithCode,
+  startFresh
+}: {
+  startWithCode: boolean
+  startFresh: boolean
+}): React.JSX.Element {
   const t = useText()
   const navigate = useNavigate()
   const videoRef = useRef<HTMLVideoElement>(null)
+  const freshCodeRequested = useRef(startFresh)
   const streamRef = useRef<MediaStream | null>(null)
   const scanIdRef = useRef(0)
   const [rejected] = useState(hasRejectedScannerCheckIn)
   const [resumedAttempt] = useState(() => {
     const { email, sessionVersion } = useSessionStore.getState()
-    return findScannerCheckIn(email, sessionVersion)
+    return startFresh ? null : findScannerCheckIn(email, sessionVersion)
   })
   const [canScan] = useState(browserCanScan)
   const [mode, setMode] = useState<ScannerMode>(
@@ -115,7 +125,7 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
 
   // El servidor registra la llegada (POST /check-ins); aquí solo se enseña lo que ha pasado.
   const sendAttempt = useCallback(
-    (attempt: CheckInAttempt): void => {
+    (attempt: CheckInAttempt, explicitRetry = false): void => {
       if (sendingRef.current || !isActiveCheckIn(attempt)) return
       sendingRef.current = true
       const { sessionVersion } = useSessionStore.getState()
@@ -126,7 +136,7 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
         setMode('code')
       }
 
-      void checkInWithCode(attempt).then((outcome) => {
+      void checkInWithCode(attempt, explicitRetry).then((outcome) => {
         if (
           'discarded' in outcome ||
           !isActiveCheckIn(attempt) ||
@@ -140,7 +150,12 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
             void navigate({ to: '/', replace: true })
             return
           }
-          if (outcome.problem !== 'unavailable') finishCheckIn(attempt)
+          if (outcome.problem === 'fresh-code-required') {
+            freshCodeRequested.current = true
+            setTypedCode('')
+          }
+          if (outcome.problem !== 'unavailable' && outcome.problem !== 'fresh-code-required')
+            finishCheckIn(attempt)
           showFailure({ key: scanProblemMessage[outcome.problem] })
         } else {
           finishCheckIn(attempt)
@@ -197,7 +212,12 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
           stopCamera()
           if (!sendingRef.current) {
             setSending(true)
-            sendAttempt(startScannerCheckIn(value, 'scan', useSessionStore.getState().email))
+            const fresh = freshCodeRequested.current
+            freshCodeRequested.current = false
+            sendAttempt(
+              startScannerCheckIn(value, 'scan', useSessionStore.getState().email, undefined, fresh),
+              true
+            )
           }
           return
         }
@@ -240,7 +260,18 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
     event.preventDefault()
     if (sending || sendingRef.current || typedCode.trim() === '' || (!legacyDemo && !selectedIsOpen)) return
     setSending(true)
-    sendAttempt(startScannerCheckIn(typedCode, 'code', useSessionStore.getState().email, legacyDemo ? undefined : selectedSession))
+    const fresh = freshCodeRequested.current
+    freshCodeRequested.current = false
+    sendAttempt(
+      startScannerCheckIn(
+        typedCode,
+        'code',
+        useSessionStore.getState().email,
+        legacyDemo ? undefined : selectedSession,
+        fresh
+      ),
+      true
+    )
   }
 
   return (

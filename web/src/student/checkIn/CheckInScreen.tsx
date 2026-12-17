@@ -31,7 +31,8 @@ const problemText: Record<
   'not-enrolled': { title: 'checkIn.notEnrolled.title', body: 'checkIn.notEnrolled.body' },
   'already-marked': { title: 'checkIn.alreadyMarked.title', body: 'checkIn.alreadyMarked.body' },
   'session-changed': { title: 'checkIn.unavailable.title', body: 'checkIn.errors.sessionChanged' },
-  unavailable: { title: 'checkIn.unavailable.title', body: 'checkIn.unavailable.body' }
+  unavailable: { title: 'checkIn.unavailable.title', body: 'checkIn.unavailable.body' },
+  'fresh-code-required': { title: 'checkIn.freshCode.title', body: 'checkIn.freshCode.body' }
 }
 
 export function CheckInScreen({ code, sessionId }: CheckInTarget): React.JSX.Element | null {
@@ -78,7 +79,7 @@ function CheckInView({ code, sessionId }: CheckInTarget): React.JSX.Element | nu
     if (submitted.current?.code === code) return
     const attempt = currentOrNewCheckIn({ code, sessionId }, email)
     submitted.current = attempt
-    void checkInWithCode(attempt).then((outcome) => {
+    void checkInWithCode(attempt, retry > 0).then((outcome) => {
       if (
         'discarded' in outcome ||
         !isActiveCheckIn(attempt) ||
@@ -88,7 +89,11 @@ function CheckInView({ code, sessionId }: CheckInTarget): React.JSX.Element | nu
       if ('problem' in outcome) {
         if (outcome.problem === 'signed-out') signInFirst(attempt)
         else {
-          if (outcome.problem !== 'unavailable' && outcome.problem !== 'session-changed') {
+          if (
+            outcome.problem !== 'unavailable' &&
+            outcome.problem !== 'session-changed' &&
+            outcome.problem !== 'fresh-code-required'
+          ) {
             finishCheckIn(attempt)
           }
           setFailure({ code, problem: outcome.problem })
@@ -144,7 +149,7 @@ function CheckInView({ code, sessionId }: CheckInTarget): React.JSX.Element | nu
       <Link
         className={buttonClassName({ tone: 'primary', size: 'lg' }, 'mt-5 w-full max-w-xs')}
         to="/student/scan"
-        search={{ escribir: true }}
+        search={{ escribir: true, fresh: visibleProblem === 'fresh-code-required' ? true : undefined }}
         replace
       >
         {t('checkIn.typeCode')}

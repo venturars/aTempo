@@ -161,6 +161,10 @@
       "title": "No se ha podido registrar",
       "body": "No hay conexión con aTempo. Escanea el QR otra vez en un momento o escribe el código que hay debajo."
     },
+    "freshCode": {
+      "title": "Estamos comprobando tu fichaje",
+      "body": "Escanea el QR actual o escribe el código que hay debajo. Seguiremos comprobando tu intento anterior."
+    },
     "alreadyMarked": {
       "title": "Tu profesor ya ha pasado lista",
       "body": "Tu asistencia de hoy ya está marcada. Si no es correcta, habla con tu profesor."
@@ -171,6 +175,7 @@
       "classOver": "La clase de hoy ya terminó.",
       "signInFirst": "Entra para registrar tu asistencia.",
       "sessionChanged": "La cuenta cambió durante el fichaje. Escanea el QR o escribe el código para fichar con la cuenta actual.",
+      "freshCode": "Seguimos comprobando tu fichaje anterior. Escanea el QR actual o escribe el código que hay debajo.",
       "alreadyInsideSince": "Ya estás dentro desde las {time}. Disfruta la clase.",
       "alreadyInside": "Ya estás dentro. Disfruta la clase.",
       "scanTooOld": "Pasaron más de 10 minutos desde que escaneaste el QR. Escanéalo otra vez."
