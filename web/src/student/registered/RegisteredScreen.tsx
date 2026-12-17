@@ -27,6 +27,7 @@ export function RegisteredScreen(): React.JSX.Element {
 
 function RegisteredView(): React.JSX.Element | null {
   const t = useText()
+  const demoStudent = useSessionStore((state) => state.demoStudent)
   const history = useStudentAttendanceHistory()
   const status = useStudentAttendancesStore((state) => state.status)
   const loadAttendances = useStudentAttendancesStore((state) => state.loadAttendances)
@@ -40,7 +41,8 @@ function RegisteredView(): React.JSX.Element | null {
       (confirmation === null || entry.sessionId === confirmation.sessionId)
   )
   const confirmedArrival =
-    receipt?.classId === todayClass.id &&
+    receipt !== null &&
+    (demoStudent ? receipt.classId === todayClass.id : receipt.classId === null) &&
     receipt.date === date &&
     (confirmation === null || receipt.sessionId === confirmation.sessionId)
       ? receipt.arrival

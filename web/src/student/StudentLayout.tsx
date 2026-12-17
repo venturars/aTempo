@@ -65,16 +65,16 @@ export function StudentLayout({
             >
               aTempo
             </Link>
-            {demoStudent ? (
-              <nav className="flex items-stretch sm:-mx-3.5" aria-label={t('account.mainNav')}>
+            <nav className="flex items-stretch sm:-mx-3.5" aria-label={t('account.mainNav')}>
+              {demoStudent ? (
                 <Link className="nav-link" to="/student/notice">
                   {t('account.notice')}
                 </Link>
-                <Link className="nav-link" to="/student/history">
-                  {t('account.history')}
-                </Link>
-              </nav>
-            ) : null}
+              ) : null}
+              <Link className="nav-link" to="/student/history">
+                {t('account.history')}
+              </Link>
+            </nav>
             <div className="ml-auto flex items-center sm:pr-2">
               <ThemeToggle
                 dark={theme === 'atempo-oscuro'}

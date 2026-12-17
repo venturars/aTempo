@@ -45,14 +45,6 @@ export type HistoryFixture = 'carga' | 'vacio' | 'error'
 
 export function HistoryScreen({ fixture }: { fixture?: HistoryFixture }): React.JSX.Element {
   const t = useText()
-  const demoStudent = useSessionStore((state) => state.demoStudent)
-  if (!demoStudent) {
-    return (
-      <StudentLayout>
-        <p>{t('dashboard.subtitle.noClass')}</p>
-      </StudentLayout>
-    )
-  }
   return (
     <StudentLayout>
       <h1 className="text-2xl font-semibold tracking-tight">{t('history.title')}</h1>
@@ -76,6 +68,7 @@ export function HistoryScreen({ fixture }: { fixture?: HistoryFixture }): React.
 function LiveHistory(): React.JSX.Element {
   const t = useText()
   const sessionVersion = useSessionStore((state) => state.sessionVersion)
+  const demoStudent = useSessionStore((state) => state.demoStudent)
   const status = useStudentAttendancesStore((state) => state.status)
   const loadAttendances = useStudentAttendancesStore((state) => state.loadAttendances)
   const history = useStudentAttendanceHistory()
@@ -86,8 +79,8 @@ function LiveHistory(): React.JSX.Element {
   }, [loadAttendances, sessionVersion])
 
   useEffect(() => {
-    void loadNotices()
-  }, [loadNotices, sessionVersion])
+    if (demoStudent) void loadNotices()
+  }, [demoStudent, loadNotices, sessionVersion])
 
   if (status === 'idle' || status === 'loading') return <HistoryLoading />
   if (status === 'error') {
@@ -99,7 +92,12 @@ function LiveHistory(): React.JSX.Element {
       </HistoryError>
     )
   }
-  return <HistoryContent history={history} noticesCard={<StudentNoticesCard />} />
+  return (
+    <HistoryContent
+      history={history}
+      noticesCard={demoStudent ? <StudentNoticesCard /> : undefined}
+    />
+  )
 }
 
 function HistoryLoading(): React.JSX.Element {

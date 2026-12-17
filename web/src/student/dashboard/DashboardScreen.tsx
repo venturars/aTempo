@@ -111,7 +111,7 @@ function DashboardContent(): React.JSX.Element {
       </div>
       {/* Solo en este estado un aviso puede cambiar lo que se ve. */}
       {state.kind === 'upcoming' ? <NoticesStatus /> : null}
-      {canRegister(state) ? (
+      {!demoStudent || canRegister(state) ? (
         <Link
           id="registrar-asistencia"
           className={buttonClassName({ tone: 'primary', size: 'lg' }, 'w-full max-w-xs')}
