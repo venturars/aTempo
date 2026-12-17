@@ -8,7 +8,7 @@ export type DashboardPath =
 type SessionState = {
   profile: Profile | null
   email: string | null
-  // Nombre que se enseña en el panel y que firma las correcciones. Solo lo tiene el profesor.
+  // Nombre de la persona verificada o del perfil local de demostración.
   name: string | null
   canOpenAdministration: boolean
   sessionVersion: number
@@ -16,7 +16,7 @@ type SessionState = {
   routerStudentSession: number | null
   setAuthConfigured: (configured: boolean) => void
   startSession: (profile: Profile, email: string) => void
-  startStudentSession: (email: string, source?: 'demo' | 'router') => void
+  startStudentSession: (email: string, source?: 'demo' | 'router', name?: string) => void
   startTeacherSession: (email: string, name: string, canOpenAdministration?: boolean) => void
   revokeAdministration: () => void
   // Salir desde la app: cierra la sesión y borra el token de Auth0 si lo hay.
@@ -66,12 +66,13 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       sessionVersion: state.sessionVersion + 1
     }))
   },
-  startStudentSession: (email, source = 'demo') => {
+  startStudentSession: (email, source = 'demo', name) => {
     const routerStudentSession = source === 'router' ? ++lastRouterStudentSession : null
     set((state) => ({
       ...emptySession,
       profile: 'student',
       email,
+      name: routerStudentSession === null ? null : (name ?? email),
       routerStudentSession,
       sessionVersion: state.sessionVersion + 1
     }))

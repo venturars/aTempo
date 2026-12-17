@@ -1,12 +1,13 @@
 import { expect, test } from '@playwright/test'
+import type { AuthPerson, AuthUser } from '../src/preload/auth'
 import { useLoginStore } from '../src/renderer/src/login/loginStore'
 import { teacherDemoAccount } from '../src/renderer/src/login/teacherDemoAccount'
 import { useSessionStore } from '../src/renderer/src/session/sessionStore'
 
 type AuthBridge = {
   isConfigured: () => Promise<boolean>
-  login: (credentials: { email: string; password: string }) => Promise<{ email: string }>
-  me: () => Promise<{ email: string } | null>
+  login: (credentials: { email: string; password: string }) => Promise<AuthUser>
+  me: () => Promise<AuthUser | null>
   logout: () => Promise<void>
 }
 
@@ -16,13 +17,29 @@ const originalWindowDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'wi
 let loginRequest: { email: string; password: string } | null = null
 let loginFailure: Error | null = null
 
+const people: Record<string, AuthPerson> = {
+  'profesor@atempo.test': {
+    id: 'auth-teacher',
+    organization_id: 'auth-organization',
+    roles: ['teacher'],
+    invitation_status: 'active'
+  },
+  'ada.lopez@clase.test': {
+    id: 'auth-student',
+    organization_id: 'auth-organization',
+    roles: ['student'],
+    invitation_status: 'active'
+  }
+}
+
 function installAuthBridge(): void {
   const auth: AuthBridge = {
     isConfigured: async () => true,
     login: async (credentials) => {
       loginRequest = credentials
       if (loginFailure !== null) throw loginFailure
-      return { email: credentials.email.trim().toLowerCase() }
+      const email = credentials.email.trim().toLowerCase()
+      return { email, person: people[email] }
     },
     me: async () => null,
     logout: async () => {}
@@ -49,12 +66,12 @@ test.describe('Auth0 login store', () => {
 
   test.afterEach(restoreWindow)
 
-  test('identifies the user by email only; the bridge does not expose sub', async () => {
+  test('identifies the user and active profile without exposing sub', async () => {
     const user = await (globalThis as unknown as { window: TestWindow }).window.api.auth.login({
       email: 'profesor@atempo.test',
       password: 'auth0-test-password'
     })
-    expect(user).toEqual({ email: 'profesor@atempo.test' })
+    expect(user).toEqual({ email: 'profesor@atempo.test', person: people['profesor@atempo.test'] })
     expect(user).not.toHaveProperty('sub')
   })
 

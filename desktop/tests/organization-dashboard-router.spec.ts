@@ -182,7 +182,15 @@ function administrator(email: string, organizationId: string): AuthUser {
 
 const adminA = administrator('admin-a@example.test', 'org-a')
 const adminB = administrator('admin-b@example.test', 'org-b')
-const studentAccount: AuthUser = { email: exampleStudent.email }
+const studentAccount: AuthUser = {
+  email: exampleStudent.email,
+  person: {
+    id: 'person-student',
+    organization_id: 'org-a',
+    roles: ['student'],
+    invitation_status: 'active'
+  }
+}
 const tokens: Record<string, string> = {
   [adminA.email]: 'token-admin-a',
   [adminB.email]: 'token-admin-b'
@@ -219,7 +227,7 @@ type Session = {
 }
 type OpenOptions = {
   me: AuthUser | null
-  configured?: boolean
+  transport?: 'http' | 'mock'
   hash?: string
   meReady?: Promise<void>
   // Cuentas que el login simulado acepta; sin ellas, el login rechaza.
@@ -280,11 +288,11 @@ async function openDashboard(page: Page, stub: Stub, options: OpenOptions): Prom
         router: { request: Reflect.get(window, 'requestRouterForTest') }
       }
     })
-  }, options.configured ?? true)
+  }, options.transport !== 'mock')
   await openBuiltRenderer(
     page,
     options.language ?? 'en',
-    '?apiTransport=http',
+    `?apiTransport=${options.transport ?? 'http'}`,
     options.hash ?? `#${dashboardPath}`
   )
   return session
@@ -610,7 +618,7 @@ test.describe('organization dashboard in the compiled renderer with the router s
   }) => {
     const stub = await startStub(() => ({ status: 200, body: dashboardBody() }))
     try {
-      const session = await openDashboard(page, stub, { me: null, configured: false })
+      const session = await openDashboard(page, stub, { me: null, transport: 'mock' })
       await expect(page.getByText(en.organization.prototypeBadge)).toBeVisible()
       await expect(page.getByText(organizationExample.courses[0].name).first()).toBeVisible()
       expect(session.completed).toBe(0)
@@ -752,7 +760,7 @@ test.describe('organization dashboard entry, account change and layout in the co
   }) => {
     const stub = await startStub(() => ({ status: 200, body: dashboardBody() }))
     try {
-      await openDashboard(page, stub, { me: null, configured: false })
+      await openDashboard(page, stub, { me: null, transport: 'mock' })
       await expect(
         page
           .getByRole('table')

@@ -16,6 +16,7 @@ import {
 } from '../src/auth/identity-provider'
 import { configureApp } from '../src/configure-app'
 import { ATEMPO_SDK } from '../src/shared/atempo-sdk.token'
+import { createTestTeacherSessionRepository } from './support/teacher-session-repository'
 
 const adminEmail = 'admin@atempo.test'
 const teacherEmail = 'teacher@atempo.test'
@@ -42,7 +43,9 @@ function credentials(email = adminEmail) {
   }
 }
 
-async function verifyAccessToken(token: string): Promise<VerifiedIdentity> {
+async function verifyAccessToken(
+  token: string,
+): Promise<VerifiedIdentity> {
   if (token === 'unverified-admin-token')
     return { email: adminEmail, emailVerified: false }
   if (
@@ -216,6 +219,7 @@ describe('Planificación de cursos y sesiones (HTTP)', () => {
     })
     const sdk = createSdk({
       adminState,
+      teacherSessionRepository: createTestTeacherSessionRepository(),
       readPostgresApiUrl: () => postgresApi,
       fetch: storage.fetch,
     })

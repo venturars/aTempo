@@ -42,6 +42,7 @@ export type ScheduledSession = SessionSchedule & {
   readonly organizationId: Uuid
   readonly courseId: Uuid
   readonly version: number
+  readonly attendanceFrozen?: boolean
 }
 
 export type ScheduledSessionRecord = Omit<ScheduledSession, 'version'> & {

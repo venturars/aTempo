@@ -21,7 +21,9 @@ const codeForStatus: Record<number, ErrorCode> = {
 
 function errorFrom(status: number, statusText: string, body: unknown): ApiError {
   const error = (typeof body === 'object' && body !== null ? body : {}) as ErrorBody
-  const code = (error.code ?? codeForStatus[status] ?? 'INTERNAL_ERROR') as ErrorCode
+  const code = (
+    status === 401 ? 'UNAUTHENTICATED' : (error.code ?? codeForStatus[status] ?? 'INTERNAL_ERROR')
+  ) as ErrorCode
   return new ApiError(
     status,
     error.error ?? statusText,
@@ -63,7 +65,8 @@ export function createHttpTransport(send: SendToRouter): ApiClient {
   }
 
   return {
-    listSessions: (date) => call('GET', `/sessions?date=${encodeURIComponent(date)}`),
+    listSessions: (date) =>
+      call('GET', date === undefined ? '/sessions' : `/sessions?date=${encodeURIComponent(date)}`),
     getSession: (sessionId) => call('GET', `/sessions/${segment(sessionId)}`),
     listAttendances: (sessionId) => call('GET', `/sessions/${segment(sessionId)}/attendances`),
     openSession: (sessionId) => call('POST', `/sessions/${segment(sessionId)}/open`),

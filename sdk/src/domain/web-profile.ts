@@ -1,6 +1,7 @@
 import { normalizeEmail } from './email'
+import type { InvitationStatus } from './invitation-status'
 import type { PersonRole } from './person-role'
-import { isOrganizationAdmin } from './roles'
+import { isOrganizationAdmin, isStudent } from './roles'
 
 /** Web a la que entra una cuenta: administración o alumnado. */
 export type WebProfile = 'admin' | 'student'
@@ -15,26 +16,23 @@ export function findDemoWebProfile(email: string): WebProfile | undefined {
   return DEMO_WEB_PROFILES[normalizeEmail(email)]
 }
 
-/**
- * Perfil web de una cuenta. La demo manda sobre el rol; fuera de ella,
- * entra en la administración quien administra una organización.
- */
+/** Perfil web de una cuenta activa o del modo de demo explícito. */
 export function findWebProfile(input: {
   email: string
-  person: { roles: readonly PersonRole[] } | null
+  person: {
+    roles: readonly PersonRole[]
+    invitationStatus?: InvitationStatus
+  } | null
   allowDemo?: boolean
 }): WebProfile | undefined {
-  const demoProfile =
-    input.allowDemo === false ? undefined : findDemoWebProfile(input.email)
-  if (demoProfile !== undefined) {
-    return demoProfile
+  if (input.allowDemo === true) {
+    const demoProfile = findDemoWebProfile(input.email)
+    if (demoProfile !== undefined) return demoProfile
   }
-  if (input.person !== null && isOrganizationAdmin(input.person.roles)) {
-    return 'admin'
-  }
-  if (input.allowDemo === false && input.person?.roles.includes('student')) {
-    return 'student'
-  }
+  if (input.person === null || input.person.invitationStatus === 'pending')
+    return undefined
+  if (isOrganizationAdmin(input.person.roles)) return 'admin'
+  if (isStudent(input.person.roles)) return 'student'
   return undefined
 }
 

@@ -8,5 +8,6 @@ export const storageKeys = {
   lang: 'atempo-student-lang',
   accounts: 'atempo-student-accounts',
   notices: 'atempo-student-notices',
-  pendingCheckIn: 'atempo-student-pending-check-in'
+  pendingCheckIn: 'atempo-student-pending-check-in',
+  submittedCheckIn: 'atempo-student-submitted-check-in'
 } as const

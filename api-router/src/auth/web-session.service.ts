@@ -88,27 +88,25 @@ export class WebSessionService {
     }
     const verified = await this.authService.getAuthenticatedUser(
       `Bearer ${accessToken}`,
+      'reject',
     )
-    if (
-      verified.person === null &&
-      this.sdk.findDemoWebProfile(verified.email) === undefined
-    ) {
-      return null
-    }
-    return {
-      ...this.sessionFromVerifiedEmail(verified.email, verified.person),
-      person: verified.person,
-    }
+    const session = this.sessionFromVerifiedEmail(
+      verified.email,
+      verified.person,
+    )
+    return session === undefined
+      ? null
+      : { ...session, person: verified.person }
   }
 
   async getWebIdentity(
     accessToken: string,
   ): Promise<WebSessionDto | MeResponseDto | null> {
-    if (this.sdk.usesPersistentDirectory) {
-      const { email, emailVerified } = await this.authService.verifyAccessToken(
-        `Bearer ${accessToken}`,
-      )
-      if (!emailVerified) return { email, person: null }
+    const { email, emailVerified } = await this.authService.verifyAccessToken(
+      `Bearer ${accessToken}`,
+    )
+    if (!emailVerified) {
+      return this.sdk.usesPersistentDirectory ? { email, person: null } : null
     }
     return this.getWebSession(accessToken)
   }
@@ -134,19 +132,22 @@ export class WebSessionService {
   private sessionFromVerifiedEmail(
     email: string,
     person: WebSessionDto['person'],
-  ): WebIdentity {
+  ): WebIdentity | undefined {
     const normalized = this.sdk.normalizeEmail(email)
     const profile = this.sdk.findWebProfile({
       email: normalized,
-      person,
+      person:
+        person === null
+          ? null
+          : {
+              roles: person.roles,
+              invitationStatus: person.invitation_status,
+            },
+      allowDemo: this.authService.usesMockIdentity,
     })
-    if (profile === undefined) {
-      throw this.invalidCredentials()
-    }
-    return { email: normalized, profile }
+    return profile === undefined ? undefined : { email: normalized, profile }
   }
 
-  // Al renovar, la demo no consulta postgres; un admin real necesita su persona para el perfil.
   private async sessionFromAccessToken(
     accessToken: string,
     signupRecovery?: string,
@@ -161,12 +162,17 @@ export class WebSessionService {
           signupRecovery,
         )
       }
+      await this.authService.requireEmailOwnership(authorization)
     }
-    const email = await this.authService.getDirectoryEmail(authorization)
-    if (this.sdk.findDemoWebProfile(email) !== undefined) {
-      return this.sessionFromVerifiedEmail(email, null)
+    if (this.authService.usesMockIdentity) {
+      const email = await this.authService.requireEmailOwnership(authorization)
+      const demo = this.sessionFromVerifiedEmail(email, null)
+      if (demo !== undefined) return demo
     }
-    const verified = await this.authService.getAuthenticatedUser(authorization)
+    const verified = await this.authService.getAuthenticatedUser(
+      authorization,
+      'reject',
+    )
     if (verified.person === null && signupRecovery) {
       return this.sessionFromSignupProof(
         authorization,
@@ -174,7 +180,12 @@ export class WebSessionService {
         signupRecovery,
       )
     }
-    return this.sessionFromVerifiedEmail(verified.email, verified.person)
+    const session = this.sessionFromVerifiedEmail(
+      verified.email,
+      verified.person,
+    )
+    if (session === undefined) throw this.invalidCredentials()
+    return session
   }
 
   private async sessionFromSignupProof(

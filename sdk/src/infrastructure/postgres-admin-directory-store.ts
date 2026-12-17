@@ -55,6 +55,7 @@ function unavailable(cause?: unknown): Result<never> {
       'PERSISTENCE',
       'La persistencia de la administración no está disponible.',
       cause,
+      'POSTGRES_ADMIN_DIRECTORY_UNAVAILABLE',
     ),
   )
 }
@@ -75,6 +76,8 @@ export function createPostgresAdminDirectoryStore(
         new AppError(
           'CONFIGURATION',
           'La persistencia de la administración no está configurada.',
+          undefined,
+          'POSTGRES_ADMIN_DIRECTORY_UNAVAILABLE',
         ),
       )
     }

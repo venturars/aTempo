@@ -1,12 +1,17 @@
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test'
+import type { ApiPerson } from '../../web/src/shared/apiPerson'
 import adminEn from '../../web/src/admin/locales/en.json'
 import adminEs from '../../web/src/admin/locales/es.json'
 import { pageSize } from '../../web/src/shared/pageSize'
 import { FakeAdminServer, routeAdminApi } from './adminApiFake'
+import { activeStudentPerson } from './studentHistoryTestData'
+
+const studentEmail = 'ada.lopez@clase.test'
+const studentPerson = activeStudentPerson(studentEmail, 'Ada', 'López')
 
 async function enterStudent(page: Page): Promise<void> {
   await page.goto('/')
-  await page.getByLabel('Correo', { exact: true }).fill('ada.lopez@clase.test')
+  await page.getByLabel('Correo', { exact: true }).fill(studentEmail)
   await page.getByLabel('Contraseña', { exact: true }).fill('auth0-password')
   await page.getByRole('button', { name: 'Entrar', exact: true }).click()
   await expect(page).toHaveURL(/\/student\/dashboard/)
@@ -75,6 +80,8 @@ let api: FakeAdminServer
 test.beforeEach(async ({ context }) => {
   api = new FakeAdminServer()
   await routeAdminApi(context, api)
+  const sessionPerson = (email: string): ApiPerson | null =>
+    email === studentEmail ? studentPerson : api.sessionPerson(email)
   let session: { email: string; profile: 'admin' | 'student' } | null = null
   await context.route(/\/api\/auth\/(login|me|refresh|logout)$/, async (route) => {
     const pathname = new URL(route.request().url()).pathname
@@ -82,11 +89,7 @@ test.beforeEach(async ({ context }) => {
       const credentials = route.request().postDataJSON() as { email?: string; password?: string }
       const email = credentials.email?.trim().toLowerCase()
       const profile =
-        email === 'profesor@atempo.test'
-          ? 'admin'
-          : email === 'ada.lopez@clase.test'
-            ? 'student'
-            : null
+        email === 'profesor@atempo.test' ? 'admin' : email === studentEmail ? 'student' : null
       if (profile === null || credentials.password !== 'auth0-password') {
         await route.fulfill({ status: 401, json: { code: 'INVALID_CREDENTIALS' } })
         return
@@ -94,7 +97,7 @@ test.beforeEach(async ({ context }) => {
       session = { email: email!, profile }
       await route.fulfill({
         status: 200,
-        json: { ...session, person: api.sessionPerson(session.email) },
+        json: { ...session, person: sessionPerson(session.email) },
         headers: {
           'set-cookie':
             'atempo_access=test-access; Path=/; HttpOnly; SameSite=Lax, atempo_refresh=test-refresh; Path=/; HttpOnly; SameSite=Lax'
@@ -108,9 +111,7 @@ test.beforeEach(async ({ context }) => {
       await route.fulfill({
         status: hasCookie && session !== null ? 200 : 401,
         json:
-          hasCookie && session !== null
-            ? { ...session, person: api.sessionPerson(session.email) }
-            : {}
+          hasCookie && session !== null ? { ...session, person: sessionPerson(session.email) } : {}
       })
       return
     }
@@ -595,7 +596,6 @@ test('another tab hides old administration before rechecking identity and discar
 
 test.describe('browser session cookies', () => {
   const adminEmail = 'profesor@atempo.test'
-  const studentEmail = 'ada.lopez@clase.test'
   let refreshStarted: PromiseWithResolvers<void>
   let releaseRefresh: PromiseWithResolvers<void>
   let expiredIdentityReads: number
@@ -625,7 +625,7 @@ test.describe('browser session cookies', () => {
         await route.fulfill({
           status: 200,
           headers: accessHeader('student-access'),
-          json: { email: studentEmail, profile: 'student', person: null }
+          json: { email: studentEmail, profile: 'student', person: studentPerson }
         })
         return
       }
@@ -651,7 +651,7 @@ test.describe('browser session cookies', () => {
       } else if (access === 'student-access') {
         await route.fulfill({
           status: 200,
-          json: { email: studentEmail, profile: 'student', person: null }
+          json: { email: studentEmail, profile: 'student', person: studentPerson }
         })
       } else {
         if (access === 'expired-admin-access') expiredIdentityReads += 1
@@ -2078,7 +2078,9 @@ test.describe('organization sign-up', () => {
         expect(registrationKeys).toHaveLength(2)
         expect(registrationKeys[0]).toBeTruthy()
         expect(registrationKeys[1]).toBe(registrationKeys[0])
-        await expect(page.getByLabel(text.email, { exact: true })).toHaveValue('nora@escuela.example')
+        await expect(page.getByLabel(text.email, { exact: true })).toHaveValue(
+          'nora@escuela.example'
+        )
         await expect(page.getByLabel(text.password, { exact: true })).toHaveValue('texto-visible')
         expect(api.requests).toEqual([])
       })

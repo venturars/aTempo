@@ -1,5 +1,6 @@
 import { createServer, request as proxyRequest, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { activeStudentPerson } from './studentHistoryTestData'
 
 export const lanAddress = '192.0.2.1'
 export const lanAdminEmail = 'profesor@atempo.test'
@@ -60,7 +61,11 @@ export async function startLanCookieServer(
   let refreshRequests = 0
   const writes: CookieWrite[] = []
   const admin = { email: lanAdminEmail, profile: 'admin', person: adminPerson }
-  const student = { email: lanStudentEmail, profile: 'student', person: null }
+  const student = {
+    email: lanStudentEmail,
+    profile: 'student',
+    person: activeStudentPerson(lanStudentEmail, 'Ada', 'López')
+  }
   const server = createServer((request, response) => {
     const url = new URL(request.url!, webUrl)
     const access = /(?:^|;\s*)atempo_access=([^;]+)/.exec(request.headers.cookie ?? '')?.[1]

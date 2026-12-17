@@ -17,6 +17,7 @@ export type CheckInCode = {
 export type GetCheckInCodeInput = {
   readonly session: ClassSession
   readonly now: number
+  readonly codeForPeriod?: (period: number) => string
 }
 
 export type ValidateCheckInCodeInput = {
@@ -24,6 +25,7 @@ export type ValidateCheckInCodeInput = {
   readonly now: number
   /** Instante de apertura de la sesión abierta, o `null` si no hay ninguna. */
   readonly openedAt: number | null
+  readonly codeForPeriod?: (period: number) => string
 }
 
 function fnv1a(text: string): number {
@@ -51,46 +53,36 @@ export function getCheckInCode(
   }
   const period = codePeriodOf(input.now)
   return ok({
-    code: codeForPeriod(period),
+    code: (input.codeForPeriod ?? codeForPeriod)(period),
     expiresAt: new Date((period + 1) * codePeriodMilliseconds).toISOString(),
   })
-}
-
-// Vale el código del periodo actual y el del anterior, por si el alumno escanea justo al cambiar.
-function isCurrentCode(code: string, currentPeriod: number): boolean {
-  return (
-    codeForPeriod(currentPeriod) === code ||
-    codeForPeriod(currentPeriod - 1) === code
-  )
-}
-
-// Un código más antiguo de la misma apertura, desde el periodo anterior a abrir, ha caducado.
-function isExpiredCode(
-  code: string,
-  currentPeriod: number,
-  openedAt: number,
-): boolean {
-  const oldestPeriod = codePeriodOf(openedAt) - 1
-  for (let period = currentPeriod - 2; period >= oldestPeriod; period -= 1) {
-    if (codeForPeriod(period) === code) {
-      return true
-    }
-  }
-  return false
 }
 
 export function validateCheckInCode(
   input: ValidateCheckInCodeInput,
 ): Result<void> {
-  if (input.openedAt === null) {
+  if (input.openedAt === null || input.openedAt > input.now) {
     return err(attendanceError('CHECK_IN_CODE_INVALID'))
   }
   const currentPeriod = codePeriodOf(input.now)
-  if (isCurrentCode(input.code, currentPeriod)) {
+  const generate = input.codeForPeriod ?? codeForPeriod
+  if (generate(currentPeriod) === input.code) return ok(undefined)
+
+  // La demo concede un periodo de gracia. El código de planificación caduca en expiresAt.
+  const acceptsPrevious = input.codeForPeriod === undefined
+  if (acceptsPrevious && generate(currentPeriod - 1) === input.code) {
     return ok(undefined)
   }
-  if (isExpiredCode(input.code, currentPeriod, input.openedAt)) {
-    return err(attendanceError('CHECK_IN_CODE_EXPIRED'))
+  const firstExpired = currentPeriod - (acceptsPrevious ? 2 : 1)
+  const oldest = codePeriodOf(input.openedAt) - (acceptsPrevious ? 1 : 0)
+  // Una lista puede seguir abierta varios días. Acota el trabajo de clasificar errores.
+  const oldestChecked = acceptsPrevious
+    ? oldest
+    : Math.max(oldest, currentPeriod - 120)
+  for (let period = firstExpired; period >= oldestChecked; period -= 1) {
+    if (generate(period) === input.code) {
+      return err(attendanceError('CHECK_IN_CODE_EXPIRED'))
+    }
   }
   return err(attendanceError('CHECK_IN_CODE_INVALID'))
 }

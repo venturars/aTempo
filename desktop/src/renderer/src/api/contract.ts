@@ -5,6 +5,7 @@ export type AttendanceStatus = 'pending' | 'present' | 'late' | 'absent'
 export type CorrectedStatus = 'present' | 'late' | 'absent'
 
 export type Session = {
+  timeZone?: string
   id: string
   courseId: string
   courseName: string
@@ -28,7 +29,7 @@ export type AttendanceRecord = {
 export type CourseStudent = {
   studentId: string
   name: string
-  email: string
+  email?: string
 }
 
 export type CheckInCode = {

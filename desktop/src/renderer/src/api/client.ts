@@ -11,11 +11,11 @@ import {
 import { isFixtureName, type FixtureName } from './fixtures'
 import { createHttpTransport, type SendToRouter } from './httpTransport'
 import { localDay } from './isoTime'
-import { usesHttpTransport } from './transportMode'
+import { explicitlyUsesMockTransport } from './transportMode'
 import { createMockTransport, type DemoControls } from './mockTransport'
 
 export type ApiClient = {
-  listSessions: (date: string, options?: RequestOptions) => Promise<Session[]>
+  listSessions: (date?: string, options?: RequestOptions) => Promise<Session[]>
   getSession: (sessionId: string, options?: RequestOptions) => Promise<Session>
   listAttendances: (sessionId: string, options?: RequestOptions) => Promise<AttendanceRecord[]>
   openSession: (sessionId: string, options?: RequestOptions) => Promise<Session>
@@ -132,16 +132,21 @@ function fixtureFromAddress(): FixtureName {
 }
 
 function routerFromAddress(): SendToRouter | null {
-  if (!usesHttpTransport()) return null
-  return globalThis.window?.api?.router?.request ?? null
+  if (explicitlyUsesMockTransport()) return null
+  return (
+    globalThis.window?.api?.router?.request ??
+    (() => Promise.resolve({ kind: 'no-response', reason: 'network' }))
+  )
 }
 
 export function resetApiClient(
   fixture: FixtureName = fixtureFromAddress(),
-  sendToRouter: SendToRouter | null = routerFromAddress()
+  sendToRouter?: SendToRouter | null
 ): ApiClient {
-  if (sendToRouter !== null) {
-    client = withRequestRules(createHttpTransport(sendToRouter))
+  const router =
+    sendToRouter === undefined ? (arguments.length > 0 ? null : routerFromAddress()) : sendToRouter
+  if (router !== null) {
+    client = withRequestRules(createHttpTransport(router))
     demo = null
     return client
   }

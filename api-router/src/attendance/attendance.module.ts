@@ -8,6 +8,7 @@ import { CoursesController } from './courses.controller'
 import { SessionsController } from './sessions.controller'
 import { StudentAttendancesController } from './student-attendances.controller'
 import { StudentNoticesController } from './student-notices.controller'
+import { TeacherAttendanceGuard } from './teacher-attendance.guard'
 
 // Rutas de la pestaña Hoy, el fichaje y el historial del alumno. Se montan siempre: en producción
 // leen y escriben la SDK persistente, y el roster sale del directorio de Neon.
@@ -21,6 +22,6 @@ import { StudentNoticesController } from './student-notices.controller'
     StudentNoticesController,
     CourseNoticesController,
   ],
-  providers: [AttendanceService],
+  providers: [AttendanceService, TeacherAttendanceGuard],
 })
 export class AttendanceModule {}

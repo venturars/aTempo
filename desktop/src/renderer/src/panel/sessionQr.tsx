@@ -13,10 +13,12 @@ const renewRetryDelay = 5000
 
 export function SessionQr({
   code,
+  sessionId,
   expiresAt,
   onExpire
 }: {
   code: string | null
+  sessionId?: string
   expiresAt: string | null
   onExpire: () => Promise<boolean>
 }): React.JSX.Element {
@@ -54,10 +56,13 @@ export function SessionQr({
   }, [expired, now, onExpire])
 
   const seconds = Math.min(30, Math.max(1, Math.ceil((expiry - now) / 1000)))
+  const visibleCode = sessionId !== undefined && expired ? null : code
   const qr = useMemo(
     () =>
-      code === null ? null : encode(checkInUrlFor(studentSiteUrl, code), { ecc: 'M', border: 2 }),
-    [code]
+      visibleCode === null
+        ? null
+        : encode(checkInUrlFor(studentSiteUrl, visibleCode, sessionId), { ecc: 'M', border: 2 }),
+    [sessionId, visibleCode]
   )
 
   return (
@@ -75,11 +80,13 @@ export function SessionQr({
           <path d={modulesPath(qr.data)} fill="currentColor" />
         </svg>
       )}
-      {code === null ? (
+      {visibleCode === null ? (
         <p className="text-sm">{t('panel.qr.requesting')}</p>
       ) : (
         <>
-          <p className="pl-[0.3em] text-3xl font-semibold tracking-[0.3em] tabular-nums">{code}</p>
+          <p className="pl-[0.3em] text-3xl font-semibold tracking-[0.3em] tabular-nums">
+            {visibleCode}
+          </p>
           <p className="text-sm text-base-content/60">
             {t('panel.qr.changesIn', { count: seconds })}
           </p>

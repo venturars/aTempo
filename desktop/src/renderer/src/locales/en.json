@@ -57,7 +57,9 @@
       "passwordTooShort": "Your password must be at least 8 characters.",
       "noMatch": "The email or password doesn't match.",
       "invalid": "The email or password isn't valid.",
-      "secureStorage": "This device can't keep your session secure."
+      "secureStorage": "This device can't keep your session secure.",
+      "serviceUnavailable": "Could not sign in. Try again.",
+      "sessionExpired": "Your session has expired. Sign in again."
     },
     "changePassword": {
       "notTeacher": "Log in with your teacher account to change your password.",
@@ -301,6 +303,9 @@
       "status": "Status"
     },
     "sessions": {
+      "loading": "Loading sessions",
+      "noClasses": "You have no assigned sessions.",
+      "noStudents": "No students are enrolled in this class.",
       "date": "Date",
       "course": "Class",
       "attendance": "Attendance",

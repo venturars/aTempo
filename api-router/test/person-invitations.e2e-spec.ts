@@ -283,7 +283,7 @@ describe('Invitaciones de personas (HTTP)', () => {
       person: teacherResult,
     })
 
-    await studentSchedule().expect(200, { session: null })
+    await studentSchedule().expect(200, { session: null, open_sessions: [] })
     expect(directory.revision()).toBe(4)
     const course = {
       name: 'Inglés B1',

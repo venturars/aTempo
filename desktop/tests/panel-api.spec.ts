@@ -47,6 +47,11 @@ test.afterEach(() => {
   usePanelStore.setState(usePanelStore.getInitialState(), true)
 })
 
+test('defaults to the connected client when demo mode was not requested', () => {
+  resetApiClient()
+  expect(getDemoControls()).toBeNull()
+})
+
 test('marks on-time and late arrivals', async () => {
   await freshToday()
   await store().openSession()
@@ -81,6 +86,98 @@ test('refreshAttendances does nothing while the list is closed or a change is be
   usePanelStore.setState({ busy: true })
   await store().refreshAttendances()
   expect(store().records[diegoMolero]?.status).toBe('pending')
+})
+
+test('removes private attendance and reloads the authorized catalog after revocation', async () => {
+  await freshToday()
+  await store().openSession()
+  const client = getApiClient()
+  client.getSession = async () => {
+    throw new ApiError(404, 'Not Found', 'SESSION_NOT_FOUND', 'No existe.')
+  }
+  client.listSessions = async () => []
+  await store().refreshAttendances()
+  await expect.poll(() => store().todayLoad).toBe('empty')
+  expect(store().session).toBeNull()
+  expect(store().students).toEqual([])
+  expect(store().records).toEqual({})
+  expect(store().checkInCode).toBeNull()
+})
+
+test('retries the catalog if access is removed while the session detail is loading', async () => {
+  const previousLocation = Object.getOwnPropertyDescriptor(globalThis, 'location')
+  Object.defineProperty(globalThis, 'location', {
+    configurable: true,
+    value: { search: '?apiTransport=http' }
+  })
+  try {
+    resetApiClient('success', null)
+    usePanelStore.setState(usePanelStore.getInitialState(), true)
+    const client = getApiClient()
+    const removed = { ...sampleSession(localDay()), id: 'removed' }
+    const allowed = { ...sampleSession(localDay()), id: 'allowed' }
+    const missing = Promise.withResolvers<never>()
+    let catalogReads = 0
+    client.listSessions = async () => (++catalogReads === 1 ? [removed] : [allowed])
+    client.getSession = async (id) => (id === removed.id ? missing.promise : allowed)
+    client.listCourseStudents = async () => []
+
+    const firstLoad = store().loadToday()
+    await expect.poll(() => store().selectedSessionId).toBe(removed.id)
+    missing.reject(new ApiError(404, 'Not Found', 'SESSION_NOT_FOUND', 'No existe.'))
+    await firstLoad
+    await expect.poll(() => store().todayLoad).toBe('ready')
+    expect(catalogReads).toBe(2)
+    expect(store().sessions.map(({ id }) => id)).toEqual([allowed.id])
+    expect(store().selectedSessionId).toBe(allowed.id)
+    expect(store().session?.id).toBe(allowed.id)
+    expect(store().records).toEqual({})
+    expect(store().checkInCode).toBeNull()
+  } finally {
+    if (previousLocation) Object.defineProperty(globalThis, 'location', previousLocation)
+    else Reflect.deleteProperty(globalThis, 'location')
+  }
+})
+
+test('stops retrying when the refreshed catalog still contains an inaccessible session', async () => {
+  const previousLocation = Object.getOwnPropertyDescriptor(globalThis, 'location')
+  Object.defineProperty(globalThis, 'location', {
+    configurable: true,
+    value: { search: '?apiTransport=http' }
+  })
+  try {
+    resetApiClient('success', null)
+    usePanelStore.setState(usePanelStore.getInitialState(), true)
+    const client = getApiClient()
+    let catalogReads = 0
+    client.listSessions = async () => {
+      catalogReads += 1
+      return [{ ...sampleSession(localDay()), id: 'removed' }]
+    }
+    client.getSession = async () => {
+      throw new ApiError(404, 'Not Found', 'SESSION_NOT_FOUND', 'No existe.')
+    }
+    await store().loadToday()
+    await expect.poll(() => store().todayLoad).toBe('failed')
+    expect(catalogReads).toBe(2)
+    expect(store().sessions).toEqual([])
+    expect(store().students).toEqual([])
+    expect(store().records).toEqual({})
+  } finally {
+    if (previousLocation) Object.defineProperty(globalThis, 'location', previousLocation)
+    else Reflect.deleteProperty(globalThis, 'location')
+  }
+})
+
+test('refreshing sees a session closed by another teacher', async () => {
+  await freshToday()
+  await store().openSession()
+  const client = getApiClient()
+  const session = store().session!
+  client.getSession = async () => ({ ...session, state: 'closed' })
+  await store().refreshAttendances()
+  expect(store().session?.state).toBe('closed')
+  expect(store().checkInCode).toBeNull()
 })
 
 test('keeps a repeated arrival unchanged', async () => {
@@ -538,7 +635,7 @@ test('ignores a late attendance response after resetting Today and loading a dif
   }
   const oldRefresh = store().refreshAttendances()
   await store().refreshAttendances()
-  expect(attempts).toBe(1)
+  await expect.poll(() => attempts).toBe(1)
 
   store().resetToday()
   const next = { ...sampleSession(localDay()), id: 'another-session', state: 'closed' as const }

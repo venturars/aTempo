@@ -6,6 +6,8 @@
   "app": {
     "checkingSession": "Checking your session",
     "sessionRestoreFailed": "We couldn't check your session.",
+    "verifyEmailPending": "Check your email and verify your address. Then sign in again to access your organization.",
+    "signInAfterVerification": "Go to sign in",
     "retrySession": "Try again",
     "darkTheme": "Dark theme",
     "dayLabel": "{weekday}, {date}"
@@ -57,6 +59,13 @@
     }
   },
   "dashboard": {
+    "schedule": {
+      "next": "Next class",
+      "open": "Open attendance lists",
+      "empty": "You have no upcoming classes.",
+      "loading": "Loading your classes…",
+      "error": "We couldn’t load your classes."
+    },
     "greeting": {
       "morning": "Good morning",
       "afternoon": "Good afternoon",
@@ -111,6 +120,10 @@
     "typeCode": "Type the code",
     "codeTitle": "Type the code",
     "codeHint": "It's the 6 digits under the QR code.",
+    "chooseClass": "Choose your class",
+    "chooseClassPlaceholder": "Select an open class",
+    "noOpenClasses": "You have no open classes to check in to.",
+    "classesUnavailable": "Could not load classes.",
     "codeLabel": "Class code",
     "register": "Record",
     "scanAgain": "Scan the QR code",
@@ -131,6 +144,7 @@
     }
   },
   "checkIn": {
+    "retry": "Retry",
     "expired": {
       "title": "This QR code has expired",
       "body": "It changes every 30 seconds. Scan it again or type the code below it."
@@ -147,6 +161,10 @@
       "title": "Your attendance was not recorded",
       "body": "aTempo can't be reached. Scan the QR code again in a moment or type the code below it."
     },
+    "freshCode": {
+      "title": "Your check-in is still being checked",
+      "body": "Scan the current QR code or enter the current code below it. We’ll keep checking your earlier attempt."
+    },
     "alreadyMarked": {
       "title": "Your teacher has already taken attendance",
       "body": "Today's attendance is already marked. If it's wrong, talk to your teacher."
@@ -156,6 +174,8 @@
       "noClassToday": "You have no class today.",
       "classOver": "Today's class is over.",
       "signInFirst": "Sign in to record your attendance.",
+      "sessionChanged": "The account changed during check-in. Scan your QR code or enter the code to check in with the current account.",
+      "freshCode": "Your earlier check-in is still being checked. Scan the current QR code or enter the current code below it.",
       "alreadyInsideSince": "You've been in since {time}. Enjoy the class.",
       "alreadyInside": "You're already in. Enjoy the class.",
       "scanTooOld": "More than 10 minutes have passed since you scanned the QR code. Scan it again."

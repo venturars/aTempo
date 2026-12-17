@@ -1,6 +1,22 @@
 import type { BrowserContext } from '@playwright/test'
+import type { ApiPerson } from '../../web/src/shared/apiPerson'
 import type { StudentAttendance } from '../../web/src/student/history/studentAttendancesApi'
 import type { ClassEntry } from '../../web/src/student/studentExample'
+
+export function activeStudentPerson(email: string, firstName: string, lastName: string): ApiPerson {
+  return {
+    id: `person-${firstName.toLowerCase()}`,
+    organization_id: 'org-student-test',
+    first_name: firstName,
+    last_name: lastName,
+    email,
+    identification_document: '12345678Z',
+    birth_date: null,
+    phone: null,
+    roles: ['student'],
+    invitation_status: 'active'
+  }
+}
 
 export const exampleHistory: ClassEntry[] = [
   { date: '2026-11-10', arrival: '08:57', status: 'presente' },

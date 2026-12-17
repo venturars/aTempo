@@ -1,6 +1,6 @@
 import { INestApplication } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
-import { createSdk, type AdminDirectoryState, type Sdk } from 'atempo-sdk'
+import { createSdk, ok, type AdminDirectoryState, type AdminDirectoryStore, type Sdk } from 'atempo-sdk'
 import request from 'supertest'
 import type { App } from 'supertest/types'
 import { AttendanceModule } from '../src/attendance/attendance.module'
@@ -13,7 +13,6 @@ import { createTestTeacherSessionRepository } from './support/teacher-session-re
 import { createTestClassNoticeRepository } from './support/class-notice-repository'
 
 const coursePath = '/courses/course-ai-engineering'
-const sessionPath = '/sessions/session-2026-11-30'
 const teacher = { Authorization: 'Bearer test-teacher' }
 
 const firstOrganization = {
@@ -77,7 +76,7 @@ describe('Example course roster isolation (HTTP)', () => {
     await app?.close()
   })
 
-  it('rejects example roster reads and writes with a persistent directory', async () => {
+  it('rejects roster reads and writes outside the actor scope with a persistent directory', async () => {
     const state: AdminDirectoryState = {
       version: 2,
       organizations: [firstOrganization, secondOrganization],
@@ -97,15 +96,17 @@ describe('Example course roster isolation (HTTP)', () => {
       AttendanceModule,
     )
 
+    const foreignCourse = '/courses/497f515e-7359-423a-bacb-d06037b8c2c6'
+    const foreignSession = '/sessions/497f515e-7359-423a-bacb-d06037b8c2c7'
     const requests = [
-      () => router.get(`${coursePath}/students`),
-      () => router.get(`${sessionPath}/attendances`),
-      () => router.post(`${sessionPath}/open`),
+      () => router.get(`${foreignCourse}/students`),
+      () => router.get(`${foreignSession}/attendances`),
+      () => router.post(`${foreignSession}/open`),
       () =>
         router
-          .put(`${sessionPath}/attendances/${pendingStudent.id}`)
+          .put(`${foreignSession}/attendances/${pendingStudent.id}`)
           .send({ status: 'absent' }),
-      () => router.get(`${coursePath}/notices`),
+      () => router.get(`${foreignCourse}/notices`),
     ]
 
     for (const route of requests) {
@@ -134,9 +135,8 @@ describe('Example course roster isolation (HTTP)', () => {
     const otherCourseId = '497f515e-7359-423a-bacb-d06037b8c2c6'
     const otherSessionId = '497f515e-7359-423a-bacb-d06037b8c2c7'
     const emptyCourseId = '497f515e-7359-423a-bacb-d06037b8c2c9'
-    const today = new Date(Date.now() + 60 * 60 * 1000)
-      .toISOString()
-      .slice(0, 10)
+    const now = Date.parse('2026-11-30T12:00:00Z')
+    const today = '2026-11-30'
     const course = {
       id: courseId,
       organizationId: firstOrganization.id,
@@ -174,12 +174,27 @@ describe('Example course roster isolation (HTTP)', () => {
         { ...session, id: otherSessionId, courseId: otherCourseId },
       ],
     }
-    const read = jest
-      .fn()
-      .mockResolvedValue({ ok: true, value: { revision: 1, state } })
+    let currentState = state
+    let revision = 1
+    const store: AdminDirectoryStore = {
+      read: async () => ok({ revision, state: currentState }),
+      save: async (patch) => {
+        if (patch.revision !== revision) return ok(false)
+        const changedSessions = patch.changes.upserts?.sessions ?? []
+        currentState = {
+          ...currentState,
+          sessions: currentState.sessions.map(
+            (item) => changedSessions.find((changed) => changed.id === item.id) ?? item,
+          ),
+        }
+        revision += 1
+        return ok(true)
+      },
+    }
     const router = await startRouter(
       createSdk({
-        adminState: { read, save: jest.fn() },
+        adminState: store,
+        now: () => now,
         teacherSessionRepository: createTestTeacherSessionRepository(),
         classNoticeRepository: createTestClassNoticeRepository(),
       }),

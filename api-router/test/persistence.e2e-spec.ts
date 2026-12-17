@@ -10,6 +10,7 @@ const productionEnvironment = {
   API_POSTGRESQL_URL: 'http://api-postgresql:3001',
   ATEMPO_ADMIN_STATE_TOKEN: 'valor-de-prueba',
   API_SQLITE_URL: 'http://api-sqlite:3002',
+  ATEMPO_SQLITE_SERVICE_TOKEN: 'sqlite-test-token',
   ATEMPO_WEB_ORIGIN: 'https://atempo-web.example.test',
 }
 
@@ -25,6 +26,16 @@ function withEnvironment(values: Record<string, string | undefined>) {
 }
 
 describe('Persistencia de producción (e2e)', () => {
+  it('exige el token del servicio SQLite en producción', () => {
+    expect(() =>
+      requireProductionEnvironment({
+        ...productionEnvironment,
+        ATEMPO_SQLITE_SERVICE_TOKEN: undefined,
+      }),
+    ).toThrow(
+      'Falta configuración obligatoria en producción: ATEMPO_SQLITE_SERVICE_TOKEN.',
+    )
+  })
   it('reconoce el modo de producción solo con ATEMPO_PERSISTENCE=production', () => {
     expect(isProductionPersistence({ ATEMPO_PERSISTENCE: 'production' })).toBe(
       true,
