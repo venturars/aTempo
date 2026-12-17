@@ -1,5 +1,5 @@
 import { Inject, Injectable, Optional } from '@nestjs/common'
-import type { ClassStudent, Result, Sdk } from 'atempo-sdk'
+import type { ClassStudent, Person, Result, Sdk } from 'atempo-sdk'
 import { ContractException, notFound } from '../contract/contract-exception'
 import { ATEMPO_SDK } from '../shared/atempo-sdk.token'
 import type {
@@ -27,6 +27,28 @@ function unwrapAttendance<T>(result: Result<T>): T {
     return result.value
   }
   throw mapAttendanceError(result.error)
+}
+
+function toClassStudent(person: Person): ClassStudent {
+  return {
+    studentId: person.id,
+    name: `${person.firstName} ${person.lastName}`,
+    email: person.email,
+  }
+}
+
+const madridDate = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Europe/Madrid',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+})
+
+function madridDay(now: number): string {
+  const parts = madridDate.formatToParts(now)
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((item) => item.type === type)?.value
+  return `${part('year')}-${part('month')}-${part('day')}`
 }
 
 const sampleNoticeClass = {
@@ -71,14 +93,29 @@ export class AttendanceService {
     if (this.mockRoster) {
       return this.mockRoster.map((student) => ({ ...student }))
     }
-    const people = unwrapAttendance(
-      await this.sdk.listRosterStudents(undefined),
+    return unwrapAttendance(await this.sdk.listRosterStudents(undefined)).map(
+      toClassStudent,
     )
-    return people.map((person) => ({
-      studentId: person.id,
-      name: `${person.firstName} ${person.lastName}`,
-      email: person.email,
-    }))
+  }
+
+  private async samplePanelRoster(): Promise<ClassStudent[]> {
+    if (this.sdk.usesPersistentDirectory) {
+      throw new ContractException(
+        403,
+        'Forbidden',
+        'FORBIDDEN',
+        'La lista de ejemplo solo está disponible en modo demo.',
+      )
+    }
+    return this.roster()
+  }
+
+  private async activeStudentRoster(): Promise<ClassStudent[]> {
+    if (this.mockRoster && !this.sdk.usesPersistentDirectory)
+      return this.roster()
+    return unwrapAttendance(await this.sdk.listRosterStudents(undefined))
+      .filter((person) => person.invitationStatus === 'active')
+      .map(toClassStudent)
   }
 
   async listSessions(date?: string, email?: string): Promise<SessionDto[]> {
@@ -150,7 +187,7 @@ export class AttendanceService {
     return unwrapAttendance(
       await this.sdk.teacherSessions.listStudentAttendances({
         email,
-        students: await this.roster(),
+        students: await this.activeStudentRoster(),
       }),
     )
   }
@@ -226,6 +263,7 @@ export class AttendanceService {
     code: string,
     attemptId?: string,
     sessionId?: string,
+    method?: 'manual' | 'qr',
   ): Promise<{
     record: AttendanceRecordDto
     created: boolean
@@ -239,6 +277,7 @@ export class AttendanceService {
           code,
           attemptId,
           sessionId,
+          method,
         }),
       )
     }
@@ -248,7 +287,7 @@ export class AttendanceService {
         email,
         code,
         attemptId,
-        students: await this.roster(),
+        students: await this.activeStudentRoster(),
         now: Date.now(),
       }),
     )
@@ -309,7 +348,7 @@ export class AttendanceService {
     return unwrapAttendance(
       await this.sdk.teacherSessions.correctAttendance({
         sessionId,
-        dailySession: sampleSession(sampleDay(now)),
+        dailySession: sampleSession(sampleDay()),
         studentId,
         students: await this.roster(),
         correction,
@@ -332,7 +371,7 @@ export class AttendanceService {
       )
     }
     this.requireSampleCourse(courseId)
-    return this.roster()
+    return this.samplePanelRoster()
   }
 
   async submitNotice(
@@ -340,10 +379,37 @@ export class AttendanceService {
     submission: SubmitNoticeRequestDto,
   ): Promise<{ notice: NoticeDto; created: boolean }> {
     const now = Date.now()
+    if (this.sdk.usesPersistentDirectory) {
+      const candidates = unwrapAttendance(
+        await this.sdk.listStudentPlannedSessions({
+          actorEmail: email,
+          date: submission.date,
+        }),
+      )
+      if (candidates.length !== 1) {
+        throw new ContractException(
+          403,
+          'Forbidden',
+          'STUDENT_NOT_ENROLLED',
+          'No hay una única clase para este alumno en la fecha indicada.',
+        )
+      }
+      const { student, course } = candidates[0]
+      return unwrapAttendance(
+        await this.sdk.submitNotice({
+          email,
+          students: [student],
+          course,
+          submission,
+          today: madridDay(now),
+          createdAt: new Date(now).toISOString(),
+        }),
+      )
+    }
     return unwrapAttendance(
       await this.sdk.submitNotice({
         email,
-        students: await this.roster(),
+        students: await this.activeStudentRoster(),
         course: sampleNoticeClass,
         submission,
         today: sampleDay(now),
@@ -353,11 +419,17 @@ export class AttendanceService {
   }
 
   async listStudentNotices(email: string): Promise<NoticeDto[]> {
+    const courses = this.sdk.usesPersistentDirectory
+      ? unwrapAttendance(
+          await this.sdk.listStudentPlannedSessions({ actorEmail: email }),
+        ).map(({ course }) => course)
+      : undefined
     return unwrapAttendance(
       await this.sdk.listStudentNotices({
         email,
-        students: await this.roster(),
+        students: await this.activeStudentRoster(),
         course: sampleNoticeClass,
+        courses,
       }),
     )
   }
@@ -366,11 +438,20 @@ export class AttendanceService {
     email: string,
     courseId: string,
   ): Promise<NoticeDto[]> {
+    if (this.sdk.usesPersistentDirectory) {
+      const context = unwrapAttendance(
+        await this.sdk.getTeacherCourseContext({ actorEmail: email, courseId }),
+      )
+      if (!context) throw notFound('COURSE_NOT_FOUND', 'El curso no existe.')
+      return unwrapAttendance(
+        await this.sdk.listCourseNotices({ email, ...context }),
+      )
+    }
     this.requireSampleCourse(courseId)
     return unwrapAttendance(
       await this.sdk.listCourseNotices({
         email,
-        students: await this.roster(),
+        students: await this.samplePanelRoster(),
         course: sampleNoticeClass,
       }),
     )

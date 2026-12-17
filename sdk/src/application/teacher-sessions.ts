@@ -28,6 +28,7 @@ import type {
   TeacherSessionRepository,
   TeacherSessionSnapshot,
   TeacherSessionWrite,
+  TeacherSessionState,
 } from '../domain/teacher-session-repository'
 
 const MAX_WRITE_ATTEMPTS = 3
@@ -140,8 +141,11 @@ export function createTeacherSessions(
   async function changeSession<T>(
     load: () => Promise<Result<TeacherSessionWrite>>,
     apply: (session: TeacherSessionWrite) => Result<SessionChange<T>>,
+    validateStates?: () => Promise<Result<readonly TeacherSessionState[]>>,
   ): Promise<Result<T>> {
     for (let attempt = 0; attempt < MAX_WRITE_ATTEMPTS; attempt += 1) {
+      const states = await validateStates?.()
+      if (states && !states.ok) return states
       const current = await load()
       if (!current.ok) {
         return current
@@ -187,6 +191,7 @@ export function createTeacherSessions(
         generation: current.value.generation,
         receipt: change.value.receipt,
         revision: current.value.revision,
+        expectedStates: states?.value,
       })
       if (!saved.ok) {
         return saved
@@ -383,17 +388,36 @@ export function createTeacherSessions(
       return ok({ receipt, ...checkInSessionMetadata(sessionId, startsAt) })
     },
 
+    async findOpenSessions(sessionIds: readonly string[]) {
+      const open = []
+      for (const id of sessionIds) {
+        const found = await repository.findById(id)
+        if (!found.ok) return found
+        if (found.value?.session.state === 'open')
+          open.push(found.value.session)
+      }
+      return ok(open)
+    },
+
     checkIn(input: {
+      readonly sessionId?: string
+      readonly courseId?: string
+      readonly authorizeSession?: (
+        session: ClassSession,
+      ) => Promise<Result<boolean>>
       readonly attemptId?: string
       readonly session?: ClassSession
-      readonly courseId?: string
       readonly codeForSession?: (sessionId: string, period: number) => string
+      readonly validateStates?: () => Promise<
+        Result<readonly TeacherSessionState[]>
+      >
       readonly students: readonly ClassStudent[]
       readonly email: string
       readonly code: string
       readonly now: number
+      readonly currentNow?: () => number
     }) {
-      let sessionId = input.session?.id
+      let sessionId = input.session?.id ?? input.sessionId
       return changeSession<
         Arrival & { readonly sessionId: string; readonly sessionDate: string }
       >(
@@ -408,9 +432,19 @@ export function createTeacherSessions(
           if (
             current.value?.session.state !== 'open' ||
             (input.session !== undefined &&
-              current.value.session.courseId !== input.session.courseId)
+              current.value.session.courseId !== input.session.courseId) ||
+            (input.courseId !== undefined &&
+              current.value.session.courseId !== input.courseId)
           ) {
             return err(attendanceError('CHECK_IN_CODE_INVALID'))
+          }
+          if (input.authorizeSession !== undefined) {
+            const authorized = await input.authorizeSession(
+              current.value.session,
+            )
+            if (!authorized.ok) return authorized
+            if (!authorized.value)
+              return err(attendanceError('STUDENT_NOT_ENROLLED'))
           }
           sessionId = current.value.session.id
           return ok(current.value)
@@ -418,7 +452,7 @@ export function createTeacherSessions(
         (current) => {
           const validation = validateCheckInCode({
             code: input.code,
-            now: input.now,
+            now: input.currentNow?.() ?? input.now,
             openedAt: current.openedAt,
             codeForPeriod: input.codeForSession?.bind(
               undefined,
@@ -436,7 +470,7 @@ export function createTeacherSessions(
             session: current.session,
             students: input.students,
             email: input.email,
-            now: input.now,
+            now: input.currentNow?.() ?? input.now,
             existing,
           })
           if (!arrival.ok) {
@@ -482,6 +516,7 @@ export function createTeacherSessions(
             },
           })
         },
+        input.validateStates,
       )
     },
 

@@ -1,7 +1,12 @@
+import type { AdminDirectoryPerson } from '../domain/admin-directory-state'
 import type { Email } from '../domain/email'
 import type { IdentificationDocument } from '../domain/identifier'
 import { Organization } from '../domain/organization'
 import { Person, OrganizationPerson } from '../domain/person'
+import {
+  matchesPendingInvitation,
+  type PersonInvitation,
+} from '../domain/person-invitation'
 import { PersonRecord } from '../domain/person-record'
 import { PersonRole } from '../domain/person-role'
 import { PersonRepository } from '../domain/person-repository'
@@ -10,20 +15,22 @@ import type { Uuid } from '../domain/scalars'
 export class InMemoryPersonRepository implements PersonRepository {
   private readonly records = new Map<string, PersonRecord>()
   private readonly rolesByPerson = new Map<string, PersonRole[]>()
+  private readonly invitationsByPerson = new Map<string, PersonInvitation>()
   private readonly byEmail = new Map<string, string>()
   private readonly byDocument = new Map<string, string>()
   private readonly organizations = new Map<string, Organization>()
   private readonly byTaxId = new Map<string, string>()
 
   constructor(
-    people: OrganizationPerson[] = [],
+    people: AdminDirectoryPerson[] = [],
     organizations: Organization[] = [],
   ) {
     for (const organization of organizations) {
       this.indexOrganization(organization)
     }
-    for (const person of people) {
-      this.save(person)
+    for (const { invitation, ...person } of people) {
+      this.indexPerson(person)
+      if (invitation) this.invitationsByPerson.set(person.id, { ...invitation })
     }
   }
 
@@ -58,6 +65,36 @@ export class InMemoryPersonRepository implements PersonRepository {
   }
 
   async save(person: OrganizationPerson): Promise<void> {
+    const invitation = this.invitationsByPerson.get(person.id)
+    if (
+      invitation?.consumedAt === null &&
+      !matchesPendingInvitation(person, invitation)
+    ) {
+      this.invitationsByPerson.delete(person.id)
+    }
+    this.indexPerson(person)
+  }
+
+  async findPersonInvitationByDigest(
+    tokenDigest: string,
+  ): Promise<{ person: Person; invitation: PersonInvitation } | null> {
+    for (const [personId, invitation] of this.invitationsByPerson) {
+      if (invitation.tokenDigest !== tokenDigest) continue
+      const person = this.loadPerson(personId)
+      if (person) return { person, invitation: { ...invitation } }
+    }
+    return null
+  }
+
+  async savePersonInvitation(
+    person: Person,
+    invitation: PersonInvitation,
+  ): Promise<void> {
+    this.indexPerson(person)
+    this.invitationsByPerson.set(person.id, { ...invitation })
+  }
+
+  private indexPerson(person: OrganizationPerson): void {
     const { roles, ...record } = person
     const previous = this.records.get(person.id)
     if (previous) {
@@ -75,6 +112,7 @@ export class InMemoryPersonRepository implements PersonRepository {
     if (!previous) return
     this.records.delete(personId)
     this.rolesByPerson.delete(personId)
+    this.invitationsByPerson.delete(personId)
     this.byEmail.delete(previous.email)
     this.byDocument.delete(previous.identificationDocument)
   }
@@ -100,12 +138,24 @@ export class InMemoryPersonRepository implements PersonRepository {
     this.indexOrganization(organization)
   }
 
-  snapshot(): { organizations: Organization[]; people: OrganizationPerson[] } {
+  listAllPeople(): Person[] {
+    return [...this.records.values()].map((record) =>
+      this.composePerson(record),
+    )
+  }
+
+  snapshot(): {
+    organizations: Organization[]
+    people: AdminDirectoryPerson[]
+  } {
     return {
       organizations: [...this.organizations.values()],
-      people: [...this.records.values()].map((record) =>
-        this.composePerson(record),
-      ),
+      people: this.listAllPeople().map((person) => {
+        const invitation = this.invitationsByPerson.get(person.id)
+        return invitation
+          ? { ...person, invitation: { ...invitation } }
+          : person
+      }),
     }
   }
 
@@ -117,7 +167,7 @@ export class InMemoryPersonRepository implements PersonRepository {
   private composePerson(record: PersonRecord): Person {
     return {
       ...record,
-      roles: this.rolesByPerson.get(record.id) ?? [],
+      roles: [...(this.rolesByPerson.get(record.id) ?? [])],
     }
   }
 

@@ -28,6 +28,7 @@ export type StoredCheckInReceipt = CheckInReceipt & {
 export type TeacherSessionWrite = TeacherSessionSnapshot & {
   readonly revision: number | null
   readonly generation?: number
+  readonly expectedStates?: readonly TeacherSessionState[]
   readonly receipt?: CheckInReceipt & {
     readonly attemptId: string
     readonly studentId: string

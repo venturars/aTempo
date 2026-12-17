@@ -1,4 +1,4 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
+import { ApiProperty } from '@nestjs/swagger'
 
 class StudentScheduledSessionDto {
   @ApiProperty({ format: 'uuid' })
@@ -22,9 +22,9 @@ export class StudentScheduledSessionResponseDto {
   })
   session!: StudentScheduledSessionDto | null
 
-  @ApiPropertyOptional({
+  @ApiProperty({
     type: [StudentScheduledSessionDto],
     description: 'Sesiones con la lista abierta de los cursos matriculados.',
   })
-  open_sessions?: StudentScheduledSessionDto[]
+  open_sessions!: StudentScheduledSessionDto[]
 }

@@ -59,7 +59,7 @@ selectedSuite('Directorio v1 migrado con más de 10 MiB', () => {
         .useValue({
           verifyAccessToken(token: string) {
             if (token !== adminEmail) throw new UnauthorizedException()
-            return { email: adminEmail }
+            return { email: adminEmail, emailVerified: true }
           },
         })
         .compile()

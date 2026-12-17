@@ -1,11 +1,7 @@
 import type { AttendanceCorrection } from '../domain/attendance-correction'
 import { attendanceError } from '../domain/attendance-errors'
 import type { AttendanceTime } from '../domain/attendance-time'
-import {
-  codePeriodMilliseconds,
-  codePeriodOf,
-  validateCheckInCode,
-} from '../domain/check-in-code'
+import { codePeriodMilliseconds, codePeriodOf } from '../domain/check-in-code'
 import type { ClassSession } from '../domain/class-session'
 import type { PlanningCourse, ScheduledSessionRecord } from '../domain/planning'
 import { parseDateOnly, parseUuid } from '../domain/scalars'
@@ -87,51 +83,6 @@ export function createPlannedAttendance({
       teacherId: scope.value.actor.id,
       listStudents: () => scope.value.listCourseStudents(target.course),
     })
-  }
-
-  async function resolveManualCode(
-    eligible: ReadonlySet<string>,
-    input: { code: string; now: number },
-  ): Promise<Result<string>> {
-    const states = await repository.listSessionStates()
-    if (!states.ok) return states
-    const period = codePeriodOf(input.now)
-    const relevant = states.value.filter(
-      ({ sessionId, state, openedAt, closedAt }) =>
-        parseUuid(sessionId).ok &&
-        openedAt !== null &&
-        openedAt <= input.now &&
-        (state === 'open' ||
-          (state === 'closed' &&
-            (closedAt == null || closedAt >= period * codePeriodMilliseconds))),
-    )
-    const matching = relevant.filter(
-      ({ sessionId }) => codeForSession(sessionId, period) === input.code,
-    )
-    if (
-      matching.length === 1 &&
-      matching[0].state === 'open' &&
-      eligible.has(matching[0].sessionId)
-    ) {
-      return ok(matching[0].sessionId)
-    }
-    if (matching.length === 0) {
-      for (const { sessionId, openedAt, state } of relevant) {
-        if (state !== 'open') continue
-        if (!eligible.has(sessionId)) continue
-        const validation = validateCheckInCode({
-          ...input,
-          openedAt,
-          codeForPeriod: codeForSession.bind(undefined, sessionId),
-        })
-        if (
-          !validation.ok &&
-          validation.error.reason === 'CHECK_IN_CODE_EXPIRED'
-        )
-          return validation
-      }
-    }
-    return err<never>(attendanceError('CHECK_IN_CODE_INVALID'))
   }
 
   return {
@@ -268,6 +219,7 @@ export function createPlannedAttendance({
         code: string
         attemptId?: string
         sessionId?: string
+        method?: 'manual' | 'qr'
       },
     ) {
       const scope = await getAttendanceScope({
@@ -280,25 +232,55 @@ export function createPlannedAttendance({
       )
       if (eligible.size === 0)
         return err<never>(attendanceError('CHECK_IN_CODE_INVALID'))
-      const instant = now()
-      const id =
-        input.sessionId === undefined
-          ? await resolveManualCode(new Set(eligible.keys()), {
-              code: input.code,
-              now: instant,
-            })
-          : parseUuid(input.sessionId)
+      let instant = now()
+      if (input.sessionId === undefined)
+        return err<never>(attendanceError('CHECK_IN_CODE_INVALID'))
+      const id = parseUuid(input.sessionId)
       if (!id.ok) return id
-      const target = eligible.get(id.value)
+      const sessionId = id.value
+      const actor = scope.value.actor
+      const target = eligible.get(sessionId)
       if (!target) return err<never>(attendanceError('CHECK_IN_CODE_INVALID'))
+      async function validateStates() {
+        instant = now()
+        const states = await repository.listSessionStates()
+        if (!states.ok) return states
+        const period = codePeriodOf(instant)
+        const matches = states.value.filter(
+          ({ sessionId, state, openedAt, closedAt }) =>
+            parseUuid(sessionId).ok &&
+            openedAt !== null &&
+            openedAt < (period + 1) * codePeriodMilliseconds &&
+            (state === 'open' ||
+              (state === 'closed' &&
+                (closedAt == null ||
+                  closedAt >= period * codePeriodMilliseconds))) &&
+            codeForSession(sessionId, period) === input.code,
+        )
+        if (matches.length > 1) {
+          if (input.attemptId !== undefined) {
+            const receipt = await repository.findCheckInReceipt({
+              attemptId: input.attemptId,
+              studentId: actor.id,
+              sessionId,
+            })
+            if (!receipt.ok) return receipt
+            if (receipt.value !== null) return ok(states.value)
+          }
+          return err<never>(attendanceError('CHECK_IN_CODE_INVALID'))
+        }
+        return ok(states.value)
+      }
       return attendance.checkIn({
-        email: scope.value.actor.email,
-        students: [toClassStudent(scope.value.actor)],
+        email: actor.email,
+        students: [toClassStudent(actor)],
         session: scheduled(target),
         codeForSession,
+        validateStates,
         attemptId: input.attemptId,
         code: input.code,
         now: instant,
+        currentNow: () => instant,
       })
     },
 

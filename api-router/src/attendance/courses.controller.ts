@@ -15,7 +15,7 @@ export class CoursesController {
 
   @Get(':courseId/students')
   @ApiOkResponse({ type: CourseStudentDto, isArray: true })
-  listCourseStudents(
+  async listCourseStudents(
     @Param('courseId') courseId: string,
     @Req() request: Request,
   ): Promise<CourseStudentDto[]> {

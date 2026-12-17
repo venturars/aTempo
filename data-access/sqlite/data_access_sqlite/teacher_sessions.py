@@ -79,6 +79,13 @@ class CheckInReceiptWrite(CheckInReceipt):
     attempt_id: str
 
 
+class ExpectedTeacherSessionState(TypedDict):
+    session_id: str
+    state: str
+    opened_at: int | None
+    closed_at: int | None
+
+
 class SaveTeacherSessionInput(TypedDict):
     session_id: str
     state: str
@@ -86,6 +93,7 @@ class SaveTeacherSessionInput(TypedDict):
     payload: dict[str, object]
     receipt: NotRequired[CheckInReceiptWrite | None]
     generation: NotRequired[int | None]
+    expected_states: NotRequired[list[ExpectedTeacherSessionState] | None]
 
 
 _CREATE_ATTENDANCE_FENCES = """CREATE TABLE IF NOT EXISTS attendance_fences (
@@ -237,6 +245,19 @@ def save_teacher_session(input: SaveTeacherSessionInput) -> StoredTeacherSession
 
     def write(run: SqliteQuery) -> None:
         run(CREATE_TEACHER_SESSIONS)
+        expected_states = input.get("expected_states")
+        if expected_states is not None:
+            rows = run(LIST_TEACHER_SESSION_STATES, {"open_only": 0}).rows
+            actual = sorted(
+                (row["id"], row["state"], row["opened_at"], row["closed_at"])
+                for row in rows
+            )
+            expected = sorted(
+                (item["session_id"], item["state"], item["opened_at"], item["closed_at"])
+                for item in expected_states
+            )
+            if actual != expected:
+                fail("teacher_session.revision", "stale")
         if revision is None:
             run(_CREATE_ATTENDANCE_FENCES)
             fence = run(

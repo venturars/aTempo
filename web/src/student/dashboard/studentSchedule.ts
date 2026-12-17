@@ -14,7 +14,7 @@ export type ScheduledClass = {
 }
 
 type ScheduleResult =
-  | { kind: 'ready'; session: ScheduledClass | null; openSessions: ScheduledClass[] }
+  | { kind: 'ready'; session: ScheduledClass | null; openSessions: ScheduledClass[]; requiresSelection: boolean }
   | { kind: 'loading' }
   | { kind: 'error' }
 
@@ -58,7 +58,7 @@ async function readSchedule(
       !openSessions.every(isScheduledClass)
     )
       return { kind: 'error' }
-    return { kind: 'ready', session, openSessions }
+    return { kind: 'ready', session, openSessions, requiresSelection: open_sessions !== undefined }
   }, signal)
 }
 

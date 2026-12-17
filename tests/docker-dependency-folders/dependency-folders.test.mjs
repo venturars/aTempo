@@ -1,9 +1,10 @@
+import './isolation-regression.test.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 
 const ROOT = new URL('../../', import.meta.url);
 const LIST_PATH = new URL('docker/dependency-folders.txt', ROOT);
@@ -17,6 +18,8 @@ const WORKFLOW_PATH = new URL('.github/workflows/workstation-test.yml', ROOT);
 const LIST_IN_IMAGE = '/usr/local/share/atempo/dependency-folders.txt';
 const LIST_TEST_COMMAND = 'node --test tests/docker-dependency-folders/dependency-folders.test.mjs';
 const FOLDER_CHECK_STEP = 'Verify Linux dependencies stay in Docker volumes';
+const DEVCONTAINER_STAGE = 'devcontainer';
+const DESKTOP_GUI_STAGE = 'desktop-gui';
 
 // Volúmenes de dependencias: node_modules, el venv de api-sqlite y el store de pnpm.
 const DEPENDENCY_TARGET = /(\/node_modules|\/\.venv|^\/pnpm-store)$/;
@@ -36,47 +39,340 @@ function codeLines(text) {
   });
 }
 
-// Incluye base y todas las etapas que heredan de ella, también de forma indirecta.
-function developmentStages(dockerfile) {
-  const stages = [];
-  let current;
-
-  for (const line of codeLines(dockerfile)) {
-    if (/^\s*FROM\b/i.test(line)) {
-      const declaration = line.match(/^\s*FROM\s+(?:--platform=\S+\s+)?(\S+)(?:\s+AS\s+(\S+))?(?:\s+#.*)?\s*$/i);
-      assert.ok(declaration, `No se puede identificar la etapa del Dockerfile: ${line}`);
-      const parent = declaration[1].toLowerCase();
-      const name = declaration[2]?.toLowerCase();
-      const source = stages.find((stage, index) => stage.name === parent || String(index) === parent);
-      current = { name, development: name === 'base' || Boolean(source?.development), lines: [] };
-      stages.push(current);
+// Un # sin comillas solo empieza un comentario al principio de una palabra del shell.
+function withoutShellComments(text) {
+  let code = '';
+  let quote = '';
+  let atWordStart = true;
+  for (let index = 0; index < text.length; index += 1) {
+    const character = text[index];
+    if (character === '\\' && quote !== "'" && index + 1 < text.length) {
+      const escaped = text[index + 1];
+      index += 1;
+      if (escaped === '\n') continue;
+      code += character + escaped;
+      atWordStart = false;
+      continue;
     }
-    if (current) current.lines.push(line);
-  }
+    if (!quote && atWordStart && character === '#') {
+      const end = text.indexOf('\n', index);
+      if (end === -1) break;
+      index = end - 1;
+      continue;
+    }
 
-  assert.equal(stages.filter((stage) => stage.name === 'base').length, 1, 'Falta la etapa base de desarrollo o está repetida.');
-  return stages.filter((stage) => stage.development);
+    code += character;
+    if (quote) {
+      if (character === quote) quote = '';
+    } else if (character === '"' || character === "'") {
+      quote = character;
+      atWordStart = false;
+    } else {
+      atWordStart = /[ \t\n;&|()<>]/.test(character);
+    }
+  }
+  return code;
+}
+
+function runCommand(instruction) {
+  return instruction.match(/^RUN\s+(?:--\S+\s+)*(.+)$/i)?.[1];
+}
+
+function heredocDelimiters(instruction) {
+  const command = instruction.match(/^(?:ONBUILD\s+)?(?:RUN|COPY|ADD)\s+(.+)$/i)?.[1];
+  if (!command || command.startsWith('[')) return [];
+
+  // Conserva las comillas de cada palabra para distinguir un heredoc de texto citado.
+  const words = command.match(/(?:[^\s"'\\]|"(?:[^"\\]|\\.)*"|'[^']*'|\\.)+/g) ?? [];
+  const delimiters = [];
+  for (const word of words) {
+    const marker = word.match(/^\d*<<(-?)([^<]+)$/);
+    if (!marker) continue;
+    const name = marker[2].replace(/\\(.)|'([^']*)'|"([^"]*)"/g, (_, escaped, single, double) =>
+      escaped ?? single ?? double,
+    );
+    delimiters.push({ name, stripTabs: marker[1] === '-' });
+  }
+  return delimiters;
+}
+
+function dockerfileInstructions(text) {
+  const directives = text.match(/^(?:[ \t]*#[ \t]*(?:syntax|escape|check)\s*=[^\r\n]*\r?\n)*/i)[0];
+  const escape = directives.match(/^[ \t]*#[ \t]*escape\s*=\s*([\\\x60])[ \t]*$/im)?.[1] ?? '\\';
+  const instructions = [];
+  let logicalLine = '';
+  let delimiters = [];
+  for (const line of text.split(/\r?\n/)) {
+    if (delimiters.length) {
+      const { name, stripTabs } = delimiters[0];
+      if ((stripTabs ? line.replace(/^\t+/, '') : line) === name) delimiters.shift();
+      else instructions.at(-1).heredoc.push(line);
+      continue;
+    }
+
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const part = line.trimEnd();
+    if (part.endsWith(escape) && !part.endsWith(escape.repeat(2))) {
+      logicalLine += part.slice(0, -1);
+      continue;
+    }
+
+    const instruction = (logicalLine + part).trimStart();
+    logicalLine = '';
+    const command = runCommand(instruction);
+    const runArguments = command && jsonArguments(command);
+    const code = command && !runArguments
+      ? `${instruction.slice(0, -command.length)}${withoutShellComments(command)}`.trimEnd()
+      : instruction;
+    instructions.push({ instruction: code, heredoc: [], runArguments });
+    delimiters = heredocDelimiters(code);
+  }
+  assert.equal(delimiters.length, 0, 'El Dockerfile deja un heredoc sin cerrar.');
+  assert.equal(logicalLine, '', 'El Dockerfile deja una instrucción sin terminar.');
+  for (const entry of instructions) {
+    if (entry.heredoc.length && shellHeredoc(entry.instruction)) {
+      const [{ stripTabs }] = heredocDelimiters(entry.instruction);
+      const body = entry.heredoc.join('\n');
+      entry.heredoc = withoutShellComments(stripTabs ? body.replace(/^\t+/gm, '') : body).split('\n');
+    }
+  }
+  return instructions;
+}
+
+function dockerfileStages(dockerfile) {
+  const stages = [];
+  for (const entry of dockerfileInstructions(dockerfile)) {
+    if (/^FROM\b/i.test(entry.instruction)) {
+      const from = entry.instruction.match(/^FROM\s+(?:--\S+\s+)*(\S+)(?:\s+AS\s+(\S+))?(?:\s+#.*)?$/i);
+      assert.ok(from, `No se puede identificar la etapa del Dockerfile: ${entry.instruction}`);
+      const image = from[1];
+      const name = from[2]?.toLowerCase();
+      stages.push({ image, name, instructions: [] });
+    }
+    stages.at(-1)?.instructions.push(entry);
+  }
+  return stages;
+}
+
+// Incluye el cuerpo cuando Docker o un shell lo ejecutan como script.
+function shellHeredoc(instruction) {
+  const command = runCommand(instruction) ?? '';
+  const delimiter = String.raw`<<-?(?:'[^']+'|"[^"]+"|[^\s<]+)`;
+  const shell = String.raw`(?:/(?:usr/)?bin/)?(?:sh|bash|dash|ash)(?:\s+-s)?`;
+  return new RegExp(`^(?:${delimiter}(?:\\s+${shell})?|${shell}\\s+${delimiter})$`).test(command);
+}
+
+function parentStage(stages, stage) {
+  const index = stages.indexOf(stage);
+  return stages.findLast(({ name }, previous) => previous < index && name === stage.image.toLowerCase());
+}
+
+function inheritedStages(stages, target) {
+  const first = stages.find(({ name }) => name === target);
+  assert.ok(first, `No existe la etapa de desarrollo ${target}.`);
+
+  const selected = [];
+  for (let stage = first; stage; stage = parentStage(stages, stage)) selected.push(stage);
+  return selected;
+}
+
+function unquote(word) {
+  return word.replace(/\\(.)|'([^']*)'|"((?:[^"\\]|\\.)*)"/g, (_, escaped, single, double) =>
+    escaped ?? single ?? double.replace(/\\(.)/g, '$1'),
+  );
+}
+
+function literalPath(word, workdir) {
+  if (!word || /[$`*?\[\]{}]/.test(word) || word.startsWith('~')) return;
+  const root = word.startsWith('/') ? '/' : workdir;
+  if (root) return posix.resolve(root, word);
+}
+
+function rememberPath(paths, pathname, directory) {
+  paths.set(pathname, directory || paths.get(pathname) === true);
+  for (let parent = posix.dirname(pathname); !paths.has(parent); parent = posix.dirname(parent)) {
+    paths.set(parent, true);
+  }
+}
+
+function jsonArguments(text) {
+  if (!text.startsWith('[')) return;
+  try {
+    const words = JSON.parse(text);
+    if (words.every((word) => typeof word === 'string')) return words;
+  } catch {
+    // Docker también permite argumentos en forma shell que empiezan por '['.
+  }
+}
+
+function copyArguments(instruction) {
+  const copy = instruction.match(/^(COPY|ADD)\s+((?:--\S+\s+)*)(.+)$/i);
+  if (!copy) return;
+  const [, operation, options, operands] = copy;
+  if (/(?:^|\s)--(?:exclude|parents)(?:=|\s)/.test(options)) return;
+  const from = operation.toUpperCase() === 'COPY' ? options.match(/(?:^|\s)--from=(\S+)/)?.[1] : undefined;
+  const words = jsonArguments(operands) ??
+    (operands.match(/(?:[^\s"'\\]|"(?:[^"\\]|\\.)*"|'[^']*'|\\.)+/g) ?? []).map(unquote);
+  return { from, sources: words.slice(0, -1), destination: words.at(-1) };
+}
+
+function runCommands({ instruction, heredoc, runArguments }) {
+  const command = runCommand(instruction);
+  if (!command) return [];
+  if (runArguments?.length) return [runArguments.map((word) => JSON.stringify(word))];
+  const text = shellHeredoc(instruction) ? heredoc.join('\n') : command;
+  const tokens = text.match(/(?:[^\s"'\\;&|<>]|"(?:[^"\\]|\\.)*"|'[^']*'|\\.)+|>>?|<<-?|[\n;&|]/g) ?? [];
+  const commands = [];
+  let words = [];
+  for (const token of tokens) {
+    if (/^[\n;&|]$/.test(token)) {
+      if (words.length) commands.push(words);
+      words = [];
+    } else {
+      words.push(token);
+    }
+  }
+  if (words.length) commands.push(words);
+  return commands;
+}
+
+// Inventaría solo los operandos literales de operaciones de archivos sencillas.
+function recordRunPaths(entry, paths, workdir) {
+  const supportedOptions = new Map([
+    ['mkdir', /^(?:-[pv]+|--parents|--verbose)$/],
+    ['touch', /^-[am]+$/],
+    ['rm', /^-[rfRv]+$/],
+  ]);
+  for (const [command, ...args] of runCommands(entry)) {
+    const operation = posix.basename(unquote(command));
+    const options = supportedOptions.get(operation);
+    if (options) {
+      const redirect = args.findIndex((word) => /^[<>]/.test(word));
+      const operands = (redirect === -1 ? args : args.slice(0, redirect)).map(unquote);
+      if (operands.every((word) => !word.startsWith('-') || word === '--' || options.test(word))) {
+        for (const word of operands.filter((word) => !word.startsWith('-'))) {
+          const pathname = literalPath(word, workdir);
+          if (!pathname) continue;
+          if (operation === 'rm') {
+            for (const existing of paths.keys()) {
+              if (existing === pathname || existing.startsWith(`${pathname}/`)) paths.delete(existing);
+            }
+          } else {
+            rememberPath(paths, pathname, operation === 'mkdir');
+          }
+        }
+      }
+    }
+    for (const [index, word] of args.entries()) {
+      if (word !== '>' && word !== '>>') continue;
+      const pathname = literalPath(unquote(args[index + 1] ?? ''), workdir);
+      if (pathname) rememberPath(paths, pathname, false);
+    }
+  }
+}
+
+function recordCopyPaths(copy, state, sourceState) {
+  const destination = literalPath(copy.destination, state.workdir);
+  if (!destination) return;
+  const destinationIsDirectory = copy.destination.endsWith('/') ||
+    copy.sources.length > 1 || state.paths.get(destination) === true;
+  for (const source of copy.sources) {
+    const pathname = literalPath(source, '/');
+    if (!pathname) continue;
+    const sourceIsDirectory = sourceState?.paths.get(pathname) ?? source.endsWith('/');
+    const target = destinationIsDirectory && !sourceIsDirectory
+      ? posix.join(destination, posix.basename(pathname))
+      : destination;
+    rememberPath(state.paths, target, sourceIsDirectory);
+    if (!sourceState) continue;
+    state.copiedPaths.add(target);
+    if (!sourceIsDirectory) continue;
+    // Docker copia el contenido de un directorio bajo el destino.
+    const prefix = pathname === '/' ? '/' : `${pathname}/`;
+    for (const [child, directory] of sourceState.paths) {
+      if (child === pathname || !child.startsWith(prefix)) continue;
+      const copied = posix.join(target, child.slice(prefix.length));
+      rememberPath(state.paths, copied, directory);
+      state.copiedPaths.add(copied);
+    }
+  }
+}
+
+function developmentCopies(stages, developmentStages) {
+  const cached = new Map();
+  const visiting = new Set();
+  function stageState(stage) {
+    if (cached.has(stage)) return cached.get(stage);
+    assert.ok(!visiting.has(stage), `El Dockerfile tiene un ciclo de copias en la etapa ${stage.name}.`);
+    visiting.add(stage);
+
+    const parent = parentStage(stages, stage);
+    const inherited = parent && stageState(parent);
+    const state = {
+      paths: new Map(inherited?.paths),
+      workdir: inherited ? inherited.workdir : '/',
+      copiedPaths: new Set(),
+    };
+    for (const entry of stage.instructions) {
+      const { instruction } = entry;
+      const workdir = instruction.match(/^WORKDIR\s+(.+)$/i)?.[1];
+      if (workdir) {
+        state.workdir = literalPath(unquote(workdir), state.workdir);
+        if (state.workdir) rememberPath(state.paths, state.workdir, true);
+      } else {
+        const copy = copyArguments(instruction);
+        if (copy) {
+          const from = copy.from && unquote(copy.from).toLowerCase();
+          const source = /^\d+$/.test(from) ? stages[Number(from)] : stages.find(({ name }) => name && name === from);
+          recordCopyPaths(copy, state, source && stageState(source));
+        } else {
+          recordRunPaths(entry, state.paths, state.workdir);
+        }
+      }
+    }
+    visiting.delete(stage);
+    cached.set(stage, state);
+    return state;
+  }
+  return [...developmentStages].map((stage) => [stage, stageState(stage).copiedPaths]);
 }
 
 function assertDevelopmentDependencies(dockerfile, entrypoint) {
-  const stages = developmentStages(dockerfile);
-  const base = stages.find((stage) => stage.name === 'base').lines.join('\n');
+  const stages = dockerfileStages(dockerfile);
+  const bases = stages.filter(({ name }) => name === 'base');
+  assert.equal(bases.length, 1, 'El Dockerfile debe tener una única etapa base de desarrollo.');
+  const [base] = bases;
+  const { instructions } = base;
+  const baseHeaders = instructions.map(({ instruction }) => instruction).join('\n');
+  const setupCommands = instructions.flatMap(({ instruction, heredoc }) =>
+    heredoc.length && shellHeredoc(instruction) ? [instruction, ...codeLines(heredoc.join('\n'))] : [instruction],
+  ).join('\n');
   const entrypointCode = codeLines(entrypoint).join('\n');
 
   assert.ok(
-    base.includes(`COPY docker/dependency-folders.txt ${LIST_IN_IMAGE}`),
+    baseHeaders.includes(`COPY docker/dependency-folders.txt ${LIST_IN_IMAGE}`),
     'La etapa base no copia la lista a la ruta de la imagen.',
   );
-  assert.match(base, /xargs mkdir -p \/var\/lib\/atempo < \/usr\/local\/share\/atempo\/dependency-folders\.txt/);
+  assert.match(setupCommands, /xargs mkdir -p \/var\/lib\/atempo < \/usr\/local\/share\/atempo\/dependency-folders\.txt/);
   assert.ok(entrypointCode.includes(`dependency_folders=${LIST_IN_IMAGE}`), 'El entrypoint no lee la lista de la imagen.');
   assert.match(entrypointCode, /done < "\$dependency_folders"/);
 
-  for (const [name, code] of [
-    ...stages.map((stage, index) => [`Etapa ${stage.name ?? index}`, stage.lines.join('\n')]),
-    ['entrypoint', entrypointCode],
-  ]) {
+  const desktopGuiStages = inheritedStages(stages, DESKTOP_GUI_STAGE);
+  assert.ok(desktopGuiStages.includes(base), `La etapa ${DESKTOP_GUI_STAGE} no hereda de base.`);
+  const developmentStages = new Set([base, ...inheritedStages(stages, DEVCONTAINER_STAGE), ...desktopGuiStages]);
+  const developmentCode = [...developmentStages].map(({ name, instructions }) => [
+    `Dockerfile ${name}`,
+    instructions.flatMap(({ instruction, heredoc }) => [instruction, ...heredoc]).join('\n'),
+  ]);
+  for (const [name, code] of [...developmentCode, ['entrypoint', entrypointCode]]) {
     assert.doesNotMatch(code, /node_modules/, `${name} nombra una carpeta node_modules.`);
     assert.doesNotMatch(code, /\.venv/, `${name} nombra el venv.`);
+  }
+  for (const [stage, paths] of developmentCopies(stages, developmentStages)) {
+    for (const pathname of paths) {
+      assert.doesNotMatch(pathname, /\/(?:node_modules|\.venv)(?:\/|$)/, `Dockerfile ${stage.name} copia ${pathname}.`);
+    }
   }
 }
 
@@ -194,6 +490,7 @@ test('setup y los arranques de escritorio y Storybook comparten el estado de ins
   const stateRoot = setup.environment.ATEMPO_INSTALL_STATE_DIR;
   const setupScript = readFileSync(new URL('docker/setup.sh', ROOT), 'utf8');
   assert.ok(stateRoot.startsWith('/pnpm-store/'));
+  assert.equal(services['desktop-gui'].build.target, DESKTOP_GUI_STAGE);
 
   for (const [serviceName, consumer, dependencyPath] of [
     ['desktop-gui', 'desktop', '/work/desktop/node_modules'],
@@ -234,30 +531,6 @@ test('Dockerfile y entrypoint preparan las carpetas desde la lista', () => {
   assertDevelopmentDependencies(readFileSync(DOCKERFILE_PATH, 'utf8'), readFileSync(ENTRYPOINT_PATH, 'utf8'));
 });
 
-test('la validación distingue las dependencias de desarrollo y producción', () => {
-  const dockerfile = readFileSync(DOCKERFILE_PATH, 'utf8');
-  const entrypoint = readFileSync(ENTRYPOINT_PATH, 'utf8');
-  const base = 'FROM base AS devcontainer';
-  assert.ok(dockerfile.includes(base), 'Falta la etapa derivada de base para la prueba.');
-
-  assert.doesNotThrow(() => assertDevelopmentDependencies(
-    `${dockerfile}\nFROM node:24 AS extra-production\nRUN mkdir -p /srv/app/node_modules\n`, entrypoint,
-  ));
-  assert.throws(() => assertDevelopmentDependencies(
-    dockerfile.replace(/^(FROM\s+\S+\s+AS\s+base)$/im, '$1\nRUN mkdir -p /work/node_modules'), entrypoint,
-  ));
-  assert.throws(() => assertDevelopmentDependencies(
-    `${dockerfile}\nFROM base AS extra-development\nRUN mkdir -p /work/node_modules\n`, entrypoint,
-  ));
-  assert.throws(() => assertDevelopmentDependencies(
-    `${dockerfile}\nFROM base AS intermediate\nFROM intermediate AS descendant\nRUN mkdir -p /work/.venv\n`, entrypoint,
-  ));
-  assert.throws(() => assertDevelopmentDependencies(
-    dockerfile.replace(/^(FROM\s+\S+\s+AS\s+)base$/im, '$1missing-base'), entrypoint,
-  ));
-  assert.throws(() => assertDevelopmentDependencies(dockerfile, `${entrypoint}\nmkdir -p /work/node_modules\n`));
-});
-
 test('la lista entra en la imagen, con LF, y lanza setup al cambiar', () => {
   const dockerignore = readFileSync(DOCKERIGNORE_PATH, 'utf8');
   const gitattributes = readFileSync(GITATTRIBUTES_PATH, 'utf8');
@@ -273,16 +546,22 @@ test('la lista entra en la imagen, con LF, y lanza setup al cambiar', () => {
 
 test('el Dev Container usa una etapa con comando', () => {
   const config = devcontainerConfig();
-  const dockerfile = readFileSync(DOCKERFILE_PATH, 'utf8');
+  const stages = dockerfileStages(readFileSync(DOCKERFILE_PATH, 'utf8'));
 
-  assert.equal(config.build.target, 'devcontainer');
+  assert.equal(config.build.target, DEVCONTAINER_STAGE);
   assert.equal(config.overrideCommand, false);
-  assert.match(dockerfile, /^FROM base AS devcontainer$/m, 'El Dockerfile no tiene la etapa devcontainer.');
-  const stage = dockerfile.split(/^FROM /m).find((part) => part.startsWith('base AS devcontainer'));
-  assert.ok(stage, 'No se encuentra el bloque de la etapa devcontainer.');
-  assert.match(stage, /^CMD \["sleep", "infinity"\]$/m, 'La etapa devcontainer no define CMD.');
-  const baseStage = dockerfile.split(/^FROM /m).find((part) => part.startsWith('node:'));
-  assert.doesNotMatch(baseStage, /^CMD /m, 'La etapa base define CMD y dejaría en marcha los servicios sin command.');
+  const devcontainer = stages.find(({ name }) => name === DEVCONTAINER_STAGE);
+  assert.equal(devcontainer?.image, 'base', 'La etapa devcontainer no hereda de base.');
+  assert.ok(
+    devcontainer.instructions.some(({ instruction }) => /^CMD\s+\["sleep", "infinity"\]$/i.test(instruction)),
+    'La etapa devcontainer no define CMD.',
+  );
+  const base = stages.find(({ name }) => name === 'base');
+  assert.ok(base, 'El Dockerfile no tiene la etapa base.');
+  assert.ok(
+    !base.instructions.some(({ instruction }) => /^CMD\s/i.test(instruction)),
+    'La etapa base define CMD y dejaría en marcha los servicios sin command.',
+  );
 });
 
 test('el Dev Container arranca con init', () => {

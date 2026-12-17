@@ -3,6 +3,8 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createSdk } from './create-sdk'
 import { createPostgresAdminDirectoryStore } from '../infrastructure/postgres-admin-directory-store'
+import { AppError } from '../shared/app-error'
+import { err } from '../shared/result'
 
 const postgresUrl = process.env.ATEMPO_INTEGRATION_POSTGRES_URL
 const sqliteUrl = process.env.ATEMPO_INTEGRATION_SQLITE_URL
@@ -113,10 +115,20 @@ function deferred(): Deferred {
     })
 
     function client(
-      options: { now?: number; sqliteFetch?: typeof fetch } = {},
+      options: {
+        now?: number
+        sqliteFetch?: typeof fetch
+        failDirectorySave?: boolean
+      } = {},
     ) {
       return createSdk({
-        adminState: store(),
+        adminState: options.failDirectorySave
+          ? {
+              ...store(),
+              save: async () =>
+                err(new AppError('PERSISTENCE', 'injected failure')),
+            }
+          : store(),
         readSqliteApiUrl: () => sqlite,
         readSqliteServiceToken: () => sqliteToken,
         sqliteFetch: options.sqliteFetch,
@@ -484,6 +496,177 @@ function deferred(): Deferred {
       expect(attendance.value[0].status).toBe('pending')
     })
 
+    it('rechecks a concurrent colliding opening before saving an arrival', async () => {
+      const current = await store().read()
+      if (!current.ok) throw current.error
+      if (current.value.state === null)
+        throw new Error('missing directory state')
+      const { planningCourseReceipts: _receipts, ...storedState } =
+        current.value.state
+      void _receipts
+      const state = { ...storedState, version: 1 }
+      const studentId = randomUUID()
+      const period = Math.floor(morning / 30_000)
+      const seen = new Map<number, string>()
+      let firstId = ''
+      let secondId = ''
+      for (let count = 0; count < 50_000 && !secondId; count += 1) {
+        const id = randomUUID()
+        const code =
+          createHmac('sha256', 'collision-fixture')
+            .update(`atempo:check-in:${id}:${period}`)
+            .digest()
+            .readUInt32BE(0) % 1_000_000
+        const previous = seen.get(code)
+        if (previous) {
+          firstId = previous
+          secondId = id
+        } else seen.set(code, id)
+      }
+      if (!secondId) throw new Error('could not generate a code collision')
+      state.people.push({
+        id: studentId,
+        organizationId,
+        identificationDocument: studentId,
+        email: 'student@integration.test',
+        firstName: 'Alumna',
+        lastName: 'Prueba',
+        birthDate: null,
+        phone: null,
+        invitationStatus: 'active',
+        roles: ['student'],
+      })
+      state.planningCourses = [
+        { ...state.planningCourses[0], studentIds: [studentId] },
+      ]
+      state.sessions = [
+        { ...state.sessions[0], id: firstId },
+        { ...state.sessions[0], id: secondId },
+      ]
+      const seeded = await fetch(`${pg}/internal/admin-directory-state`, {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({ revision: current.value.revision, state }),
+      })
+      if (seeded.status !== 204)
+        throw new Error(`collision seed failed: ${seeded.status}`)
+      const waiting = deferred()
+      const release = deferred()
+      const interceptedFetch: typeof fetch = async (input, init) => {
+        if (
+          init?.method === 'PUT' &&
+          String(input).endsWith(`/teacher-sessions/${firstId}`)
+        ) {
+          const body = JSON.parse(String(init.body)) as {
+            expectedStates?: unknown
+          }
+          if (body.expectedStates !== undefined) {
+            waiting.resolve()
+            await release.promise
+          }
+        }
+        return fetch(input, init)
+      }
+      let instant = morning
+      const sdk = (sqliteFetch?: typeof fetch) =>
+        createSdk({
+          adminState: store(),
+          readSqliteApiUrl: () => sqlite,
+          readSqliteServiceToken: () => sqliteToken,
+          sqliteFetch,
+          attendanceTimeZone: 'UTC',
+          attendanceCodeKey: 'collision-fixture',
+          now: () => instant,
+        })
+      const firstClient = sdk(interceptedFetch)
+      const secondClient = sdk()
+      const teacher = 'teacher@integration.test'
+      expect(
+        (
+          await firstClient.plannedAttendance.openSession({
+            actorEmail: teacher,
+            sessionId: firstId,
+          })
+        ).ok,
+      ).toBe(true)
+      const code = await firstClient.plannedAttendance.checkInCode({
+        actorEmail: teacher,
+        sessionId: firstId,
+      })
+      if (!code.ok) throw code.error
+      const pending = firstClient.plannedAttendance.checkIn({
+        actorEmail: 'student@integration.test',
+        sessionId: firstId,
+        code: code.value.code,
+      })
+      await waiting.promise
+      try {
+        expect(
+          (
+            await secondClient.plannedAttendance.openSession({
+              actorEmail: teacher,
+              sessionId: secondId,
+            })
+          ).ok,
+        ).toBe(true)
+      } finally {
+        release.resolve()
+      }
+      expect((await pending).ok).toBe(false)
+      const attendance = await firstClient.plannedAttendance.listAttendances({
+        actorEmail: teacher,
+        sessionId: firstId,
+      })
+      if (!attendance.ok) throw attendance.error
+      expect(attendance.value[0].status).toBe('pending')
+      expect(
+        (
+          await secondClient.plannedAttendance.closeSession({
+            actorEmail: teacher,
+            sessionId: secondId,
+          })
+        ).ok,
+      ).toBe(true)
+      instant += 31_000
+      const freshCode = await firstClient.plannedAttendance.checkInCode({
+        actorEmail: teacher,
+        sessionId: firstId,
+      })
+      if (!freshCode.ok) throw freshCode.error
+      const attemptId = randomUUID()
+      const arrival = await firstClient.plannedAttendance.checkIn({
+        actorEmail: 'student@integration.test',
+        sessionId: firstId,
+        code: freshCode.value.code,
+        attemptId,
+      })
+      if (!arrival.ok) throw arrival.error
+      expect(arrival.value.created).toBe(true)
+      expect(
+        (
+          await firstClient.plannedAttendance.closeSession({
+            actorEmail: teacher,
+            sessionId: firstId,
+          })
+        ).ok,
+      ).toBe(true)
+      instant += 31_000
+      // Solo se consulta el recibo: el código anterior ya caducó y no se reenvía.
+      const receipt = await secondClient.plannedAttendance.getCheckInReceipt({
+        actorEmail: 'student@integration.test',
+        sessionId: firstId,
+        attemptId,
+      })
+      if (!receipt.ok) throw receipt.error
+      expect(receipt.value).toMatchObject({
+        sessionId: firstId,
+        receipt: {
+          checkedInAt: arrival.value.record.checkedInAt,
+          status: arrival.value.record.status,
+        },
+      })
+    })
+
     it('keeps a saved list frozen when its write response is lost', async () => {
       const lostResponseFetch: typeof fetch = async (input, init) => {
         const response = await fetch(input, init)
@@ -532,6 +715,54 @@ function deferred(): Deferred {
         version: 1,
         attendanceFrozen: true,
         startsAt: '09:00',
+      })
+    })
+
+    it('reopens after cancellation persists but the directory update fails', async () => {
+      const entered = deferred()
+      const release = deferred()
+      const statuses: number[] = []
+      const delayedFetch: typeof fetch = async (input, init) => {
+        if (
+          init?.method === 'PUT' &&
+          String(input).endsWith(`/teacher-sessions/${sessionId}`)
+        ) {
+          entered.resolve()
+          await release.promise
+          const response = await fetch(input, { ...init, signal: undefined })
+          statuses.push(response.status)
+          return response
+        }
+        return fetch(input, init)
+      }
+      const opening = open(client({ sqliteFetch: delayedFetch }))
+      try {
+        await entered.promise
+        expect(await persisted()).toMatchObject({
+          version: 1,
+          attendanceFrozen: true,
+        })
+        expect(
+          (
+            await edit(
+              client({ now: morning + 86_400_000, failDirectorySave: true }),
+            )
+          ).ok,
+        ).toBe(false)
+        expect(await persisted()).toMatchObject({
+          version: 1,
+          attendanceFrozen: true,
+        })
+        expect((await open(client())).ok).toBe(true)
+      } finally {
+        release.resolve()
+      }
+      expect((await opening).ok).toBe(false)
+      expect(statuses).toContain(409)
+      expect((await sqliteSession()).status).toBe(200)
+      expect(await persisted()).toMatchObject({
+        version: 2,
+        attendanceFrozen: true,
       })
     })
 

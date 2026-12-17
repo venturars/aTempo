@@ -138,6 +138,11 @@ export class CheckInRequestDto {
   @ValidateIf((_body, id: unknown) => id !== undefined)
   @IsUUID()
   session_id?: string
+
+  @ApiPropertyOptional({ enum: ['manual', 'qr'] })
+  @IsOptional()
+  @IsIn(['manual', 'qr'])
+  method?: 'manual' | 'qr'
 }
 
 export class CheckInReceiptRequestDto {

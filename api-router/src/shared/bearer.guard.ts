@@ -1,6 +1,7 @@
 import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common'
 import type { Request } from 'express'
 import { ContractException } from '../contract/contract-exception'
+import { readBearerToken } from './bearer-token'
 import { accessCookieName, configuredWebOrigin, readCookie } from './cookies'
 
 @Injectable()
@@ -8,7 +9,7 @@ export class BearerGuard implements CanActivate {
   canActivate(context: ExecutionContext): boolean {
     const request = context.switchToHttp().getRequest<Request>()
     const header = request.headers.authorization
-    if (typeof header === 'string' && /^Bearer \S+$/.test(header)) {
+    if (readBearerToken(header) !== undefined) {
       return true
     }
     if (readCookie(request.headers.cookie, accessCookieName) !== undefined) {

@@ -104,6 +104,7 @@ async function requestCheckIn(
     attempt_id: string
     session_id?: string
     code?: string
+    method?: 'manual' | 'qr'
   }
 ): Promise<{ status: number; answer: CheckInAnswer }> {
   let response: Response
@@ -225,7 +226,11 @@ async function submitCheckIn(
         }
       }
     }
-    reply = await requestCheckIn('/check-ins', { ...identity, code })
+    reply = await requestCheckIn('/check-ins', {
+      ...identity,
+      code,
+      ...(attempt.sessionId ? { method: attempt.scannerMode === 'code' ? 'manual' as const : 'qr' as const } : {})
+    })
     // El primer envío puede haberse confirmado entre la consulta y este reintento.
     if (
       (reply.answer === 'unavailable' ||

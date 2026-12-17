@@ -26,7 +26,7 @@ El adaptador `src/infrastructure/sqlite-operational-session-client.ts` consulta 
 | `PERSISTENCE` | `SQLITE_API_RESPONSE_FAILED` | La API responde con un estado inesperado. |
 | `PERSISTENCE` | `SQLITE_API_INVALID_RESPONSE` | El cuerpo tiene otra forma. |
 
-La SDK decide el perfil web y normaliza el correo. `api-router/` llama a estas funciones y traduce el resultado a HTTP; Auth0, la verificación del token y las cookies se quedan en el router. `createSdk()` expone, además de los casos de uso, cuatro funciones puras sin dependencias:
+La SDK decide el perfil web y normaliza el correo. `api-router/` llama a estas funciones y traduce el resultado a HTTP; Auth0, la verificación del token y las cookies se quedan en el router. `createSdk()` expone, además de los casos de uso, estas funciones:
 
 - `normalizeEmail(value)` recorta los espacios y pasa el correo a minúsculas, sin validar el formato. `parseEmail` la usa y después valida.
 - `findDemoWebProfile(email)` da el perfil de una cuenta de la demo, o `undefined` si el correo no es de la demo.
@@ -39,7 +39,7 @@ El dominio tiene también las reglas de sesión y asistencia de la pestaña Hoy.
 
 - **Registro de asistencia** (`attendance-record.ts`): estados `pending`, `present`, `late` y `absent`. Cada alumno de la clase empieza con un registro pendiente (`createPendingRecord`).
 - **Sesión** (`class-session.ts`): estados `scheduled`, `open`, `closed` y `cancelled`. Solo se abre una sesión programada el día de la clase, con todos los alumnos pendientes. Solo se cierra una sesión abierta, y sus pendientes pasan a ausentes.
-- **Código del QR** (`check-in-code.ts`). En asistencia conectada, `plannedAttendance` usa un código de seis cifras ligado al UUID y al periodo de 30 segundos del servidor. El QR identifica la sesión exacta. La entrada manual exige un código vigente que resuelva una sola lista elegible. `codeForPeriod` y `codePeriodOf` siguen disponibles para el flujo de demostración.
+- **Código del QR** (`check-in-code.ts`). En asistencia conectada, `plannedAttendance` usa un código de seis cifras ligado al UUID y al periodo de 30 segundos del servidor. El QR identifica la sesión exacta. La entrada manual exige seleccionar la sesión y el QR la identifica. Ambos rechazan códigos vigentes que coincidan con otra lista abierta o cerrada durante el mismo periodo. La escritura comprueba la instantánea global de estados en la misma transacción que guarda la marca; si cambió, relee y revalida con un máximo de tres intentos. `codeForPeriod` y `codePeriodOf` siguen disponibles para el flujo de demostración.
 - **Llegada** (`arrival.ts`): busca al alumno por su correo, recortado y en minúsculas. Es presente hasta el inicio más `lateMinutes`, ese instante incluido, y tarde después. Una llegada repetida no cambia el registro.
 - **Corrección** (`attendance-correction.ts`): solo con la sesión abierta o cerrada. Un ausente no lleva hora de entrada, ni siquiera `null`. En una corrección a `present` o `late`, no enviar `checkedInAt` conserva la hora del registro y enviar `null` la deja vacía. El motivo es opcional: se guarda recortado, y vacío queda en `null`.
 
@@ -49,18 +49,32 @@ Los errores salen de `attendanceError` (`attendance-errors.ts`) con un `reason` 
 
 `plannedAttendance.listStudentAttendances({ actorEmail })` limita las marcas a la identidad verificada y a los UUID de las sesiones de sus cursos matriculados. El adaptador HTTP consulta `GET /teacher-sessions/attendances/by-student?studentId=…` en `api-sqlite`. El caso de uso omite `pending`, ordena por el instante de inicio descendente y desempata por `sessionId`. Devuelve `{ sessionId, date, checkedInAt, status }` por sesión. `date` conserva la fecha civil `YYYY-MM-DD` de la clase y `checkedInAt` conserva la hora registrada o `null`.
 
+`getTeacherAttendanceContexts` y `getTeacherCourseContext` resuelven la planificación accesible al docente activo. `listStudentPlannedSessions` devuelve las sesiones de los cursos del alumno activo y se usa para los avisos.
+
 En `teacherSessions.checkIn`, el campo opcional `attemptId` asocia el intento al alumno y a la sesión donde se registra una llegada nueva. Una repetición devuelve el registro existente. `teacherSessions.getCheckInReceipt` identifica al alumno de la lista por su correo y consulta el intento en el repositorio. Acepta `sessionId` para exigir una clase concreta. Al encontrarlo devuelve el estado y las marcas de tiempo originales, incluso tras una corrección. Si falta el alumno o el recibo correspondiente, devuelve `ok(null)`.
 
 ### Modo de persistencia
 
 `createSdk()` acepta la opción `persistence`. Si no la recibe, la lee de `ATEMPO_PERSISTENCE` con `readPersistenceMode`. Sin variable, o con `development`, la SDK conserva los dobles en memoria de las pruebas. Con `production`, exige la persistencia de directorio (`API_POSTGRESQL_URL` y `ATEMPO_ADMIN_STATE_TOKEN`) y la de sesiones y asistencias (`API_SQLITE_URL`). Si falta alguna, falla al arrancar y nombra la clave, sin mostrar su valor. Cualquier otro valor de `ATEMPO_PERSISTENCE` lanza un error.
 
+## Invitaciones del directorio
+
+Las operaciones de invitación requieren el directorio persistente. Reciben `actorEmail`, el correo que verifica el router en la sesión autenticada.
+
+- `issuePersonInvitation({ ...InvitePersonInput, actorEmail })` exige un administrador activo de la organización indicada. Guarda una ficha pendiente de alumno o profesor junto con el enlace. El correo normalizado es único en el directorio, aunque se invite desde otra organización.
+- `reissuePersonInvitation({ organizationId, personId, actorEmail })` exige el mismo permiso y una ficha pendiente de esa organización, incluso si es anterior al cambio. Emite un enlace para la misma ficha e invalida el anterior. Cambiar el correo normalizado o el rol de una ficha pendiente revoca su enlace. Editar otros campos conserva el enlace.
+- `redeemPersonInvitation({ token, actorEmail })` comprueba el correo del destinatario y la vigencia del enlace. Activa la misma ficha y registra el consumo en una única escritura por revisión. Conserva el identificador, la organización, el rol y las matrículas de la ficha. Ante un conflicto de revisión, la SDK vuelve a leer el estado y comprueba el token otra vez.
+
+La emisión y la reemisión devuelven `{ person, token, expiresAt }` al servicio emisor. El token dura 48 horas y el directorio guarda su huella SHA‑256 en los metadatos internos. El canje devuelve la ficha activa. `invitePerson` prepara fichas solo en el modo demo; en el directorio persistente devuelve `CONFIGURATION` sin escribir. Para invitar con persistencia, usa `issuePersonInvitation`.
+
+`afterAuth({ email })` devuelve la ficha del correo autenticado cuando está activa. Para una ficha pendiente, devuelve `person: null`. La consulta de próxima clase y el acceso del alumno a su propia asistencia exigen fichas activas. Administración conserva las fichas pendientes; las listas de asistencia persistentes del profesor solo incluyen alumnos activos asignados al curso.
+
 ## Avisos de retraso y ausencia
 
 `createSdk()` expone tres casos de uso. Reciben la clase (`id`, `courseName`, `startsAt`, `endsAt`, `teacherEmail`), los alumnos y el correo verificado de quien llama.
 
 - `submitNotice` identifica al alumno por ese correo, aplica las reglas y guarda el aviso. Recibe además `today` y `createdAt`, y devuelve `{ notice, created }`.
-- `listStudentNotices` devuelve solo los avisos del alumno de ese correo.
+- `listStudentNotices` devuelve solo los avisos del alumno de ese correo. La opción `courses` permite asociar cada aviso con el nombre de su curso; cuando ya no está disponible, usa «Curso no disponible».
 - `listCourseNotices` devuelve los avisos de la clase solo si el correo es `teacherEmail`; con otro, `FORBIDDEN`.
 
 Sin matrícula, los dos primeros devuelven `STUDENT_NOT_ENROLLED`. Las respuestas añaden `courseName` y `studentName` a cada aviso.

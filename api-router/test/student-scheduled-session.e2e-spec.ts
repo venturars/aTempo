@@ -179,6 +179,7 @@ describe('Next scheduled student session (HTTP)', () => {
         // Los tokens sin email_verified booleano piden /userinfo: sin verificar.
         if (input === auth0UserInfoUrl) {
           return Response.json({
+            sub: firstStudent.subject,
             email: firstStudent.email,
             email_verified: false,
           })
@@ -263,6 +264,7 @@ describe('Next scheduled student session (HTTP)', () => {
           starts_at: '00:20',
           course_name: 'Álgebra',
         },
+        open_sessions: [],
       })
 
     const [course, ...courses] = state.planningCourses
@@ -286,6 +288,7 @@ describe('Next scheduled student session (HTTP)', () => {
           starts_at: '00:30',
           course_name: 'Geometría',
         },
+        open_sessions: [],
       })
     expect(fetchDirectory).toHaveBeenCalledTimes(2)
   })
@@ -305,7 +308,7 @@ describe('Next scheduled student session (HTTP)', () => {
       }
       await getNext()
         .expect('Cache-Control', 'no-store')
-        .expect(200, { session: null })
+        .expect(200, { session: null, open_sessions: [] })
       expect(fetchDirectory).toHaveBeenCalledTimes(1)
     },
   )
@@ -318,6 +321,7 @@ describe('Next scheduled student session (HTTP)', () => {
         starts_at: '00:20',
         course_name: 'Álgebra',
       },
+      open_sessions: [],
     }
     await getNext().expect(200, expected)
     await getNext(firstStudent.token, '?time_zone=UTC').expect(200, expected)
@@ -402,6 +406,7 @@ describe('Next scheduled student session (HTTP)', () => {
         starts_at: '00:20',
         course_name: 'Álgebra',
       },
+      open_sessions: [],
     })
     await getNext(secondStudent.token)
       .set('Cookie', `atempo_access=${firstStudent.token}`)
@@ -412,6 +417,7 @@ describe('Next scheduled student session (HTTP)', () => {
           starts_at: '00:05',
           course_name: 'Historia',
         },
+        open_sessions: [],
       })
     expect(verifyAccessToken).toHaveBeenNthCalledWith(1, firstStudent.token)
     expect(verifyAccessToken).toHaveBeenNthCalledWith(2, secondStudent.token)
@@ -447,6 +453,7 @@ describe('Next scheduled student session (HTTP)', () => {
           starts_at: '00:20',
           course_name: 'Álgebra',
         },
+        open_sessions: [],
       })
       expect(fetchDirectory).toHaveBeenCalledTimes(1)
     },
@@ -484,6 +491,7 @@ describe('Next scheduled student session (HTTP)', () => {
           starts_at: '00:20',
           course_name: 'Álgebra',
         },
+        open_sessions: [],
       })
   })
 
@@ -529,7 +537,7 @@ describe('Next scheduled student session (HTTP)', () => {
     state.sessions = []
     await getNext()
       .expect('Cache-Control', 'no-store')
-      .expect(200, { session: null })
+      .expect(200, { session: null, open_sessions: [] })
     expect(fetchDirectory).toHaveBeenCalledTimes(2)
   })
 
@@ -545,6 +553,7 @@ describe('Next scheduled student session (HTTP)', () => {
         starts_at: '00:20',
         course_name: 'Álgebra',
       },
+      open_sessions: [],
     })
     expect(fetchDirectory).toHaveBeenCalledTimes(1)
   })
@@ -597,7 +606,7 @@ describe('Next scheduled student session (HTTP)', () => {
       document.components?.schemas?.StudentScheduledSessionResponseDto,
     ).toMatchObject({
       type: 'object',
-      required: ['session'],
+      required: ['session', 'open_sessions'],
       properties: {
         session: { nullable: true },
         open_sessions: { type: 'array' },

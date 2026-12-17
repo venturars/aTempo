@@ -6,6 +6,11 @@ import { createDeletePerson } from '../application/delete-person'
 import { createEnrollPersonInCourse } from '../application/enroll-person-in-course'
 import { createGetCourse } from '../application/get-course'
 import { createGetNextScheduledSession } from '../application/get-next-scheduled-session'
+import {
+  createGetTeacherAttendanceContexts,
+  createGetTeacherCourseContext,
+} from '../application/get-teacher-attendance-contexts'
+import { createListStudentPlannedSessions } from '../application/list-student-planned-sessions'
 import { createGetOrganization } from '../application/get-organization'
 import { createGetOrganizationDashboard } from '../application/get-organization-dashboard'
 import { createGetPerson } from '../application/get-person'
@@ -56,13 +61,19 @@ type DirectoryInput = {
   readPostgresApiUrl?: () => string | undefined
 }
 
-export function createDirectory(input: DirectoryInput) {
-  const { persons, courses, planning, operationalSessions } = input
-  const organizations: OrganizationRepository = {
+export function createOrganizationRepository(
+  persons: InMemoryPersonRepository,
+): OrganizationRepository {
+  return {
     findById: (organizationId) => persons.findOrganizationById(organizationId),
     findByTaxId: (taxId) => persons.findByTaxId(taxId),
     save: (organization) => persons.saveOrganization(organization),
   }
+}
+
+export function createDirectory(input: DirectoryInput) {
+  const { persons, courses, planning, operationalSessions } = input
+  const organizations = createOrganizationRepository(persons)
   const defaultCount =
     input.assignedCourseCount ?? createEnrollmentAssignedCourseCount(courses)
   const assignedCourseCount: AssignedCourseCount = {
@@ -151,15 +162,32 @@ export function createDirectory(input: DirectoryInput) {
           ),
         )
     }
-    if (!target.session.attendanceFrozen)
+    let version = target.session.version ?? 1
+    if (
+      target.session.attendanceFrozen &&
+      stored.value === null &&
+      input.teacherSessionRepository.cancelOpening
+    ) {
+      // Fence the old opening before publishing a new generation. This also
+      // recovers when an administrative change fenced it but failed to save.
+      const cancelled = await input.teacherSessionRepository.cancelOpening(
+        target.session.id,
+        version,
+      )
+      if (!cancelled.ok) return cancelled
+      if (!cancelled.value)
+        return err(new AppError('CONFLICT', 'La lista ya se ha guardado.'))
+      version += 1
+    }
+    if (!target.session.attendanceFrozen || version !== target.session.version)
       planning.saveSessions([
         {
           ...target.session,
-          version: target.session.version ?? 1,
+          version,
           attendanceFrozen: true,
         },
       ])
-    return ok(target.session.version ?? 1)
+    return ok(version)
   }
 
   return {
@@ -207,6 +235,18 @@ export function createDirectory(input: DirectoryInput) {
       persons,
       planning,
     }),
+    listStudentPlannedSessions: createListStudentPlannedSessions({
+      persons,
+      planning,
+    }),
+    getTeacherAttendanceContexts: createGetTeacherAttendanceContexts({
+      persons,
+      planning,
+    }),
+    getTeacherCourseContext: createGetTeacherCourseContext({
+      persons,
+      planning,
+    }),
     getOrganizationDashboard: createGetOrganizationDashboard({
       organizations,
       persons,
@@ -226,6 +266,6 @@ export function createDirectory(input: DirectoryInput) {
     }),
     // Alumnado del directorio: el roster de la pestaña Hoy y del historial sale de aquí.
     listRosterStudents: async (): Promise<Result<Person[]>> =>
-      ok(persons.snapshot().people.filter((person) => isStudent(person.roles))),
+      ok(persons.listAllPeople().filter((person) => isStudent(person.roles))),
   }
 }

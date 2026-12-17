@@ -4,10 +4,10 @@ import {
   Get,
   HttpCode,
   Param,
-  Req,
   Post,
   Put,
   Query,
+  Req,
   UseGuards,
 } from '@nestjs/common'
 import { ApiBearerAuth, ApiOkResponse, ApiTags } from '@nestjs/swagger'
@@ -62,7 +62,7 @@ export class SessionsController {
 
   @Get(':sessionId/attendances')
   @ApiOkResponse({ type: AttendanceRecordDto, isArray: true })
-  listAttendances(
+  async listAttendances(
     @Param('sessionId') sessionId: string,
     @Req() request: Request,
   ): Promise<AttendanceRecordDto[]> {
@@ -110,11 +110,11 @@ export class SessionsController {
 
   @Put(':sessionId/attendances/:studentId')
   @ApiOkResponse({ type: AttendanceRecordDto })
-  correctAttendance(
+  async correctAttendance(
     @Param('sessionId') sessionId: string,
-    @Req() request: Request,
     @Param('studentId') studentId: string,
     @Body() correction: AttendanceCorrectionDto,
+    @Req() request: Request,
   ): Promise<AttendanceRecordDto> {
     return this.attendance.correctAttendance(
       sessionId,

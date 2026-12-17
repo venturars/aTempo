@@ -93,6 +93,7 @@ export class CheckInsController {
       body.code,
       body.attempt_id,
       body.session_id,
+      body.method,
     )
     if (
       !this.attendance.usesMockRoster ||

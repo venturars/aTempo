@@ -86,12 +86,15 @@ function fixture(
   let concurrentFreeze = false
   let sqliteReadFailure = false
   let sqliteSaveFailure = false
+  let directorySaveFailure = false
   let recoveryEnabled = false
   let fence = 0
   let now = Date.parse(`${options.storedDate ?? date}T09:00:00Z`)
   const store: AdminDirectoryStore = {
     read: async () => ok({ revision, state: structuredClone(state) }),
     save: async (change) => {
+      if (directorySaveFailure)
+        return err(new AppError('PERSISTENCE', 'PostgreSQL indisponible'))
       if (concurrentFreeze) {
         concurrentFreeze = false
         state = {
@@ -216,11 +219,18 @@ function fixture(
       concurrentFreeze = true
     },
     snapshot: () => stored,
+    writeLateOpening: () => {
+      if (!stored) throw new Error('No stored session')
+      return repository.save({ ...stored, revision: null, generation: 1 })
+    },
     failRead: (value: boolean) => {
       sqliteReadFailure = value
     },
     failSave: (value: boolean) => {
       sqliteSaveFailure = value
+    },
+    failDirectorySave: (value: boolean) => {
+      directorySaveFailure = value
     },
     enableRecovery: () => {
       recoveryEnabled = true
@@ -345,7 +355,23 @@ describe('planned attendance schedule reservation', () => {
     expect((await test.open()).ok).toBe(false)
     expect((await test.edit()).ok).toBe(false)
     test.failSave(false)
+    test.enableRecovery()
     expect((await test.open()).ok).toBe(true)
+  })
+
+  it('reopens after cancellation succeeds but the directory update fails', async () => {
+    const test = fixture()
+    test.failSave(true)
+    expect((await test.open()).ok).toBe(false)
+    test.enableRecovery()
+    test.failDirectorySave(true)
+    expect((await test.edit()).ok).toBe(false)
+    test.failDirectorySave(false)
+    test.failSave(false)
+    expect((await test.open()).ok).toBe(true)
+    expect(test.snapshot()?.session.startsAt).toBe(`${date}T09:00:00+00:00`)
+    const late = await test.writeLateOpening()
+    expect(late.ok && late.value).toBe('stale-revision')
   })
 })
 

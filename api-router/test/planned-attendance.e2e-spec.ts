@@ -229,8 +229,15 @@ describe('Planned attendance (HTTP)', () => {
     await api()
       .post('/check-ins')
       .set(identity(student).web)
-      .send({ code: code.body.code })
+      .send({ code: code.body.code, session_id: session.id, method: 'manual' })
       .expect(400)
+    for (const method of ['qr', undefined] as const) {
+      await api()
+        .post('/check-ins')
+        .set(identity(student).web)
+        .send({ code: code.body.code, session_id: session.id, method })
+        .expect(400)
+    }
     const attendance = await api()
       .get(path + '/attendances')
       .set(identity(teacher).bearer)
@@ -244,7 +251,11 @@ describe('Planned attendance (HTTP)', () => {
     await api()
       .post('/check-ins')
       .set(identity(student).web)
-      .send({ code: nextCode.body.code })
+      .send({
+        code: nextCode.body.code,
+        session_id: session.id,
+        method: 'manual',
+      })
       .expect(201)
   })
 
@@ -321,11 +332,23 @@ describe('Planned attendance (HTTP)', () => {
       .set(identity(student).web)
       .send({ code: result.body.code })
       .expect(400)
+    for (const method of ['manual', 'qr', undefined] as const) {
+      await api()
+        .post('/check-ins')
+        .set(identity(student).web)
+        .send({ ...attempt, code: result.body.code, method })
+        .expect(400)
+    }
+    jest.spyOn(Date, 'now').mockReturnValue(start + 65_000)
+    const nextCode = await api()
+      .get(path + '/check-in-code')
+      .set(identity(teacher).bearer)
+      .expect(200)
     const checkIn = () =>
       api()
         .post('/check-ins')
         .set(identity(student).web)
-        .send({ ...attempt, code: result.body.code })
+        .send({ ...attempt, code: nextCode.body.code, method: 'qr' })
     const arrivals = await Promise.all([checkIn(), checkIn()])
     expect(arrivals.map(({ status }) => status).sort()).toEqual([200, 201])
     for (const arrival of arrivals) {
@@ -333,7 +356,7 @@ describe('Planned attendance (HTTP)', () => {
       expect(arrival.headers['x-atempo-checkin-date']).toBe(today)
       expect(arrival.body).toMatchObject({
         studentId: student.id,
-        checkedInAt: new Date(start + 35_000).toISOString(),
+        checkedInAt: new Date(start + 65_000).toISOString(),
         status: 'present',
       })
     }

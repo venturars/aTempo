@@ -93,6 +93,22 @@ class TeacherSessionEndpointTests(unittest.TestCase):
                 self.assertEqual(response.status_code, 503)
                 self.assertEqual(response.get_json(), {"error": "service_unavailable"})
 
+    def test_conditional_save_rejects_an_opening_after_states_were_read(self) -> None:
+        first = session_write()
+        self.assertEqual(self.client.put(SESSION_PATH, json=first).status_code, 200)
+        expected_states = self.client.get("/teacher-sessions/states").get_json()
+        second = session_write("session-concurrent")
+        self.assertEqual(
+            self.client.put("/teacher-sessions/session-concurrent", json=second).status_code, 200
+        )
+        update = {**first, "revision": 1, "records": [], "expectedStates": expected_states}
+        self.assertEqual(self.client.put(SESSION_PATH, json=update).status_code, 409)
+        self.assertEqual(self.client.get(SESSION_PATH).get_json(), {**first, "revision": 1})
+        update["expectedStates"] = self.client.get("/teacher-sessions/states").get_json()
+        saved = self.client.put(SESSION_PATH, json=update)
+        self.assertEqual(saved.status_code, 200)
+        self.assertEqual(saved.get_json(), {**first, "records": [], "revision": 2})
+
     def test_missing_session_and_empty_open_session(self) -> None:
         missing = self.client.get(SESSION_PATH)
         no_open = self.client.get(OPEN_SESSION_PATH)

@@ -48,9 +48,7 @@ export class StudentAttendancesController {
   ): Promise<StudentAttendanceDto[]> {
     response.setHeader('Cache-Control', 'no-store')
     const bearer = authorization || this.cookieBearer(cookieHeader, origin)
-    const email = this.attendance.usesMockRoster
-      ? (await this.authService.verifyAccessToken(bearer)).email
-      : await this.authService.requireEmailOwnership(bearer)
+    const email = await this.authService.requireEmailOwnership(bearer)
     const attendances = await this.attendance.listStudentAttendances(email)
     if (!authorization) {
       response.setHeader(

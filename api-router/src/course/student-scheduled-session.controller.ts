@@ -85,9 +85,7 @@ export class StudentScheduledSessionController {
     })
     return {
       session: session === null ? null : project(session),
-      ...(openSessions.length === 0
-        ? {}
-        : { open_sessions: openSessions.map(project) }),
+      open_sessions: openSessions.map(project),
     }
   }
 

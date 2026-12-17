@@ -67,6 +67,7 @@ En `api-router/src/auth/`, `AuthService` orquesta los casos de uso de Auth0 a tr
 
 - El login y el alta intercambian credenciales con Auth0 mediante Resource Owner Password Grant (`offline_access`). El secreto de cliente solo vive en el router.
 - `GET /auth/me` valida el Bearer mediante JWKS, emisor, audiencia y caducidad, o la cookie de acceso de la web. Las claves del JWKS se guardan 5 minutos, y un `kid` desconocido provoca una sola petición más.
+- El router toma juntos el correo y su estado de verificación del JWT firmado cuando el par está completo, o del perfil `/userinfo` cuando el sujeto y los datos comunes concuerdan. [Correo verificado](../api-router/README.md#correo-verificado).
 - En la web, con origen `ATEMPO_WEB_ORIGIN` (obligatorio; en producción debe ser `https://`), los tokens van en cookies HttpOnly y el JSON no los devuelve. Las funciones de cookie viven en `api-router/src/shared/`.
 - Tras un login, registro o consulta `me` correctos, el router llama a [`afterAuth`](#sdk-de-dominio). Al renovar la sesión web, lo llama con cuentas fuera de la demo para saber su perfil.
 
@@ -86,7 +87,7 @@ Hoy y Administración llaman al router desde el proceso principal solo con `--ap
 
 Carpeta: `sdk/`. Nombre del paquete: `atempo-sdk`. Sus capas son shared (`Result`, `AppError`), dominio, aplicación, infraestructura y composición; las rutas están en el [mapa de capas](#mapa-de-capas). `api-router` la instala con `file:../sdk`. Sus funciones y casos de uso se describen en [sdk/README.md](../sdk/README.md).
 
-**Acceso.** `afterAuth({ email })` normaliza el correo, comprueba el health de PostgreSQL con `fetch` inyectable y busca a la persona en el directorio persistente. Si falta, devuelve `person: null` sin crearla.
+**Acceso.** `afterAuth({ email })` normaliza el correo, comprueba el health de PostgreSQL con `fetch` inyectable y devuelve la ficha activa del directorio persistente. Si la ficha está pendiente o el correo carece de ficha, devuelve `person: null`.
 
 **Perfil web.** En el recorrido conectado, `sdk/src/domain/web-profile.ts` resuelve `admin` o `student` a partir del rol activo de la persona en el directorio. El alta web abre un perfil `admin` provisional hasta que `POST /organizations` crea la persona administradora. `WebSessionService` normaliza el correo y el login responde `401 INVALID_CREDENTIALS` cuando falta un perfil admitido. `Auth0TokenVerifier` normaliza con la SDK el correo del token verificado.
 
@@ -475,7 +476,7 @@ La sección «aTempo de escritorio» fija proceso principal (`desktop/src/main/`
   - `sdk` curso, persona y organización: completa. Ya hay reglas: texto no vacío, `end_at > start_at`, unicidad y formato de `contract_address` en curso; roles y unicidad en persona y organización.
   - `sdk` sesión y asistencia: completa. Abrir y cerrar la sesión, el código del QR, la llegada y la corrección son funciones puras de `sdk/src/domain/` (`class-session.ts`, `check-in-code.ts`, `arrival.ts`, `attendance-correction.ts` y `attendance-record.ts`). La aplicación las llama con el estado que lee de `TeacherSessionRepository`. El adaptador HTTP persiste el resultado mediante `api-sqlite`.
   - `sdk` avisos: completa. Las reglas están en `sdk/src/domain/class-notice.ts` y los casos de uso guardan y leen con el puerto `ClassNoticeRepository`.
-  - `api-router`: ligera en negocio. Traduce HTTP y llama a la SDK. `src/attendance/` sirve el contrato del panel, del alumno y de los avisos y delega en la SDK tanto las reglas como el acceso al estado; el roster sale del directorio con `sdk.listRosterStudents`. `src/mock-api/` solo aporta el roster de ejemplo con `API_MOCK=true` fuera de producción.
+  - `api-router`: ligera en negocio. Traduce HTTP y llama a la SDK. `src/attendance/` sirve el contrato del panel, del alumno y de los avisos. Delega en la SDK las reglas y el acceso al estado. El panel de ejemplo y el autoservicio persistente usan listas separadas.
   - `api-postgresql`: ligera. Persistencia de filas; las reglas de negocio quedan en la SDK.
   - `api-sqlite` y `api-rustfs`: ligera. Flask sirve el health, la persistencia del panel y la API operativa. Express sirve el health y el contrato interno de objetos.
   - `desktop` y `web`: la guía de cuatro capas no se aplica encima del mapa que este documento ya tiene.
@@ -592,7 +593,7 @@ En el cierre de sesión de escritorio, cada diagnóstico pasa a `console.error` 
 - Herramienta: dependency-cruiser
 - Comando: `docker compose run --rm api-router pnpm exec depcruise --config .dependency-cruiser.cjs src`
 - Contrato: no hay ciclos; `src/` no importa `api-postgresql`, `api-sqlite`, `api-rustfs`, `data-access` ni `pg`; fuera de `src/shared/atempo-sdk.module.ts`, `src/contract/map-app-error.ts` y `src/mock-api/sample-data.ts`, que reexporta `codeForPeriod` y `codePeriodOf` para la prueba e2e del mock, `atempo-sdk` solo se importa como tipo; los services no importan controllers ni filtros; `contract/` y `shared/` no importan controllers ni services; solo `src/app.module.ts` importa `src/mock-api/`; fuera de `src/auth/auth.module.ts` y de las propias piezas `src/auth/auth0-*`, nada importa `src/auth/auth0-*`; y esas piezas no importan controllers, services ni DTOs. La configuración cuenta los imports de tipos, usa `tsconfig.json` y no sigue `node_modules`.
-- `src/attendance/` implementa los ocho endpoints del contrato v1 que usa Hoy, las dos rutas de asistencia del alumno y las tres rutas de avisos, y se monta siempre. `src/mock-api/` solo aporta el roster de ejemplo. La regla del mock permite únicamente el import desde `src/app.module.ts`.
+- `src/attendance/` monta los endpoints del contrato v1 de Hoy, las rutas de asistencia del alumno y las de avisos. El servicio restringe al modo demo las operaciones que leen o materializan la lista de ejemplo. `src/mock-api/` aporta esa lista con `API_MOCK=true` fuera de producción. Solo `src/app.module.ts` importa el módulo de ejemplo.
 
 ### `api-postgresql/`
 

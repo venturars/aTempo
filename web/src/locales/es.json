@@ -6,6 +6,8 @@
   "app": {
     "checkingSession": "Comprobando sesión",
     "sessionRestoreFailed": "No se pudo comprobar la sesión.",
+    "verifyEmailPending": "Comprueba tu correo y verifica la dirección. Después, vuelve a iniciar sesión para acceder a tu organización.",
+    "signInAfterVerification": "Ir a iniciar sesión",
     "retrySession": "Reintentar",
     "darkTheme": "Tema oscuro",
     "dayLabel": "{weekday} {date}"
@@ -118,6 +120,10 @@
     "typeCode": "Escribir el código",
     "codeTitle": "Escribe el código",
     "codeHint": "Son las 6 cifras que hay debajo del QR.",
+    "chooseClass": "Elige tu clase",
+    "chooseClassPlaceholder": "Selecciona una clase abierta",
+    "noOpenClasses": "No tienes clases abiertas para fichar.",
+    "classesUnavailable": "No se han podido cargar las clases.",
     "codeLabel": "Código de la clase",
     "register": "Registrar",
     "scanAgain": "Escanear el QR",

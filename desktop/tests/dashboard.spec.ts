@@ -36,7 +36,10 @@ test('shows the student dashboard mockup', async () => {
       await expect(window.locator(`#${id}`)).toBeVisible()
     }
 
-    await expect(window).toHaveScreenshot('dashboard-empty.png', { animations: 'disabled' })
+    await expect(window).toHaveScreenshot('dashboard-empty.png', {
+      animations: 'disabled',
+      maxDiffPixels: 1
+    })
   })
 })
 

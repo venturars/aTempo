@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common'
 import type { Person, Sdk } from 'atempo-sdk'
 import { MOCK_ROSTER } from '../attendance/mock-roster.token'
+import { readBearerToken } from '../shared/bearer-token'
 import { ATEMPO_SDK } from '../shared/atempo-sdk.token'
 import { toPersonJson } from '../person/person-response.dto'
 import {
@@ -68,13 +69,16 @@ export class AuthService {
       email,
       password,
     })
-    await this.findPersonAfterAuth(email)
+    const identity = await this.verifyAccessToken(
+      `Bearer ${tokens.accessToken}`,
+    )
+    if (identity.emailVerified) await this.findPersonAfterAuth(identity.email)
     return tokens
   }
 
   // Valida el JWT sin consultar el directorio.
   async verifyAccessToken(authorization?: string): Promise<VerifiedIdentity> {
-    const token = authorization?.match(/^Bearer\s+([^\s]+)$/i)?.[1]
+    const token = readBearerToken(authorization)
     if (token === undefined) {
       throw new UnauthorizedException({ code: 'INVALID_TOKEN' })
     }
@@ -91,12 +95,13 @@ export class AuthService {
 
   async getAuthenticatedUser(
     authorization?: string,
-    unverifiedEmail: 'allow' | 'hidePerson' | 'reject' = 'allow',
+    unverifiedEmail: 'allow' | 'hidePerson' | 'reject' = 'hidePerson',
   ): Promise<MeResponseDto> {
     const { email, emailVerified } = await this.verifyAccessToken(authorization)
     if (!emailVerified && unverifiedEmail === 'reject') {
       throw new ForbiddenException({ code: 'FORBIDDEN' })
     }
+    if (!emailVerified && unverifiedEmail === 'hidePerson') return { email, person: null }
     const person = await this.findPersonAfterAuth(email)
     const includePerson = emailVerified || unverifiedEmail === 'allow'
     return {
@@ -106,10 +111,17 @@ export class AuthService {
   }
 
   async getCheckInEmail(authorization?: string): Promise<string> {
-    const { email } = await this.verifyAccessToken(authorization)
+    const email = await this.getDirectoryEmail(authorization)
     const result = await this.sdk.getAuthenticatedEmail({ email })
     assertAfterAuthAvailable(result, this.logger)
     return email
+  }
+
+  async getDirectoryEmail(authorization?: string): Promise<string> {
+    if (this.sdk.usesPersistentDirectory) {
+      return this.requireEmailOwnership(authorization)
+    }
+    return (await this.verifyAccessToken(authorization)).email
   }
 
   async getCheckInStudentEmail(authorization: string): Promise<string> {
@@ -127,7 +139,13 @@ export class AuthService {
     const email = this.sdk.normalizeEmail(
       await this.getCheckInEmail(authorization),
     )
-    if (this.sdk.findDemoWebProfile(email) !== 'student') {
+    const person = this.sdk.usesPersistentDirectory
+      ? (await this.getAuthenticatedUser(authorization)).person
+      : null
+    const isStudent = this.sdk.usesPersistentDirectory
+      ? person?.roles.includes('student')
+      : this.sdk.findDemoWebProfile(email) === 'student'
+    if (!isStudent) {
       throw new ForbiddenException({ code: 'CHECK_IN_STUDENT_REQUIRED' })
     }
     return email

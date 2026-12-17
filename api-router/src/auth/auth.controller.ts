@@ -191,7 +191,7 @@ export class AuthController {
       return this.authService.getAuthenticatedUser(authorization, 'hidePerson')
     }
     response.setHeader('Cache-Control', 'no-store')
-    const session = await this.webSessionService.getWebSession(accessToken)
+    const session = await this.webSessionService.getWebIdentity(accessToken)
     if (session === null) {
       // Durante el alta, la cookie ya es válida y la persona se crea después.
       throw new UnauthorizedException({ code: 'WEB_PROFILE_UNAVAILABLE' })

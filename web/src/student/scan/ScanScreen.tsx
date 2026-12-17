@@ -5,6 +5,8 @@ import { useText } from '../../lang/useText'
 import { RequireStudent } from '../../session/RequireStudent'
 import { useSessionStore } from '../../session/sessionStore'
 import { isScheduledSessionId } from '../classCode'
+import { useStudentSchedule } from '../dashboard/studentSchedule'
+import { usesStudentDemoPreview } from '../studentAccounts'
 import { flowTopBelowHeader } from '../flowLayout'
 import { checkInWithCode, type CheckInProblem } from '../checkIn/checkInApi'
 import {
@@ -97,6 +99,12 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
   const sendingRef = useRef(false)
   // El campo se enfoca solo cuando el alumno lo pide, para no abrir el teclado sin querer.
   const [focusCode, setFocusCode] = useState(startWithCode)
+  const [selectedSession, setSelectedSession] = useState('')
+  const demo = usesStudentDemoPreview()
+  const { schedule } = useStudentSchedule()
+  const legacyDemo = demo || (schedule.kind === 'ready' && !schedule.requiresSelection)
+  const selectedIsOpen = schedule.kind === 'ready' &&
+    schedule.openSessions.some((session) => session.session_id === selectedSession)
 
   const stopCamera = useCallback((): void => {
     scanIdRef.current += 1
@@ -230,9 +238,9 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
 
   function onSubmitCode(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault()
-    if (sending || sendingRef.current || typedCode.trim() === '') return
+    if (sending || sendingRef.current || typedCode.trim() === '' || (!legacyDemo && !selectedIsOpen)) return
     setSending(true)
-    sendAttempt(startScannerCheckIn(typedCode, 'code', useSessionStore.getState().email))
+    sendAttempt(startScannerCheckIn(typedCode, 'code', useSessionStore.getState().email, legacyDemo ? undefined : selectedSession))
   }
 
   return (
@@ -289,6 +297,23 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
             </div>
             {cameraProblem !== null ? <CameraProblem text={t(cameraProblem)} /> : null}
             <form className="field w-full max-w-xs text-left" noValidate onSubmit={onSubmitCode}>
+              {!legacyDemo ? (
+                <>
+                  <label htmlFor="manual-class">{t('scan.chooseClass')}</label>
+                  <select id="manual-class" className="select w-full" value={selectedSession} onChange={(event) => setSelectedSession(event.target.value)} disabled={schedule.kind !== 'ready'}>
+                    <option value="">{t('scan.chooseClassPlaceholder')}</option>
+                    {schedule.kind === 'ready' ? schedule.openSessions.map((session) => (
+                      <option key={session.session_id} value={session.session_id}>
+                        {session.course_name} — {session.date} {session.starts_at}
+                      </option>
+                    )) : null}
+                  </select>
+                  {schedule.kind === 'error' ? <p role="alert">{t('scan.classesUnavailable')}</p> : null}
+                  {schedule.kind === 'ready' && schedule.openSessions.length === 0 ? (
+                    <p role="status">{t('scan.noOpenClasses')}</p>
+                  ) : null}
+                </>
+              ) : null}
               <label className="sr-only" htmlFor="codigo-clase">
                 {t('scan.codeLabel')}
               </label>
@@ -308,7 +333,7 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
                     setCodeError(null)
                   }}
                 />
-                <Button tone="primary" type="submit" disabled={sending}>
+                <Button tone="primary" type="submit" disabled={sending || (!legacyDemo && !selectedIsOpen)}>
                   {t('scan.register')}
                 </Button>
               </div>

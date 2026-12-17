@@ -70,6 +70,13 @@ class CheckInReceiptLookup(TeacherSessionModel):
     session_id: NonEmptyString | None = None
 
 
+class ExpectedTeacherSessionState(TeacherSessionModel):
+    session_id: NonEmptyString
+    state: Literal["scheduled", "open", "closed", "cancelled"]
+    opened_at: int | None
+    closed_at: int | None = None
+
+
 class TeacherSessionWrite(TeacherSessionModel):
     revision: Revision | None
     session: ClassSession
@@ -78,6 +85,7 @@ class TeacherSessionWrite(TeacherSessionModel):
     records: list[AttendanceRecord]
     receipt: CheckInReceiptWrite | None = None
     generation: Revision | None = None
+    expected_states: list[ExpectedTeacherSessionState] | None = None
 
 
 class CancelOpening(TeacherSessionModel):
@@ -184,7 +192,7 @@ def put_teacher_session(session_id: str):
     if write.session.id != session_id or session_id in {"open", "states"}:
         return jsonify({"error": "invalid teacher session id"}), 400
 
-    payload = write.model_dump(by_alias=True, exclude={"revision", "receipt", "generation"})
+    payload = write.model_dump(by_alias=True, exclude={"revision", "receipt", "generation", "expected_states"})
     if payload.get("closedAt") is None:
         payload.pop("closedAt", None)
     try:
@@ -196,6 +204,10 @@ def put_teacher_session(session_id: str):
                 "payload": payload,
                 "receipt": write.receipt.model_dump() if write.receipt else None,
                 "generation": write.generation,
+                "expected_states": (
+                    [state.model_dump() for state in write.expected_states]
+                    if write.expected_states is not None else None
+                ),
             }
         )
     except ConflictError:

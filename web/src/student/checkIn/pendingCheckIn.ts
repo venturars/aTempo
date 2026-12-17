@@ -73,9 +73,10 @@ export function currentOrNewCheckIn(target: CheckInTarget, email: string | null)
 export function startScannerCheckIn(
   payload: string,
   mode: ScannerMode,
-  email: string | null
+  email: string | null,
+  sessionId?: string
 ): CheckInAttempt {
-  const target = readCheckInTarget(payload)
+  const target = readCheckInTarget(payload, sessionId)
   const saved = [...readSubmitted()]
     .reverse()
     .find((item) => item.scannerMode !== undefined && item.submittedBy === email)
