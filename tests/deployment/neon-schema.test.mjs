@@ -40,6 +40,25 @@ test('both deployment paths run migration before starting containers', () => {
   }
 });
 
+test('production validates and builds the exact commit before contacting the VM', () => {
+  const source = readFileSync(workflow, 'utf8');
+  const checkout = source.indexOf('uses: actions/checkout@');
+  const capture = source.indexOf('COMMIT=$(git rev-parse --verify HEAD)');
+  const check = source.indexOf('run: node --test tests/deployment/*.test.mjs');
+  const build = source.indexOf('run: pnpm build');
+  const ssh = source.indexOf('ssh-keyscan -H');
+  const deployApis = source.indexOf("git checkout --detach '$COMMIT'");
+  const migrate = source.indexOf('run --rm --no-deps neon-schema');
+  const apiSmoke = source.indexOf('bash scripts/smoke-deploy.sh');
+  const deployWeb = source.indexOf('pnpm exec wrangler deploy');
+  const webSmoke = source.indexOf('/api/health');
+  assert.ok(checkout >= 0 && checkout < capture && capture < check && check < build && build < ssh);
+  assert.ok(ssh < deployApis && deployApis < migrate && migrate < apiSmoke && apiSmoke < deployWeb && deployWeb < webSmoke);
+  assert.match(source, /id: checkout-commit\s+run: \|\s+COMMIT=\$\(git rev-parse --verify HEAD\)\s+echo "sha=\$COMMIT" >> "\$GITHUB_OUTPUT"/);
+  assert.match(source, /COMMIT: \$\{\{ steps\.checkout-commit\.outputs\.sha \}\}/);
+  assert.match(source, /if ! git cat-file -e '\$COMMIT\^\{commit\}'; then[\s\S]+?exit 1\s+fi\s+git checkout --detach '\$COMMIT'\s+git reset --hard '\$COMMIT'/);
+});
+
 test('desktop-gui remains the default Docker image', () => {
   const source = readFileSync(new URL('../../Dockerfile', import.meta.url), 'utf8');
   const stages = [...source.matchAll(/^FROM\s+.+?\s+AS\s+([\w-]+)/gmi)];

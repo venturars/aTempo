@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join, relative } from 'node:path';
 
@@ -11,7 +11,7 @@ const currentUi = 'export const Button = "actual";\n';
 const previousUi = 'export const Badge = "anterior";\n';
 
 function installPreviousUi(t, consumer) {
-  const root = mkdtempSync(join(tmpdir(), 'atempo-deploy-'));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'atempo-deploy-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const app = join(root, consumer);
   const ui = join(root, 'ui');
