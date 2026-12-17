@@ -342,7 +342,7 @@ for (const correction of ['updated', 'removed'] as const) {
     page,
     context
   }) => {
-    await mockStudentSession(context)
+    await mockStudentSession(context, undefined, { demoStudent: true })
     const anotherClass: StudentAttendance = {
       ...adaMark,
       sessionId: 'session-afternoon',
@@ -406,7 +406,7 @@ for (const correction of ['updated', 'removed'] as const) {
     page,
     context
   }) => {
-    await mockStudentSession(context)
+    await mockStudentSession(context, undefined, { demoStudent: true })
     const confirmedClass = { ...adaMark, checkedInAt: '2026-11-10T23:30:00Z' }
     const otherClass: StudentAttendance = {
       ...adaMark,
@@ -479,7 +479,7 @@ for (const restore of ['same session', 'different account'] as const) {
     page,
     context
   }) => {
-    await mockStudentSession(context)
+    await mockStudentSession(context, undefined, { demoStudent: true })
     let posts = 0
     await context.route(studentHistoryUrl, async (route) => {
       const email = await cookieStudent(route.request())
@@ -788,7 +788,7 @@ for (const logoutResult of ['rejected', 'confirmed', 'account changed'] as const
     page,
     context
   }) => {
-    await mockStudentSession(context)
+    await mockStudentSession(context, undefined, { demoStudent: true })
     const postStarted = Promise.withResolvers<void>()
     const releasePost = Promise.withResolvers<void>()
     const logoutStarted = Promise.withResolvers<void>()
@@ -1285,6 +1285,28 @@ async function failingPosts(context: BrowserContext, status: number): Promise<vo
   )
 }
 
+test('the demo student cannot send a late notice outside the class hours', async ({
+  context,
+  page
+}) => {
+  const server = await mockStudentSession(context, undefined, { demoStudent: true })
+  await pauseClassMorning(page)
+  await page.goto('/')
+  await signIn(page, 'Entrar')
+
+  await page.getByRole('link', { name: 'Avisar' }).click()
+  await page.locator('#hora-llegada').fill('09:00')
+  await sendButton(page).click()
+  await expect(page.getByRole('alert')).toContainText('La clase empieza a las 09:00')
+
+  await page.locator('#hora-llegada').fill('18:00')
+  await sendButton(page).click()
+  await expect(page.getByRole('alert')).toContainText('A esa hora la clase ya terminó')
+
+  await expect(page).toHaveURL(noticeFormUrl)
+  expect(server.sent).toHaveLength(0)
+})
+
 test.describe('student notices on the server', () => {
   let server: NoticeServer
 
@@ -1389,20 +1411,6 @@ test.describe('student notices on the server', () => {
     await expect(page).toHaveURL(dashboardUrl)
     expect(server.notices).toHaveLength(1)
     expect(server.notices[0].reason).toBeNull()
-  })
-
-  test('a late arrival outside the class hours is not sent', async ({ page }) => {
-    await page.getByRole('link', { name: 'Avisar' }).click()
-    await page.locator('#hora-llegada').fill('09:00')
-    await sendButton(page).click()
-    await expect(page.getByRole('alert')).toContainText('La clase empieza a las 09:00')
-
-    await page.locator('#hora-llegada').fill('18:00')
-    await sendButton(page).click()
-    await expect(page.getByRole('alert')).toContainText('A esa hora la clase ya terminó')
-
-    await expect(page).toHaveURL(noticeFormUrl)
-    expect(server.sent).toHaveLength(0)
   })
 
   test('the send button stays disabled until the server answers', async ({ context, page }) => {

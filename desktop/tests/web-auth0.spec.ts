@@ -21,7 +21,7 @@ const studentPerson = activeStudentPerson(studentEmail, 'Ada', 'López')
 const studentSession = { email: studentEmail, profile: 'student', person: null } as const
 
 type WebProfile = 'admin' | 'student'
-type WebSession = { email: string; profile: WebProfile; demoStudent?: true }
+type WebSession = { email: string; profile: WebProfile }
 type MockSessionState = {
   session: WebSession | null
   directoryUnavailable: boolean
@@ -62,11 +62,7 @@ async function mockWebSession(context: BrowserContext): Promise<MockSessionState
         await route.fulfill({ status: 401, json: { code: 'INVALID_CREDENTIALS' } })
         return
       }
-      state.session = {
-        email: email!,
-        profile,
-        ...(profile === 'student' ? { demoStudent: true as const } : {})
-      }
+      state.session = { email: email!, profile }
       await route.fulfill({
         status: 200,
         json: withPerson(state.session),
@@ -735,7 +731,7 @@ test('recovers the planned QR receipt for the exact session after login', async 
     route.fulfill({
       json: {
         ...studentSession,
-        person: { first_name: 'Inés', last_name: 'Vidal', invitation_status: 'active' }
+        person: { ...studentPerson, first_name: 'Inés', last_name: 'Vidal' }
       }
     })
   )

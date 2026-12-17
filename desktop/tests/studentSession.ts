@@ -16,9 +16,11 @@ export const openStudentClass = {
 // Simula la sesión de Ada en /api/auth: entra con el login y sale con el logout.
 export async function mockStudentSession(
   context: BrowserContext,
-  server: NoticeServer = createNoticeServer()
+  server: NoticeServer = createNoticeServer(),
+  { demoStudent = false }: { demoStudent?: boolean } = {}
 ): Promise<NoticeServer> {
   let signedIn = false
+  const session = demoStudent ? { ...student, person: null, demoStudent: true } : student
   await mockStudentAttendances(context)
   await mockStudentNotices(context, server)
   await context.route('**/api/students/me/next-scheduled-session?*', (route) =>
@@ -32,7 +34,7 @@ export async function mockStudentSession(
         signedIn = true
         await route.fulfill({
           status: 200,
-          json: student,
+          json: session,
           headers: { 'set-cookie': 'atempo_access=test-access; Path=/; HttpOnly; SameSite=Lax' }
         })
         return
@@ -46,8 +48,8 @@ export async function mockStudentSession(
         status: signedIn ? 200 : 401,
         json: signedIn
           ? pathname.endsWith('/check-in-session')
-            ? { ...student, person: null }
-            : student
+            ? { ...session, person: null }
+            : session
           : { code: 'INVALID_TOKEN' }
       })
     }

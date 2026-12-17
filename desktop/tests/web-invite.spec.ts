@@ -29,6 +29,9 @@ class InvitationRouter {
   }
 
   async install(context: BrowserContext): Promise<void> {
+    await context.route('**/api/students/me/next-scheduled-session?*', (route) =>
+      route.fulfill({ json: { session: null, open_sessions: [] } })
+    )
     await context.route(/\/api\/students\/me\/(attendances|notices)$/, (route) =>
       route.fulfill({
         json: [],
@@ -193,10 +196,8 @@ test('an invited student without enrollment sees the server rejection when sendi
   await page.goto(link)
   await accept(page, router.email)
   await expect(page).toHaveURL('/student/dashboard')
-  await expect(
-    page.getByText('La información de tu clase aún no está disponible aquí.')
-  ).toBeVisible()
-  await expect(page.getByText('Hoy no tienes clase')).toHaveCount(0)
+  await expect(page.getByText('No tienes próximas clases programadas.')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Registrar asistencia' })).toHaveCount(0)
   await page.goto('/student/notice')
   await page.getByRole('button', { name: 'No puedo ir' }).click()
   await page.getByRole('button', { name: 'Enviar', exact: true }).click()
