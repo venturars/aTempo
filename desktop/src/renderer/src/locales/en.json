@@ -296,6 +296,8 @@
     },
     "today": {
       "loading": "Loading today's class",
+      "selectSession": "Choose a class",
+      "selectedSession": "Selected",
       "retry": "Try again",
       "noClasses": "You have no classes today.",
       "attendanceRefreshPending": "The attendance register is waiting to refresh.",

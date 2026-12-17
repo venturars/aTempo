@@ -70,6 +70,8 @@ type PanelState = {
   // Cuenta los descartes de Hoy: cada uno pide una lectura nueva aunque todayLoad no cambie.
   todayResets: number
   session: Session | null
+  todaySessions: Session[]
+  selectedSessionId: string | null
   students: TodayStudent[]
   records: Record<string, AttendanceRecord>
   checkInCode: CheckInCode | null
@@ -98,6 +100,7 @@ type PanelState = {
   setStatsScroll: (scroll: number) => void
   setTab: (tab: PanelTab) => void
   loadToday: () => Promise<void>
+  selectTodaySession: (id: string) => Promise<void>
   resetToday: () => void
   openSession: () => Promise<void>
   askClose: () => void
@@ -385,10 +388,12 @@ export const usePanelStore = create<PanelState>((set, get) => {
     try {
       const sessions = await getApiClient().listSessions(localDay(), { signal })
       if (!isCurrent()) return
-      const session = sessions[0]
+      const session = sessions.find((item) => item.id === get().selectedSessionId) ?? sessions[0]
       if (session === undefined) {
         set({
           todayLoad: 'empty',
+          todaySessions: [],
+          selectedSessionId: null,
           session: null,
           students: [],
           records: {},
@@ -396,6 +401,7 @@ export const usePanelStore = create<PanelState>((set, get) => {
         })
         return
       }
+      set({ todaySessions: sessions, selectedSessionId: session.id })
       await showSession(session, isCurrent, { signal })
     } catch (error) {
       if (!isCurrent() || hasCode(error, 'REQUEST_CANCELLED')) {
@@ -435,6 +441,8 @@ export const usePanelStore = create<PanelState>((set, get) => {
     todayLoad: 'loading',
     todayResets: 0,
     session: null,
+    todaySessions: [],
+    selectedSessionId: null,
     students: [],
     records: {},
     checkInCode: null,
@@ -473,6 +481,46 @@ export const usePanelStore = create<PanelState>((set, get) => {
       todayRequest = request
       return request
     },
+    selectTodaySession: async (id) => {
+      const { busy, selectedSessionId, todaySessions, pendingCorrection, confirmClose } = get()
+      if (
+        busy ||
+        pendingCorrection !== null ||
+        confirmClose ||
+        id === selectedSessionId ||
+        !todaySessions.some((item) => item.id === id)
+      ) {
+        return
+      }
+      const signal = invalidateTodayReads()
+      const isCurrent = (): boolean => !signal.aborted
+      set({
+        selectedSessionId: id,
+        session: null,
+        students: [],
+        records: {},
+        checkInCode: null,
+        attendanceRefreshPending: null,
+        todayError: null,
+        busy: true
+      })
+      try {
+        const session = await getApiClient().getSession(id, { signal })
+        await showSession(session, isCurrent, { signal })
+      } catch (error) {
+        if (!isCurrent() || hasCode(error, 'REQUEST_CANCELLED')) return
+        set({
+          todayLoad: hasCode(error, 'UNAUTHENTICATED')
+            ? 'signedOut'
+            : hasCode(error, 'FORBIDDEN')
+              ? 'denied'
+              : 'failed',
+          todayError: errorMessage(error)
+        })
+      } finally {
+        if (isCurrent()) set({ busy: false })
+      }
+    },
     resetToday: () => {
       invalidateTodayReads()
       todayRequest = null
@@ -480,6 +528,8 @@ export const usePanelStore = create<PanelState>((set, get) => {
         todayLoad: 'loading',
         todayResets: get().todayResets + 1,
         session: null,
+        todaySessions: [],
+        selectedSessionId: null,
         students: [],
         records: {},
         checkInCode: null,

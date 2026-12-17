@@ -296,6 +296,8 @@
     },
     "today": {
       "loading": "Cargando la clase de hoy",
+      "selectSession": "Elegir una clase",
+      "selectedSession": "Seleccionada",
       "retry": "Reintentar",
       "noClasses": "No tienes clases hoy.",
       "attendanceRefreshPending": "La actualización de las asistencias está pendiente.",

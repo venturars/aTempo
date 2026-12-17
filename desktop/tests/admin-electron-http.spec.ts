@@ -452,6 +452,173 @@ test('real teacher uses assigned session and roster without demo controls', asyn
   await expect(page.locator('.class-qr')).toHaveCount(0)
 })
 
+test('teacher switches between assigned sessions and their course data', async ({ page }) => {
+  const router = new AdminRouter(teacherDemoAccount.email)
+  router.directory.people[0].roles = ['teacher']
+  const now = Date.now()
+  const sessions = ['primero', 'segundo'].map((name, index) => ({
+    id: `session-${name}`,
+    courseId: `course-${name}`,
+    courseName: `Curso ${name}`,
+    startsAt: new Date(now + index * 3600000).toISOString(),
+    endsAt: new Date(now + (index + 1) * 3600000).toISOString(),
+    room: 'Aula',
+    state: 'scheduled',
+    lateMinutes: 10
+  }))
+  router.todayHandler = ({ method, path }) => {
+    if (method === 'GET' && path.startsWith('/sessions?date=')) return response(200, sessions)
+    for (const [index, session] of sessions.entries()) {
+      const name = index === 0 ? 'primero' : 'segundo'
+      if (method === 'GET' && path === `/sessions/${session.id}`) return response(200, session)
+      if (method === 'POST' && path === `/sessions/${session.id}/open`) {
+        session.state = 'open'
+        return response(200, session)
+      }
+      if (method === 'POST' && path === `/sessions/${session.id}/close`) {
+        session.state = 'closed'
+        return response(200, session)
+      }
+      if (method === 'GET' && path === `/courses/${session.courseId}/students`)
+        return response(200, [
+          { studentId: name, name: `Alumno ${name}`, email: `${name}@example.test` }
+        ])
+      if (method === 'GET' && path === `/sessions/${session.id}/attendances`)
+        return response(200, [])
+      if (method === 'GET' && path === `/sessions/${session.id}/check-in-code`)
+        return response(200, {
+          code: index === 0 ? '111111' : '222222',
+          expiresAt: new Date(now + 600000).toISOString()
+        })
+      if (method === 'GET' && path === `/courses/${session.courseId}/notices`)
+        return response(200, [
+          {
+            id: name,
+            courseName: session.courseName,
+            studentName: `Alumno ${name}`,
+            kind: 'absence',
+            date: new Date().toISOString().slice(0, 10),
+            arrivalTime: null,
+            reason: `Aviso ${name}`,
+            createdAt: new Date().toISOString()
+          }
+        ])
+    }
+    return undefined
+  }
+  await router.install(page)
+  await page.goto(`${url}?apiTransport=http`)
+  await login(page, teacherDemoAccount.email)
+  const picker = page.getByRole('group', { name: 'Elegir una clase' })
+  await expect(picker.getByRole('button', { name: /Curso primero/ })).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  )
+  await expect(picker.getByRole('button', { name: /Curso primero/ })).toContainText('Seleccionada')
+  await expect(page.locator('table').getByText('Alumno primero', { exact: true })).toBeVisible()
+  await expect(page.getByText('Aviso primero')).toBeVisible()
+  await page.getByRole('button', { name: 'Abrir lista' }).click()
+  await expect(page.getByText('111111', { exact: true })).toBeVisible()
+  await picker.getByRole('button', { name: /Curso segundo/ }).click()
+  await expect(picker.getByRole('button', { name: /Curso segundo/ })).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  )
+  await expect(picker.getByRole('button', { name: /Curso segundo/ })).toContainText('Seleccionada')
+  await expect(picker.getByRole('button', { name: /Curso primero/ })).not.toContainText(
+    'Seleccionada'
+  )
+  await expect(page.locator('table').getByText('Alumno segundo', { exact: true })).toBeVisible()
+  await expect(page.getByText('Aviso segundo')).toBeVisible()
+  await expect(page.getByText('Aviso primero')).toHaveCount(0)
+  await expect(page.getByText('111111', { exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Abrir lista' }).click()
+  await expect(page.getByText('222222', { exact: true })).toBeVisible()
+  await picker.getByRole('button', { name: /Curso primero/ }).click()
+  await expect(page.getByText('111111', { exact: true })).toBeVisible()
+  await expect(page.getByText('222222', { exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Cerrar lista', exact: true }).click()
+  await expect(picker.getByRole('button', { name: /Curso segundo/ })).toBeDisabled()
+  await page.getByRole('dialog').getByRole('button', { name: 'Cerrar lista' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await picker.getByRole('button', { name: /Curso segundo/ }).click()
+  await expect(page.getByText('222222', { exact: true })).toBeVisible()
+})
+
+test('switching sessions discards a late notice and retries the selected session', async ({
+  page
+}) => {
+  const router = new AdminRouter(teacherDemoAccount.email)
+  router.directory.people[0].roles = ['teacher']
+  const started = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  const completed = Promise.withResolvers<void>()
+  router.holdNoticesRead = async () => {
+    started.resolve()
+    await release.promise
+    completed.resolve()
+  }
+  const now = Date.now()
+  const sessions = ['anterior', 'actual'].map((name, index) => ({
+    id: `session-${name}`,
+    courseId: `course-${name}`,
+    courseName: `Curso ${name}`,
+    startsAt: new Date(now + index * 3600000).toISOString(),
+    endsAt: new Date(now + (index + 1) * 3600000).toISOString(),
+    room: 'Aula',
+    state: 'scheduled',
+    lateMinutes: 10
+  }))
+  let failSelected = true
+  router.todayHandler = ({ method, path }) => {
+    if (method === 'GET' && path.startsWith('/sessions?date=')) return response(200, sessions)
+    if (method === 'GET' && path === '/sessions/session-actual') {
+      if (failSelected) {
+        failSelected = false
+        return response(503)
+      }
+      return response(200, sessions[1])
+    }
+    if (method === 'GET' && /\/courses\/course-(anterior|actual)\/students/.test(path))
+      return response(200, [])
+    if (method === 'GET' && /\/courses\/course-(anterior|actual)\/notices/.test(path)) {
+      const name = path.includes('anterior') ? 'anterior' : 'actual'
+      return response(200, [
+        {
+          id: name,
+          courseName: `Curso ${name}`,
+          studentName: 'Alumna',
+          kind: 'absence',
+          date: new Date().toISOString().slice(0, 10),
+          arrivalTime: null,
+          reason: `Aviso ${name}`,
+          createdAt: new Date().toISOString()
+        }
+      ])
+    }
+    return undefined
+  }
+  await router.install(page)
+  await page.goto(`${url}?apiTransport=http`)
+  try {
+    await login(page, teacherDemoAccount.email)
+    await started.promise
+    await page
+      .getByRole('group', { name: 'Elegir una clase' })
+      .getByRole('button', { name: /Curso actual/ })
+      .click()
+    await page.getByRole('button', { name: 'Reintentar' }).click()
+    await expect(page.getByRole('heading', { name: 'Curso actual' })).toBeVisible()
+    await expect(page.getByText('Aviso actual')).toBeVisible()
+  } finally {
+    release.resolve()
+  }
+  await completed.promise
+  await page.waitForTimeout(150)
+  await expect(page.getByText('Aviso anterior')).toHaveCount(0)
+  await expect(page.getByText('Aviso actual')).toBeVisible()
+})
+
 test('real teacher can retry a failed Today request without showing demo data', async ({
   page
 }) => {

@@ -291,6 +291,12 @@ function TodayView({
   const todayError = usePanelStore((state) => state.todayError)
   const correctionOpen = usePanelStore((state) => state.pendingCorrection !== null)
   const loadToday = usePanelStore((state) => state.loadToday)
+  const sessions = usePanelStore((state) => state.todaySessions)
+  const selectedSessionId = usePanelStore((state) => state.selectedSessionId)
+  const session = usePanelStore((state) => state.session)
+  const busy = usePanelStore((state) => state.busy)
+  const confirmClose = usePanelStore((state) => state.confirmClose)
+  const selectSession = usePanelStore((state) => state.selectTodaySession)
 
   useEffect(() => {
     if (todayLoad === 'loading' && !leavingPanelRef.current) {
@@ -339,8 +345,36 @@ function TodayView({
   return (
     <>
       {alert}
-      {correctionOpen ? null : <AttendanceRefreshNotice />}
-      <TodayClass demoMode={demoMode} />
+      {sessions.length > 1 ? (
+        <div
+          role="group"
+          aria-label={t('panel.today.selectSession')}
+          className="flex flex-wrap gap-2"
+        >
+          {sessions.map((item) => (
+            <Button
+              key={item.id}
+              type="button"
+              aria-pressed={selectedSessionId === item.id}
+              tone={selectedSessionId === item.id ? 'primary' : undefined}
+              disabled={busy || correctionOpen || confirmClose}
+              onClick={() => void selectSession(item.id)}
+            >
+              {item.courseName} · {formatTime(clockTime(item.startsAt))}–
+              {formatTime(clockTime(item.endsAt))}
+              {selectedSessionId === item.id ? ` · ${t('panel.today.selectedSession')}` : null}
+            </Button>
+          ))}
+        </div>
+      ) : null}
+      {session === null ? (
+        <Spinner label={t('panel.today.loading')} />
+      ) : (
+        <>
+          {correctionOpen ? null : <AttendanceRefreshNotice />}
+          <TodayClass demoMode={demoMode} />
+        </>
+      )}
     </>
   )
 }
