@@ -144,9 +144,11 @@ Los avisos de ejemplo necesitan el router con Auth0, directorio en modo demo y c
 
 La demo local de Electron sin router abre el formulario, pero el envío falla. **Avisos de la clase** solo aparece con `--api-transport=http`. La app mantiene los avisos cargados en memoria; el router los guarda en memoria separada de SQLite, los pierde al reiniciar y no los comparte entre instancias.
 
+En esta primera versión, el formulario de avisos de Electron aplica el calendario y horario de la demo también a alumnos de cursos reales: rechaza los fines de semana y algunas horas de llegada válidas para su clase. El formulario web admite las fechas y horas de la sesión real.
+
 ## Probar el QR, el historial y las correcciones
 
-1. Arranca `pnpm run atempo` desde la raíz. Como profesor en Electron, entra en **Hoy** y pulsa **Abrir lista**. El QR y el código de seis cifras cambian cada 30 segundos.
+1. Arranca `pnpm run atempo` desde la raíz. Como profesor de demo en Electron, entra en **Hoy** y pulsa **Abrir lista**. El QR y el código de seis cifras cambian cada 30 segundos. En cursos reales se muestran solo las seis cifras para introducirlas en la web.
 2. En la web del alumno, inicia sesión con Auth0 como Ada López (`ada.lopez@clase.test`). Abre el enlace del QR o escribe el código en **Registrar asistencia**. Comprueba en **Hoy** que la llegada de Ada aparece en unos segundos.
 3. Abre **Resumen** en la web y compara la fecha, la hora y el estado con la marca de **Hoy**. Puedes abrir el resumen en otro navegador con la misma cuenta. En Electron integrado, inicia sesión como Ada y abre **Resumen de asistencia**. Ambos historiales muestran la hora guardada, también si un espacio separa la fecha de la hora. Si quieres ver el panel del profesor y el historial de Electron en la misma ventana, alterna las cuentas. **Registrar asistencia** en Electron lleva a las instrucciones y al enlace para abrir el portal web.
 4. Como profesor, cambia el estado o la hora con la lista abierta o cerrada. Puedes añadir un motivo y consultar la corrección al pasar el ratón por el estado. Comprueba la marca corregida al volver a abrir **Resumen** en la web o **Resumen de asistencia** en Electron. Si el historial de Electron ya está abierto, se actualiza al recuperar el foco de la ventana.

@@ -416,6 +416,7 @@ test('real teacher uses assigned session and roster without demo controls', asyn
   await expect.poll(() => requests).toContain('POST /sessions/real-session/open')
   await expect.poll(() => requests).toContain('GET /sessions/real-session/check-in-code')
   await expect(page.getByText('123456', { exact: true })).toBeVisible()
+  await expect(page.locator('.class-qr')).toHaveCount(0)
 })
 
 test('real teacher can retry a failed Today request without showing demo data', async ({

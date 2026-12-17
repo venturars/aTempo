@@ -434,6 +434,7 @@ function TodayClass({ demoMode }: { demoMode: boolean }): React.JSX.Element {
         {phase === 'abierta' ? (
           <div className="flex justify-center py-2">
             <SessionQr
+              showQr={demoMode}
               code={checkInCode?.code ?? null}
               expiresAt={checkInCode?.expiresAt ?? null}
               onExpire={refreshCheckInCode}
