@@ -178,7 +178,10 @@ export function createSdk(input: CreateSdkInput = {}) {
     usesPersistentDirectory: input.adminState !== undefined,
     detectAttendanceTrends,
     teacherSessions,
-    submitNotice: createSubmitNotice({ notices }),
+    submitNotice: createSubmitNotice({
+      notices,
+      allowWeekendClasses: input.adminState !== undefined,
+    }),
     listCourseNotices: createListCourseNotices({ notices }),
     listStudentNotices: createListStudentNotices({ notices }),
     persons,

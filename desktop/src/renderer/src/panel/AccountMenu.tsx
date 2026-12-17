@@ -12,7 +12,7 @@ export function AccountMenu({
   onLogOut
 }: {
   name: string
-  onOpenSettings: () => void
+  onOpenSettings?: () => void
   onOpenAdministration?: () => void
   onChangePassword?: () => void
   onLogOut: () => void
@@ -45,11 +45,13 @@ export function AccountMenu({
         </span>
       </summary>
       <ul className="dropdown-content menu rounded-box z-10 mb-1 ml-3 w-52 bg-base-100 p-2 shadow-sm">
-        <li>
-          <button type="button" onClick={() => select(onOpenSettings)}>
-            {t('panel.nav.settings')}
-          </button>
-        </li>
+        {onOpenSettings ? (
+          <li>
+            <button type="button" onClick={() => select(onOpenSettings)}>
+              {t('panel.nav.settings')}
+            </button>
+          </li>
+        ) : null}
         {onOpenAdministration ? (
           <li>
             <button type="button" onClick={() => select(onOpenAdministration)}>

@@ -172,7 +172,7 @@ Las rutas de ejemplo se deniegan con directorio persistente o de modo desconocid
 
 El alumno sale del correo verificado del token. El `POST` recibe `{ id, kind, date, arrivalTime?, reason?, expected_email? }`: `id` es un UUID v4, `kind` es `late` o `absence`, `date` va en `YYYY-MM-DD` y `arrivalTime` en `HH:MM`. Con cookie, `expected_email` es obligatorio y tiene que coincidir con el correo verificado. Cada aviso de la respuesta lleva `id`, `courseId`, `courseName`, `studentId`, `studentName`, `kind`, `date`, `arrivalTime`, `reason` y `createdAt`. Las listas van por fecha de clase descendente y, dentro de cada día, por recepción descendente. En el `GET` del alumno con cookie, `X-Atempo-Student-Email` lleva el correo verificado, como en el historial.
 
-El aviso vale para hoy o una fecha posterior, de lunes a viernes. Un retraso lleva una hora posterior al inicio y anterior al fin de la clase, y una ausencia va sin hora. En la demo, el horario es de 09:00 a 18:00. `reason` admite hasta 500 caracteres, se guarda recortado y, vacío, queda en `null`. Reenviar el mismo `id` con los mismos datos deja un solo aviso. Las reglas se aplican también al reenvío.
+El aviso vale para hoy o una fecha posterior. En la demo se limita de lunes a viernes; en persistencia puede ser también en fin de semana si existe una única sesión programada autorizada para la matrícula. Un retraso lleva una hora posterior al inicio y anterior al fin de la clase, y una ausencia va sin hora. En la demo, el horario es de 09:00 a 18:00. `reason` admite hasta 500 caracteres, se guarda recortado y, vacío, queda en `null`. Reenviar el mismo `id` con los mismos datos deja un solo aviso. Las reglas se aplican también al reenvío.
 
 | Estado | Código | Caso |
 | --- | --- | --- |

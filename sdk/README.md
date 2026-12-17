@@ -75,12 +75,12 @@ El router inyecta repositorios independientes en memoria para los avisos y sesio
 
 Si el correo no corresponde a ningún alumno de la lista recibida, los dos primeros devuelven `STUDENT_NOT_ENROLLED`. En el router con directorio persistente, el envío exige una única sesión programada en la fecha para un curso de la matrícula; la lectura filtra los avisos por los cursos de la matrícula actual, incluso si ya no tienen sesiones. Sin cursos matriculados, la lectura devuelve una lista vacía. Las respuestas añaden `courseName` y `studentName` a cada aviso.
 
-Las reglas están en `src/domain/class-notice.ts`. La fecha es de hoy o posterior, de lunes a viernes. Un retraso lleva una hora estrictamente entre `startsAt` y `endsAt`; una ausencia va sin hora. El motivo se recorta, admite hasta 500 caracteres y, vacío, queda en `null`. Reenviar el mismo `id` con el mismo contenido devuelve el aviso guardado, mientras los datos sigan cumpliendo las reglas.
+Las reglas están en `src/domain/class-notice.ts`. La fecha es de hoy o posterior. Por defecto y en la composición de demo se rechazan los fines de semana. La composición con directorio persistente permite también sábado y domingo; la SDK no comprueba por sí sola la planificación y el llamador debe autorizarla. En el router, el envío exige la sesión programada única de la matrícula descrita arriba. Un retraso lleva una hora estrictamente entre `startsAt` y `endsAt`; una ausencia va sin hora. El motivo se recorta, admite hasta 500 caracteres y, vacío, queda en `null`. Reenviar el mismo `id` con el mismo contenido devuelve el aviso guardado, mientras los datos sigan cumpliendo las reglas.
 
 | `reason` | Categoría | Caso |
 | --- | --- | --- |
 | `NOTICE_DATE_PAST` | `VALIDATION` | Fecha anterior a hoy |
-| `NOTICE_NO_CLASS_THAT_DAY` | `VALIDATION` | Sábado o domingo |
+| `NOTICE_NO_CLASS_THAT_DAY` | `VALIDATION` | Sábado o domingo cuando la composición no admite fines de semana |
 | `NOTICE_ARRIVAL_REQUIRED` | `VALIDATION` | Retraso sin hora |
 | `NOTICE_ARRIVAL_OUT_OF_CLASS` | `VALIDATION` | Hora fuera del horario de la clase |
 | `NOTICE_ARRIVAL_NOT_ALLOWED` | `VALIDATION` | Ausencia con hora |

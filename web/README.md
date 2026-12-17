@@ -87,7 +87,7 @@ Para probar el flujo completo, usa el doble de Auth0 y un enlace de prueba o cap
 
 ## Probar al alumno
 
-Con Vite y el router en marcha, abre <http://localhost:5191/> e inicia sesión con Auth0. La cuenta de demostración `ada.lopez@clase.test` puede usar la clase de ejemplo en la demo aislada si su correo está verificado y no tiene ficha. Las fichas reales ven el estado sin curso en Inicio y Avisar mientras se conecta esa interfaz; no usan la clase de ejemplo. Desde Inicio pueden registrar la asistencia con las seis cifras y consultar sus marcas en **Resumen**. La API comprueba el rol, la organización y la matrícula.
+Con Vite y el router en marcha, abre <http://localhost:5191/> e inicia sesión con Auth0. La cuenta de demostración `ada.lopez@clase.test` puede usar la clase de ejemplo en la demo aislada si su correo está verificado y no tiene ficha. Las fichas reales ven el estado sin curso de ejemplo en Inicio. Pueden registrar la asistencia con las seis cifras, enviar avisos desde **Avisar** y consultar sus marcas y avisos en **Resumen**, sin usar la clase de ejemplo. La API comprueba el rol, la organización y la matrícula.
 
 `/?reiniciar` limpia los datos locales y el idioma elegido y abre el inicio del alumno. Los avisos de ejemplo están en memoria del router: sobreviven a la recarga del navegador, pero se pierden al reiniciar el router y no se comparten entre instancias. Usa **Cerrar sesión** para terminar la sesión de Auth0.
 
@@ -95,11 +95,11 @@ Con Vite y el router en marcha, abre <http://localhost:5191/> e inicia sesión c
 
 En la demo aislada, con el alumno de ejemplo autorizado, en **Avisar** elige **Llego tarde** o **No puedo ir**, el día y, en un retraso, la hora de llegada. El motivo es opcional y admite hasta 500 caracteres. Se avisa de hoy o de un día posterior, de lunes a viernes, y la hora va después de las 09:00 y antes de las 18:00 (`+01:00`), el mismo horario que aplica el servidor.
 
-La web envía el aviso al router (`POST /api/students/me/notices`) con el correo verificado de la sesión. Confirma y vuelve a **Inicio** solo cuando el servidor responde que lo tiene guardado. Si el envío falla, conserva lo escrito; reenviar los mismos datos deja un solo aviso. Si la cuenta cambió en otra pestaña, el servidor rechaza el envío.
+Con una ficha real, elige el tipo y la fecha y, para un retraso, la hora de llegada. El servidor comprueba que exista una única sesión programada para ese alumno en la fecha indicada, también si es fin de semana; la web no usa el horario de ejemplo para validarla. La web envía el aviso al router (`POST /api/students/me/notices`) con el correo verificado de la sesión. Confirma y vuelve a **Inicio** solo cuando el servidor responde que lo tiene guardado. Si el envío falla, conserva lo escrito; reenviar los mismos datos deja un solo aviso. Si la cuenta cambió en otra pestaña, el servidor rechaza el envío.
 
-**Resumen** e **Inicio** leen los avisos propios del servidor, así que se ven al recargar y desde otro navegador conectado a la misma instancia con la misma cuenta, mientras esta siga en marcha. En **Inicio** vale el último aviso recibido para hoy. Si la lectura falla, se muestra el error con **Reintentar**. La web guarda los avisos en memoria, los descarta al cerrar o cambiar de sesión y, al abrirse, borra los que hubiera en el `localStorage` del navegador sin enviarlos ni mostrarlos.
+**Resumen** lee los avisos propios del servidor. En la demo, **Inicio** también muestra el último aviso recibido para hoy. Los avisos de ejemplo se conservan mientras siga en marcha la misma instancia del router; los avisos reales se consultan para los cursos en los que la persona está matriculada. Si la lectura falla, se muestra el error con **Reintentar**. La web guarda los avisos en memoria, los descarta al cerrar o cambiar de sesión y, al abrirse, borra los que hubiera en el `localStorage` del navegador sin enviarlos ni mostrarlos.
 
-La cuenta `ada.lopez@clase.test` tiene que estar marcada como verificada en Auth0 y su token de acceso, llevar `email_verified: true`. El dominio `.test` no recibe correo, así que la marca la pone un administrador del tenant. El profesor lee los avisos en [Electron](../desktop/README.md#probar-los-avisos).
+La cuenta `ada.lopez@clase.test` tiene que estar marcada como verificada en Auth0 y su token de acceso, llevar `email_verified: true`. El dominio `.test` no recibe correo, así que la marca la pone un administrador del tenant. El profesor autorizado puede leer los avisos de sus cursos en [Electron](../desktop/README.md#probar-los-avisos).
 
 ### Registrar la asistencia
 

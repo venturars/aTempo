@@ -68,7 +68,6 @@ export function HistoryScreen({ fixture }: { fixture?: HistoryFixture }): React.
 function LiveHistory(): React.JSX.Element {
   const t = useText()
   const sessionVersion = useSessionStore((state) => state.sessionVersion)
-  const demoStudent = useSessionStore((state) => state.demoStudent)
   const status = useStudentAttendancesStore((state) => state.status)
   const loadAttendances = useStudentAttendancesStore((state) => state.loadAttendances)
   const history = useStudentAttendanceHistory()
@@ -79,8 +78,8 @@ function LiveHistory(): React.JSX.Element {
   }, [loadAttendances, sessionVersion])
 
   useEffect(() => {
-    if (demoStudent) void loadNotices()
-  }, [demoStudent, loadNotices, sessionVersion])
+    void loadNotices()
+  }, [loadNotices, sessionVersion])
 
   if (status === 'idle' || status === 'loading') return <HistoryLoading />
   if (status === 'error') {
@@ -92,12 +91,7 @@ function LiveHistory(): React.JSX.Element {
       </HistoryError>
     )
   }
-  return (
-    <HistoryContent
-      history={history}
-      noticesCard={demoStudent ? <StudentNoticesCard /> : undefined}
-    />
-  )
+  return <HistoryContent history={history} noticesCard={<StudentNoticesCard />} />
 }
 
 function HistoryLoading(): React.JSX.Element {

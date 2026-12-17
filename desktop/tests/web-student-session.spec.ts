@@ -710,6 +710,7 @@ const realStudent = {
 }
 
 async function mockRealStudent(context: BrowserContext): Promise<void> {
+  await mockStudentNotices(context, createNoticeServer(), () => realStudent.email)
   let signedIn = false
   await context.route(/\/api\/auth\/(login|me|check-in-session|refresh|logout)$/, (route) => {
     const path = new URL(route.request().url()).pathname
@@ -719,7 +720,7 @@ async function mockRealStudent(context: BrowserContext): Promise<void> {
   })
 }
 
-test('real student uses API history and manual check-in without demo class or notices', async ({
+test('real student uses API history and manual check-in without demo class', async ({
   context,
   page
 }) => {
@@ -730,12 +731,8 @@ test('real student uses API history and manual check-in without demo class or no
     checkedInAt: '2026-11-11T08:42:00+01:00',
     status: 'present'
   }
-  let noticesRequests = 0
   let postedCode = ''
-  await context.route(/\/api\/students\/me\/notices/, (route) => {
-    noticesRequests += 1
-    return route.fulfill({ json: [] })
-  })
+  await mockStudentNotices(context, createNoticeServer(), () => realStudent.email)
   await context.route(/\/api\/students\/me\/attendances$/, (route) =>
     route.fulfill({ json: [mark], headers: studentHistoryHeaders(realStudent.email) })
   )
@@ -753,7 +750,7 @@ test('real student uses API history and manual check-in without demo class or no
   await expect(page.getByText('AI Engineering')).toHaveCount(0)
   await page.getByRole('link', { name: 'Resumen', exact: true }).click()
   await expect(rowAt(page, '08:42')).toBeVisible()
-  await expect(page.getByText('Tus avisos')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Avisar' })).toBeVisible()
   await page.goto('/student/dashboard')
   await page.getByRole('link', { name: 'Registrar asistencia' }).click()
   await page.locator('#codigo-clase').fill('123456')
@@ -762,7 +759,6 @@ test('real student uses API history and manual check-in without demo class or no
   await expect(page.getByText('08:42', { exact: true })).toBeVisible()
   await expect(page.getByText('AI Engineering')).toHaveCount(0)
   expect(postedCode).toBe('123456')
-  expect(noticesRequests).toBe(0)
 })
 
 test('real student history retries an error and shows empty API history', async ({
@@ -810,4 +806,128 @@ test('real student invalid or failed manual code never confirms attendance', asy
   ).toBeVisible()
   await expect(page).toHaveURL(/\/student\/scan$/)
   expect(requests).toBe(1)
+})
+
+test('real student sends absence and late notices and sees only their API history', async ({
+  context,
+  page
+}) => {
+  await mockRealStudent(context)
+  const server = await mockStudentNotices(context, createNoticeServer(), () => realStudent.email)
+  await context.route(/\/api\/students\/me\/attendances$/, (route) =>
+    route.fulfill({ json: [], headers: studentHistoryHeaders(realStudent.email) })
+  )
+  await page.goto('/')
+  await signIn(page, realStudent.email)
+  await page.getByRole('link', { name: 'Avisar' }).click()
+  await page.locator('#hora-llegada').fill('09:00')
+  await page.locator('#motivo').fill('Llegada real')
+  await page.getByRole('button', { name: 'Enviar', exact: true }).click()
+  await expect(page).toHaveURL(/\/student\/dashboard$/)
+  await page.getByRole('link', { name: 'Avisar' }).click()
+  await page.getByRole('button', { name: 'No puedo ir' }).click()
+  await page.locator('#motivo').fill('Ausencia real')
+  await page.getByRole('button', { name: 'Enviar', exact: true }).click()
+  await expect(page).toHaveURL(/\/student\/dashboard$/)
+  expect(
+    server.sent.map(({ kind, arrivalTime, expected_email }) => ({
+      kind,
+      arrivalTime,
+      expected_email
+    }))
+  ).toEqual([
+    { kind: 'late', arrivalTime: '09:00', expected_email: realStudent.email },
+    { kind: 'absence', arrivalTime: undefined, expected_email: realStudent.email }
+  ])
+  await page.getByRole('link', { name: 'Resumen', exact: true }).click()
+  await expect(page.getByRole('cell', { name: 'Llegada real' })).toBeVisible()
+  await expect(page.getByRole('cell', { name: 'Ausencia real' })).toBeVisible()
+  await expect(page.getByText('AI Engineering')).toHaveCount(0)
+})
+
+test('real student can submit a weekend notice', async ({ context, page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-05T09:00:00'))
+  await mockRealStudent(context)
+  const server = await mockStudentNotices(context, createNoticeServer(), () => realStudent.email)
+  await page.goto('/')
+  await signIn(page, realStudent.email)
+  await page.getByRole('link', { name: 'Avisar' }).click()
+  await page.getByRole('button', { name: 'No puedo ir' }).click()
+  await page.getByRole('button', { name: 'Enviar', exact: true }).click()
+  await expect(page).toHaveURL(/\/student\/dashboard$/)
+  expect(server.sent).toEqual([expect.objectContaining({ kind: 'absence', date: '2026-12-05' })])
+})
+
+test('real student notice errors stay on the form and do not confirm', async ({
+  context,
+  page
+}) => {
+  await mockRealStudent(context)
+  await context.route(/\/api\/students\/me\/notices$/, (route) =>
+    route.request().method() === 'POST'
+      ? route.fulfill({ status: 503, json: {} })
+      : route.fulfill({ json: [], headers: studentHistoryHeaders(realStudent.email) })
+  )
+  await page.goto('/')
+  await signIn(page, realStudent.email)
+  await page.getByRole('link', { name: 'Avisar' }).click()
+  await page.getByRole('button', { name: 'No puedo ir' }).click()
+  await page.locator('#motivo').fill('Cita médica')
+  await page.getByRole('button', { name: 'Enviar', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('No se pudo enviar el aviso')
+  await expect(page.locator('#motivo')).toHaveValue('Cita médica')
+  await expect(page).toHaveURL(/\/student\/notice$/)
+})
+
+test('real student cannot see another account notice response', async ({ context, page }) => {
+  await mockRealStudent(context)
+  await context.route(/\/api\/students\/me\/attendances$/, (route) =>
+    route.fulfill({ json: [], headers: studentHistoryHeaders(realStudent.email) })
+  )
+  await context.route(/\/api\/students\/me\/notices$/, (route) =>
+    route.fulfill({
+      json: [
+        {
+          id: 'foreign',
+          kind: 'absence',
+          date: '2026-11-11',
+          arrivalTime: null,
+          reason: 'Aviso ajeno',
+          createdAt: '2026-11-10T12:00:00Z'
+        }
+      ],
+      headers: studentHistoryHeaders('other@example.test')
+    })
+  )
+  await page.goto('/')
+  await signIn(page, realStudent.email)
+  await page.getByRole('link', { name: 'Resumen', exact: true }).click()
+  await expect(page.getByText('Aviso ajeno')).toHaveCount(0)
+  await expect(page.getByRole('alert')).toContainText('No se pudo comprobar la sesión')
+})
+
+test('real student sees server error when the selected date has no scheduled class', async ({
+  context,
+  page
+}) => {
+  await mockRealStudent(context)
+  let posts = 0
+  await context.route(/\/api\/students\/me\/notices$/, (route) => {
+    if (route.request().method() === 'POST') {
+      posts += 1
+      return route.fulfill({ status: 403, json: { code: 'STUDENT_NOT_ENROLLED' } })
+    }
+    return route.fulfill({ json: [], headers: studentHistoryHeaders(realStudent.email) })
+  })
+  await page.goto('/')
+  await signIn(page, realStudent.email)
+  await page.getByRole('link', { name: 'Avisar' }).click()
+  await page.getByRole('button', { name: 'No puedo ir' }).click()
+  await page.locator('#motivo').fill('Fecha sin clase')
+  await page.getByRole('button', { name: 'Enviar', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('No estás matriculado')
+  await expect(page.locator('#motivo')).toHaveValue('Fecha sin clase')
+  await expect(page.getByText('Gracias por avisar')).toHaveCount(0)
+  await expect(page).toHaveURL(/\/student\/notice$/)
+  expect(posts).toBe(1)
 })

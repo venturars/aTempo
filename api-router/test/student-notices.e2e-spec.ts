@@ -300,7 +300,123 @@ describe('Student notices (e2e)', () => {
       .set(ada)
       .expect(200)
     expect(noCourses.body).toEqual([])
+
+    // Real weekend classes follow the authenticated student's planning, not the demo calendar.
+    state = {
+      ...state,
+      planningCourses: state.planningCourses.map((course) =>
+        course.id === courseId
+          ? { ...course, studentIds: [studentId] }
+          : course,
+      ),
+      sessions: ['2026-12-05', '2026-12-06'].map((date, index) => ({
+        id: `00000000-0000-4000-8000-00000000002${index}`,
+        organizationId,
+        courseId,
+        date,
+        startsAt: '09:00',
+        endsAt: '10:00',
+        room: 'Aula',
+        version: 1,
+      })),
+    }
+    revision += 1
+    await router
+      .post('/students/me/notices')
+      .set(ada)
+      .send({
+        id: '00000000-0000-4000-8000-000000000030',
+        kind: 'absence',
+        date: '2026-12-05',
+        reason: 'Viaje',
+      })
+      .expect(201)
+    await router
+      .post('/students/me/notices')
+      .set(ada)
+      .send({
+        id: '00000000-0000-4000-8000-000000000031',
+        kind: 'late',
+        date: '2026-12-06',
+        arrivalTime: '09:30',
+      })
+      .expect(201)
+    await router
+      .post('/students/me/notices')
+      .set(ada)
+      .send({
+        id: '00000000-0000-4000-8000-000000000032',
+        kind: 'absence',
+        date: '2026-12-12',
+        allowWeekendClasses: true,
+      })
+      .expect(403)
+    await router
+      .post('/students/me/notices')
+      .set(victor)
+      .send({
+        id: '00000000-0000-4000-8000-000000000033',
+        kind: 'absence',
+        date: '2026-12-05',
+      })
+      .expect(403)
+    state = {
+      ...state,
+      sessions: [
+        ...state.sessions,
+        {
+          ...state.sessions[0],
+          id: '00000000-0000-4000-8000-000000000034',
+        },
+      ],
+    }
+    revision += 1
+    await router
+      .post('/students/me/notices')
+      .set(ada)
+      .send({
+        id: '00000000-0000-4000-8000-000000000035',
+        kind: 'absence',
+        date: '2026-12-05',
+      })
+      .expect(403)
+    state = {
+      ...state,
+      sessions: [
+        {
+          ...state.sessions[0],
+          id: '00000000-0000-4000-8000-000000000036',
+          organizationId: foreignOrganizationId,
+          courseId: foreignCourseId,
+        },
+      ],
+    }
+    revision += 1
+    await router
+      .post('/students/me/notices')
+      .set(ada)
+      .send({
+        id: '00000000-0000-4000-8000-000000000037',
+        kind: 'absence',
+        date: '2026-12-05',
+      })
+      .expect(403)
   })
+
+  it.each(['2026-12-05', '2026-12-06'])(
+    'rejects demo notices on %s',
+    async (date) => {
+      const router = await startWithMemoryStore()
+      await router
+        .post('/students/me/notices')
+        .set(ada)
+        .send({
+          ...lateNotice,
+          date,
+        })
+        .expect(400)
+    },
+  )
 
   it('keeps one notice when the same id is sent twice', async () => {
     const router = await startWithMemoryStore()

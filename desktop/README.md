@@ -48,7 +48,7 @@ Para conectar Hoy y Administración con `api-router`, arráncalo desde la raíz 
 ATEMPO_API_ROUTER_URL=http://localhost:3000 pnpm exec electron-vite dev -- --api-transport=http
 ```
 
-Usa una cuenta de Auth0 con un perfil admitido en el [login](#login-con-auth0). El proceso principal añade el token de acceso del login a las peticiones. Si falta, el router responde `401` y la app vuelve al login. Las personas administradoras activas pueden abrir su directorio y planificación en [Administración HTTP](#administración-http). Las sesiones, fichajes y correcciones de Hoy por HTTP corresponden a la demo aislada: se guardan en memoria, se pierden al reiniciar el router y no se comparten entre instancias. El router también ofrece rutas persistentes para los cursos reales con autorización por rol y asignación; la vista Hoy de ejemplo permanece reservada a la demo. «Simular llegada» y «Volver a abrir» son controles del modo demo y quedan desactivados con HTTP. El ejemplo usa macOS/Linux; en PowerShell, asigna la variable con `$env:` antes de ejecutar `pnpm`.
+Usa una cuenta de Auth0 con un perfil admitido en el [login](#login-con-auth0). El proceso principal añade el token de acceso del login a las peticiones. Si falta, el router responde `401` y la app vuelve al login. Las personas administradoras activas pueden abrir su directorio y planificación en [Administración HTTP](#administración-http). Con una ficha docente activa, Hoy consulta una sesión del día y el alumnado del curso asignado mediante las rutas persistentes del router, con autorización por rol y organización. Permite abrir y cerrar lista, obtener el código y corregir marcas. Las vistas y datos de ejemplo quedan reservados a la demo aislada, cuyo estado en memoria se pierde al reiniciar el router y no se comparte entre instancias. «Simular llegada» y «Volver a abrir» son controles del modo demo y quedan desactivados con HTTP. El ejemplo usa macOS/Linux; en PowerShell, asigna la variable con `$env:` antes de ejecutar `pnpm`.
 
 ## Login con Auth0
 
@@ -60,7 +60,7 @@ Ante `401`, el proceso principal comparte la renovación en curso (`POST /auth/r
 
 ## Administración HTTP
 
-Con `--api-transport=http`, Personas, Cursos y Mis clases usan el mismo directorio y planificación en PostgreSQL que la web. En la interfaz de Hoy, las sesiones de asistencia y los fichajes solo están disponibles para la demo aislada y usan memoria transitoria del router, separada de SQLite. La API ofrece operaciones persistentes sujetas al rol, la organización y la inscripción, pero este panel aún no las conecta.
+Con `--api-transport=http`, Personas, Cursos y Mis clases usan el mismo directorio y planificación en PostgreSQL que la web. Hoy usa las operaciones persistentes de asistencia sujetas al rol, la organización y la asignación del docente. Las sesiones y los fichajes de ejemplo de la demo aislada usan memoria transitoria del router, separada de SQLite.
 
 ### Acceso y sesión
 
@@ -86,7 +86,7 @@ La aplicación instalada debe estar registrada para el esquema `atempo:` y tener
 
 1. Abre el enlace de correo en la web y elige abrir aTempo. El enlace de escritorio tiene la forma `atempo://invite#token=<token>`. Puede abrir la aplicación o traer al frente una instancia que ya esté abierta.
 2. Entra con la cuenta Auth0 del destinatario. Si necesitas crear la cuenta, hazlo en el formulario de invitación, verifica el correo en Auth0 y vuelve al enlace para entrar. La ficha y sus permisos se activan al confirmar el canje. [Verificación de correo en Auth0](https://auth0.com/docs/manage-users/user-accounts/verify-emails)
-3. Comprueba que se abre **Panel docente** para el profesor o el portal del alumno. La pestaña **Hoy** utiliza la sesión de ejemplo y queda reservada a la demo mientras se conecta la asistencia de cada organización. Cierra sesión y vuelve a entrar con la misma cuenta. Puedes reabrir el enlace tras abandonar el intento, mientras siga vigente. Si el enlace ya se usó, vuelve al login. Si caducó, pide otro a tu organización.
+3. Comprueba que se abre **Panel docente** para el profesor o el portal del alumno. En **Hoy**, el profesor activo ve una sesión del día y el alumnado del curso asignado; las vistas de ejemplo quedan reservadas a la demo. Cierra sesión y vuelve a entrar con la misma cuenta. Puedes reabrir el enlace tras abandonar el intento, mientras siga vigente. Si el enlace ya se usó, vuelve al login. Si caducó, pide otro a tu organización.
 
 Prueba con un enlace de captura local y un doble de Auth0. Usa un buzón de prueba dedicado para comprobar el correo de verificación con Auth0.
 
