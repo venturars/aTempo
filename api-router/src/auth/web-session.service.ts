@@ -152,34 +152,54 @@ export class WebSessionService {
     signupRecovery?: string,
   ): Promise<WebIdentity> {
     const authorization = `Bearer ${accessToken}`
+    if (this.sdk.usesPersistentDirectory) {
+      const identity = await this.authService.verifyAccessToken(authorization)
+      if (!identity.emailVerified) {
+        return this.sessionFromSignupProof(
+          authorization,
+          identity.email,
+          signupRecovery,
+        )
+      }
+    }
     const email = await this.authService.getDirectoryEmail(authorization)
     if (this.sdk.findDemoWebProfile(email) !== undefined) {
       return this.sessionFromVerifiedEmail(email, null)
     }
     const verified = await this.authService.getAuthenticatedUser(authorization)
     if (verified.person === null && signupRecovery) {
-      try {
-        const data = JSON.parse(signupRecovery) as {
-          proof?: string
-          key?: string
-        }
-        const normalized = this.sdk.normalizeEmail(verified.email)
-        const expected = this.authService.readSignupRecoveryProof(
-          data.proof,
-          normalized,
-          data.key,
-        )
-        const subject = await this.authService.verifyAccountId(authorization)
-        if (subject === expected)
-          return {
-            email: normalized,
-            profile: this.sdk.getNewAccountWebProfile(),
-          }
-      } catch {
-        throw this.invalidCredentials()
-      }
+      return this.sessionFromSignupProof(
+        authorization,
+        verified.email,
+        signupRecovery,
+      )
     }
     return this.sessionFromVerifiedEmail(verified.email, verified.person)
+  }
+
+  private async sessionFromSignupProof(
+    authorization: string,
+    email: string,
+    signupRecovery?: string,
+  ): Promise<WebIdentity> {
+    try {
+      if (!signupRecovery) throw this.invalidCredentials()
+      const data = JSON.parse(signupRecovery) as {
+        proof?: string
+        key?: string
+      }
+      const normalized = this.sdk.normalizeEmail(email)
+      const expected = this.authService.readSignupRecoveryProof(
+        data.proof,
+        normalized,
+        data.key,
+      )
+      const subject = await this.authService.verifyAccountId(authorization)
+      if (subject !== expected) throw this.invalidCredentials()
+      return { email: normalized, profile: this.sdk.getNewAccountWebProfile() }
+    } catch {
+      throw this.invalidCredentials()
+    }
   }
 
   // Crear cuenta en la web es el alta de una organización: quien se registra será su admin.

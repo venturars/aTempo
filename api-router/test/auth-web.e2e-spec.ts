@@ -5,7 +5,6 @@ import { AppError, err, type Sdk } from 'atempo-sdk'
 import request from 'supertest'
 import { App } from 'supertest/types'
 import { AppModule } from '../src/app.module'
-import { AuthService } from '../src/auth/auth.service'
 import { createSignupRecoveryProof } from '../src/auth/auth0-signup-recovery-proof'
 import { SignupRetry } from '../src/auth/signup-retry'
 import { configureApp } from '../src/configure-app'
@@ -517,6 +516,10 @@ describe('Web authentication cookies (e2e)', () => {
   })
 
   it('binds signup recovery to the original signup subject, email and key', async () => {
+    Object.defineProperty(app.get<Sdk>(ATEMPO_SDK), 'usesPersistentDirectory', {
+      value: true,
+      configurable: true,
+    })
     const key = randomUUID()
     let subject = 'auth0|new-admin'
     const revoked: string[] = []
@@ -533,9 +536,10 @@ describe('Web authentication cookies (e2e)', () => {
           return auth0Response({ error: 'invalid_grant' }, 401)
         if (url.endsWith('/oauth/token'))
           return auth0Response({
-            access_token: createAccessToken(
-              tokenClaims(subject, 'nueva@escuela.test'),
-            ),
+            access_token: createAccessToken({
+              ...tokenClaims(subject, 'nueva@escuela.test'),
+              email_verified: false,
+            }),
             refresh_token: 'new-grant',
           })
         if (url.includes('/.well-known/jwks.json'))
@@ -615,8 +619,8 @@ describe('Web authentication cookies (e2e)', () => {
     const cookieValue = JSON.parse(
       decodeURIComponent(recoveryCookie!.split('=')[1]!),
     ) as { proof: string; key: string }
-    const cookieFor = (proofValue: string) =>
-      `atempo_signup_recovery=${encodeURIComponent(JSON.stringify({ proof: proofValue, key }))}`
+    const cookieFor = (proofValue: string, cookieKey = key) =>
+      `atempo_signup_recovery=${encodeURIComponent(JSON.stringify({ proof: proofValue, key: cookieKey }))}`
     const clock = jest
       .spyOn(Date, 'now')
       .mockReturnValue(Date.now() - 31 * 60 * 1000)
@@ -629,6 +633,14 @@ describe('Web authentication cookies (e2e)', () => {
     for (const invalidCookie of [
       cookieFor(`${cookieValue.proof}x`),
       cookieFor(expiredProof),
+      cookieFor(cookieValue.proof, randomUUID()),
+      cookieFor(
+        createSignupRecoveryProof({
+          email: 'other@escuela.test',
+          key,
+          subject: 'auth0|new-admin',
+        }),
+      ),
     ]) {
       await request(app.getHttpServer())
         .post('/auth/refresh')
@@ -655,14 +667,6 @@ describe('Web authentication cookies (e2e)', () => {
       .find((cookie) => cookie.startsWith('atempo_access='))
       ?.split(';')[0]
     expect(accessCookie).toBeDefined()
-    Object.defineProperty(app.get<Sdk>(ATEMPO_SDK), 'usesPersistentDirectory', {
-      value: true,
-      configurable: true,
-    })
-    jest.spyOn(app.get(AuthService), 'getAuthenticatedUser').mockResolvedValue({
-      email: 'nueva@escuela.test',
-      person: null,
-    })
     await request(app.getHttpServer())
       .get('/organizations/00000000-0000-4000-8000-000000000000')
       .set('Cookie', accessCookie!)
