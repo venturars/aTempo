@@ -1097,6 +1097,9 @@ test('student history discards a late response from the signed-out account and c
   const oldRead = Promise.withResolvers<void>()
   const releaseOldRead = Promise.withResolvers<void>()
   const oldReadFinished = Promise.withResolvers<void>()
+  await context.route('**/api/students/me/notices', (route) =>
+    route.fulfill({ json: [], headers: studentHistoryHeaders(email ?? ada) })
+  )
   await context.route('**/api/students/me/next-scheduled-session?*', (route) =>
     route.fulfill({ json: { session: null, open_sessions: [] } })
   )
