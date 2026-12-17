@@ -2506,18 +2506,22 @@ test.describe('class QR check-in through the router', () => {
       }
     )
     const received = await mockCheckIns(context, () => checkInError(500, 'UNEXPECTED_POST'))
+    const receipt = checkInRecord('present', scannedAt)
+    // A receipt and its attendance are saved together, even across sign-in.
+    await mockStudentAttendances(context, [receipt.savedAttendance!])
     let lookups = 0
     await page.route('**/api/check-ins/receipt', (route) => {
       expect(route.request().postDataJSON().attempt_id).toBe('ec7a3c22-fe8b-4279-a788-872125835ff4')
       lookups += 1
       return lookups === 1
         ? route.fulfill(checkInError(401, 'INVALID_TOKEN'))
-        : fulfillCheckIn(route, { ...checkInRecord('present', scannedAt), status: 200 })
+        : fulfillCheckIn(route, { ...receipt, status: 200 })
     })
     await page.goto(qr)
     await expect(page.getByText(/entra para registrar tu asistencia/i)).toBeVisible()
     await signIn(page, studentEmail)
     await expect(page).toHaveURL(/\/student\/registered/)
+    await expect(page.getByRole('heading', { name: 'Disfruta la clase' })).toBeVisible()
     expect(lookups).toBe(2)
     expect(received).toEqual([])
   })
