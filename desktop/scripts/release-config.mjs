@@ -8,6 +8,7 @@ localAddresses.addAddress('::', 'ipv6')
 localAddresses.addSubnet('::ffff:127.0.0.0', 104, 'ipv6')
 localAddresses.addAddress('::ffff:0.0.0.0', 'ipv6')
 
+// eslint-disable-next-line @typescript-eslint/explicit-function-return-type -- This standalone Node script uses JavaScript.
 export function validateStudentSiteForRelease(routerUrl, studentSiteUrl) {
   // An unconfigured package cannot use the router; it may still be used as a demo.
   if (!routerUrl) return
