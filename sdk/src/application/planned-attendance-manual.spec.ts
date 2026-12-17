@@ -34,11 +34,20 @@ describe('planned attendance manual codes', () => {
     }))
     let collision = false
     let replay = false
+    let revoked = false
+    let revokeOnStale = false
     const scope = async () =>
-      ok({ actor, sessions: collision ? sessions.slice(1) : sessions })
-    const save = jest.fn(async (value: TeacherSessionWrite) =>
-      ok({ ...value, revision: 1 }),
-    )
+      ok({
+        actor,
+        sessions: revoked ? [] : collision ? sessions.slice(1) : sessions,
+      })
+    const save = jest.fn(async (value: TeacherSessionWrite) => {
+      if (revokeOnStale) {
+        revoked = true
+        return ok('stale-revision' as const)
+      }
+      return ok({ ...value, revision: 1 })
+    })
     const findById = jest.fn(async (id: string) =>
       ok({
         session: {
@@ -168,6 +177,17 @@ describe('planned attendance manual codes', () => {
       method: 'qr',
     })
     expect(validQr.ok).toBe(true)
+    expect(save).toHaveBeenCalledTimes(1)
+
+    save.mockClear()
+    revokeOnStale = true
+    const revokedDuringRetry = await attendance.checkIn({
+      actorEmail: actor.email,
+      code: '123456',
+      sessionId: second,
+      attemptId: '44444444-4444-4444-8444-444444444444',
+    })
+    expect(revokedDuringRetry.ok).toBe(false)
     expect(save).toHaveBeenCalledTimes(1)
   })
 

@@ -215,7 +215,12 @@ async function submitCheckIn(
     answer: 'no-receipt'
   }
   let recoveredReceipt = false
-  if (resuming) reply = await lookup()
+  if (resuming) {
+    reply = await lookup()
+    // The original request may still be committing. Its code may already have
+    // rotated, so retain the receipt reference and let the student retry lookup.
+    if (reply.answer === 'no-receipt') return { problem: 'unavailable' }
+  }
   if (reply.answer === 'no-receipt' && canRetry()) {
     // Un recibo existente puede recuperarse tarde, pero un escaneo vencido no se reenvía.
     if (isCheckInExpired(attempt.scannedAt)) {
@@ -229,7 +234,11 @@ async function submitCheckIn(
     reply = await requestCheckIn('/check-ins', {
       ...identity,
       code,
-      ...(attempt.sessionId ? { method: attempt.scannerMode === 'code' ? 'manual' as const : 'qr' as const } : {})
+      ...(attempt.sessionId
+        ? {
+            method: attempt.scannerMode === 'code' ? ('manual' as const) : ('qr' as const)
+          }
+        : {})
     })
     // El primer envío puede haberse confirmado entre la consulta y este reintento.
     if (

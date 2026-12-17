@@ -1,7 +1,8 @@
 // El intento conserva el código, la sesión del QR y la cuenta que lo envió.
 import { newCreationKey } from '../../shared/newCreationKey'
 import { storageKeys } from '../../storageKeys'
-import { readCheckInTarget, type CheckInTarget } from '../classCode'
+import { codeForTarget, readCheckInTarget, type CheckInTarget } from '../classCode'
+import { todayClass } from '../studentExample'
 import { useFlashStore } from '../flashStore'
 import type { CheckInOutcome } from './checkInApi'
 
@@ -46,6 +47,7 @@ export function startCheckIn(
   const prior = sameTarget(pending, target) ? pending : null
   activeAttempt = {
     ...target,
+    sessionId: prior?.submittedBy !== undefined ? prior.sessionId : target.sessionId,
     scannedAt: firstScanTime(target, scannedAt, prior),
     attemptId: prior?.attemptId ?? newCreationKey(),
     submittedBy: prior?.submittedBy
@@ -79,7 +81,10 @@ export function startScannerCheckIn(
   const target = readCheckInTarget(payload, sessionId)
   const saved = [...readSubmitted()]
     .reverse()
-    .find((item) => item.scannerMode !== undefined && item.submittedBy === email)
+    .find(
+      (item) =>
+        item.scannerMode !== undefined && item.submittedBy === email && sameTarget(item, target)
+    )
   const prior = saved?.scannerMode !== undefined && saved.submittedBy === email ? saved : null
   const attempt = startCheckIn(target, Date.now(), prior)
   attempt.scannerMode = mode
@@ -261,7 +266,16 @@ function availablePending(): PendingCheckIn | null {
 }
 
 function sameTarget(left: CheckInTarget | null, right: CheckInTarget): boolean {
-  return left !== null && left.code === right.code && left.sessionId === right.sessionId
+  if (
+    left === null ||
+    (left.sessionId !== undefined &&
+      right.sessionId !== undefined &&
+      left.sessionId !== right.sessionId)
+  )
+    return false
+  if (left.code === right.code) return true
+  const leftCode = codeForTarget(left, todayClass.id)
+  return leftCode !== null && leftCode === codeForTarget(right, todayClass.id)
 }
 
 function firstScanTime(

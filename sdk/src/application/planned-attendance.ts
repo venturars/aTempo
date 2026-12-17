@@ -275,6 +275,23 @@ export function createPlannedAttendance({
         email: actor.email,
         students: [toClassStudent(actor)],
         session: scheduled(target),
+        authorizeSession: async (current) => {
+          const fresh = await getAttendanceScope({
+            actorEmail: input.actorEmail,
+            role: 'student',
+          })
+          if (!fresh.ok) return fresh
+          return ok(
+            fresh.value.actor.id === actor.id &&
+              current.id === sessionId &&
+              fresh.value.sessions.some(
+                ({ session, course }) =>
+                  session.id === sessionId &&
+                  course.id === target.course.id &&
+                  current.courseId === course.id,
+              ),
+          )
+        },
         codeForSession,
         validateStates,
         attemptId: input.attemptId,
