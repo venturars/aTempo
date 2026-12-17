@@ -9,6 +9,7 @@ import { configureApp } from '../src/configure-app'
 import { IdentityProvider } from '../src/auth/identity-provider'
 
 const auth = { Authorization: 'Bearer test-token' }
+const otherAuth = { Authorization: 'Bearer other-token' }
 
 const adminBody = {
   name: 'Neoland',
@@ -39,6 +40,8 @@ describe('Courses HTTP (e2e)', () => {
       .overrideProvider(IdentityProvider)
       .useValue({
         verifyAccessToken: async (token: string) => {
+          if (token === 'other-token')
+            return { email: 'otra@atempo.test', emailVerified: true }
           if (token === 'test-token')
             return { email: 'profesor@atempo.test', emailVerified: true }
           throw new UnauthorizedException({ code: 'INVALID_TOKEN' })
@@ -164,7 +167,7 @@ describe('Courses HTTP (e2e)', () => {
 
     const other = await request(app.getHttpServer())
       .post('/organizations')
-      .set(auth)
+      .set(otherAuth)
       .send({
         ...adminBody,
         name: 'Otra',
@@ -193,7 +196,7 @@ describe('Courses HTTP (e2e)', () => {
 
     const foreignCourse = await request(app.getHttpServer())
       .post(`/organizations/${other.body.organization.id}/courses`)
-      .set(auth)
+      .set(otherAuth)
       .send({
         ...courseBody,
         contract_address: '0x0000000000000000000000000000000000000003',
@@ -454,7 +457,7 @@ describe('Courses HTTP (e2e)', () => {
     const organizationId = created.body.organization.id as string
     const other = await request(app.getHttpServer())
       .post('/organizations')
-      .set(auth)
+      .set(otherAuth)
       .send({
         ...adminBody,
         name: 'Otra',
@@ -466,7 +469,7 @@ describe('Courses HTTP (e2e)', () => {
 
     const foreignCourse = await request(app.getHttpServer())
       .post(`/organizations/${other.body.organization.id}/courses`)
-      .set(auth)
+      .set(otherAuth)
       .send(courseBody)
       .expect(201)
 
@@ -590,7 +593,7 @@ describe('Courses HTTP (e2e)', () => {
     const organizationId = created.body.organization.id as string
     const other = await request(app.getHttpServer())
       .post('/organizations')
-      .set(auth)
+      .set(otherAuth)
       .send({
         ...adminBody,
         name: 'Otra',
@@ -602,7 +605,7 @@ describe('Courses HTTP (e2e)', () => {
 
     const foreignCourse = await request(app.getHttpServer())
       .post(`/organizations/${other.body.organization.id}/courses`)
-      .set(auth)
+      .set(otherAuth)
       .send(courseBody)
       .expect(201)
 

@@ -9,6 +9,7 @@ import type { Request } from 'express'
 import type { Sdk } from 'atempo-sdk'
 import { ContractException } from '../contract/contract-exception'
 import { unwrapSdk } from '../contract/map-app-error'
+import { toPersonJson } from '../person/person-response.dto'
 import { ATEMPO_SDK } from '../shared/atempo-sdk.token'
 import { BearerGuard } from '../shared/bearer.guard'
 import { AuthService } from './auth.service'
@@ -30,12 +31,6 @@ export class AdminDirectoryGuard implements CanActivate {
       .switchToHttp()
       .getRequest<Request<Record<string, string>, unknown, unknown>>()
     const authorization = directoryAuthorization(request)
-    if (!this.sdk.usesPersistentDirectory) {
-      const { email } = await this.auth.verifyAccessToken(authorization)
-      setVerifiedActorEmail(request, email)
-      return true
-    }
-
     const { organizationId, personId } = request.params
     const submittedEmail = readSubmittedEmail(request.body)
 
@@ -44,15 +39,15 @@ export class AdminDirectoryGuard implements CanActivate {
       organizationId === undefined &&
       personId === undefined
     ) {
-      const actor = await this.auth.verifyAccessToken(authorization)
+      const email = await this.auth.requireEmailOwnership(authorization)
       if (
         submittedEmail !== undefined &&
         this.sdk.normalizeEmail(submittedEmail) !==
-          this.sdk.normalizeEmail(actor.email)
+          this.sdk.normalizeEmail(email)
       ) {
         throw forbiddenDirectoryAccess()
       }
-      setVerifiedActorEmail(request, actor.email)
+      setVerifiedActorEmail(request, email)
       return true
     }
 
@@ -88,6 +83,14 @@ export class AdminDirectoryGuard implements CanActivate {
   private async getAuthenticatedUser(
     authorization: string | undefined,
   ): Promise<MeResponseDto> {
+    if (!this.sdk.usesPersistentDirectory) {
+      const { email, emailVerified } =
+        await this.auth.verifyAccessToken(authorization)
+      const person = emailVerified
+        ? await this.sdk.persons.findByEmail(this.sdk.normalizeEmail(email))
+        : null
+      return { email, person: person ? toPersonJson(person) : null }
+    }
     try {
       return await this.auth.getAuthenticatedUser(authorization)
     } catch (error) {

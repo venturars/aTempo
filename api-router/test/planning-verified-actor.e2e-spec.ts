@@ -88,8 +88,10 @@ const courseRoutes: {
   },
 ]
 function directoryPerson(email: string): Person {
+  const personNumber =
+    [admin, secondAdmin, teacher, foreignAdmin].indexOf(email) + 5
   return {
-    id: '00000000-0000-4000-8000-000000000005',
+    id: `00000000-0000-4000-8000-${String(personNumber).padStart(12, '0')}`,
     organizationId: email === foreignAdmin ? otherOrg : org,
     firstName: 'Test',
     lastName: 'User',
@@ -136,6 +138,9 @@ describe.each([false, true])(
       listScheduledSessions: jest.fn(async () => ok([])),
     }
     beforeAll(async () => {
+      for (const email of [admin, secondAdmin, teacher, foreignAdmin]) {
+        await sdk.persons.save(directoryPerson(email))
+      }
       const module = await Test.createTestingModule({ imports: [AppModule] })
         .overrideProvider(ATEMPO_SDK)
         .useValue(sdk)
@@ -273,19 +278,19 @@ describe.each([false, true])(
         )
       expect(sdk.listPlanningCourses).not.toHaveBeenCalled()
     })
+    it.each([teacher, foreignAdmin])(
+      'preserves role and organization checks for %s',
+      async (email) => {
+        await request(app.getHttpServer())
+          .get(`${courses}?view=planning`)
+          .set('Authorization', `Bearer ${email}`)
+          .expect(403)
+          .expect(({ body }) => expect(body.code).toBe('FORBIDDEN'))
+        expect(verifyAccessToken).toHaveBeenCalledTimes(1)
+        expect(sdk.listPlanningCourses).not.toHaveBeenCalled()
+      },
+    )
     if (persistent) {
-      it.each([teacher, foreignAdmin])(
-        'preserves persistent role and organization checks for %s',
-        async (email) => {
-          await request(app.getHttpServer())
-            .get(`${courses}?view=planning`)
-            .set('Authorization', `Bearer ${email}`)
-            .expect(403)
-            .expect(({ body }) => expect(body.code).toBe('FORBIDDEN'))
-          expect(verifyAccessToken).toHaveBeenCalledTimes(1)
-          expect(sdk.listPlanningCourses).not.toHaveBeenCalled()
-        },
-      )
       it('preserves directory unavailability', async () => {
         afterAuth.mockResolvedValueOnce(
           err(new AppError('PERSISTENCE', 'unavailable')),

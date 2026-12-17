@@ -72,6 +72,9 @@ class InvitationRouter {
         return route.fulfill({ json: this.person })
       }
       if (operation === 'me' && signedIn && this.active) return route.fulfill({ json: session })
+      if (operation === 'me' && signedIn) {
+        return route.fulfill({ json: { email: this.email, person: null } })
+      }
       return route.fulfill({ status: 401, json: { code: 'WEB_PROFILE_UNAVAILABLE' } })
     })
   }
@@ -148,6 +151,12 @@ test('a new teacher verifies the Auth0 account and opens the desktop handoff', a
   expect(router.active).toBe(false)
   await expect(page.getByRole('heading', { name: 'Panel docente' })).toHaveCount(0)
 
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Hola de nuevo' })).toBeVisible()
+  await page.goto(link)
+  await page.getByRole('button', { name: 'Cancelar' }).click()
+  await expect(page.getByRole('heading', { name: 'Hola de nuevo' })).toBeVisible()
+  await page.goto(link)
   router.verified = true
   await accept(page, router.email)
   await expect(page.getByRole('heading', { name: 'Panel docente' })).toBeVisible()

@@ -101,8 +101,10 @@ class AdminRouter {
   async install(page: Page, configured = true): Promise<void> {
     const identity = (): AuthUser | null => {
       const person = this.directory.sessionPerson(this.email)
-      if (!this.signedIn || !person) return null
-      return { email: this.email, person, ...(this.demoAccount ? { demoAccount: true } : {}) }
+      if (!this.signedIn) return null
+      if (this.demoAccount && !person) return { email: this.email, person: null, demoAccount: true }
+      if (!person) return null
+      return { email: this.email, person }
     }
     await page.exposeFunction('desktopReadUser', async () => {
       if (this.failIdentityRead) throw new Error('UNAVAILABLE')
@@ -358,46 +360,33 @@ test('preserves a concurrent enrollment and shows both saved teachers to the sec
   await expect(page.getByRole('row').filter({ hasText: 'Ana López' })).toHaveCount(0)
 })
 
-test('keeps Today as the entry point when the demo teacher also administers an organization', async ({
+test('opens administration for the active dual-role person at the demo address', async ({
   page
 }) => {
-  const router = new AdminRouter(teacherDemoAccount.email, true)
+  const router = new AdminRouter(teacherDemoAccount.email)
   await router.install(page)
   await page.goto(`${url}?apiTransport=http`)
-
   await login(page, teacherDemoAccount.email)
-  await expect(page).toHaveURL(/\/teacher\/panel$/)
-
-  const accountMenu = page.locator('summary').filter({ hasText: teacherDemoAccount.name })
-  const administration = page.getByRole('button', { name: 'Administración', exact: true })
-  const backToToday = page.getByRole('link', { name: 'Volver a Hoy' })
-  await accountMenu.click()
-  await administration.click()
   await expect(page.getByText('Organización HTTP', { exact: true })).toBeVisible()
   await page.getByRole('link', { name: 'Personas', exact: true }).first().click()
   await expect(page.getByRole('row')).toHaveCount(5)
-  await expect(page.getByRole('button', { name: 'Cerrar sesión', exact: true })).toHaveCount(1)
-  await backToToday.click()
-  await expect(page).toHaveURL(/\/teacher\/panel$/)
+  await page.reload()
+  await expect(page.getByText('Organización HTTP', { exact: true })).toBeVisible()
   expect(router.loginCount).toBe(1)
   expect(router.signedIn).toBe(true)
+})
 
+test('opens Today for the demo identity without a person', async ({ page }) => {
+  const router = new AdminRouter(teacherDemoAccount.email, true)
+  router.directory.people = router.directory.people.filter(
+    (person) => person.email !== teacherDemoAccount.email
+  )
+  router.todayEmpty = true
+  await router.install(page)
   await page.goto(`${url}?apiTransport=http`)
-  await expect(page).toHaveURL(/\/teacher\/panel$/)
-  await accountMenu.click()
-  await administration.click()
-  await expect(backToToday).toBeVisible()
-  await backToToday.click()
-  expect(router.loginCount).toBe(1)
-
-  await accountMenu.click()
-  await page.getByRole('button', { name: 'Cerrar sesión', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Entrar', exact: true })).toBeVisible()
-  router.directory.organization.name = 'Organización tras entrar'
   await login(page, teacherDemoAccount.email)
-  await accountMenu.click()
-  await administration.click()
-  await expect(page.getByText('Organización tras entrar', { exact: true })).toBeVisible()
+  await expect(page).toHaveURL(/\/teacher\/panel$/)
+  await expect(page.getByText('No tienes clases hoy.', { exact: true })).toBeVisible()
 })
 
 test('opens the real teacher account for the demo address without the demo marker', async ({
@@ -414,46 +403,35 @@ test('opens the real teacher account for the demo address without the demo marke
   expect(router.todayReads).toBe(0)
 })
 
-test('a directory denial hides records during the role check and returns the dual account to Today', async ({
+test('a directory denial hides records while the active administrator is rechecked', async ({
   page
 }) => {
-  const router = new AdminRouter(teacherDemoAccount.email, true)
+  const router = new AdminRouter(teacherDemoAccount.email)
   await router.install(page)
   await page.goto(`${url}?apiTransport=http`)
   await login(page, teacherDemoAccount.email)
-  const accountMenu = page.locator('summary').filter({ hasText: teacherDemoAccount.name })
-  const administration = page.getByRole('button', { name: 'Administración', exact: true })
-  const navigation = page.getByRole('navigation', { name: 'Administración', exact: true })
-  await accountMenu.click()
-  await administration.click()
-  await navigation.getByRole('link', { name: 'Personas', exact: true }).click()
+  await page.getByRole('link', { name: 'Personas', exact: true }).first().click()
   await expect(page.getByText('Ana López', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Editar Ana López', exact: true }).click()
-
-  const identityStarted = Promise.withResolvers<void>()
-  const releaseIdentity = Promise.withResolvers<void>()
+  const started = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
   router.beforeIdentityRead = async () => {
-    identityStarted.resolve()
-    await releaseIdentity.promise
+    started.resolve()
+    await release.promise
   }
   try {
     router.directory.nextFailure = { status: 403, message: 'Forbidden' }
     await page.getByRole('button', { name: 'Guardar cambios' }).click()
-    await identityStarted.promise
-    await expect(navigation).toHaveCount(0)
-    await expect(page.getByText('Organización HTTP', { exact: true })).toHaveCount(0)
-    await expect(page.getByLabel('Nombre', { exact: true })).toHaveCount(0)
+    await started.promise
+    await expect(page.getByText('Ana López', { exact: true })).toHaveCount(0)
     router.directory.people[0].roles = ['teacher']
   } finally {
-    releaseIdentity.resolve()
+    release.resolve()
   }
-
-  await expect(page).toHaveURL(/\/teacher\/panel$/)
-  await accountMenu.click()
-  await expect(administration).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Cerrar sesión', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Entrar', exact: true })).toBeVisible()
+  await expect(page.getByText('Organización HTTP', { exact: true })).toHaveCount(0)
+  expect(router.signedIn).toBe(false)
   expect(router.loginCount).toBe(1)
-  expect(router.signedIn).toBe(true)
 })
 
 test('loads the four demo people without the admin HTTP bridge', async ({ page }) => {
@@ -469,91 +447,71 @@ test('loads the four demo people without the admin HTTP bridge', async ({ page }
   expect(router.directory.requests).toHaveLength(0)
 })
 
-test('a reentry into Administración shows no cached directory until the identity is confirmed', async ({
+async function leaveAdministration(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    window.location.hash = '#/organization/dashboard'
+  })
+  await expect(page).toHaveURL(/\/organization\/dashboard$/)
+}
+
+async function returnToAdministration(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    window.location.hash = '#/admin'
+  })
+}
+
+test('reentry hides cached directory records until the active administrator is verified', async ({
   page
 }) => {
-  const router = new AdminRouter(teacherDemoAccount.email, true)
+  const router = new AdminRouter(teacherDemoAccount.email)
   await router.install(page)
   await page.goto(`${url}?apiTransport=http`)
   await login(page, teacherDemoAccount.email)
-  const accountMenu = page.locator('summary').filter({ hasText: teacherDemoAccount.name })
-  const administration = page.getByRole('button', { name: 'Administración', exact: true })
-  await accountMenu.click()
-  await administration.click()
   await page.getByRole('link', { name: 'Personas', exact: true }).first().click()
   await expect(page.getByText('Ana López', { exact: true })).toBeVisible()
-  await page.getByRole('link', { name: 'Volver a Hoy' }).click()
-  await expect(page).toHaveURL(/\/teacher\/panel$/)
-
-  const identityStarted = Promise.withResolvers<void>()
-  const releaseIdentity = Promise.withResolvers<void>()
+  await leaveAdministration(page)
+  const started = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
   router.beforeIdentityRead = async () => {
-    identityStarted.resolve()
-    await releaseIdentity.promise
+    started.resolve()
+    await release.promise
   }
   try {
-    await accountMenu.click()
-    await administration.click()
-    await identityStarted.promise
+    await returnToAdministration(page)
+    await started.promise
     await expect(page.getByText('Ana López', { exact: true })).toHaveCount(0)
     await expect(page.getByText('Organización HTTP', { exact: true })).toHaveCount(0)
   } finally {
-    releaseIdentity.resolve()
+    release.resolve()
   }
   await page.getByRole('link', { name: 'Personas', exact: true }).first().click()
   await expect(page.getByText('Ana López', { exact: true })).toBeVisible()
   expect(router.loginCount).toBe(1)
 })
 
-test('a reentry after losing the role returns the dual account to Today with its session', async ({
+test('reentry after losing the administrator role hides the directory and signs out', async ({
   page
 }) => {
-  const router = new AdminRouter(teacherDemoAccount.email, true)
+  const router = new AdminRouter(teacherDemoAccount.email)
   await router.install(page)
   await page.goto(`${url}?apiTransport=http`)
   await login(page, teacherDemoAccount.email)
-  const accountMenu = page.locator('summary').filter({ hasText: teacherDemoAccount.name })
-  const administration = page.getByRole('button', { name: 'Administración', exact: true })
-  await accountMenu.click()
-  await administration.click()
   await page.getByRole('link', { name: 'Personas', exact: true }).first().click()
   await expect(page.getByText('Ana López', { exact: true })).toBeVisible()
-  await page.getByRole('link', { name: 'Volver a Hoy' }).click()
-  await expect(page).toHaveURL(/\/teacher\/panel$/)
-
+  await leaveAdministration(page)
   router.directory.people[0].roles = ['teacher']
-  await accountMenu.click()
-  await administration.click()
-  await expect(page).toHaveURL(/\/teacher\/panel$/)
+  const readsBefore = router.directory.requests.length
+  await returnToAdministration(page)
   await expect(page.getByText('Ana López', { exact: true })).toHaveCount(0)
-  await accountMenu.click()
-  await expect(administration).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Cerrar sesión', exact: true })).toBeVisible()
+  await expect(page.getByText('Organización HTTP', { exact: true })).toHaveCount(0)
+  expect(
+    router.directory.requests
+      .slice(readsBefore)
+      .filter(({ path }) => path.startsWith('/organizations/'))
+  ).toEqual([])
+  await expect(page.getByRole('button', { name: 'Entrar', exact: true })).toBeVisible()
+  expect(router.signedIn).toBe(false)
   expect(router.loginCount).toBe(1)
-  expect(router.signedIn).toBe(true)
-})
-
-test('a first opening after losing the role removes the administration action without showing records', async ({
-  page
-}) => {
-  const router = new AdminRouter(teacherDemoAccount.email, true)
-  await router.install(page)
-  await page.goto(`${url}?apiTransport=http`)
-  await login(page, teacherDemoAccount.email)
-  router.directory.people[0].roles = ['teacher']
-  const accountMenu = page.locator('summary').filter({ hasText: teacherDemoAccount.name })
-  await accountMenu.click()
-  const readsBeforeOpening = router.directory.requests.length
-  await page.getByRole('button', { name: 'Administración', exact: true }).click()
-  const directoryReadsAfterOpening = router.directory.requests
-    .slice(readsBeforeOpening)
-    .filter(({ method, path }) => method === 'GET' && path.startsWith('/organizations/'))
-  await expect(page).toHaveURL(/\/teacher\/panel$/)
-  await expect(page.getByText('Ana López', { exact: true })).toHaveCount(0)
-  await accountMenu.click()
-  await expect(page.getByRole('button', { name: 'Administración', exact: true })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Cerrar sesión', exact: true })).toBeVisible()
-  expect(directoryReadsAfterOpening).toEqual([])
 })
 
 test('a lost single-session response is recovered when the same submission is sent again', async ({
@@ -589,141 +547,70 @@ test('a lost single-session response is recovered when the same submission is se
   expect(router.directory.sessions[0]).toMatchObject({ room: 'Aula perdida', date: '2026-12-07' })
 })
 
-test('an expired session confirmed in Today clears the renderer session and the cached directory before login', async ({
+test('signing out of administration and signing in again reloads the directory', async ({
   page
 }) => {
-  const router = new AdminRouter(teacherDemoAccount.email, true)
+  const router = new AdminRouter(teacherDemoAccount.email)
   await router.install(page)
   await page.goto(`${url}?apiTransport=http`)
   await login(page, teacherDemoAccount.email)
-  await expect(page).toHaveURL(/\/teacher\/panel$/)
-  const accountMenu = page.locator('summary').filter({ hasText: teacherDemoAccount.name })
-  const administration = page.getByRole('button', { name: 'Administración', exact: true })
-  await accountMenu.click()
-  await administration.click()
-  await page.getByRole('link', { name: 'Personas', exact: true }).first().click()
-  await expect(page.getByText('Ana López', { exact: true })).toBeVisible()
-  await page.getByRole('link', { name: 'Volver a Hoy' }).click()
-  await expect(page).toHaveURL(/\/teacher\/panel$/)
-
-  // Hoy pide sus datos con la sesión ya caducada: la API responde 401.
-  router.signedIn = false
-  await page.getByRole('button', { name: 'Reintentar', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Entrar', exact: true })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Cerrar sesión', exact: true })).toHaveCount(0)
-
-  const readsBeforeLogin = router.directory.requests.length
-  await login(page, teacherDemoAccount.email)
-  await expect(page).toHaveURL(/\/teacher\/panel$/)
-  await accountMenu.click()
-  await administration.click()
-  await page.getByRole('link', { name: 'Personas', exact: true }).first().click()
-  await expect(page.getByText('Ana López', { exact: true })).toBeVisible()
-  const directoryReads = router.directory.requests
-    .slice(readsBeforeLogin)
-    .filter(({ method, path }) => method === 'GET' && path.startsWith('/organizations/'))
-  expect(directoryReads.length).toBeGreaterThan(0)
-  expect(router.loginCount).toBe(2)
-})
-
-const noClassesToday = 'No tienes clases hoy.'
-
-async function openAdministrationFromToday(page: Page, account: string): Promise<void> {
-  await page.locator('summary').filter({ hasText: account }).click()
-  await page.getByRole('button', { name: 'Administración', exact: true }).click()
-}
-
-test('signing out from Administración and signing back in reads Today again from the API', async ({
-  page
-}) => {
-  const router = new AdminRouter(teacherDemoAccount.email, true)
-  router.todayEmpty = true
-  await router.install(page)
-  await page.goto(`${url}?apiTransport=http`)
-  await login(page, teacherDemoAccount.email)
-  await expect(page.getByText(noClassesToday, { exact: true })).toBeVisible()
-  const readsBeforeSignOut = router.todayReads
-
-  await openAdministrationFromToday(page, teacherDemoAccount.name)
   await page.getByRole('link', { name: 'Personas', exact: true }).first().click()
   await expect(page.getByText('Ana López', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Cerrar sesión', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Entrar', exact: true })).toBeVisible()
-
+  const readsBefore = router.directory.requests.length
   await login(page, teacherDemoAccount.email)
-  await expect(page).toHaveURL(/\/teacher\/panel$/)
-  await expect(page.getByText(noClassesToday, { exact: true })).toBeVisible()
-  expect(router.todayReads).toBeGreaterThan(readsBeforeSignOut)
+  await page.getByRole('link', { name: 'Personas', exact: true }).first().click()
+  await expect(page.getByText('Ana López', { exact: true })).toBeVisible()
+  expect(router.directory.requests.length).toBeGreaterThan(readsBefore)
   expect(router.loginCount).toBe(2)
 })
 
-test('an expired session confirmed in Administración returns to login and Today is read again after signing in', async ({
+test('an expired administrator session clears the directory and reloads it after login', async ({
   page
 }) => {
-  const router = new AdminRouter(teacherDemoAccount.email, true)
-  router.todayEmpty = true
+  const router = new AdminRouter(teacherDemoAccount.email)
   await router.install(page)
   await page.goto(`${url}?apiTransport=http`)
   await login(page, teacherDemoAccount.email)
-  await expect(page.getByText(noClassesToday, { exact: true })).toBeVisible()
-  const readsBeforeExpiry = router.todayReads
-
-  await openAdministrationFromToday(page, teacherDemoAccount.name)
   await page.getByRole('link', { name: 'Personas', exact: true }).first().click()
   await page.getByRole('button', { name: 'Editar Ana López', exact: true }).click()
   await page.getByLabel('Apellidos', { exact: true }).fill('Caducada')
-  // La escritura de Administración recibe 401: la sesión ha caducado.
   router.signedIn = false
   await page.getByRole('button', { name: 'Guardar cambios' }).click()
   await expect(page.getByRole('button', { name: 'Entrar', exact: true })).toBeVisible()
-
+  await expect(page.getByText('Ana López', { exact: true })).toHaveCount(0)
   await login(page, teacherDemoAccount.email)
-  await expect(page).toHaveURL(/\/teacher\/panel$/)
-  await expect(page.getByText(noClassesToday, { exact: true })).toBeVisible()
-  expect(router.todayReads).toBeGreaterThan(readsBeforeExpiry)
+  await page.getByRole('link', { name: 'Personas', exact: true }).first().click()
+  await expect(page.getByText('Ana López', { exact: true })).toBeVisible()
   expect(router.loginCount).toBe(2)
 })
 
-test('a failed identity read on reentry shows no records, keeps the session, and Reintentar shows the directory again', async ({
+test('a failed identity check on reentry hides records and retry restores them', async ({
   page
 }) => {
-  const router = new AdminRouter(teacherDemoAccount.email, true)
-  router.todayEmpty = true
+  const router = new AdminRouter(teacherDemoAccount.email)
   await router.install(page)
   await page.goto(`${url}?apiTransport=http`)
   await login(page, teacherDemoAccount.email)
-  await openAdministrationFromToday(page, teacherDemoAccount.name)
   await page.getByRole('link', { name: 'Personas', exact: true }).first().click()
   await expect(page.getByText('Ana López', { exact: true })).toBeVisible()
-  await page.getByRole('link', { name: 'Volver a Hoy' }).click()
-  await expect(page).toHaveURL(/\/teacher\/panel$/)
-
+  await leaveAdministration(page)
   router.failIdentityRead = true
-  await openAdministrationFromToday(page, teacherDemoAccount.name)
+  await returnToAdministration(page)
   await expect(page.getByRole('alert')).toBeVisible()
   await expect(page.getByText('Ana López', { exact: true })).toHaveCount(0)
   expect(router.signedIn).toBe(true)
-
-  await page.getByRole('link', { name: 'Volver a Hoy' }).click()
-  await expect(page).toHaveURL(/\/teacher\/panel$/)
-  await expect(page.getByText(noClassesToday, { exact: true })).toBeVisible()
-
-  await openAdministrationFromToday(page, teacherDemoAccount.name)
-  await expect(page.getByRole('alert')).toBeVisible()
-  await expect(page.getByText('Ana López', { exact: true })).toHaveCount(0)
-
   router.failIdentityRead = false
   await page.getByRole('button', { name: 'Reintentar', exact: true }).click()
   await expect(page.getByText('Organización HTTP', { exact: true })).toBeVisible()
   await page.getByRole('link', { name: 'Personas', exact: true }).first().click()
   await expect(page.getByText('Ana López', { exact: true })).toBeVisible()
-  expect(router.signedIn).toBe(true)
   expect(router.loginCount).toBe(1)
 })
 
-test('restores the demo session before reading Today', async ({ page }) => {
-  const router = new AdminRouter(teacherDemoAccount.email, true)
-  router.todayEmpty = true
+test('restores the active administrator before reading directory data', async ({ page }) => {
+  const router = new AdminRouter(teacherDemoAccount.email)
   router.signedIn = true
   const identityStarted = Promise.withResolvers<void>()
   const releaseIdentity = Promise.withResolvers<void>()
@@ -733,17 +620,12 @@ test('restores the demo session before reading Today', async ({ page }) => {
   }
   await router.install(page)
   try {
-    await page.goto(`${url}?apiTransport=http#/teacher/panel`)
+    await page.goto(`${url}?apiTransport=http#/admin`)
     await identityStarted.promise
-    expect(router.todayReads).toBe(0)
+    expect(router.directory.requests).toHaveLength(0)
   } finally {
     releaseIdentity.resolve()
   }
-
-  await expect(page).toHaveURL(/\/teacher\/panel$/)
-  await expect(page.getByText(noClassesToday, { exact: true })).toBeVisible()
-  await page.locator('summary').filter({ hasText: teacherDemoAccount.name }).click()
-  await expect(page.getByRole('button', { name: 'Administración', exact: true })).toBeVisible()
-  expect(router.todayReads).toBeGreaterThan(0)
+  await expect(page.getByText('Organización HTTP', { exact: true })).toBeVisible()
   expect(router.loginCount).toBe(0)
 })

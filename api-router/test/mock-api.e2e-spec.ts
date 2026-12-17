@@ -116,7 +116,10 @@ describe('Mock API v1 (e2e)', () => {
             authorization === 'Bearer ada-token'
               ? 'ada.lopez@clase.test'
               : 'profesor@atempo.test',
-          getDirectoryEmail: async () => 'profesor@atempo.test',
+          getDirectoryEmail: async (authorization?: string) =>
+            authorization === 'Bearer ada-token'
+              ? 'ada.lopez@clase.test'
+              : 'profesor@atempo.test',
         })
         .compile()
       const instance = fixture.createNestApplication<INestApplication<App>>()
@@ -229,6 +232,32 @@ describe('Mock API v1 (e2e)', () => {
       .expect(403)
   })
 
+  it('denies demo reads and writes in a persistent or unknown directory mode', async () => {
+    const sdk = app.get<ReturnType<typeof createSdk>>(ATEMPO_SDK)
+    const lookup = jest
+      .spyOn(sdk, 'hasDirectoryPerson')
+      .mockResolvedValue(ok(false))
+    for (const mode of [true, undefined]) {
+      Object.assign(sdk, { usesPersistentDirectory: mode })
+      for (const credential of ['bearer', 'cookie']) {
+        for (const method of ['get', 'post'] as const) {
+          const path =
+            method === 'get'
+              ? `/sessions?date=${today}`
+              : `/sessions/${sessionId}/open`
+          const call = request(app.getHttpServer())[method](path)
+          if (credential === 'bearer') call.set(auth)
+          else
+            call
+              .set('Cookie', 'atempo_access=teacher-token')
+              .set('Origin', 'http://localhost:5191')
+          await call.send({}).expect(403)
+        }
+      }
+    }
+    expect(lookup).not.toHaveBeenCalled()
+  })
+
   it('reserves teacher sessions and student notices to their demo roles', async () => {
     for (const kind of ['bearer', 'cookie'] as const) {
       const callAs = (path: string, token: string) => {
@@ -334,18 +363,18 @@ describe('Mock API v1 (e2e)', () => {
       configureApp(persistentApp)
       await persistentApp.init()
       try {
-        const assignedTeacher = status === 'active' && role === 'teacher'
-        const list = await request(persistentApp.getHttpServer())
+        const validTeacher = status === 'active' && role === 'teacher'
+        const listed = await request(persistentApp.getHttpServer())
           .get(`/sessions?date=${today}`)
           .set(auth)
-          .expect(assignedTeacher ? 200 : 403)
-        if (assignedTeacher) expect(list.body).toEqual([])
+          .expect(validTeacher ? 200 : 403)
+        if (validTeacher) expect(listed.body).toEqual([])
         await request(persistentApp.getHttpServer())
           .post(`/sessions/${sessionId}/open`)
           .set('Cookie', 'atempo_access=teacher-token')
           .set('Origin', 'http://localhost:5191')
           .send({})
-          .expect(assignedTeacher ? 404 : 403)
+          .expect(validTeacher ? 404 : 403)
       } finally {
         await persistentApp.close()
       }

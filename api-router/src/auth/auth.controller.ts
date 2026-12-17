@@ -80,9 +80,8 @@ export class AuthController {
         body.email,
         body.password,
       )
-      if (result.cookies.refreshToken !== previousRefresh) {
+      if (previousRefresh !== result.cookies.refreshToken)
         await this.webSessionService.revoke(previousRefresh)
-      }
       setAuthCookies(response, request, result.cookies)
       return result.user
     }
@@ -132,6 +131,9 @@ export class AuthController {
       body.password,
       previousRefresh,
     )
+    if (previousRefresh !== cookies.refreshToken) {
+      await this.webSessionService.revoke(previousRefresh)
+    }
     setAuthCookies(response, request, cookies)
   }
 
@@ -227,9 +229,8 @@ export class AuthController {
         body.password,
         previousRefresh,
       )
-      if (result.cookies.refreshToken !== previousRefresh) {
+      if (previousRefresh !== result.cookies.refreshToken)
         await this.webSessionService.revoke(previousRefresh)
-      }
       setAuthCookies(response, request, result.cookies)
       return result.user
     }

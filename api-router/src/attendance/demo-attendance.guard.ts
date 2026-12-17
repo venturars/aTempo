@@ -10,6 +10,7 @@ import type { Sdk } from 'atempo-sdk'
 import { AuthService } from '../auth/auth.service'
 import { directoryAuthorization } from '../auth/directory-authorization'
 import { ContractException } from '../contract/contract-exception'
+import { unwrapSdk } from '../contract/map-app-error'
 import { ATEMPO_SDK } from '../shared/atempo-sdk.token'
 import {
   accessCookieName,
@@ -19,7 +20,6 @@ import {
 import { sampleTeacherEmail } from './class-template'
 import type { CourseStudentDto } from './dto'
 import { MOCK_ATTENDANCE_SDK, MOCK_ROSTER } from './mock-roster.token'
-import { mapAttendanceError } from './map-attendance-error'
 
 export function attendanceScopeUnavailable(): ContractException {
   return new ContractException(
@@ -76,11 +76,17 @@ export class DemoAttendanceAccess {
       await this.auth.requireEmailOwnership(authorization),
     )
     if (this.sdk.usesPersistentDirectory === true && allowPersistent) {
-      const actor =
-        role === 'teacher'
-          ? await this.sdk.getTeacherAttendanceContexts({ actorEmail: email })
-          : await this.sdk.listStudentPlannedSessions({ actorEmail: email })
-      if (!actor.ok) throw mapAttendanceError(actor.error)
+      // Resolve the active role before the controller accepts any request.
+      // Each operation also resolves the requested resource membership.
+      if (role === 'teacher') {
+        unwrapSdk(
+          await this.sdk.getTeacherAttendanceContexts({ actorEmail: email }),
+        )
+      } else {
+        unwrapSdk(
+          await this.sdk.listStudentPlannedSessions({ actorEmail: email }),
+        )
+      }
       return
     }
     if (

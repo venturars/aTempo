@@ -31,6 +31,8 @@ describe('Organizations HTTP (e2e)', () => {
       .overrideProvider(IdentityProvider)
       .useValue({
         verifyAccessToken: async (token: string) => {
+          if (token === 'other-token')
+            return { email: 'otro@atempo.test', emailVerified: true }
           if (token === 'test-token' || token === 'web-token')
             return { email: 'profesor@atempo.test', emailVerified: true }
           throw new UnauthorizedException({ code: 'INVALID_TOKEN' })
@@ -82,10 +84,15 @@ describe('Organizations HTTP (e2e)', () => {
   })
 
   it('accepts a same-origin cookie read without Origin', async () => {
+    const created = await request(app.getHttpServer())
+      .post('/organizations')
+      .set(auth)
+      .send(adminBody)
+      .expect(201)
     await request(app.getHttpServer())
-      .get('/organizations/00000000-0000-4000-8000-000000000000')
+      .get(`/organizations/${created.body.organization.id}`)
       .set('Cookie', 'atempo_access=web-token')
-      .expect(404)
+      .expect(200)
   })
 
   it('rejects requests without credentials', async () => {
@@ -153,7 +160,7 @@ describe('Organizations HTTP (e2e)', () => {
 
     const response = await request(app.getHttpServer())
       .post('/organizations')
-      .set(auth)
+      .set({ Authorization: 'Bearer other-token' })
       .send({
         ...adminBody,
         name: 'Otra',

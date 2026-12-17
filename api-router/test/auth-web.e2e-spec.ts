@@ -877,6 +877,59 @@ describe('Web authentication cookies (e2e)', () => {
     })
   })
 
+  it.each(['login', 'register'] as const)(
+    'keeps the previous session renewable after a failed web %s',
+    async (operation) => {
+      mockSuccessfulLogin('auth0|test-user', 'ada.lopez@clase.test')
+      const agent = request.agent(app.getHttpServer())
+      await agent
+        .post('/auth/login')
+        .set('Origin', 'http://localhost:5191')
+        .send({ email: 'ada.lopez@clase.test', password: 'test-password' })
+        .expect(200)
+      fetchMock.mockClear()
+      fetchMock.mockResolvedValueOnce(
+        operation === 'login'
+          ? auth0Response({ error: 'invalid_grant' }, 403)
+          : auth0Response({ code: 'user_exists' }, 400),
+      )
+      const failed = await agent
+        .post(`/auth/${operation}`)
+        .set('Origin', 'http://localhost:5191')
+        .send({ email: 'other@atempo.test', password: 'wrong-password' })
+      expect(failed.status).toBe(operation === 'login' ? 401 : 409)
+      expect(failed.headers['set-cookie']).toBeUndefined()
+      expect(
+        fetchMock.mock.calls.some(([url]) =>
+          String(url).endsWith('/oauth/revoke'),
+        ),
+      ).toBe(false)
+      const renewed = createAccessToken(
+        tokenClaims('auth0|test-user', 'ada.lopez@clase.test'),
+      )
+      fetchMock.mockResolvedValueOnce(
+        auth0Response({
+          access_token: renewed,
+          refresh_token: 'rotated-refresh-token',
+          expires_in: 300,
+        }),
+      )
+      await agent
+        .post('/auth/refresh')
+        .set('Origin', 'http://localhost:5191')
+        .send({})
+        .expect(200)
+      const call = fetchMock.mock.calls.find(
+        ([url, options]) =>
+          String(url).endsWith('/oauth/token') &&
+          JSON.parse(String(options?.body)).grant_type === 'refresh_token',
+      )
+      expect(JSON.parse(String(call?.[1]?.body)).refresh_token).toBe(
+        'private-refresh-token',
+      )
+    },
+  )
+
   it('POST /auth/logout rejects a disallowed Origin and keeps the current session', async () => {
     process.env.ATEMPO_WEB_ORIGIN = 'https://web.example.test'
     mockSuccessfulLogin('auth0|test-user', 'ada.lopez@clase.test')

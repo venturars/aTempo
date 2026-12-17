@@ -66,8 +66,9 @@ export class AttendanceService {
 
   private get attendanceSdk(): Sdk {
     if (this.sdk.usesPersistentDirectory === true) return this.sdk
-    if (this.sdk.usesPersistentDirectory !== false || !this.demoSdk)
+    if (this.sdk.usesPersistentDirectory !== false)
       throw attendanceScopeUnavailable()
+    if (!this.demoSdk) throw attendanceScopeUnavailable()
     return this.demoSdk
   }
 
@@ -77,7 +78,7 @@ export class AttendanceService {
   }
 
   private async teacherContext(sessionId: string, actorEmail: string) {
-    if (!this.sdk.usesPersistentDirectory) {
+    if (this.sdk.usesPersistentDirectory === false) {
       return {
         session: sampleSession(sampleDay()),
         students: this.sampleRoster(),
@@ -146,19 +147,19 @@ export class AttendanceService {
   }
 
   async listStudentAttendances(email: string): Promise<StudentAttendanceDto[]> {
-    if (this.sdk.usesPersistentDirectory) {
-      const candidates = unwrapAttendance(
+    if (this.sdk.usesPersistentDirectory === true) {
+      const contexts = unwrapAttendance(
         await this.sdk.listStudentPlannedSessions({ actorEmail: email }),
       )
-      if (candidates.length === 0) return []
-      const rows = unwrapAttendance(
+      if (contexts.length === 0) return []
+      const records = unwrapAttendance(
         await this.sdk.teacherSessions.listStudentAttendances({
           email,
-          students: [candidates[0].student],
+          students: [contexts[0].student],
         }),
       )
-      const allowed = new Set(candidates.map(({ session }) => session.id))
-      return rows.filter((row) => allowed.has(row.sessionId))
+      const sessionIds = new Set(contexts.map(({ session }) => session.id))
+      return records.filter(({ sessionId }) => sessionIds.has(sessionId))
     }
     return unwrapAttendance(
       await this.attendanceSdk.teacherSessions.listStudentAttendances({
@@ -307,35 +308,42 @@ export class AttendanceService {
     attemptId: string,
     sessionId?: string,
   ) {
-    if (this.sdk.usesPersistentDirectory) {
-      const candidates = unwrapAttendance(
+    if (this.sdk.usesPersistentDirectory === true) {
+      const contexts = unwrapAttendance(
         await this.sdk.listStudentPlannedSessions({ actorEmail: email }),
       )
-      if (candidates.length === 0)
+      const student = contexts[0]?.student
+      if (!student)
         throw notFound(
           'CHECK_IN_RECEIPT_NOT_FOUND',
           'No hay recibo para este intento.',
         )
-      const allowed = new Set(candidates.map(({ session }) => session.id))
-      if (sessionId !== undefined && !allowed.has(sessionId))
+      if (
+        sessionId !== undefined &&
+        !contexts.some(({ session }) => session.id === sessionId)
+      )
         throw notFound(
           'CHECK_IN_RECEIPT_NOT_FOUND',
           'No hay recibo para este intento.',
         )
-      const receipt = unwrapAttendance(
+      const found = unwrapAttendance(
         await this.sdk.teacherSessions.getCheckInReceipt({
           email,
           attemptId,
           sessionId,
-          students: [candidates[0].student],
+          students: [student],
         }),
       )
-      if (receipt === null || !allowed.has(receipt.sessionId))
+      if (
+        !found ||
+        !contexts.some(({ session }) => session.id === found.sessionId)
+      ) {
         throw notFound(
           'CHECK_IN_RECEIPT_NOT_FOUND',
           'No hay recibo para este intento.',
         )
-      return receipt
+      }
+      return found
     }
     const receipt = unwrapAttendance(
       await this.attendanceSdk.teacherSessions.getCheckInReceipt({
@@ -444,21 +452,21 @@ export class AttendanceService {
   }
 
   async listStudentNotices(email: string): Promise<NoticeDto[]> {
-    if (this.sdk.usesPersistentDirectory) {
-      const candidates = unwrapAttendance(
-        await this.sdk.listStudentPlannedSessions({ actorEmail: email }),
+    if (this.sdk.usesPersistentDirectory === true) {
+      const { courses, student } = unwrapAttendance(
+        await this.sdk.listStudentCourses({ actorEmail: email }),
       )
-      if (candidates.length === 0) return []
+      if (courses.length === 0) return []
       const notices = unwrapAttendance(
         await this.sdk.listStudentNotices({
           email,
-          students: [candidates[0].student],
-          course: sampleNoticeClass,
-          courses: candidates.map(({ course }) => course),
+          students: [student],
+          course: courses[0],
+          courses,
         }),
       )
-      const allowed = new Set(candidates.map(({ course }) => course.id))
-      return notices.filter((notice) => allowed.has(notice.courseId))
+      const courseIds = new Set(courses.map(({ id }) => id))
+      return notices.filter(({ courseId }) => courseIds.has(courseId))
     }
     return unwrapAttendance(
       await this.attendanceSdk.listStudentNotices({

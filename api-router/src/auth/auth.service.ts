@@ -118,13 +118,18 @@ export class AuthService {
     const person = await this.findPersonAfterAuth(email)
     let demoAccount = false
     if (
-      person === null &&
+      emailVerified &&
       this.sdk.usesPersistentDirectory === false &&
+      person === null &&
       this.sdk.findDemoWebProfile(email) !== undefined
     ) {
       const existing = await this.sdk.hasDirectoryPerson({ email })
-      assertAfterAuthAvailable(existing, this.logger)
-      demoAccount = existing.ok && !existing.value
+      if (!existing.ok) {
+        throw new ServiceUnavailableException({
+          code: 'POSTGRES_API_UNAVAILABLE',
+        })
+      }
+      demoAccount = !existing.value
     }
     return {
       email,
@@ -134,7 +139,7 @@ export class AuthService {
   }
 
   async getCheckInEmail(authorization?: string): Promise<string> {
-    const email = await this.getDirectoryEmail(authorization)
+    const email = await this.requireEmailOwnership(authorization)
     const result = await this.sdk.getAuthenticatedEmail({ email })
     assertAfterAuthAvailable(result, this.logger)
     return email

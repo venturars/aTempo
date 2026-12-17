@@ -190,7 +190,10 @@ export function createSdk(input: CreateSdkInput = {}) {
     findDemoWebProfile: (email: string) =>
       input.adminState ? undefined : findDemoWebProfile(email),
     findWebProfile: (profile: Parameters<typeof findWebProfile>[0]) =>
-      findWebProfile({ ...profile, allowDemo: !input.adminState }),
+      findWebProfile({
+        ...profile,
+        allowDemo: !input.adminState && profile.allowDemo !== false,
+      }),
     getNewAccountWebProfile,
     // Reglas de sesión y asistencia: funciones puras sin estado.
     openSession,
@@ -299,6 +302,7 @@ function createPersistentDirectory(
     listCoursePeople: read((directory) => directory.listCoursePeople),
     listCourseStudents: read((directory) => directory.listCourseStudents),
     listRosterStudents: read((directory) => directory.listRosterStudents),
+    listStudentCourses: read((directory) => directory.listStudentCourses),
     listStudentPlannedSessions: read(
       (directory) => directory.listStudentPlannedSessions,
     ),

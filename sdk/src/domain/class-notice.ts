@@ -144,7 +144,7 @@ export function isSameNotice(stored: ClassNotice, sent: ClassNotice): boolean {
 
 export function describeClassNotice(
   notice: ClassNotice,
-  course: NoticeClass,
+  course: Pick<NoticeClass, 'courseName'>,
   students: readonly ClassStudent[],
 ): ClassNoticeView {
   const student = students.find(

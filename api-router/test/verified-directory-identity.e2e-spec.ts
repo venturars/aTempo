@@ -80,7 +80,9 @@ describe('persistent directory email ownership', () => {
 
   it('does not grant a demo profile when a persistent identity is unverified', async () => {
     const sessions = new WebSessionService(auth, sdk)
-    await expect(sessions.getWebSession('token')).resolves.toBeNull()
+    await expect(sessions.getWebSession('token')).rejects.toBeInstanceOf(
+      ForbiddenException,
+    )
     expect(afterAuth).not.toHaveBeenCalled()
   })
 })

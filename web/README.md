@@ -85,7 +85,7 @@ Para probar el flujo completo, usa un doble de Auth0 y el enlace obtenido en la 
 
 ## Probar al alumno
 
-Con Vite y el router en marcha, abre <http://localhost:5191/> e inicia sesión con Auth0. La cuenta de demostración `ada.lopez@clase.test` puede usar la clase de ejemplo en la demo aislada si su correo está verificado y no tiene ficha. Una ficha activa sin matrícula conectada ve el estado sin curso y no puede usar los avisos ni el fichaje de ejemplo.
+Con Vite y el router en marcha, abre <http://localhost:5191/> e inicia sesión con Auth0. La cuenta de demostración `ada.lopez@clase.test` puede usar la clase de ejemplo en la demo aislada si su correo está verificado y no tiene ficha. Las fichas reales ven el estado sin curso en Inicio y Avisar mientras se conecta esa interfaz; no usan la clase de ejemplo. La API ofrece operaciones persistentes sujetas al rol, la organización y la matrícula.
 
 `/?reiniciar` limpia los datos locales y el idioma elegido y abre el inicio del alumno. Los avisos de ejemplo están en memoria del router: sobreviven a la recarga del navegador, pero se pierden al reiniciar el router y no se comparten entre instancias. Usa **Cerrar sesión** para terminar la sesión de Auth0.
 

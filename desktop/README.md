@@ -52,7 +52,7 @@ Usa una cuenta de Auth0 con un perfil admitido en el [login](#login-con-auth0). 
 
 ## Login con Auth0
 
-Con `ATEMPO_API_ROUTER_URL=http://localhost:3000` en el entorno del proceso Electron, el login y el registro llaman al router mediante el proceso principal de Electron. El Access Token y el Refresh Token se cifran con `safeStorage` y solo permanecen en memoria del proceso principal hasta salir o cerrar la aplicación. El renderer no recibe los tokens. Para otros hosts, la URL del router debe usar HTTPS; HTTP solo se admite en loopback para desarrollo. En Linux se rechaza el backend `basic_text` de `safeStorage`. Si la variable no está configurada, el login y el registro mantienen las cuentas de ejemplo para la demo y Playwright.
+En desarrollo, con `ATEMPO_API_ROUTER_URL=http://localhost:3000` en el entorno del proceso Electron, el login y el registro llaman al router mediante el proceso principal de Electron. La aplicación empaquetada usa la URL incorporada durante la [preparación del paquete](#build) y no la variable del entorno. El Access Token y el Refresh Token se cifran con `safeStorage` y solo permanecen en memoria del proceso principal hasta salir o cerrar la aplicación. El renderer no recibe los tokens. El paquete exige HTTPS; en desarrollo también se admite HTTP en loopback. En Linux se rechaza el backend `basic_text` de `safeStorage`. Sin una URL configurada, el login y el registro mantienen las cuentas de ejemplo para la demo y Playwright; una invitación muestra el servicio como no configurado.
 
 Tras el login, el proceso principal verifica con `GET /auth/me` que el correo autenticado coincide con el correo normalizado del formulario. Al entrar o restaurar una sesión HTTP, Electron abre un perfil de ejemplo para su alias Auth0 solo si el router devuelve `demoAccount: true`. Si falta ese campo, exige una ficha activa y abre el espacio de su rol. Administración requiere `organization_admin`. Si el login habitual no reconoce un perfil admitido, Electron cierra esa sesión y vuelve al login. Una ficha pendiente se activa desde su enlace de invitación.
 
@@ -60,7 +60,7 @@ Ante `401`, el proceso principal comparte la renovación en curso (`POST /auth/r
 
 ## Administración HTTP
 
-Con `--api-transport=http`, Personas, Cursos y Mis clases usan el mismo directorio y planificación en PostgreSQL que la web. La vista Hoy de ejemplo usa memoria transitoria del router, separada de SQLite. Las rutas persistentes del router comprueban el rol y la asignación a cada curso.
+Con `--api-transport=http`, Personas, Cursos y Mis clases usan el mismo directorio y planificación en PostgreSQL que la web. En la interfaz de Hoy, las sesiones de asistencia y los fichajes solo están disponibles para la demo aislada y usan memoria transitoria del router, separada de SQLite. La API ofrece operaciones persistentes sujetas al rol, la organización y la inscripción, pero este panel aún no las conecta.
 
 En **Personas**, puedes preparar la invitación de un alumno o profesor y consultar el estado del correo en su ficha pendiente. Usa **Reintentar envío** si el correo está sin enviar o falló. Si el correo se envió y el enlace ya caducó, usa **Renovar enlace** en la misma ficha. **Comprobar envío** vuelve a consultar la fila sin enviar correo cuando el envío está en curso o el enlace todavía figura vigente. El [router](../api-router/README.md#emisión-de-invitaciones) reserva el envío y registra la aceptación de SMTP. La persona activa su ficha mediante el [enlace de correo](#aceptar-una-invitación-en-electron).
 
@@ -84,7 +84,7 @@ Si la respuesta de un lote semanal llega después de otro cambio confirmado en e
 
 ## Aceptar una invitación en Electron
 
-La aplicación instalada debe estar registrada para el esquema `atempo:` y tener configurada la URL del router como en [Login con Auth0](#login-con-auth0). Usa la aplicación empaquetada para probar el enlace del navegador en macOS y Linux. [Enlaces de protocolo en Electron](https://www.electronjs.org/docs/latest/tutorial/launch-app-from-url-in-another-app)
+La aplicación instalada debe estar registrada para el esquema `atempo:` y tener incorporada la URL del router durante la [preparación del paquete](#build). Usa la aplicación empaquetada para probar el enlace del navegador en macOS y Linux. [Enlaces de protocolo en Electron](https://www.electronjs.org/docs/latest/tutorial/launch-app-from-url-in-another-app)
 
 1. Abre el enlace de correo en la web y elige abrir aTempo. El enlace de escritorio tiene la forma `atempo://invite#token=<token>`. Puede abrir la aplicación o traer al frente una instancia que ya esté abierta.
 2. Entra con la cuenta Auth0 del destinatario. Si necesitas crear la cuenta, hazlo en el formulario de invitación, verifica el correo en Auth0 y vuelve al enlace para entrar. La ficha y sus permisos se activan al confirmar el canje. [Verificación de correo en Auth0](https://auth0.com/docs/manage-users/user-accounts/verify-emails)
@@ -211,6 +211,10 @@ pnpm run test:visual --workers=1 --retries=0 --global-timeout=300000 --update-sn
 La suite del sistema visual sirve `docs/storybook/storybook-static` en `http://127.0.0.1:6006` y lo cierra al terminar, aunque falle. El puerto 6006 tiene que estar libre: si tienes Storybook en Docker, páralo antes con `docker compose stop storybook`.
 
 ## Build
+
+Antes de construir una distribución, establece `apiRouterUrl` en `desktop/src/main/routerConfig.json` con la URL HTTPS del router de confianza de ese entorno. La configuración se incorpora al proceso principal durante la compilación; no pongas credenciales, parámetros de consulta ni fragmentos en la URL. El valor inicial está vacío: un paquete construido así muestra la invitación como servicio no configurado y no envía el token. Cambiar el fichero después de construir no modifica el paquete: vuelve a compilarlo y distribuirlo.
+
+Para verificar la distribución, instala el paquete, cierra completamente aTempo y abre un enlace de invitación de prueba desde el navegador, sin depender de `ATEMPO_API_ROUTER_URL` en la sesión del sistema. Comprueba que aparece el formulario de invitación y que el canje llega al router previsto por HTTPS. Repite con la aplicación ya abierta. Las pruebas automatizadas cubren la selección de configuración empaquetada y un arranque frío de Electron sin la variable, pero no sustituyen esta comprobación del enlace instalado ni de HTTPS de extremo a extremo.
 
 ```bash
 # For windows

@@ -45,8 +45,19 @@ describe('Failure log (e2e)', () => {
   let app: INestApplication<App>
   let logged: jest.SpyInstance
   let originalEnvironment: NodeJS.ProcessEnv
+  let organizationId: string
 
   async function startApp(sdk: Sdk): Promise<void> {
+    const created = await sdk.createOrganization({
+      name: 'School',
+      taxId: 'B87654321',
+      firstName: 'Teacher',
+      lastName: 'Example',
+      identificationDocument: '12345678A',
+      email,
+    })
+    if (!created.ok) throw new Error('Failed to create authorized fixture')
+    organizationId = created.value.organization.id
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
     })
@@ -77,7 +88,7 @@ describe('Failure log (e2e)', () => {
 
   function getOrganization() {
     return request(app.getHttpServer())
-      .get('/organizations/organization-1')
+      .get(`/organizations/${organizationId}`)
       .set(auth)
   }
 

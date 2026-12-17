@@ -1,6 +1,7 @@
 import {
   Inject,
   Injectable,
+  ForbiddenException,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common'
@@ -44,9 +45,8 @@ export class WebSessionService {
       }
       return { cookies, user }
     } catch (error) {
-      if (tokens.refreshToken !== previousRefresh) {
+      if (tokens.refreshToken !== previousRefresh)
         await this.revoke(tokens.refreshToken)
-      }
       throw error
     }
   }
@@ -82,7 +82,12 @@ export class WebSessionService {
     const verifiedIdentity = await this.authService.verifyAccessToken(
       `Bearer ${accessToken}`,
     )
-    if (!verifiedIdentity.emailVerified) return null
+    if (!verifiedIdentity.emailVerified) {
+      if (this.sdk.usesPersistentDirectory === true) {
+        throw new ForbiddenException({ code: 'FORBIDDEN' })
+      }
+      return null
+    }
     const { email, person } =
       await this.authService.resolveAuthenticatedUser(verifiedIdentity)
     if (
@@ -106,12 +111,13 @@ export class WebSessionService {
   async getWebIdentity(
     accessToken: string,
   ): Promise<WebSessionDto | MeResponseDto | null> {
-    if (this.sdk.usesPersistentDirectory) {
-      const verified = await this.authService.verifyAccessToken(
-        `Bearer ${accessToken}`,
-      )
-      if (!verified.emailVerified)
-        return { email: verified.email, person: null }
+    const identity = await this.authService.verifyAccessToken(
+      `Bearer ${accessToken}`,
+    )
+    if (!identity.emailVerified) {
+      return this.sdk.usesPersistentDirectory === true
+        ? { email: identity.email, person: null }
+        : null
     }
     return this.getWebSession(accessToken)
   }

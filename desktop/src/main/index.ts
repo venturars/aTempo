@@ -12,6 +12,8 @@ import {
   type AccessTokenRenewal
 } from './routerRequest'
 import { parseInvitationLink } from './invitationLink'
+import { resolveConfiguredRouterUrl } from './routerConfig'
+import routerConfig from './routerConfig.json'
 import type {
   AuthCredentials,
   AuthLogoutResult,
@@ -39,7 +41,9 @@ let adminAccess = false
 let adminAccessVersion = 0
 let pendingRefresh: Promise<AccessTokenRenewal> | null = null
 
-const apiRouterUrl = process.env.ATEMPO_API_ROUTER_URL?.replace(/\/$/, '') ?? ''
+const apiRouterUrl = app.isPackaged
+  ? routerConfig.apiRouterUrl
+  : (process.env.ATEMPO_API_ROUTER_URL ?? routerConfig.apiRouterUrl)
 const requestTimeout = 10_000
 const routerBudget = 9_500
 
@@ -62,29 +66,20 @@ function authError(code: string): Error {
 }
 
 function resolveApiRouterUrl(): string {
-  if (apiRouterUrl === '') throw authError('AUTH_NOT_CONFIGURED')
+  return resolveConfiguredRouterUrl(
+    routerConfig.apiRouterUrl,
+    process.env.ATEMPO_API_ROUTER_URL,
+    app.isPackaged
+  )
+}
 
-  let url: URL
+function hasSafeRouterConfiguration(): boolean {
   try {
-    url = new URL(apiRouterUrl)
+    resolveApiRouterUrl()
+    return true
   } catch {
-    throw authError('AUTH_ROUTER_URL_UNSAFE')
+    return false
   }
-
-  const isLoopback = ['localhost', '127.0.0.1', '::1', '[::1]'].includes(url.hostname)
-  const usesSecureTransport = url.protocol === 'https:'
-  const usesDevelopmentLoopback = url.protocol === 'http:' && isLoopback
-  if (
-    url.username !== '' ||
-    url.password !== '' ||
-    url.search !== '' ||
-    url.hash !== '' ||
-    (!usesSecureTransport && !usesDevelopmentLoopback)
-  ) {
-    throw authError('AUTH_ROUTER_URL_UNSAFE')
-  }
-
-  return url.toString().replace(/\/$/, '')
 }
 
 function isSecureStorageReady(): boolean {
@@ -748,7 +743,7 @@ function openDesktopLink(value: string): boolean {
 
   const prompt: InvitationPrompt = {
     id: ++nextInvitationId,
-    state: link.token === null ? 'invalid' : apiRouterUrl === '' ? 'unconfigured' : 'ready'
+    state: link.token === null ? 'invalid' : hasSafeRouterConfiguration() ? 'ready' : 'unconfigured'
   }
   pendingInvitation = { prompt, token: prompt.state === 'ready' ? link.token : null }
   focusMainWindow()?.webContents.send('invitation:opened', prompt)

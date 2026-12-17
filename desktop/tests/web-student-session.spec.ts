@@ -146,6 +146,76 @@ async function openAdaInTwoTabs(page: Page, context: BrowserContext): Promise<Pa
   return secondTab
 }
 
+for (const [label, body] of [
+  ['missing email', { person: null }],
+  ['unknown profile', { email: ada.email, person: null, profile: 'unknown' }],
+  ['malformed profile', { email: ada.email, profile: 42, person: null }],
+  ['numeric person', { email: ada.email, profile: 'student', person: 42 }],
+  ['missing person', { email: ada.email, profile: 'student' }],
+  ['incomplete person', { email: ada.email, profile: 'student', person: { roles: [] } }],
+  ['empty email without profile', { email: '', person: null }],
+  ['blank email without profile', { email: '  ', person: null }],
+  ['invalid demo marker', { ...ada, demoStudent: false }]
+] as const) {
+  test(`rejects a successful session response with ${label} and recovers on retry`, async ({
+    context,
+    page
+  }) => {
+    await mockSession(context)
+    await context.addCookies([
+      { name: accessCookie, value: 'ada-initial', url: 'http://127.0.0.1:5193' }
+    ])
+    let valid = false
+    await page.route(/\/api\/auth\/me$/, (route) => route.fulfill({ json: valid ? ada : body }))
+    await page.goto('/')
+    await expect(page.getByRole('alert')).toContainText(/comprobar la sesión/i)
+    await expect(page.getByRole('button', { name: 'Entrar', exact: true })).toHaveCount(0)
+    await expect(page.getByRole('link', { name: 'Avisar', exact: true })).toHaveCount(0)
+    valid = true
+    await page.getByRole('button', { name: 'Reintentar', exact: true }).click()
+    await expect(page).toHaveURL('/student/dashboard')
+    await expect(account(page)).toBeVisible()
+  })
+}
+
+test('reads valid sessions and the neutral identity without changing their meaning', async ({
+  context,
+  page
+}) => {
+  await mockSession(context)
+  await page.goto('/')
+  const person = {
+    id: '84dbec52-b580-4790-9bb0-2235b9294a06',
+    organization_id: '497f515e-7359-423a-bacb-d06037b8c2bd',
+    email: ada.email,
+    first_name: 'Ada',
+    last_name: 'López',
+    identification_document: '11223344C',
+    birth_date: null,
+    phone: null,
+    roles: ['student'],
+    invitation_status: 'active'
+  }
+  let body: object = { email: ada.email, person: null }
+  await page.route(/\/api\/auth\/me$/, (route) => route.fulfill({ json: body }))
+  const read = (): Promise<unknown> =>
+    page.evaluate(async () => {
+      const modulePath = '/src/auth/webSession.ts'
+      const { readWebSession } = await import(modulePath)
+      return readWebSession({ refresh: false })
+    })
+  expect(await read()).toBeNull()
+  for (const session of [
+    { email: ada.email, profile: 'admin', person: null },
+    { email: ada.email, profile: 'teacher', person: null },
+    ada,
+    { email: ada.email, profile: 'student', person }
+  ]) {
+    body = session
+    expect(await read()).toEqual(session)
+  }
+})
+
 test('logout waits for active refresh across tabs', async ({ context, page }) => {
   const refreshStarted = Promise.withResolvers<void>()
   const releaseRefresh = Promise.withResolvers<void>()

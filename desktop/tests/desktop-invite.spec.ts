@@ -1,4 +1,6 @@
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { launchHiddenElectron } from './helpers/electron'
 import { startStub } from './helpers/routerStub'
 
@@ -35,6 +37,63 @@ async function openNativeLink(app: ElectronApplication): Promise<void> {
   }, link)
   expect(handled).toBe(true)
 }
+
+test('uses the bundled router configuration on a cold invitation launch without an environment URL', async () => {
+  test.skip(process.platform !== 'darwin', 'The hidden Electron harness runs on macOS.')
+  const stub = await startStub((request) => {
+    if (request.url === '/auth/login')
+      return { status: 200, body: { accessToken: 'fixture-teacher-access' } }
+    if (request.url === '/auth/invitations/redeem' && request.authorization === authorization)
+      return { status: 200, body: person }
+    if (request.url === '/auth/me' && request.authorization === authorization)
+      return { status: 200, body: { email, person } }
+    return { status: 200, body: [] }
+  })
+  const bundlePath = resolve(__dirname, '../out/main/index.js')
+  const originalBundle = readFileSync(bundlePath, 'utf8')
+  const configPattern = /var routerConfig_default = \{ apiRouterUrl: "[^"]*" \};/g
+  const matches = originalBundle.match(configPattern)
+  const originalUrl = process.env.ATEMPO_API_ROUTER_URL
+  try {
+    expect(matches).toHaveLength(1)
+    // Inject a controlled build-time configuration into the compiled bundle, not into the process environment.
+    writeFileSync(
+      bundlePath,
+      originalBundle.replace(
+        configPattern,
+        `var routerConfig_default = { apiRouterUrl: ${JSON.stringify(stub.url)} };`
+      )
+    )
+    delete process.env.ATEMPO_API_ROUTER_URL
+    const app = await launchHiddenElectron([link])
+    try {
+      const page = await app.firstWindow()
+      await expect(
+        page.getByRole('heading', { name: 'Aceptar invitación', exact: true })
+      ).toBeVisible()
+      expect(await page.evaluate(() => window.api.invitation.current())).toEqual({
+        id: expect.any(Number),
+        state: 'ready'
+      })
+      await enterCredentials(page)
+      await page.getByRole('button', { name: 'Entrar y aceptar' }).click()
+      await expect(page).toHaveURL(/#\/teacher\/panel$/)
+      expect(stub.requests).toContainEqual({
+        url: '/auth/invitations/redeem',
+        method: 'POST',
+        authorization,
+        body: { token }
+      })
+    } finally {
+      await app.close()
+    }
+  } finally {
+    writeFileSync(bundlePath, originalBundle)
+    if (originalUrl === undefined) delete process.env.ATEMPO_API_ROUTER_URL
+    else process.env.ATEMPO_API_ROUTER_URL = originalUrl
+    await stub.close()
+  }
+})
 
 test('opens an invitation at launch and while running, then activates an Auth0 teacher', async () => {
   test.skip(process.platform !== 'darwin', 'The hidden Electron harness runs on macOS.')
