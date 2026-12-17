@@ -323,6 +323,7 @@ export function createTeacherSessions(
     closeSession(
       input: SessionInput & {
         readonly closedAt: string
+        readonly currentTime?: () => number
         readonly students?: readonly ClassStudent[]
       },
     ) {
@@ -331,10 +332,13 @@ export function createTeacherSessions(
         const newRecords = (input.students ?? [])
           .filter((student) => !existing.has(student.studentId))
           .map(createPendingRecord)
+        const closedAt = input.currentTime
+          ? new Date(input.currentTime()).toISOString()
+          : input.closedAt
         const closed = closeSession({
           session,
           records: [...records, ...newRecords],
-          closedAt: input.closedAt,
+          closedAt,
         })
         if (!closed.ok) {
           return closed
@@ -344,7 +348,7 @@ export function createTeacherSessions(
           snapshot: {
             ...closed.value,
             openedAt,
-            closedAt: Date.parse(input.closedAt),
+            closedAt: Date.parse(closedAt),
           },
         })
       })
@@ -353,9 +357,44 @@ export function createTeacherSessions(
     async checkInCode(
       input: SessionInput & {
         readonly now: number
+        readonly currentTime?: () => number
         readonly codeForSession?: (sessionId: string, period: number) => string
       },
     ) {
+      if (!persistScheduled) {
+        // A successful issuance advances the same revision as closing. If a
+        // close raced this read, one write retries before the code is returned.
+        for (let attempt = 0; attempt < MAX_WRITE_ATTEMPTS; attempt += 1) {
+          const issued = await updateSession(
+            input,
+            ({ session, openedAt, closedAt, records }) => {
+              const code = getCheckInCode({
+                session,
+                now: input.currentTime?.() ?? input.now,
+                codeForPeriod: input.codeForSession?.bind(
+                  undefined,
+                  input.sessionId,
+                ),
+              })
+              if (!code.ok) return code
+              return ok({
+                value: code.value,
+                snapshot: { session, openedAt, closedAt, records },
+              })
+            },
+          )
+          if (!issued.ok) return issued
+          if (
+            Date.parse(issued.value.expiresAt) >
+            (input.currentTime?.() ?? input.now)
+          ) {
+            return issued
+          }
+          // A slow write can outlive its period. Fence a fresh code rather
+          // than returning one that has already expired.
+        }
+        return err<never>(saveConflict())
+      }
       const stored = await requireSession(input)
       return stored.ok
         ? getCheckInCode({

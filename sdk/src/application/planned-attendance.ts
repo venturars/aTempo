@@ -173,13 +173,13 @@ export function createPlannedAttendance({
     },
 
     async closeSession(input: TeacherSessionInput) {
-      const instant = now()
       const session = await requireTeacherSession(input)
       if (!session.ok) return session
       return attendance.closeSession({
         ...session.value,
         students: await session.value.listStudents(),
-        closedAt: new Date(instant).toISOString(),
+        closedAt: new Date(now()).toISOString(),
+        currentTime: now,
       })
     },
 
@@ -189,6 +189,7 @@ export function createPlannedAttendance({
         ? attendance.checkInCode({
             ...session.value,
             now: now(),
+            currentTime: now,
             codeForSession,
           })
         : session
