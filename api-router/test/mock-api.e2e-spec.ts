@@ -321,7 +321,13 @@ describe('Mock API v1 (e2e)', () => {
     async (status, role, organizationId) => {
       const state: AdminDirectoryState = {
         version: 1,
-        organizations: [],
+        organizations: [
+          {
+            id: organizationId,
+            name: 'Organización de prueba',
+            taxId: '11111111A',
+          },
+        ],
         people: [
           {
             id: '00000000-0000-4000-8000-000000000001',

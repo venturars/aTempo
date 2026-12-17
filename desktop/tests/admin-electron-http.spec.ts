@@ -347,14 +347,18 @@ test('preserves a concurrent enrollment and shows both saved teachers to the sec
   await expect(page.getByRole('row').filter({ hasText: 'Ana López' })).toHaveCount(0)
 })
 
+const noClassesToday = 'No tienes sesiones asignadas.'
+
 test('opens administration for the active dual-role person at the demo address', async ({
   page
 }) => {
   const router = new AdminRouter(teacherDemoAccount.email)
+  router.todayEmpty = true
   await router.install(page)
   await page.goto(`${url}?apiTransport=http`)
   await login(page, teacherDemoAccount.email)
   await expect(page).toHaveURL(/\/teacher\/panel$/)
+  await expect(page.getByText(noClassesToday, { exact: true })).toBeVisible()
 
   const accountMenu = page.locator('summary').filter({ hasText: teacherDisplayName })
   const administration = page.getByRole('button', { name: 'Administración', exact: true })
@@ -364,6 +368,12 @@ test('opens administration for the active dual-role person at the demo address',
   await expect(page.getByText('Organización HTTP', { exact: true })).toBeVisible()
   await page.getByRole('link', { name: 'Personas', exact: true }).first().click()
   await expect(page.getByRole('row')).toHaveCount(5)
+  await backToToday.click()
+  await expect(page).toHaveURL(/\/teacher\/panel$/)
+  await expect(page.getByText(noClassesToday, { exact: true })).toBeVisible()
+  await accountMenu.click()
+  await administration.click()
+  await expect(page.getByText('Organización HTTP', { exact: true })).toBeVisible()
   await page.reload()
   await expect(page.getByText('Organización HTTP', { exact: true })).toBeVisible()
   expect(router.loginCount).toBe(1)
@@ -909,12 +919,6 @@ async function leaveAdministration(page: Page): Promise<void> {
   await expect(page).toHaveURL(/\/organization\/dashboard$/)
 }
 
-async function returnToAdministration(page: Page): Promise<void> {
-  await page.evaluate(() => {
-    window.location.hash = '#/admin'
-  })
-}
-
 test('reentry hides cached directory records until the active administrator is verified', async ({
   page
 }) => {
@@ -1068,8 +1072,6 @@ test('signing out of administration and signing in again reloads the directory',
   expect(router.loginCount).toBe(2)
 })
 
-const noClassesToday = 'No tienes sesiones asignadas.'
-
 async function openAdministrationFromToday(page: Page, account: string): Promise<void> {
   await page.locator('summary').filter({ hasText: account }).click()
   await page.getByRole('button', { name: 'Administración', exact: true }).click()
@@ -1093,6 +1095,7 @@ test('signing out from Administración and signing back in reads Today again fro
   await expect(page.getByRole('button', { name: 'Entrar', exact: true })).toBeVisible()
   const readsBefore = router.directory.requests.length
   await login(page, teacherDemoAccount.email)
+  await expect.poll(() => router.todayReads).toBeGreaterThan(readsBeforeSignOut)
   await page.getByRole('link', { name: 'Personas', exact: true }).first().click()
   await expect(page.getByText('Ana López', { exact: true })).toBeVisible()
   expect(router.directory.requests.length).toBeGreaterThan(readsBefore)
@@ -1118,6 +1121,7 @@ test('an expired administrator session clears the directory and reloads it after
   await expect(page.getByRole('button', { name: 'Entrar', exact: true })).toBeVisible()
   await expect(page.getByText('Ana López', { exact: true })).toHaveCount(0)
   await login(page, teacherDemoAccount.email)
+  await expect.poll(() => router.todayReads).toBeGreaterThan(readsBeforeExpiry)
   await page.getByRole('link', { name: 'Personas', exact: true }).first().click()
   await expect(page.getByText('Ana López', { exact: true })).toBeVisible()
   expect(router.loginCount).toBe(2)
