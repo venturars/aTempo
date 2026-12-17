@@ -169,26 +169,35 @@ test('a new teacher verifies the Auth0 account and opens the desktop handoff', a
   await expect(page.getByRole('heading', { name: 'Panel docente' })).toBeVisible()
 })
 
-test('an active student without enrollment cannot submit a demo notice', async ({
+test('an invited student without enrollment sees the server rejection when sending a notice', async ({
   context,
   page
 }) => {
   const router = new InvitationRouter('student')
-  const noticeRequests: string[] = []
-  context.on('request', (request) => {
-    if (new URL(request.url()).pathname === '/api/students/me/notices') {
-      noticeRequests.push(request.method())
-    }
-  })
+  const noticeRequests: unknown[] = []
   await router.install(context)
+  await context.route(/\/api\/students\/me\/notices$/, async (route) => {
+    if (route.request().method() === 'POST') {
+      noticeRequests.push(route.request().postDataJSON())
+      return route.fulfill({ status: 403, json: { code: 'STUDENT_NOT_ENROLLED' } })
+    }
+    return route.fallback()
+  })
   await page.goto(link)
   await accept(page, router.email)
   await expect(page).toHaveURL('/student/dashboard')
-  await expect(page.getByText('Hoy no tienes clase')).toBeVisible()
+  await expect(page.getByText('La información de tu clase aún no está disponible aquí.')).toBeVisible()
+  await expect(page.getByText('Hoy no tienes clase')).toHaveCount(0)
   await page.goto('/student/notice')
-  await expect(page.getByText('Hoy no tienes clase')).toBeVisible()
-  await expect(page.locator('form')).toHaveCount(0)
-  expect(noticeRequests).toEqual([])
+  await page.getByRole('button', { name: 'No puedo ir' }).click()
+  await page.getByRole('button', { name: 'Enviar', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('No estás matriculado')
+  await expect(page).toHaveURL('/student/notice')
+  await expect(page.getByText('Gracias por avisar')).toHaveCount(0)
+  expect(noticeRequests).toEqual([expect.objectContaining({
+    kind: 'absence',
+    expected_email: router.email
+  })])
 })
 
 test('does not consume an invitation when another tab changes the account', async ({
