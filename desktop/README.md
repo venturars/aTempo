@@ -142,7 +142,9 @@ Los avisos de ejemplo necesitan el router con Auth0, directorio en modo demo y c
 3. La confirmación aparece solo cuando el servidor tiene el aviso guardado. Si el envío falla, el formulario conserva lo escrito; reenviar los mismos datos deja un solo aviso. Si la sesión caduca y no se puede renovar, la app vuelve al login y descarta el borrador.
 4. Entra como `profesor@atempo.test`. En **Hoy**, **Avisos de la clase** muestra alumno, tipo, clase, fecha, hora prevista en un retraso, motivo y momento de recepción, con los de la fecha de clase más reciente primero. La lista se vuelve a leer al entrar en **Hoy** y al recuperar el foco de la ventana. Si falla, ofrece **Reintentar**.
 
-La demo local de Electron sin router abre el formulario, pero el envío falla. **Avisos de la clase** solo aparece con `--api-transport=http`. La app mantiene los avisos cargados en memoria; el router los guarda en memoria separada de SQLite, los pierde al reiniciar y no los comparte entre instancias.
+Con una ficha docente real, **Hoy** muestra los avisos del curso de la sesión seleccionada. Si no hay sesión, no muestra avisos de otro curso. Al cambiar de curso o de cuenta, descarta los avisos anteriores; al volver a **Hoy**, recuperar el foco o pulsar **Reintentar**, consulta el curso actual. La demo conserva los avisos de su curso de ejemplo incluso sin sesión seleccionada.
+
+La demo local de Electron sin router abre el formulario, pero el envío falla. **Avisos de la clase** solo aparece con `--api-transport=http`. La app mantiene los avisos cargados en memoria. Los avisos de ejemplo se guardan en memoria del router, separada de SQLite, se pierden al reiniciarlo y no se comparten entre instancias.
 
 En esta primera versión, el formulario de avisos de Electron aplica el calendario y horario de la demo también a alumnos de cursos reales: rechaza los fines de semana y algunas horas de llegada válidas para su clase. El formulario web admite las fechas y horas de la sesión real.
 

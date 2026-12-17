@@ -29,6 +29,7 @@ import { JustificationAccess } from './JustificationAccess'
 import { MarkControl } from './markControl'
 import { CorrectionDialog, type CorrectionDraft } from './markCorrection'
 import { CourseNotices } from './CourseNotices'
+import { demoNoticesCourseId } from './courseNoticesApi'
 import { SettingsView } from './SettingsView'
 import { SessionQr } from './sessionQr'
 import { SessionsListView } from './SessionsListView'
@@ -88,6 +89,9 @@ export function PanelScreen({ demoMode = true }: { demoMode?: boolean }): React.
   const storedStudentName = usePanelStore((state) => state.studentName)
   const studentName = demoMode ? storedStudentName : null
   const todayLoad = usePanelStore((state) => state.todayLoad)
+  const courseId = usePanelStore((state) => state.session?.courseId ?? null)
+  const noticesCourseId = demoMode ? demoNoticesCourseId : todayLoad === 'ready' ? courseId : null
+  const sessionVersion = useSessionStore((state) => state.sessionVersion)
   const setTab = usePanelStore((state) => state.setTab)
   const goBack = usePanelStore((state) => state.goBack)
   const selected = sessionsListDemo.find((session) => session.id === classId) ?? null
@@ -217,7 +221,14 @@ export function PanelScreen({ demoMode = true }: { demoMode?: boolean }): React.
         ) : tab === 0 ? (
           <>
             <TodayView leavingPanelRef={leavingPanelRef} demoMode={demoMode} />
-            {usesHttpTransport() ? <CourseNotices onSignedOut={leaveSignedOutPanel} /> : null}
+            {usesHttpTransport() && noticesCourseId !== null ? (
+              <CourseNotices
+                key={`${sessionVersion}:${demoMode}:${noticesCourseId}`}
+                courseId={noticesCourseId}
+                demoMode={demoMode}
+                onSignedOut={leaveSignedOutPanel}
+              />
+            ) : null}
           </>
         ) : tab === 1 ? (
           <ClassesView selected={selected} />
