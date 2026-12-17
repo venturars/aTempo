@@ -2,6 +2,7 @@ import { ForbiddenException } from '@nestjs/common'
 import type { Sdk } from 'atempo-sdk'
 import { AuthService } from '../src/auth/auth.service'
 import type { IdentityProvider } from '../src/auth/identity-provider'
+import { SignupRetry } from '../src/auth/signup-retry'
 import { WebSessionService } from '../src/auth/web-session.service'
 
 describe('persistent directory email ownership', () => {
@@ -36,7 +37,7 @@ describe('persistent directory email ownership', () => {
   })
 
   it('does not grant a demo profile when a persistent identity is unverified', async () => {
-    const sessions = new WebSessionService(auth, sdk)
+    const sessions = new WebSessionService(auth, new SignupRetry(), sdk)
     await expect(sessions.getWebSession('token')).rejects.toBeInstanceOf(
       ForbiddenException,
     )

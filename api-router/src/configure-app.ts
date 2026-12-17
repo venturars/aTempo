@@ -6,7 +6,11 @@ import { configuredWebOrigin } from './shared/cookies'
 
 export function configureApp(app: INestApplication): void {
   // Solo el origen web configurado puede usar credenciales (cookies); el resto no recibe CORS.
-  app.enableCors({ origin: configuredWebOrigin(), credentials: true })
+  app.enableCors({
+    origin: configuredWebOrigin(),
+    credentials: true,
+    exposedHeaders: ['X-Signup-Recovery-Proof'],
+  })
   app.useGlobalPipes(createContractValidationPipe())
   app.useGlobalFilters(new ContractExceptionFilter(app.getHttpAdapter()))
 

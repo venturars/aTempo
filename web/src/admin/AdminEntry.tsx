@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, type FormEvent } from 'react'
 import { Alert, Button, PasswordInput, TextLink, textLinkClassName } from 'atempo-ui'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { LanguagePicker } from '../lang/LanguagePicker'
@@ -8,6 +8,7 @@ import { useSessionStore } from '../session/sessionStore'
 import { ThemeToggle } from '../shared/ThemeToggle'
 import { useAdminText } from './adminText'
 import { SignUpForm } from './SignUpForm'
+import { useSignUpStore } from './signUpStore'
 
 export function AdminEntry({
   dark,
@@ -18,7 +19,9 @@ export function AdminEntry({
 }): React.JSX.Element {
   const text = useText()
   const t = useAdminText()
-  const [signingUp, setSigningUp] = useState(false)
+  const signingUp = useSignUpStore((state) => state.isOpen)
+  const openSignUp = useSignUpStore((state) => state.open)
+  const resetSignUp = useSignUpStore((state) => state.reset)
   const email = useLoginStore((state) => state.email)
   const password = useLoginStore((state) => state.password)
   const emailError = useLoginStore((state) => state.emailError)
@@ -29,6 +32,8 @@ export function AdminEntry({
   const setPassword = useLoginStore((state) => state.setPassword)
   const submitWithAuth = useLoginStore((state) => state.submitWithAuth)
   const navigate = useNavigate()
+
+  useEffect(() => resetSignUp, [resetSignUp])
 
   async function onSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
@@ -56,7 +61,7 @@ export function AdminEntry({
             </div>
             <SignUpForm
               onDone={() => void navigate({ to: '/admin' })}
-              onCancel={() => setSigningUp(false)}
+              onCancel={resetSignUp}
             />
           </>
         ) : (
@@ -114,7 +119,7 @@ export function AdminEntry({
                 tone="primary"
                 type="button"
                 className="font-medium"
-                onClick={() => setSigningUp(true)}
+                onClick={openSignUp}
               >
                 {t('entry.signUp')}
               </TextLink>

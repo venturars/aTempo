@@ -106,7 +106,7 @@ describe('Authentication (e2e)', () => {
     Object.assign(process.env, originalEnvironment)
   })
 
-  function mockJwks(): void {
+  function mockJwks(userInfoWithoutEmail = false): void {
     fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
       const url = String(input)
       if (url.includes('/.well-known/jwks.json')) {
@@ -114,6 +114,9 @@ describe('Authentication (e2e)', () => {
       }
       if (url.includes('/health')) {
         return auth0Response({ status: 'ok' })
+      }
+      if (userInfoWithoutEmail && url.endsWith('/userinfo')) {
+        return auth0Response({ email_verified: true })
       }
       if (url.endsWith('/oauth/revoke')) {
         return new Response(null, { status: 200 })
@@ -806,8 +809,8 @@ describe('Authentication (e2e)', () => {
       .expect({ email: 'nadie@atempo.test', person: null })
   })
 
-  it('GET /auth/me rejects a signed token without an email claim', async () => {
-    mockJwks()
+  it('GET /auth/me rejects a token when neither claims nor userinfo have an email', async () => {
+    mockJwks(true)
     const token = createAccessToken({
       iss: 'https://tenant.example.test/',
       aud: auth0Config.AUTH0_AUDIENCE,
@@ -821,6 +824,10 @@ describe('Authentication (e2e)', () => {
       .set('Authorization', `Bearer ${token}`)
       .expect(401)
       .expect(({ body }) => expect(body.code).toBe('INVALID_TOKEN'))
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://tenant.example.test/userinfo',
+      expect.any(Object),
+    )
   })
 
   it('afterAuth VALIDATION is 400 not POSTGRES_API_UNAVAILABLE', async () => {
@@ -852,8 +859,8 @@ describe('Authentication (e2e)', () => {
     }
   })
 
-  it('me without email does not call sdk', async () => {
-    mockJwks()
+  it('me without email in claims or userinfo does not call sdk', async () => {
+    mockJwks(true)
     const afterAuth = spyAfterAuth(app)
     const token = createAccessToken({
       iss: 'https://tenant.example.test/',
@@ -871,6 +878,10 @@ describe('Authentication (e2e)', () => {
         .expect(({ body }) => expect(body.code).toBe('INVALID_TOKEN'))
 
       expect(afterAuth).not.toHaveBeenCalled()
+      expect(fetchMock).toHaveBeenCalledWith(
+        'https://tenant.example.test/userinfo',
+        expect.any(Object),
+      )
     } finally {
       afterAuth.mockRestore()
     }
@@ -977,10 +988,46 @@ describe('Authentication (e2e)', () => {
     })
   })
 
-  it('POST /auth/register maps a duplicate Auth0 user to 409', async () => {
+  it('POST /auth/register returns the same rejection for ambiguous Auth0 signup errors', async () => {
+    const rejectedSignUps = [
+      { code: 'invalid_signup', description: 'Account record already exists' },
+      {
+        code: 'invalid_signup',
+        name: 'PasswordStrengthError',
+        description: 'Provider password policy detail',
+      },
+      { code: 'unknown_rejection', description: 'Internal signup detail' },
+      { name: 'BadRequestError', description: 'Internal signup detail' },
+    ]
+
+    for (const rejection of rejectedSignUps) {
+      fetchMock.mockResolvedValueOnce(auth0Response(rejection, 400))
+
+      await request(app.getHttpServer())
+        .post('/auth/register')
+        .send({ email: 'nuevo@atempo.test', password: 'SecurePass123!' })
+        .expect(400, { code: 'INVALID_SIGNUP' })
+    }
+
+    expect(fetchMock).toHaveBeenCalledTimes(rejectedSignUps.length)
+  })
+
+  it.each([{}, { code: ' ' }])(
+    'POST /auth/register treats Auth0 HTTP 400 without an error code as unavailable (%j)',
+    async (rejection) => {
+      fetchMock.mockResolvedValueOnce(auth0Response(rejection, 400))
+
+      await request(app.getHttpServer())
+        .post('/auth/register')
+        .send({ email: 'nuevo@atempo.test', password: 'SecurePass123!' })
+        .expect(503, { code: 'AUTH_PROVIDER_UNAVAILABLE' })
+    },
+  )
+
+  it('POST /auth/register maps an explicit duplicate Auth0 user to 409', async () => {
     fetchMock.mockResolvedValueOnce(
       auth0Response(
-        { code: 'user_exists', description: 'private detail' },
+        { code: 'user_exists', description: 'Internal account detail' },
         400,
       ),
     )
@@ -988,27 +1035,62 @@ describe('Authentication (e2e)', () => {
     await request(app.getHttpServer())
       .post('/auth/register')
       .send({ email: 'profesor@atempo.test', password: 'SecurePass123!' })
-      .expect(409)
-      .expect(({ body }) => {
-        expect(body).toMatchObject({ code: 'USER_EXISTS' })
-        expect(JSON.stringify(body)).not.toContain('private detail')
-      })
+      .expect(409, { code: 'USER_EXISTS' })
   })
 
-  it('POST /auth/register maps a rejected password to 400', async () => {
-    fetchMock.mockResolvedValueOnce(
-      auth0Response(
-        { code: 'invalid_password', name: 'PasswordStrengthError' },
-        400,
-      ),
-    )
+  it.each([
+    { signal: 'code', rejection: { code: 'invalid_password' } },
+    { signal: 'name', rejection: { name: 'PasswordStrengthError' } },
+  ])(
+    'POST /auth/register maps a confirmed password policy rejection by $signal to 400',
+    async ({ rejection }) => {
+      fetchMock.mockResolvedValueOnce(
+        auth0Response(
+          { ...rejection, description: 'Internal password policy detail' },
+          400,
+        ),
+      )
 
+      await request(app.getHttpServer())
+        .post('/auth/register')
+        .send({ email: 'nuevo@atempo.test', password: 'weakpass' })
+        .expect(400, { code: 'SIGNUP_WEAK_PASSWORD' })
+    },
+  )
+
+  it('POST /auth/register reports validation fields before contacting Auth0', async () => {
     await request(app.getHttpServer())
       .post('/auth/register')
-      .send({ email: 'nuevo@atempo.test', password: 'weakpass' })
+      .send({ email: 'invalid-email', password: 'short' })
       .expect(400)
-      .expect(({ body }) => expect(body.code).toBe('INVALID_SIGNUP'))
+      .expect(({ body }) => {
+        expect(body).toMatchObject({
+          code: 'VALIDATION_FAILED',
+          details: expect.arrayContaining([
+            expect.objectContaining({ field: 'email' }),
+            expect.objectContaining({ field: 'password' }),
+          ]),
+        })
+      })
+
+    expect(fetchMock).not.toHaveBeenCalled()
   })
+
+  it.each([
+    { status: 408, rejection: { code: 'invalid_signup' } },
+    { status: 429, rejection: { code: 'invalid_password' } },
+    { status: 502, rejection: { code: 'user_exists' } },
+  ])(
+    'POST /auth/register treats Auth0 HTTP $status as temporarily unavailable',
+    async ({ status, rejection }) => {
+      fetchMock.mockResolvedValueOnce(auth0Response(rejection, status))
+
+      await request(app.getHttpServer())
+        .post('/auth/register')
+        .send({ email: 'nuevo@atempo.test', password: 'SecurePass123!' })
+        .expect(503, { code: 'AUTH_PROVIDER_UNAVAILABLE' })
+    },
+  )
 
   it('POST /auth/refresh exchanges a refresh token for a new Access Token', async () => {
     fetchMock.mockResolvedValueOnce(

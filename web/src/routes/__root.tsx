@@ -6,6 +6,7 @@ import {
   useRouter,
   useRouterState
 } from '@tanstack/react-router'
+import { useSignUpStore } from '../admin/signUpStore'
 import { subscribeToWebSessionChanges } from '../auth/webSession'
 import { useText } from '../lang/useText'
 import { LoginScreen } from '../login/LoginScreen'
@@ -34,9 +35,11 @@ function RootLayout(): React.JSX.Element {
   const isReady = useSessionStore((state) => state.isReady)
   const verificationFailed = useSessionStore((state) => state.requiredVerification?.failed)
   const profile = useSessionStore((state) => state.profile)
+  const hasPendingSignUp = useSignUpStore((state) => state.isOpen)
   const pathname = useRouterState({
     select: (state) => state.location.pathname
   })
+  const isRegistering = hasPendingSignUp && (pathname === '/admin' || pathname.startsWith('/admin/'))
   const navigate = useNavigate()
   const router = useRouter()
   const restoreSession = useCallback((): void => {
@@ -85,7 +88,7 @@ function RootLayout(): React.JSX.Element {
   }, [restoreSession, router])
 
   useEffect(() => {
-    if (!isReady || profile === null) return
+    if (!isReady || isRegistering || profile === null) return
     if (profile === 'admin' && (pathname === '/' || pathname.startsWith('/student/'))) {
       void navigate({ to: '/admin', replace: true })
     } else if (profile === 'student' && pathname.startsWith('/admin')) {
@@ -93,9 +96,10 @@ function RootLayout(): React.JSX.Element {
     } else if (profile === 'student' && pathname === '/' && !hasPendingCheckIn()) {
       void navigate({ to: '/student/dashboard', replace: true })
     }
-  }, [isReady, navigate, pathname, profile])
+  }, [isReady, isRegistering, navigate, pathname, profile])
 
-  if (!isReady) {
+  // El formulario público conserva su intento mientras se verifica la cookie de otra pestaña.
+  if (!isReady && !isRegistering) {
     if (verificationFailed) {
       return (
         <main className="flex min-h-screen flex-col items-center justify-center gap-4 px-4">

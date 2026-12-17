@@ -1,6 +1,7 @@
 # Producción de las APIs de aTempo en la VM ARM64 de Oracle Always Free.
-# Uso: copiar .env.production.example a .env.production (ignorado por Git), rellenarlo fuera del repositorio y ejecutar:
-#   docker compose -f docker-compose.production.yml up -d --build
+# Uso: copiar .env.production.example a .env.production (ignorado por Git) y rellenarlo fuera del repositorio.
+# Antes de arrancar las APIs, aplica los esquemas de Neon y Turso siguiendo «Primer despliegue en la VM» en README.md.
+# Para las actualizaciones, usa los pasos de «Despliegues posteriores y backups» en README.md.
 # Caddy es la única puerta pública (80 y 443). Las APIs quedan en la red interna de Compose.
 # Los secretos llegan solo por env_file. Ningún valor de credencial va en este archivo.
 # El porqué de cada elección está en README.md (sección de despliegue).
@@ -14,6 +15,14 @@ x-api-defaults: &api-defaults
     - ALL
 
 services:
+  neon-schema:
+    build:
+      context: .
+      target: neon-schema
+    image: atempo-neon-schema:production
+    profiles: ["migration"]
+    env_file: .env.production
+
   # Termina TLS y reenvía a api-router. El nombre público sale de ATEMPO_PUBLIC_HOST.
   caddy:
     <<: *api-defaults

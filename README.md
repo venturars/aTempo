@@ -143,7 +143,7 @@ Los dos scripts son idempotentes. Leen las variables del entorno y no imprimen s
 
 ### Despliegues posteriores y backups
 
-Desde el ordenador, `sh scripts/deploy.sh` prepara las dependencias de `web/`, actualiza la copia de `atempo-ui` si hace falta y compila la web. Si falla alguno de esos pasos, el despliegue se detiene antes de actualizar la VM. Una vez compilada la web, el script ejecuta `git pull`, `docker compose -f docker-compose.production.yml build` y `up -d` en la VM y publica el Worker con `wrangler deploy` sin `--var`. Al final comprueba `/api/health` a través del Worker y muestra la URL pública. No imprime secretos.
+Desde el ordenador, `sh scripts/deploy.sh` prepara las dependencias de `web/`, actualiza la copia de `atempo-ui` si hace falta y compila la web. Si falla alguno de esos pasos, el despliegue se detiene antes de actualizar la VM. Una vez compilada la web, el script ejecuta `git pull`, `docker compose -f docker-compose.production.yml build neon-schema` y `docker compose -f docker-compose.production.yml run --rm --no-deps neon-schema` para aplicar el esquema de Neon, seguido de `build` y `up -d` en la VM y publica el Worker con `wrangler deploy` sin `--var`. Al final comprueba `/api/health` a través del Worker y muestra la URL pública. No imprime secretos.
 
 Variables del script:
 
@@ -164,7 +164,7 @@ Variables del script de copia: `ATEMPO_ENV_FILE` (opcional, por defecto `.env.pr
 
 ### Despliegue desde GitHub Actions
 
-`.github/workflows/deploy-production.yml` despliega producción de dos formas: al publicar una release (despliega el tag de esa release) y a mano desde Actions → «Deploy: producción» → «Run workflow», eligiendo la rama, el tag o el commit. En la VM descarga esa referencia, reconstruye y levanta las cuatro imágenes y ejecuta `scripts/smoke-deploy.sh`. Después comprueba la configuración con `node --test tests/deployment/`, compila la web y despliega el Worker sin `--var`, y comprueba `/api/health` a través de él. No imprime secretos ni los guarda en el repositorio.
+`.github/workflows/deploy-production.yml` despliega producción de dos formas: al publicar una release (despliega el tag de esa release) y a mano desde Actions → «Deploy: producción» → «Run workflow», eligiendo la rama, el tag o el commit. En la VM descarga esa referencia, aplica el esquema de Neon y solo si pasa reconstruye y levanta las cuatro imágenes y ejecuta `scripts/smoke-deploy.sh`. Después comprueba la configuración con `node --test tests/deployment/`, compila la web y despliega el Worker sin `--var`, y comprueba `/api/health` a través de él. No imprime secretos ni los guarda en el repositorio.
 
 Antes del primer despliegue, añade en Settings → Secrets and variables → Actions:
 

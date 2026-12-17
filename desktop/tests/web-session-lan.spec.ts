@@ -20,6 +20,46 @@ test.use({
 })
 
 test.describe('session cookies on HTTP LAN without Web Locks', () => {
+  for (const status of [400, 409] as const) {
+    test(`organization sign-up shows a retry warning when the connection drops after HTTP ${status} headers`, async ({
+      page,
+      baseURL
+    }) => {
+      const server = await startLanCookieServer(baseURL!, null, { holdRegistrationError: status })
+      try {
+        await page.goto(`${server.origin}/admin`)
+        const submit = page.getByRole('button', { name: 'Crear cuenta', exact: true })
+        await submit.click()
+        await page.getByLabel('Nombre de la organización', { exact: true }).fill('Escuela Nueva')
+        await page
+          .getByLabel('Documento de identidad (CIF, NIF, NIE o pasaporte)')
+          .fill('B12345678')
+        await page.getByLabel('Nombre', { exact: true }).fill('Nora')
+        await page.getByLabel('Apellidos', { exact: true }).fill('Vidal')
+        await page.getByLabel('Correo', { exact: true }).fill(lanRegisteredEmail)
+        await page.getByLabel('Contraseña', { exact: true }).fill('texto-visible')
+
+        const received = page.waitForResponse('**/api/auth/register')
+        await submit.click()
+        const registration = await received
+        expect(registration.status()).toBe(status)
+        expect(await registration.request().headerValue('idempotency-key')).toMatch(
+          /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+        )
+        const response = await server.authenticationRequested
+        expect(response.writableEnded).toBe(false)
+        response.destroy()
+
+        await expect(page.getByRole('alert')).toHaveText(
+          'Hay un problema temporal de conexión o de servicio. Vuelve a intentarlo más tarde.'
+        )
+        await expect(submit).toBeEnabled()
+      } finally {
+        await server.close()
+      }
+    })
+  }
+
   test('a failed cookie lock shows a recoverable session warning and retries without losing the account', async ({
     page,
     context,
