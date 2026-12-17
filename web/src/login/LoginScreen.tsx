@@ -1,7 +1,11 @@
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { Alert, Button, PasswordInput } from 'atempo-ui'
-import { hasPendingCheckIn, startCheckIn, takePendingCheckIn } from '../student/checkIn/pendingCheckIn'
+import {
+  hasPendingCheckIn,
+  startCheckIn,
+  takePendingCheckIn
+} from '../student/checkIn/pendingCheckIn'
 import { LanguagePicker } from '../lang/LanguagePicker'
 import { useText } from '../lang/useText'
 import { ThemeToggle } from '../shared/ThemeToggle'
@@ -38,8 +42,12 @@ export function LoginScreen(): React.JSX.Element {
       const pending = takePendingCheckIn()
       if (pending === null) void navigate({ to: '/student/dashboard' })
       else {
-        startCheckIn(pending.code, pending.scannedAt, pending)
-        void navigate({ to: '/student/check-in', search: { code: pending.code }, replace: true })
+        startCheckIn(pending, pending.scannedAt, pending)
+        void navigate({
+          to: '/student/check-in',
+          search: { code: pending.code, session_id: pending.sessionId },
+          replace: true
+        })
       }
     }
   }

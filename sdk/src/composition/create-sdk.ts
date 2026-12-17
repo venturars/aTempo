@@ -1,10 +1,12 @@
-import { randomBytes } from 'node:crypto'
+import { createHmac, randomBytes } from 'node:crypto'
 import { createCheckAuthenticatedEmail } from '../application/after-auth'
 import { createDetectAttendanceTrends } from '../application/detect-attendance-trends'
 import { createListCourseNotices } from '../application/list-course-notices'
 import { createListStudentNotices } from '../application/list-student-notices'
 import { createPersonInvitations } from '../application/person-invitations'
 import { createSubmitNotice } from '../application/submit-notice'
+import { createPlannedAttendance } from '../application/planned-attendance'
+import { createAttendanceTime } from '../domain/attendance-time'
 import { createTeacherSessions } from '../application/teacher-sessions'
 import type { AssignedCourseCount } from '../domain/assigned-course-count'
 import type { ClassNoticeRepository } from '../domain/class-notice-repository'
@@ -78,6 +80,9 @@ export type CreateSdkInput = {
   persistence?: PersistenceMode
   classNoticeRepository?: ClassNoticeRepository
   operationalSessions?: OperationalSessionRepository
+  attendanceTimeZone?: string
+  attendanceCodeKey?: string
+  now?: () => number
   readSqliteServiceToken?: () => string | undefined
   invitationClock?: () => number
   invitationTokenGenerator?: () => string
@@ -115,30 +120,41 @@ export function createSdk(input: CreateSdkInput = {}) {
   const sqliteFetch = input.sqliteFetch ?? globalThis.fetch.bind(globalThis)
   const readSqliteApiUrl =
     input.readSqliteApiUrl ?? (() => process.env.API_SQLITE_URL)
+  const readServiceToken =
+    input.readSqliteServiceToken ??
+    (() => process.env.ATEMPO_SQLITE_SERVICE_TOKEN)
   const operationalSessions =
     input.operationalSessions ??
     createSqliteOperationalSessionClient({
       fetch: sqliteFetch,
       readApiUrl: readSqliteApiUrl,
-      readServiceToken:
-        input.readSqliteServiceToken ??
-        (() => process.env.ATEMPO_SQLITE_SERVICE_TOKEN),
+      readServiceToken,
+    })
+  const teacherSessionRepository =
+    input.teacherSessionRepository ??
+    createSqliteTeacherSessionClient({
+      fetch: sqliteFetch,
+      readApiUrl: readSqliteApiUrl,
+      readServiceToken,
     })
   const directory = input.adminState
     ? createPersistentDirectory(
-        { ...input, operationalSessions },
+        { ...input, operationalSessions, teacherSessionRepository },
         input.adminState,
       )
-    : {
-        ...createDirectory({
-          ...input,
-          operationalSessions,
-          persons,
-          courses: input.courses ?? new InMemoryCourseRepository(),
-          planning: new InMemoryPlanningRepository(),
-        }),
-        ...unavailableInvitations,
-      }
+    : createSerializedDirectory(
+        {
+          ...createDirectory({
+            ...input,
+            operationalSessions,
+            teacherSessionRepository,
+            persons,
+            courses: input.courses ?? new InMemoryCourseRepository(),
+            planning: new InMemoryPlanningRepository(),
+          }),
+          ...unavailableInvitations,
+        },
+      )
   const detectAttendanceTrends = createDetectAttendanceTrends({
     detector: createGroqTrendsClient({
       fetch: input.groqFetch ?? globalThis.fetch.bind(globalThis),
@@ -148,21 +164,27 @@ export function createSdk(input: CreateSdkInput = {}) {
       timeoutMs: input.groqTimeoutMs,
     }),
   })
-  const teacherSessions = createTeacherSessions(
-    input.teacherSessionRepository ??
-      createSqliteTeacherSessionClient({
-        fetch: sqliteFetch,
-        readApiUrl: readSqliteApiUrl,
-      }),
-  )
+  const codeKey = input.attendanceCodeKey ?? randomBytes(32)
+  const plannedAttendance = createPlannedAttendance({
+    repository: teacherSessionRepository,
+    getAttendanceScope: directory.getAttendanceScope,
+    freezeScheduledSession: directory.freezeScheduledSession,
+    time: createAttendanceTime(input.attendanceTimeZone ?? 'UTC'),
+    now: input.now ?? (() => Date.now()),
+    codeForSession: (sessionId, period) =>
+      String(
+        createHmac('sha256', codeKey)
+          .update(`atempo:check-in:${sessionId}:${period}`)
+          .digest()
+          .readUInt32BE(0) % 1_000_000,
+      ).padStart(6, '0'),
+  })
   const notices =
     input.classNoticeRepository ??
     createSqliteNoticeClient({
       fetch: sqliteFetch,
       readApiUrl: readSqliteApiUrl,
-      readServiceToken:
-        input.readSqliteServiceToken ??
-        (() => process.env.ATEMPO_SQLITE_SERVICE_TOKEN),
+      readServiceToken,
     })
 
   return {
@@ -177,7 +199,8 @@ export function createSdk(input: CreateSdkInput = {}) {
     }),
     usesPersistentDirectory: input.adminState !== undefined,
     detectAttendanceTrends,
-    teacherSessions,
+    teacherSessions: createTeacherSessions(teacherSessionRepository),
+    plannedAttendance,
     submitNotice: createSubmitNotice({
       notices,
       allowWeekendClasses: input.adminState !== undefined,
@@ -191,7 +214,7 @@ export function createSdk(input: CreateSdkInput = {}) {
     findWebProfile: (profile: Parameters<typeof findWebProfile>[0]) =>
       findWebProfile({
         ...profile,
-        allowDemo: !input.adminState && profile.allowDemo !== false,
+        allowDemo: profile.allowDemo === true && !input.adminState,
       }),
     getNewAccountWebProfile,
     // Reglas de sesión y asistencia: funciones puras sin estado.
@@ -208,9 +231,42 @@ export function createSdk(input: CreateSdkInput = {}) {
 
 export type Sdk = ReturnType<typeof createSdk>
 
+export function createSerializedDirectory<T extends ReturnType<typeof createDirectory>>(
+  directory: T,
+) {
+  let tail = Promise.resolve()
+
+  function serialize<I, O>(
+    operation: (input: I) => Promise<O>,
+  ): (input: I) => Promise<O> {
+    return async (input) => {
+      const previous = tail
+      let release!: () => void
+      tail = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      await previous
+      try {
+        return await operation(input)
+      } finally {
+        release()
+      }
+    }
+  }
+
+  return {
+    ...directory,
+    freezeScheduledSession: serialize(directory.freezeScheduledSession),
+    modifyScheduledSession: serialize(directory.modifyScheduledSession),
+    removeScheduledSession: serialize(directory.removeScheduledSession),
+    removePlanningCourse: serialize(directory.removePlanningCourse),
+  }
+}
+
 function createPersistentDirectory(
   input: CreateSdkInput & {
     operationalSessions: OperationalSessionRepository
+    teacherSessionRepository: TeacherSessionRepository
   },
   store: AdminDirectoryStore,
 ) {
@@ -255,6 +311,10 @@ function createPersistentDirectory(
   return {
     afterAuth: read((directory) => directory.afterAuth),
     hasDirectoryPerson: read((directory) => directory.hasDirectoryPerson),
+    getAttendanceScope: read((directory) => directory.getAttendanceScope),
+    freezeScheduledSession: mutate(
+      (directory) => directory.freezeScheduledSession,
+    ),
     createOrganization: mutate((directory) => directory.createOrganization),
     getOrganization: read((directory) => directory.getOrganization),
     getOrganizationDashboard: read(

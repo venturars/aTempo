@@ -108,10 +108,8 @@ export class WebSessionService {
     const email = this.sdk.normalizeEmail(emailInput)
     const { accessToken, refreshToken } =
       await this.authService.exchangeInvitationCredentials(email, password)
-    const verified = await this.authService.verifyAccessToken(
-      `Bearer ${accessToken}`,
-    )
-    if (this.sdk.normalizeEmail(verified.email) !== email)
+    const verified = await this.authService.verifyAccessToken(`Bearer ${accessToken}`)
+    if (!verified.emailVerified || this.sdk.normalizeEmail(verified.email) !== email)
       throw this.invalidCredentials()
 
     return {
@@ -142,6 +140,7 @@ export class WebSessionService {
       return null
     }
     const identity = this.sessionFromVerifiedEmail(email, person)
+    if (identity === undefined) return null
     return {
       ...identity,
       person,
@@ -200,17 +199,17 @@ export class WebSessionService {
   private sessionFromVerifiedEmail(
     email: string,
     person: WebSessionDto['person'],
-  ): WebIdentity {
+  ): WebIdentity | undefined {
     const normalized = this.sdk.normalizeEmail(email)
     const profile = this.sdk.findWebProfile({
       email: normalized,
-      person,
-      allowDemo: this.sdk.usesPersistentDirectory === false,
+      person: person === null ? null : {
+        roles: person.roles,
+        invitationStatus: person.invitation_status,
+      },
+      allowDemo: this.authService.usesMockIdentity && this.sdk.usesPersistentDirectory === false,
     })
-    if (profile === undefined) {
-      throw this.invalidCredentials()
-    }
-    return { email: normalized, profile }
+    return profile === undefined ? undefined : { email: normalized, profile }
   }
 
   // Al renovar, el perfil de una cuenta real se resuelve con su ficha activa.

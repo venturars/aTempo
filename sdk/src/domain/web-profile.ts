@@ -1,4 +1,5 @@
 import { normalizeEmail } from './email'
+import type { InvitationStatus } from './invitation-status'
 import type { PersonRole } from './person-role'
 import { isOrganizationAdmin, isStudent, isTeacher } from './roles'
 
@@ -14,22 +15,23 @@ export function findDemoWebProfile(email: string): WebProfile | undefined {
   return DEMO_WEB_PROFILES[normalizeEmail(email)]
 }
 
-/** Perfil web de la ficha activa o de una cuenta de demo. */
+/** Perfil web de una cuenta activa o del modo de demo explícito. */
 export function findWebProfile(input: {
   email: string
-  person: { roles: readonly PersonRole[] } | null
+  person: {
+    roles: readonly PersonRole[]
+    invitationStatus?: InvitationStatus
+  } | null
   allowDemo?: boolean
 }): WebProfile | undefined {
-  if (input.person === null) {
-    return input.allowDemo === false
-      ? undefined
-      : findDemoWebProfile(input.email)
+  if (input.person !== null) {
+    if (input.person.invitationStatus === 'pending') return undefined
+    if (isOrganizationAdmin(input.person.roles)) return 'admin'
+    if (isStudent(input.person.roles)) return 'student'
+    if (isTeacher(input.person.roles)) return 'teacher'
+    return undefined
   }
-  const { roles } = input.person
-  if (isOrganizationAdmin(roles)) return 'admin'
-  if (isStudent(roles)) return 'student'
-  if (isTeacher(roles)) return 'teacher'
-  return undefined
+  return input.allowDemo === true ? findDemoWebProfile(input.email) : undefined
 }
 
 /** Perfil de quien se registra desde la web. */

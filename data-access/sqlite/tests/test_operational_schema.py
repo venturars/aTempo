@@ -167,7 +167,7 @@ class OperationalSchemaTests(unittest.TestCase):
             },
         })
         panel_definitions = self.table_definitions()
-        self.assertEqual(set(panel_definitions), {"teacher_sessions", "check_in_receipts"})
+        self.assertEqual(set(panel_definitions), {"teacher_sessions", "check_in_receipts", "attendance_fences"})
         expected_receipt = {
             "session_id": session_id,
             "starts_at": starts_at,

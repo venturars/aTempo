@@ -21,7 +21,10 @@ import {
   withInvalidSignature,
 } from './support/auth0-token'
 
+import { createTestTeacherSessionRepository } from './support/teacher-session-repository'
+
 const route = '/students/me/next-scheduled-session'
+const webOrigin = 'http://localhost:5191'
 const madridQuery = '?time_zone=Europe%2FMadrid'
 const postgresApi = 'http://api-postgresql:3001'
 const directoryCredential = 'directory-fixture'
@@ -166,7 +169,7 @@ describe('Next scheduled student session (HTTP)', () => {
 
   beforeEach(async () => {
     originalEnvironment = { ...process.env }
-    Object.assign(process.env, auth0Config)
+    Object.assign(process.env, auth0Config, { ATEMPO_WEB_ORIGIN: webOrigin })
     state = makePlanningState()
     revision = 1
     jest.spyOn(Date, 'now').mockReturnValue(currentInstant)
@@ -185,6 +188,22 @@ describe('Next scheduled student session (HTTP)', () => {
         return auth0JwksResponse(signingKeyId)
       })
     fetchDirectory.mockReset().mockImplementation(async (input, init) => {
+      if (init?.method === 'PATCH') {
+        expect(input).toBe(`${postgresApi}/internal/admin-directory-state`)
+        const command = JSON.parse(String(init.body)) as {
+          revision: number
+          changes: { upserts?: { sessions?: AdminDirectoryState['sessions'] } }
+        }
+        if (command.revision !== revision)
+          return new Response(null, { status: 409 })
+        for (const updated of command.changes.upserts?.sessions ?? []) {
+          state.sessions = state.sessions.map((session) =>
+            session.id === updated.id ? updated : session,
+          )
+        }
+        revision += 1
+        return Response.json({ revision })
+      }
       expect(input).toBe(
         `${postgresApi}/internal/admin-directory-state?format=2`,
       )
@@ -203,7 +222,13 @@ describe('Next scheduled student session (HTTP)', () => {
       imports: [AppModule],
     })
       .overrideProvider(ATEMPO_SDK)
-      .useValue(createSdk({ adminState }))
+      .useValue(
+        createSdk({
+          adminState,
+          attendanceTimeZone: 'Europe/Madrid',
+          teacherSessionRepository: createTestTeacherSessionRepository(),
+        }),
+      )
       .compile()
     app = moduleFixture.createNestApplication()
     configureApp(app)
@@ -234,10 +259,12 @@ describe('Next scheduled student session (HTTP)', () => {
       .expect('Cache-Control', 'no-store')
       .expect(200, {
         session: {
+          session_id: state.sessions[0].id,
           date: civilDate,
           starts_at: '00:20',
           course_name: 'Álgebra',
         },
+        open_sessions: [],
       })
 
     const [course, ...courses] = state.planningCourses
@@ -256,10 +283,12 @@ describe('Next scheduled student session (HTTP)', () => {
       .expect('Cache-Control', 'no-store')
       .expect(200, {
         session: {
+          session_id: state.sessions[0].id,
           date: civilDate,
           starts_at: '00:30',
           course_name: 'Geometría',
         },
+        open_sessions: [],
       })
     expect(fetchDirectory).toHaveBeenCalledTimes(2)
   })
@@ -279,36 +308,116 @@ describe('Next scheduled student session (HTTP)', () => {
       }
       await getNext()
         .expect('Cache-Control', 'no-store')
-        .expect(200, { session: null })
+        .expect(200, { session: null, open_sessions: [] })
       expect(fetchDirectory).toHaveBeenCalledTimes(1)
     },
   )
 
-  it('compares against the desktop time zone across midnight', async () => {
-    await getNext().expect(200, {
-      session: { date: civilDate, starts_at: '00:20', course_name: 'Álgebra' },
-    })
-    await getNext(firstStudent.token, '?time_zone=UTC').expect(200, {
+  it('uses the server time zone across midnight for both client zones', async () => {
+    const expected = {
       session: {
-        date: '2026-12-12',
-        starts_at: '23:30',
+        session_id: state.sessions[0].id,
+        date: civilDate,
+        starts_at: '00:20',
         course_name: 'Álgebra',
       },
+      open_sessions: [],
+    }
+    await getNext().expect(200, expected)
+    await getNext(firstStudent.token, '?time_zone=UTC').expect(200, expected)
+  })
+
+  it('returns an authorized open class separately and retains a single receipt after closing', async () => {
+    const planned = state.sessions[2]
+    const sessionPath = `/sessions/${planned.id}`
+    const teacherBearer = `Bearer ${teacher.token}`
+    await request(app.getHttpServer())
+      .post(`${sessionPath}/open`)
+      .set('Authorization', teacherBearer)
+      .expect(200)
+    const code = await request(app.getHttpServer())
+      .get(`${sessionPath}/check-in-code`)
+      .set('Authorization', teacherBearer)
+      .expect(200)
+    await getNext().expect(200, {
+      session: {
+        session_id: state.sessions[0].id,
+        date: civilDate,
+        starts_at: '00:20',
+        course_name: 'Álgebra',
+      },
+      open_sessions: [
+        {
+          session_id: planned.id,
+          date: civilDate,
+          starts_at: '00:00',
+          course_name: 'Álgebra',
+        },
+      ],
     })
+    await request(app.getHttpServer())
+      .post('/check-ins')
+      .set('Authorization', `Bearer ${secondStudent.token}`)
+      .send({ code: code.body.code, session_id: planned.id })
+      .expect(400)
+
+    const attempt = {
+      expected_email: firstStudent.email,
+      attempt_id: randomUUID(),
+      session_id: planned.id,
+    }
+    const checkIn = () =>
+      request(app.getHttpServer())
+        .post('/check-ins')
+        .set('Origin', webOrigin)
+        .set('Cookie', `atempo_access=${firstStudent.token}`)
+        .send({ ...attempt, code: code.body.code })
+    const responses = await Promise.all([checkIn(), checkIn()])
+    expect(responses.map(({ status }) => status).sort()).toEqual([200, 201])
+    for (const response of responses) {
+      expect(response.headers['x-atempo-checkin-session']).toBe(planned.id)
+      expect(response.headers['x-atempo-checkin-date']).toBe(civilDate)
+      expect(response.body.checkedInAt).toBe(
+        new Date(currentInstant).toISOString(),
+      )
+    }
+    await request(app.getHttpServer())
+      .post(`${sessionPath}/close`)
+      .set('Authorization', teacherBearer)
+      .expect(200)
+    await request(app.getHttpServer())
+      .post('/check-ins/receipt')
+      .set('Origin', webOrigin)
+      .set('Cookie', `atempo_access=${firstStudent.token}`)
+      .send(attempt)
+      .expect('X-Atempo-CheckIn-Session', planned.id)
+      .expect(200, {
+        checkedInAt: new Date(currentInstant).toISOString(),
+        updatedAt: new Date(currentInstant).toISOString(),
+        status: 'present',
+      })
   })
 
   it('authorizes by bearer and rejects identity selectors', async () => {
     await getNext().expect(200, {
-      session: { date: civilDate, starts_at: '00:20', course_name: 'Álgebra' },
+      session: {
+        session_id: state.sessions[0].id,
+        date: civilDate,
+        starts_at: '00:20',
+        course_name: 'Álgebra',
+      },
+      open_sessions: [],
     })
     await getNext(secondStudent.token)
       .set('Cookie', `atempo_access=${firstStudent.token}`)
       .expect(200, {
         session: {
+          session_id: state.sessions[4].id,
           date: civilDate,
           starts_at: '00:05',
           course_name: 'Historia',
         },
+        open_sessions: [],
       })
     expect(verifyAccessToken).toHaveBeenNthCalledWith(1, firstStudent.token)
     expect(verifyAccessToken).toHaveBeenNthCalledWith(2, secondStudent.token)
@@ -339,10 +448,12 @@ describe('Next scheduled student session (HTTP)', () => {
 
       await getNext().expect(200, {
         session: {
+          session_id: state.sessions[0].id,
           date: civilDate,
           starts_at: '00:20',
           course_name: 'Álgebra',
         },
+        open_sessions: [],
       })
       expect(fetchDirectory).toHaveBeenCalledTimes(1)
     },
@@ -359,13 +470,29 @@ describe('Next scheduled student session (HTTP)', () => {
     expect(fetchDirectory).not.toHaveBeenCalled()
   })
 
-  it('rejects a cookie without a bearer', async () => {
+  it('accepts a verified web cookie and rejects a foreign origin', async () => {
+    const cookie = `atempo_access=${firstStudent.token}`
     await request(app.getHttpServer())
       .get(`${route}${madridQuery}`)
-      .set('Cookie', `atempo_access=${firstStudent.token}`)
-      .expect(401, { code: 'INVALID_TOKEN' })
+      .set('Cookie', cookie)
+      .set('Origin', 'https://other.example.test')
+      .expect(403, { code: 'WEB_ORIGIN_NOT_ALLOWED' })
     expect(verifyAccessToken).not.toHaveBeenCalled()
     expect(fetchDirectory).not.toHaveBeenCalled()
+
+    await request(app.getHttpServer())
+      .get(`${route}${madridQuery}`)
+      .set('Cookie', cookie)
+      .set('Origin', webOrigin)
+      .expect(200, {
+        session: {
+          session_id: state.sessions[0].id,
+          date: civilDate,
+          starts_at: '00:20',
+          course_name: 'Álgebra',
+        },
+        open_sessions: [],
+      })
   })
 
   it.each([
@@ -410,7 +537,7 @@ describe('Next scheduled student session (HTTP)', () => {
     state.sessions = []
     await getNext()
       .expect('Cache-Control', 'no-store')
-      .expect(200, { session: null })
+      .expect(200, { session: null, open_sessions: [] })
     expect(fetchDirectory).toHaveBeenCalledTimes(2)
   })
 
@@ -420,7 +547,13 @@ describe('Next scheduled student session (HTTP)', () => {
     await getNext().expect(503, { code: 'AUTH_PROVIDER_UNAVAILABLE' })
     expect(fetchDirectory).not.toHaveBeenCalled()
     await getNext().expect(200, {
-      session: { date: civilDate, starts_at: '00:20', course_name: 'Álgebra' },
+      session: {
+        session_id: state.sessions[0].id,
+        date: civilDate,
+        starts_at: '00:20',
+        course_name: 'Álgebra',
+      },
+      open_sessions: [],
     })
     expect(fetchDirectory).toHaveBeenCalledTimes(1)
   })
@@ -473,19 +606,22 @@ describe('Next scheduled student session (HTTP)', () => {
       document.components?.schemas?.StudentScheduledSessionResponseDto,
     ).toMatchObject({
       type: 'object',
-      required: ['session'],
+      required: ['session', 'open_sessions'],
       properties: {
-        session: {
-          type: 'object',
-          nullable: true,
-          additionalProperties: false,
-          required: ['date', 'starts_at', 'course_name'],
-          properties: {
-            date: { type: 'string', format: 'date' },
-            starts_at: { type: 'string' },
-            course_name: { type: 'string' },
-          },
-        },
+        session: { nullable: true },
+        open_sessions: { type: 'array' },
+      },
+    })
+    expect(
+      document.components?.schemas?.StudentScheduledSessionDto,
+    ).toMatchObject({
+      type: 'object',
+      required: ['session_id', 'date', 'starts_at', 'course_name'],
+      properties: {
+        session_id: { type: 'string', format: 'uuid' },
+        date: { type: 'string', format: 'date' },
+        starts_at: { type: 'string' },
+        course_name: { type: 'string' },
       },
     })
   })

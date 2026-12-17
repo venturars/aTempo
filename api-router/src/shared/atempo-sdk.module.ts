@@ -40,6 +40,10 @@ export function createDemoAttendanceSdk() {
           : createPostgresAdminDirectoryStore({ readApiUrl, readToken })
         return createSdk({
           readGroqConfig,
+          attendanceTimeZone:
+            process.env.ATEMPO_ATTENDANCE_TIME_ZONE?.trim() || 'UTC',
+          attendanceCodeKey:
+            process.env.ATEMPO_ATTENDANCE_CODE_KEY?.trim() || readToken(),
           adminState,
           persistence: production ? 'production' : 'development',
         })

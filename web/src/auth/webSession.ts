@@ -1,6 +1,6 @@
-import type { ApiPerson } from '../shared/apiPerson'
-import { apiUrl } from '../shared/apiUrl'
-import { withSessionCookieLock } from './sessionCookieLock'
+import type { ApiPerson } from "../shared/apiPerson";
+import { apiUrl } from "../shared/apiUrl";
+import { withSessionCookieLock } from "./sessionCookieLock";
 
 export type WebProfile = 'admin' | 'student' | 'teacher'
 
@@ -11,92 +11,102 @@ export type WebSession = {
   demoStudent?: true
 }
 
-export const invalidLoginErrorCode = 'WEB_LOGIN_INVALID_CREDENTIALS'
-const registrationFields = ['email', 'password'] as const
-type WebRegistrationField = (typeof registrationFields)[number]
+export const invalidLoginErrorCode = "WEB_LOGIN_INVALID_CREDENTIALS";
+const registrationFields = ["email", "password"] as const;
+type WebRegistrationField = (typeof registrationFields)[number];
 
 export type WebRegistrationFailure =
-  | { kind: 'existingAccount' | 'weakPassword' | 'unavailable' | 'unresolved' | 'rejected' }
-  | { kind: 'validation'; fields: WebRegistrationField[] }
+  | {
+      kind:
+        | "existingAccount"
+        | "weakPassword"
+        | "unavailable"
+        | "unresolved"
+        | "rejected";
+    }
+  | { kind: "validation"; fields: WebRegistrationField[] };
 
 type WebRegistrationResult =
   | { ok: true; revision: string; recoveryProof?: string }
-  | { ok: false; error: WebRegistrationFailure }
+  | { ok: false; error: WebRegistrationFailure };
 
-const sessionChangeKey = 'atempo-web-session-change'
-const sessionLogoutLock = 'atempo-web-session-logout'
-const cookieRenewalKey = 'atempo-web-cookie-renewal'
-let lastSessionChange = ''
-let lastCookieRenewal = ''
-let sessionChannel: BroadcastChannel | null = null
-let pendingLogout: Promise<void> | null = null
+const sessionChangeKey = "atempo-web-session-change";
+const sessionLogoutLock = "atempo-web-session-logout";
+const cookieRenewalKey = "atempo-web-cookie-renewal";
+let lastSessionChange = "";
+let lastCookieRenewal = "";
+let sessionChannel: BroadcastChannel | null = null;
+let pendingLogout: Promise<void> | null = null;
 
 export function webSessionRevision(): string {
-  return `${readStoredSessionRevision() ?? ''}/${lastSessionChange}`
+  return `${readStoredSessionRevision() ?? ""}/${lastSessionChange}`;
 }
 
 export function publishWebSessionChange(): string {
-  const revision = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`
-  lastSessionChange = revision
+  const revision = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
+  lastSessionChange = revision;
   try {
-    localStorage.setItem(sessionChangeKey, revision)
+    localStorage.setItem(sessionChangeKey, revision);
   } catch {
     // BroadcastChannel y la comprobación al volver a la pestaña siguen disponibles.
   }
-  sessionChannel?.postMessage(revision)
-  return webSessionRevision()
+  sessionChannel?.postMessage(revision);
+  return webSessionRevision();
 }
 
 export function subscribeToWebSessionChanges(onChange: () => void): () => void {
   function notify(revision: unknown): void {
-    if (typeof revision !== 'string' || revision === lastSessionChange) return
-    lastSessionChange = revision
-    onChange()
+    if (typeof revision !== "string" || revision === lastSessionChange) return;
+    lastSessionChange = revision;
+    onChange();
   }
 
   const onStorage = (event: StorageEvent): void => {
-    if (event.key === sessionChangeKey) notify(readStoredSessionRevision() ?? event.newValue)
-  }
-  let channel: BroadcastChannel | null = null
-  if (typeof BroadcastChannel !== 'undefined') {
+    if (event.key === sessionChangeKey)
+      notify(readStoredSessionRevision() ?? event.newValue);
+  };
+  let channel: BroadcastChannel | null = null;
+  if (typeof BroadcastChannel !== "undefined") {
     try {
-      channel = new BroadcastChannel(sessionChangeKey)
-      channel.addEventListener('message', (event: MessageEvent<unknown>) => notify(event.data))
+      channel = new BroadcastChannel(sessionChangeKey);
+      channel.addEventListener("message", (event: MessageEvent<unknown>) =>
+        notify(event.data),
+      );
     } catch {
       // Algunos contextos restringidos solo pueden comprobar la sesión al reanudarse.
     }
   }
-  sessionChannel = channel
-  window.addEventListener('storage', onStorage)
+  sessionChannel = channel;
+  window.addEventListener("storage", onStorage);
   return () => {
-    window.removeEventListener('storage', onStorage)
-    channel?.close()
-    if (sessionChannel === channel) sessionChannel = null
-  }
+    window.removeEventListener("storage", onStorage);
+    channel?.close();
+    if (sessionChannel === channel) sessionChannel = null;
+  };
 }
 
 function readStoredSessionRevision(): string | null {
   try {
-    return localStorage.getItem(sessionChangeKey)
+    return localStorage.getItem(sessionChangeKey);
   } catch {
-    return null
+    return null;
   }
 }
 
 function cookieRenewalRevision(): string {
   try {
-    return localStorage.getItem(cookieRenewalKey) ?? lastCookieRenewal
+    return localStorage.getItem(cookieRenewalKey) ?? lastCookieRenewal;
   } catch {
-    return lastCookieRenewal
+    return lastCookieRenewal;
   }
 }
 
 function jsonRequest(
   path: string,
-  method: 'POST' | 'GET',
+  method: "POST" | "GET",
   body?: unknown,
   signal?: AbortSignal,
-  headers?: Record<string, string>
+  headers?: Record<string, string>,
 ): Promise<Response> {
   return fetch(apiUrl(path), {
     method,
@@ -105,89 +115,96 @@ function jsonRequest(
     redirect: path.startsWith('/auth/invitations/') ? 'error' : 'follow',
     keepalive: false,
     signal,
-    headers: body === undefined ? headers : { 'Content-Type': 'application/json', ...headers },
-    body: body === undefined ? undefined : JSON.stringify(body)
-  })
+    headers:
+      body === undefined
+        ? headers
+        : { "Content-Type": "application/json", ...headers },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
 }
 
 async function consumeResponse(response: Response): Promise<void> {
-  await response.arrayBuffer().catch(() => undefined)
+  await response.arrayBuffer().catch(() => undefined);
 }
 
 async function refreshWebCookies(signal: AbortSignal): Promise<Response> {
-  const response = await jsonRequest('/auth/refresh', 'POST', {}, signal)
+  const response = await jsonRequest("/auth/refresh", "POST", {}, signal);
   if (response.ok) {
-    lastCookieRenewal = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`
+    lastCookieRenewal =
+      crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
     try {
-      localStorage.setItem(cookieRenewalKey, lastCookieRenewal)
+      localStorage.setItem(cookieRenewalKey, lastCookieRenewal);
     } catch {
       // La marca local sigue coordinando las solicitudes de esta pestaña.
     }
   }
-  return response
+  return response;
 }
 
-type AdminSessionRenewal = 'renewed' | 'rejected'
+type AdminSessionRenewal = "renewed" | "rejected";
 type AdminSessionRequest = {
-  revision: string
-  cookieRevision: string
-  renewal?: Promise<AdminSessionRenewal>
-}
-let adminSessionRequest: AdminSessionRequest | undefined
+  revision: string;
+  cookieRevision: string;
+  renewal?: Promise<AdminSessionRenewal>;
+};
+let adminSessionRequest: AdminSessionRequest | undefined;
 
 export function beginAdminSessionRequest(): {
-  isCurrent: () => boolean
-  renew: () => Promise<AdminSessionRenewal>
+  isCurrent: () => boolean;
+  renew: () => Promise<AdminSessionRenewal>;
 } {
-  const revision = webSessionRevision()
-  const cookieRevision = cookieRenewalRevision()
+  const revision = webSessionRevision();
+  const cookieRevision = cookieRenewalRevision();
   if (
     adminSessionRequest?.revision !== revision ||
     adminSessionRequest.cookieRevision !== cookieRevision
   ) {
-    adminSessionRequest = { revision, cookieRevision }
+    adminSessionRequest = { revision, cookieRevision };
   }
   // Las solicitudes que usaron la misma cookie comparten el resultado aunque su 401 llegue tarde.
-  const request = adminSessionRequest
+  const request = adminSessionRequest;
 
   return {
-    isCurrent: () => pendingLogout === null && webSessionRevision() === revision,
+    isCurrent: () =>
+      pendingLogout === null && webSessionRevision() === revision,
     renew: () => {
       request.renewal ??= withSessionCookieLock(async (signal) => {
-        await assertCanRefresh(revision)
-        if (cookieRenewalRevision() !== cookieRevision) return 'renewed'
-        const renewed = await refreshWebCookies(signal)
-        await consumeResponse(renewed)
-        await assertCanRefresh(revision)
-        if (renewed.status === 401) return 'rejected'
-        if (!renewed.ok) throw sessionCheckError()
-        return 'renewed'
+        await assertCanRefresh(revision);
+        if (cookieRenewalRevision() !== cookieRevision) return "renewed";
+        const renewed = await refreshWebCookies(signal);
+        await consumeResponse(renewed);
+        await assertCanRefresh(revision);
+        if (renewed.status === 401) return "rejected";
+        if (!renewed.ok) throw sessionCheckError();
+        return "renewed";
       }).finally(() => {
-        if (adminSessionRequest === request) adminSessionRequest = undefined
-      })
-      return request.renewal
-    }
-  }
+        if (adminSessionRequest === request) adminSessionRequest = undefined;
+      });
+      return request.renewal;
+    },
+  };
 }
 
 export async function loginWebSession(
   email: string,
   password: string,
-  onCookieChange: (revision: string) => void
+  onCookieChange: (revision: string) => void,
 ): Promise<WebSession | null> {
-  await pendingLogout?.catch(() => undefined)
-  let cookiesConfirmed = false
+  await pendingLogout?.catch(() => undefined);
+  let cookiesConfirmed = false;
   try {
     return await withSessionCookieLock(async (signal) => {
       const response = await jsonRequest(
-        '/auth/login',
-        'POST',
+        "/auth/login",
+        "POST",
         { email: email.trim().toLowerCase(), password },
-        signal
-      )
+        signal,
+      );
       if (!response.ok) {
-        await consumeResponse(response)
-        throw new Error(response.status === 401 ? invalidLoginErrorCode : 'WEB_LOGIN_FAILED')
+        await consumeResponse(response);
+        throw new Error(
+          response.status === 401 ? invalidLoginErrorCode : "WEB_LOGIN_FAILED",
+        );
       }
       cookiesConfirmed = true
       onCookieChange(publishWebSessionChange())
@@ -196,50 +213,73 @@ export async function loginWebSession(
     })
   } catch (error) {
     // Las cookies ya cambiaron aunque se pierda el cuerpo. El llamador comprueba la identidad vigente.
-    if (cookiesConfirmed) return null
-    throw error
+    if (cookiesConfirmed) return null;
+    throw error;
   }
 }
 
-function readInvalidRegistrationFields(details: unknown): WebRegistrationField[] {
-  if (!Array.isArray(details)) return []
+function readInvalidRegistrationFields(
+  details: unknown,
+): WebRegistrationField[] {
+  if (!Array.isArray(details)) return [];
   return registrationFields.filter((field) =>
     details.some(
       (detail: unknown) =>
-        typeof detail === 'object' && detail !== null && 'field' in detail && detail.field === field
-    )
-  )
+        typeof detail === "object" &&
+        detail !== null &&
+        "field" in detail &&
+        detail.field === field,
+    ),
+  );
 }
 
-async function readRegistrationFailure(response: Response): Promise<WebRegistrationFailure> {
-  const { status } = response
+async function readRegistrationFailure(
+  response: Response,
+): Promise<WebRegistrationFailure> {
+  const { status } = response;
   if (status === 503) {
-    const body = await response.json().catch(() => null) as { code?: unknown } | null
-    return { kind: body?.code === 'SIGNUP_RETRY_UNRESOLVED' ? 'unresolved' : 'unavailable' }
+    const body = (await response.json().catch(() => null)) as {
+      code?: unknown;
+    } | null;
+    return {
+      kind:
+        body?.code === "SIGNUP_RETRY_UNRESOLVED" ? "unresolved" : "unavailable",
+    };
   }
   if (status !== 400 && status !== 409) {
-    await response.body?.cancel().catch(() => undefined)
-    return { kind: status === 408 || status === 429 || status >= 500 ? 'unavailable' : 'rejected' }
+    await response.body?.cancel().catch(() => undefined);
+    return {
+      kind:
+        status === 408 || status === 429 || status >= 500
+          ? "unavailable"
+          : "rejected",
+    };
   }
 
-  const bodyText = await response.text()
-  let body: { code?: unknown; details?: unknown } | null
+  const bodyText = await response.text();
+  let body: { code?: unknown; details?: unknown } | null;
   try {
-    body = JSON.parse(bodyText)
+    body = JSON.parse(bodyText);
   } catch {
-    return { kind: 'rejected' }
+    return { kind: "rejected" };
   }
-  if (status === 409) return { kind: body?.code === 'USER_EXISTS' ? 'existingAccount' : 'rejected' }
+  if (status === 409)
+    return {
+      kind: body?.code === "USER_EXISTS" ? "existingAccount" : "rejected",
+    };
 
   switch (body?.code) {
-    case 'SIGNUP_WEAK_PASSWORD':
-      return { kind: 'weakPassword' }
-    case 'VALIDATION_FAILED':
-      return { kind: 'validation', fields: readInvalidRegistrationFields(body.details) }
-    case 'VALIDATION':
-      return { kind: 'validation', fields: [] }
+    case "SIGNUP_WEAK_PASSWORD":
+      return { kind: "weakPassword" };
+    case "VALIDATION_FAILED":
+      return {
+        kind: "validation",
+        fields: readInvalidRegistrationFields(body.details),
+      };
+    case "VALIDATION":
+      return { kind: "validation", fields: [] };
     default:
-      return { kind: 'rejected' }
+      return { kind: "rejected" };
   }
 }
 
@@ -250,7 +290,7 @@ export async function registerWebSession(
   idempotencyKey: string,
   expectedRevision: string
 ): Promise<WebRegistrationResult> {
-  await pendingLogout?.catch(() => undefined)
+  await pendingLogout?.catch(() => undefined);
   try {
     return await withSessionCookieLock<WebRegistrationResult>(async (signal) => {
       await assertCanRefresh(expectedRevision)
@@ -276,7 +316,7 @@ export async function registerWebSession(
       return { ok: true, revision, recoveryProof }
     })
   } catch {
-    return { ok: false, error: { kind: 'unavailable' } }
+    return { ok: false, error: { kind: "unavailable" } };
   }
 }
 
@@ -287,7 +327,7 @@ export async function recoverSignupSession(
   key: string,
   proof?: string
 ): Promise<WebRegistrationResult> {
-  await pendingLogout?.catch(() => undefined)
+  await pendingLogout?.catch(() => undefined);
   try {
     return await withSessionCookieLock<WebRegistrationResult>(async (signal) => {
       await assertCanRefresh(expectedRevision)
@@ -308,7 +348,7 @@ export async function recoverSignupSession(
       return { ok: true, revision }
     })
   } catch {
-    return { ok: false, error: { kind: 'unavailable' } }
+    return { ok: false, error: { kind: "unavailable" } };
   }
 }
 
@@ -433,12 +473,18 @@ async function throwInvitationResponseError(response: Response): Promise<never> 
 }
 
 function sessionCheckError(): Error {
-  return new Error('WEB_SESSION_CHECK_FAILED')
+  return new Error("WEB_SESSION_CHECK_FAILED");
+}
+
+export class EmailVerificationPendingError extends Error {
+  constructor() {
+    super("EMAIL_VERIFICATION_PENDING");
+  }
 }
 
 export class WebSessionRenewalError extends Error {
   constructor() {
-    super('WEB_SESSION_RENEWAL_FAILED')
+    super("WEB_SESSION_RENEWAL_FAILED");
   }
 }
 
@@ -449,94 +495,112 @@ async function errorCode(response: Response): Promise<unknown> {
   return error?.code
 }
 
-async function requestSession(checkIn: boolean, signal?: AbortSignal): Promise<Response> {
+async function requestSession(
+  checkIn: boolean,
+  signal?: AbortSignal,
+): Promise<Response> {
   if (checkIn) {
-    const session = await jsonRequest('/auth/check-in-session', 'POST', undefined, signal)
-    if (session.status !== 403) return session
-    if ((await errorCode(session)) !== 'CHECK_IN_STUDENT_REQUIRED') throw sessionCheckError()
+    const session = await jsonRequest(
+      "/auth/check-in-session",
+      "POST",
+      undefined,
+      signal,
+    );
+    if (session.status !== 403) return session;
+    if ((await errorCode(session)) !== "CHECK_IN_STUDENT_REQUIRED")
+      throw sessionCheckError();
   }
-  return jsonRequest('/auth/me', 'GET', undefined, signal)
+  return jsonRequest("/auth/me", "GET", undefined, signal);
 }
 
-async function allowsSessionRefresh(response: Response, checkIn: boolean): Promise<boolean> {
-  const code = await errorCode(response)
-  if (code === 'WEB_PROFILE_UNAVAILABLE') return false
-  if (checkIn && code !== 'INVALID_TOKEN' && code !== 'INVALID_CREDENTIALS') {
-    throw sessionCheckError()
+async function allowsSessionRefresh(
+  response: Response,
+  checkIn: boolean,
+): Promise<boolean> {
+  const code = await errorCode(response);
+  if (code === "WEB_PROFILE_UNAVAILABLE") return false;
+  if (checkIn && code !== "INVALID_TOKEN" && code !== "INVALID_CREDENTIALS") {
+    throw sessionCheckError();
   }
   // El acceso de un registro en curso puede ser válido antes de que exista el perfil.
-  return code !== 'INVALID_CREDENTIALS'
+  return code !== "INVALID_CREDENTIALS";
 }
 
 function refreshSessionIfNeeded(
   checkIn: boolean,
   revision: string,
-  signal?: AbortSignal
-): Promise<Response | 'refreshed' | null> {
-  let renewalStarted = false
+  signal?: AbortSignal,
+): Promise<Response | "refreshed" | null> {
+  let renewalStarted = false;
   return withSessionCookieLock(async (operationSignal) => {
-    const readSignal = signal ? AbortSignal.any([signal, operationSignal]) : operationSignal
-    assertCurrentRevision(revision)
-    const current = await requestSession(checkIn, readSignal)
-    if (current.status !== 401) return current
-    if (!(await allowsSessionRefresh(current, checkIn)) || readSignal.aborted) return null
+    const readSignal = signal
+      ? AbortSignal.any([signal, operationSignal])
+      : operationSignal;
+    assertCurrentRevision(revision);
+    const current = await requestSession(checkIn, readSignal);
+    if (current.status !== 401) return current;
+    if (!(await allowsSessionRefresh(current, checkIn)) || readSignal.aborted)
+      return null;
 
     // Un POST ya enviado puede cambiar la cookie aunque su lectura original quede obsoleta.
-    await assertCanRefresh(revision)
-    readSignal.throwIfAborted()
-    renewalStarted = true
-    const renewed = await refreshWebCookies(operationSignal)
+    await assertCanRefresh(revision);
+    readSignal.throwIfAborted();
+    renewalStarted = true;
+    const renewed = await refreshWebCookies(operationSignal);
     if (checkIn && renewed.status === 401) {
-      const code = await errorCode(renewed)
+      const code = await errorCode(renewed);
       // El router borra las cookies si falla la renovación o si el acceso renovado no vale.
       if (
-        code === 'INVALID_REFRESH_TOKEN' ||
-        code === 'INVALID_CREDENTIALS' ||
-        code === 'INVALID_TOKEN'
+        code === "INVALID_REFRESH_TOKEN" ||
+        code === "INVALID_CREDENTIALS" ||
+        code === "INVALID_TOKEN"
       ) {
-        return null
+        return null;
       }
-      throw sessionCheckError()
+      throw sessionCheckError();
     }
-    await consumeResponse(renewed)
-    if (renewed.status === 401) return null
-    if (!renewed.ok) throw sessionCheckError()
-    return 'refreshed'
+    await consumeResponse(renewed);
+    if (renewed.status === 401) return null;
+    if (!renewed.ok) throw sessionCheckError();
+    return "refreshed";
   }, signal).catch((error: unknown) => {
-    if (renewalStarted) throw new WebSessionRenewalError()
-    throw error
-  })
+    if (renewalStarted) throw new WebSessionRenewalError();
+    throw error;
+  });
 }
 
 export async function readWebSession({
   signal,
   refresh = true,
-  checkIn = false
+  checkIn = false,
 }: {
-  signal?: AbortSignal
-  refresh?: boolean
-  checkIn?: boolean
+  signal?: AbortSignal;
+  refresh?: boolean;
+  checkIn?: boolean;
 } = {}): Promise<WebSession | null> {
-  const revision = webSessionRevision()
-  let response: Response | null = await requestSession(checkIn, signal)
+  const revision = webSessionRevision();
+  let response: Response | null = await requestSession(checkIn, signal);
   if (refresh && !signal?.aborted && response.status === 401) {
     try {
-      assertCurrentRevision(revision)
-      if (!(await allowsSessionRefresh(response, checkIn))) return null
-      const current = await refreshSessionIfNeeded(checkIn, revision, signal)
-      if (signal?.aborted) return null
-      response = current === 'refreshed' ? await requestSession(checkIn, signal) : current
+      assertCurrentRevision(revision);
+      if (!(await allowsSessionRefresh(response, checkIn))) return null;
+      const current = await refreshSessionIfNeeded(checkIn, revision, signal);
+      if (signal?.aborted) return null;
+      response =
+        current === "refreshed"
+          ? await requestSession(checkIn, signal)
+          : current;
     } catch (error) {
-      if (signal?.aborted) return null
-      throw error
+      if (signal?.aborted) return null;
+      throw error;
     }
   }
-  if (signal?.aborted) return null
-  assertCurrentRevision(revision)
-  if (response === null) return null
+  if (signal?.aborted) return null;
+  assertCurrentRevision(revision);
+  if (response === null) return null;
   if (response.status === 401) {
-    if (checkIn) await allowsSessionRefresh(response, true)
-    return null
+    if (checkIn) await allowsSessionRefresh(response, true);
+    return null;
   }
   if (!response.ok) throw sessionCheckError()
   const session: unknown = await response.json()
@@ -550,46 +614,47 @@ export async function readWebSession({
     session.person === null &&
     !('profile' in session)
   )
-    return null
+    throw new EmailVerificationPendingError()
   if (!isWebSession(session)) throw sessionCheckError()
   return session
 }
 
 function assertCurrentRevision(revision: string): void {
-  if (webSessionRevision() !== revision) throw sessionCheckError()
+  if (webSessionRevision() !== revision) throw sessionCheckError();
 }
 
 async function assertCanRefresh(revision: string): Promise<void> {
-  const status = await navigator.locks?.query()
-  const remoteLogout = [...(status?.held ?? []), ...(status?.pending ?? [])].some(
-    (lock) => lock.name === sessionLogoutLock
-  )
-  assertCurrentRevision(revision)
-  if (pendingLogout !== null || remoteLogout) throw sessionCheckError()
+  const status = await navigator.locks?.query();
+  const remoteLogout = [
+    ...(status?.held ?? []),
+    ...(status?.pending ?? []),
+  ].some((lock) => lock.name === sessionLogoutLock);
+  assertCurrentRevision(revision);
+  if (pendingLogout !== null || remoteLogout) throw sessionCheckError();
 }
 
 export function logoutWebSession(onLogout: () => void): Promise<void> {
-  if (pendingLogout !== null) return pendingLogout
-  const revision = webSessionRevision()
+  if (pendingLogout !== null) return pendingLogout;
+  const revision = webSessionRevision();
   const logout = (): Promise<void> =>
     withSessionCookieLock(async (signal) => {
-      assertCurrentRevision(revision)
-      const response = await jsonRequest('/auth/logout', 'POST', {}, signal)
+      assertCurrentRevision(revision);
+      const response = await jsonRequest("/auth/logout", "POST", {}, signal);
       // Las cabeceras confirman el borrado de las cookies.
       if (response.ok) {
-        onLogout()
-        publishWebSessionChange()
+        onLogout();
+        publishWebSessionChange();
       }
-      await response.body?.cancel().catch(() => undefined)
-      if (!response.ok) throw new Error('WEB_LOGOUT_FAILED')
-    })
+      await response.body?.cancel().catch(() => undefined);
+      if (!response.ok) throw new Error("WEB_LOGOUT_FAILED");
+    });
   // El cierre anuncia su espera a las renovaciones en cola sin interrumpir la que escribe.
   const result = navigator.locks
     ? navigator.locks.request<void>(sessionLogoutLock, logout)
-    : logout()
+    : logout();
   const finalized = result.finally(() => {
-    pendingLogout = null
-  })
-  pendingLogout = finalized
-  return finalized
+    pendingLogout = null;
+  });
+  pendingLogout = finalized;
+  return finalized;
 }

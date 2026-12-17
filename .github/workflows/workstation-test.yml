@@ -36,7 +36,7 @@ jobs:
 
       - name: Prepare isolated service credentials
         run: |
-          for variable in ATEMPO_POSTGRES_PASSWORD ATEMPO_RUSTFS_SERVICE_TOKEN; do
+          for variable in ATEMPO_POSTGRES_PASSWORD ATEMPO_RUSTFS_SERVICE_TOKEN ATEMPO_SQLITE_SERVICE_TOKEN; do
             credential="$(openssl rand -hex 24)"
             echo "::add-mask::$credential"
             printf '%s=%s\n' "$variable" "$credential" >> "$GITHUB_ENV"

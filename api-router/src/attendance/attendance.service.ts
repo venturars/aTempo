@@ -58,7 +58,7 @@ export class AttendanceService {
     @Inject(ATEMPO_SDK) private readonly sdk: Sdk,
     @Optional()
     @Inject(MOCK_ROSTER)
-    private readonly mockRoster?: CourseStudentDto[],
+    private readonly mockRoster?: ClassStudent[],
     @Optional()
     @Inject(MOCK_ATTENDANCE_SDK)
     private readonly demoSdk?: Sdk,
@@ -66,9 +66,8 @@ export class AttendanceService {
 
   private get attendanceSdk(): Sdk {
     if (this.sdk.usesPersistentDirectory === true) return this.sdk
-    if (this.sdk.usesPersistentDirectory !== false)
+    if (this.sdk.usesPersistentDirectory !== false || !this.demoSdk)
       throw attendanceScopeUnavailable()
-    if (!this.demoSdk) throw attendanceScopeUnavailable()
     return this.demoSdk
   }
 
@@ -77,40 +76,38 @@ export class AttendanceService {
     return this.mockRoster.map((student) => ({ ...student }))
   }
 
-  private async teacherContext(sessionId: string, actorEmail: string) {
-    if (this.sdk.usesPersistentDirectory === false) {
-      return {
-        session: sampleSession(sampleDay()),
-        students: this.sampleRoster(),
-      }
-    }
-    const contexts = unwrapAttendance(
-      await this.sdk.getTeacherAttendanceContexts({ actorEmail, sessionId }),
+  get usesMockRoster(): boolean {
+    return (
+      this.sdk.usesPersistentDirectory === false &&
+      this.mockRoster !== undefined
     )
-    const context = contexts[0]
-    if (!context || contexts.length !== 1) {
-      throw notFound('SESSION_NOT_FOUND', 'La sesión no existe.')
-    }
-    return context
   }
 
-  async listSessions(date: string, actorEmail: string): Promise<SessionDto[]> {
-    if (this.sdk.usesPersistentDirectory) {
-      const contexts = unwrapAttendance(
-        await this.sdk.getTeacherAttendanceContexts({ actorEmail, date }),
+  private actorEmail(actorEmail: string | undefined): string {
+    if (actorEmail !== undefined) return actorEmail
+    throw new ContractException(
+      401,
+      'Unauthorized',
+      'UNAUTHENTICATED',
+      'La sesión no es válida o ha caducado.',
+    )
+  }
+
+  private requireSampleSession(sessionId: string): void {
+    if (!/^session-\d{4}-\d{2}-\d{2}$/.test(sessionId))
+      throw notFound('SESSION_NOT_FOUND', 'La sesión no existe.')
+  }
+
+  async listSessions(date?: string, email?: string): Promise<SessionDto[]> {
+    if (!this.usesMockRoster) {
+      return unwrapAttendance(
+        await this.sdk.plannedAttendance.listSessions({
+          date,
+          actorEmail: this.actorEmail(email),
+        }),
       )
-      const sessions = await Promise.all(
-        contexts.map(async ({ session }) =>
-          unwrapAttendance(
-            await this.sdk.teacherSessions.getSession({
-              sessionId: session.id,
-              dailySession: session,
-            }),
-          ),
-        ),
-      )
-      return sessions
     }
+    date ??= sampleDay()
     return unwrapAttendance(
       await this.attendanceSdk.teacherSessions.listSessions({
         sessionId: sampleSession(date).id,
@@ -119,47 +116,53 @@ export class AttendanceService {
     )
   }
 
-  async getSession(sessionId: string, actorEmail: string): Promise<SessionDto> {
-    const { session } = await this.teacherContext(sessionId, actorEmail)
+  async getSession(sessionId: string, email?: string): Promise<SessionDto> {
+    if (!this.usesMockRoster) {
+      return unwrapAttendance(
+        await this.sdk.plannedAttendance.getSession({
+          sessionId,
+          actorEmail: this.actorEmail(email),
+        }),
+      )
+    }
+    this.requireSampleSession(sessionId)
     return unwrapAttendance(
       await this.attendanceSdk.teacherSessions.getSession({
         sessionId,
-        dailySession: session,
+        dailySession: sampleSession(sampleDay()),
       }),
     )
   }
 
   async listAttendances(
     sessionId: string,
-    actorEmail: string,
+    email?: string,
   ): Promise<AttendanceRecordDto[]> {
-    const { session, students } = await this.teacherContext(
-      sessionId,
-      actorEmail,
-    )
+    if (!this.usesMockRoster) {
+      return unwrapAttendance(
+        await this.sdk.plannedAttendance.listAttendances({
+          sessionId,
+          actorEmail: this.actorEmail(email),
+        }),
+      )
+    }
+    this.requireSampleSession(sessionId)
     return unwrapAttendance(
       await this.attendanceSdk.teacherSessions.listAttendances({
         sessionId,
-        dailySession: session,
-        students,
+        dailySession: sampleSession(sampleDay()),
+        students: this.sampleRoster(),
       }),
     )
   }
 
   async listStudentAttendances(email: string): Promise<StudentAttendanceDto[]> {
-    if (this.sdk.usesPersistentDirectory === true) {
-      const contexts = unwrapAttendance(
-        await this.sdk.listStudentPlannedSessions({ actorEmail: email }),
-      )
-      if (contexts.length === 0) return []
-      const records = unwrapAttendance(
-        await this.sdk.teacherSessions.listStudentAttendances({
-          email,
-          students: [contexts[0].student],
+    if (!this.usesMockRoster) {
+      return unwrapAttendance(
+        await this.sdk.plannedAttendance.listStudentAttendances({
+          actorEmail: email,
         }),
       )
-      const sessionIds = new Set(contexts.map(({ session }) => session.id))
-      return records.filter(({ sessionId }) => sessionIds.has(sessionId))
     }
     return unwrapAttendance(
       await this.attendanceSdk.teacherSessions.listStudentAttendances({
@@ -169,39 +172,44 @@ export class AttendanceService {
     )
   }
 
-  async openSession(
-    sessionId: string,
-    actorEmail: string,
-  ): Promise<SessionDto> {
+  async openSession(sessionId: string, email?: string): Promise<SessionDto> {
+    if (!this.usesMockRoster) {
+      return unwrapAttendance(
+        await this.sdk.plannedAttendance.openSession({
+          sessionId,
+          actorEmail: this.actorEmail(email),
+        }),
+      )
+    }
     const now = Date.now()
-    const today = this.sdk.usesPersistentDirectory
-      ? madridDay(now)
-      : sampleDay(now)
-    const { session, students } = await this.teacherContext(
-      sessionId,
-      actorEmail,
-    )
+    const today = sampleDay(now)
+    this.requireSampleSession(sessionId)
     return unwrapAttendance(
       await this.attendanceSdk.teacherSessions.openSession({
         sessionId,
-        dailySession: session,
+        dailySession: sampleSession(today),
         today,
-        students,
+        students: this.sampleRoster(),
         now,
       }),
     )
   }
 
-  async closeSession(
-    sessionId: string,
-    actorEmail: string,
-  ): Promise<SessionDto> {
+  async closeSession(sessionId: string, email?: string): Promise<SessionDto> {
+    if (!this.usesMockRoster) {
+      return unwrapAttendance(
+        await this.sdk.plannedAttendance.closeSession({
+          sessionId,
+          actorEmail: this.actorEmail(email),
+        }),
+      )
+    }
     const now = Date.now()
-    const { session } = await this.teacherContext(sessionId, actorEmail)
+    this.requireSampleSession(sessionId)
     return unwrapAttendance(
       await this.attendanceSdk.teacherSessions.closeSession({
         sessionId,
-        dailySession: session,
+        dailySession: sampleSession(sampleDay(now)),
         closedAt: new Date(now).toISOString(),
       }),
     )
@@ -209,14 +217,22 @@ export class AttendanceService {
 
   async checkInCode(
     sessionId: string,
-    actorEmail: string,
+    email?: string,
   ): Promise<CheckInCodeDto> {
+    if (!this.usesMockRoster) {
+      return unwrapAttendance(
+        await this.sdk.plannedAttendance.checkInCode({
+          sessionId,
+          actorEmail: this.actorEmail(email),
+        }),
+      )
+    }
     const now = Date.now()
-    const { session } = await this.teacherContext(sessionId, actorEmail)
+    this.requireSampleSession(sessionId)
     return unwrapAttendance(
       await this.attendanceSdk.teacherSessions.checkInCode({
         sessionId,
-        dailySession: session,
+        dailySession: sampleSession(sampleDay(now)),
         now,
       }),
     )
@@ -226,74 +242,28 @@ export class AttendanceService {
     email: string,
     code: string,
     attemptId?: string,
+    sessionId?: string,
+    method?: 'manual' | 'qr',
   ): Promise<{
     record: AttendanceRecordDto
     created: boolean
     sessionId: string
     sessionDate: string
   }> {
-    if (this.sdk.usesPersistentDirectory) {
-      const candidates = unwrapAttendance(
-        await this.sdk.listStudentPlannedSessions({
-          actorEmail: email,
-          date: madridDay(Date.now()),
-        }),
-      )
-      const open = unwrapAttendance(
-        await this.sdk.teacherSessions.findOpenSessions(
-          candidates.map(({ session }) => session.id),
-        ),
-      )
-      if (open.length !== 1) {
-        throw new ContractException(
-          403,
-          'Forbidden',
-          'STUDENT_NOT_ENROLLED',
-          'No hay una única sesión abierta para este alumno.',
-        )
-      }
-      const selected = candidates.find(
-        ({ session, course }) =>
-          session.id === open[0].id && course.id === open[0].courseId,
-      )
-      if (!selected) {
-        throw new ContractException(
-          403,
-          'Forbidden',
-          'STUDENT_NOT_ENROLLED',
-          'El alumno no está matriculado en esta sesión.',
-        )
-      }
+    if (!this.usesMockRoster) {
       return unwrapAttendance(
-        await this.sdk.teacherSessions.checkIn({
-          email,
+        await this.sdk.plannedAttendance.checkIn({
+          actorEmail: email,
           code,
           attemptId,
-          students: [selected.student],
-          sessionId: selected.session.id,
-          courseId: selected.course.id,
-          authorizeSession: async (current) => {
-            const refreshed = await this.sdk.listStudentPlannedSessions({
-              actorEmail: email,
-              date: selected.session.date,
-            })
-            if (!refreshed.ok) return refreshed
-            return {
-              ok: true,
-              value: refreshed.value.some(
-                ({ session, student, course }) =>
-                  session.id === current.id &&
-                  course.id === current.courseId &&
-                  student.studentId === selected.student.studentId,
-              ),
-            }
-          },
-          now: Date.now(),
+          sessionId,
+          method,
         }),
       )
     }
     return unwrapAttendance(
       await this.attendanceSdk.teacherSessions.checkIn({
+        courseId: sampleCourse.id,
         email,
         code,
         attemptId,
@@ -308,50 +278,19 @@ export class AttendanceService {
     attemptId: string,
     sessionId?: string,
   ) {
-    if (this.sdk.usesPersistentDirectory === true) {
-      const contexts = unwrapAttendance(
-        await this.sdk.listStudentPlannedSessions({ actorEmail: email }),
-      )
-      const student = contexts[0]?.student
-      if (!student)
-        throw notFound(
-          'CHECK_IN_RECEIPT_NOT_FOUND',
-          'No hay recibo para este intento.',
-        )
-      if (
-        sessionId !== undefined &&
-        !contexts.some(({ session }) => session.id === sessionId)
-      )
-        throw notFound(
-          'CHECK_IN_RECEIPT_NOT_FOUND',
-          'No hay recibo para este intento.',
-        )
-      const found = unwrapAttendance(
-        await this.sdk.teacherSessions.getCheckInReceipt({
-          email,
-          attemptId,
-          sessionId,
-          students: [student],
-        }),
-      )
-      if (
-        !found ||
-        !contexts.some(({ session }) => session.id === found.sessionId)
-      ) {
-        throw notFound(
-          'CHECK_IN_RECEIPT_NOT_FOUND',
-          'No hay recibo para este intento.',
-        )
-      }
-      return found
-    }
     const receipt = unwrapAttendance(
-      await this.attendanceSdk.teacherSessions.getCheckInReceipt({
-        email,
-        attemptId,
-        sessionId,
-        students: this.sampleRoster(),
-      }),
+      this.usesMockRoster
+        ? await this.attendanceSdk.teacherSessions.getCheckInReceipt({
+            email,
+            attemptId,
+            sessionId,
+            students: this.sampleRoster(),
+          })
+        : await this.sdk.plannedAttendance.getCheckInReceipt({
+            actorEmail: email,
+            attemptId,
+            sessionId,
+          }),
     )
     if (receipt === null) {
       throw notFound(
@@ -366,27 +305,34 @@ export class AttendanceService {
     sessionId: string,
     studentId: string,
     correctionDto: AttendanceCorrectionDto,
-    actorEmail: string,
+    email?: string,
   ): Promise<AttendanceRecordDto> {
+    const correction = {
+      status: correctionDto.status,
+      checkedInAt: correctionDto.checkedInAt,
+      reason: correctionDto.reason ?? undefined,
+    }
+    unwrapAttendance(this.sdk.validateAttendanceCorrection(correction))
+    if (!this.usesMockRoster) {
+      return unwrapAttendance(
+        await this.sdk.plannedAttendance.correctAttendance({
+          sessionId,
+          studentId,
+          correction,
+          actorEmail: this.actorEmail(email),
+        }),
+      )
+    }
     const now = Date.now()
-    const { session, students } = await this.teacherContext(
-      sessionId,
-      actorEmail,
-    )
+    this.requireSampleSession(sessionId)
     return unwrapAttendance(
       await this.attendanceSdk.teacherSessions.correctAttendance({
         sessionId,
-        dailySession: session,
+        dailySession: sampleSession(sampleDay()),
         studentId,
-        students,
-        correction: {
-          status: correctionDto.status,
-          checkedInAt: correctionDto.checkedInAt,
-          reason: correctionDto.reason ?? undefined,
-        },
-        correctedBy: this.sdk.usesPersistentDirectory
-          ? actorEmail
-          : sampleTeacherId,
+        students: this.sampleRoster(),
+        correction,
+        correctedBy: sampleTeacherId,
         correctedAt: new Date(now).toISOString(),
       }),
     )
@@ -394,14 +340,15 @@ export class AttendanceService {
 
   async listCourseStudents(
     courseId: string,
-    actorEmail: string,
+    email?: string,
   ): Promise<CourseStudentDto[]> {
-    if (this.sdk.usesPersistentDirectory) {
-      const context = unwrapAttendance(
-        await this.sdk.getTeacherCourseContext({ actorEmail, courseId }),
+    if (!this.usesMockRoster) {
+      return unwrapAttendance(
+        await this.sdk.plannedAttendance.listCourseStudents({
+          courseId,
+          actorEmail: this.actorEmail(email),
+        }),
       )
-      if (!context) throw notFound('COURSE_NOT_FOUND', 'El curso no existe.')
-      return context.students
     }
     this.requireSampleCourse(courseId)
     return this.sampleRoster()

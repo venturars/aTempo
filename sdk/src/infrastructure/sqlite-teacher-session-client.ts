@@ -3,6 +3,7 @@ import type {
   StoredStudentAttendance,
   StoredTeacherSession,
   TeacherSessionRepository,
+  TeacherSessionState,
 } from '../domain/teacher-session-repository'
 import { AppError } from '../shared/app-error'
 import { err, ok, type Result } from '../shared/result'
@@ -17,6 +18,7 @@ export type TeacherSessionFetch = (
 type SqliteTeacherSessionClientInput = {
   readonly fetch: TeacherSessionFetch
   readonly readApiUrl: () => string | undefined
+  readonly readServiceToken?: () => string | undefined
   readonly timeoutMs?: number
 }
 
@@ -128,8 +130,12 @@ export function createSqliteTeacherSessionClient(
     }
     const base = url.href.replace(/\/+$/, '')
     try {
+      const headers = new Headers(init.headers)
+      const token = input.readServiceToken?.()?.trim()
+      if (token) headers.set('Authorization', `Bearer ${token}`)
       const response = await input.fetch(`${base}/teacher-sessions/${path}`, {
         ...init,
+        headers,
         redirect: 'error',
         signal: AbortSignal.timeout(timeoutMs),
       })
@@ -154,9 +160,29 @@ export function createSqliteTeacherSessionClient(
   }
 
   return {
+    cancelOpening(sessionId, generation) {
+      return request<boolean>(
+        `${encodeURIComponent(sessionId)}/cancel-opening`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ generation }),
+        },
+        async (response) => {
+          if (response.status !== 200)
+            return err(
+              unavailable('SQLITE_API_RESPONSE_FAILED', response.status),
+            )
+          const body: unknown = await response.json()
+          return isObject(body) && typeof body.cancelled === 'boolean'
+            ? ok(body.cancelled)
+            : err(unavailable('SQLITE_API_INVALID_RESPONSE'))
+        },
+      )
+    },
     findById(sessionId) {
       // Estos valores no pueden identificar una sesión del servicio.
-      if (sessionId === 'open' || sessionId === '.' || sessionId === '..') {
+      if (['open', 'states', '.', '..'].includes(sessionId)) {
         return Promise.resolve(ok(null))
       }
       return request<StoredTeacherSession | null>(
@@ -169,9 +195,44 @@ export function createSqliteTeacherSessionClient(
       )
     },
 
-    findFirstOpen() {
+    listSessionStates(openOnly = false) {
+      return request<readonly TeacherSessionState[]>(
+        openOnly ? 'states?state=open' : 'states',
+        { method: 'GET' },
+        async (response) => {
+          if (response.status !== 200) {
+            return err(
+              unavailable('SQLITE_API_RESPONSE_FAILED', response.status),
+            )
+          }
+          const body: unknown = await response.json()
+          if (
+            !Array.isArray(body) ||
+            !body.every(
+              (value: unknown) =>
+                isObject(value) &&
+                typeof value.sessionId === 'string' &&
+                typeof value.state === 'string' &&
+                sessionStates.has(value.state) &&
+                (!openOnly || value.state === 'open') &&
+                (value.openedAt === null ||
+                  Number.isSafeInteger(value.openedAt)) &&
+                (value.closedAt == null ||
+                  Number.isSafeInteger(value.closedAt)),
+            )
+          ) {
+            return err(unavailable('SQLITE_API_INVALID_RESPONSE'))
+          }
+          return ok(body as TeacherSessionState[])
+        },
+      )
+    },
+
+    findFirstOpen(courseId) {
       return request<StoredTeacherSession | null>(
-        'open',
+        courseId === undefined
+          ? 'open'
+          : `open?${new URLSearchParams({ courseId })}`,
         { method: 'GET' },
         async (response) => {
           if (response.status !== 200) {

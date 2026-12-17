@@ -6,6 +6,8 @@
   "app": {
     "checkingSession": "Comprobando sesión",
     "sessionRestoreFailed": "No se pudo comprobar la sesión.",
+    "verifyEmailPending": "Comprueba tu correo y verifica la dirección. Después, vuelve a iniciar sesión para acceder a tu organización.",
+    "signInAfterVerification": "Ir a iniciar sesión",
     "retrySession": "Reintentar",
     "darkTheme": "Tema oscuro",
     "dayLabel": "{weekday} {date}"
@@ -79,6 +81,13 @@
     }
   },
   "dashboard": {
+    "schedule": {
+      "next": "Próxima clase",
+      "open": "Listas abiertas",
+      "empty": "No tienes próximas clases programadas.",
+      "loading": "Cargando tus clases…",
+      "error": "No hemos podido cargar tus clases."
+    },
     "greeting": {
       "morning": "Buenos días",
       "afternoon": "Buenas tardes",
@@ -134,6 +143,10 @@
     "typeCode": "Escribir el código",
     "codeTitle": "Escribe el código",
     "codeHint": "Son las 6 cifras que hay debajo del QR.",
+    "chooseClass": "Elige tu clase",
+    "chooseClassPlaceholder": "Selecciona una clase abierta",
+    "noOpenClasses": "No tienes clases abiertas para fichar.",
+    "classesUnavailable": "No se han podido cargar las clases.",
     "codeLabel": "Código de la clase",
     "register": "Registrar",
     "scanAgain": "Escanear el QR",
@@ -154,6 +167,7 @@
     }
   },
   "checkIn": {
+    "retry": "Reintentar",
     "expired": {
       "title": "Este QR ya no vale",
       "body": "Cambia cada 30 segundos. Escanéalo otra vez o escribe el código que hay debajo."
@@ -170,6 +184,10 @@
       "title": "No se ha podido registrar",
       "body": "No hay conexión con aTempo. Escanea el QR otra vez en un momento o escribe el código que hay debajo."
     },
+    "freshCode": {
+      "title": "Estamos comprobando tu fichaje",
+      "body": "Escanea el QR actual o escribe el código que hay debajo. Seguiremos comprobando tu intento anterior."
+    },
     "alreadyMarked": {
       "title": "Tu profesor ya ha pasado lista",
       "body": "Tu asistencia de hoy ya está marcada. Si no es correcta, habla con tu profesor."
@@ -179,6 +197,8 @@
       "noClassToday": "Hoy no tienes clase.",
       "classOver": "La clase de hoy ya terminó.",
       "signInFirst": "Entra para registrar tu asistencia.",
+      "sessionChanged": "La cuenta cambió durante el fichaje. Escanea el QR o escribe el código para fichar con la cuenta actual.",
+      "freshCode": "Seguimos comprobando tu fichaje anterior. Escanea el QR actual o escribe el código que hay debajo.",
       "alreadyInsideSince": "Ya estás dentro desde las {time}. Disfruta la clase.",
       "alreadyInside": "Ya estás dentro. Disfruta la clase.",
       "scanTooOld": "Pasaron más de 10 minutos desde que escaneaste el QR. Escanéalo otra vez."

@@ -412,6 +412,33 @@ describe('Directorio admin contra PostgreSQL', () => {
       })
   })
 
+  it('conserva el ganador entre un cambio de horario y una reserva simultánea', async () => {
+    const api = request(app!.getHttpServer())
+    const scheduled = {
+      id: '497f515e-7359-423a-bacb-d06037b8c2c0',
+      organizationId,
+      courseId: planningCourse.id,
+      date: '2026-12-13',
+      startsAt: '09:00',
+      endsAt: '10:00',
+      room: 'Aula',
+      version: 1,
+    }
+    await api.patch(statePath).set(serviceHeaders).send({ revision: 0, changes: { upserts: { sessions: [scheduled] } } }).expect(204)
+    const candidates = [
+      { ...scheduled, attendanceFrozen: true },
+      { ...scheduled, startsAt: '11:00', endsAt: '12:00', version: 2 },
+    ]
+    const replies = await Promise.all(candidates.map((candidate) =>
+      api.patch(statePath).set(serviceHeaders).send({ revision: 1, changes: { upserts: { sessions: [candidate] } } }),
+    ))
+    expect(replies.map((reply) => reply.status).sort()).toEqual([204, 409])
+    const winner = candidates[replies.findIndex((reply) => reply.status === 204)]
+    const read = await api.get(`${statePath}?format=2`).set(serviceHeaders).expect(200)
+    expect(read.body.revision).toBe(2)
+    expect(read.body.state.sessions).toEqual([winner])
+  })
+
   it('revierte la baja y la revisión cuando falla el alta de una escritura compuesta', async () => {
     const api = request(app!.getHttpServer())
     const original = directoryState('Academia original')

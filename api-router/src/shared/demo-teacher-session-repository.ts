@@ -13,6 +13,13 @@ export function createDemoTeacherSessionRepository(): TeacherSessionRepository {
     async findById(sessionId) {
       return ok(sessions.get(sessionId) ?? null)
     },
+    async listSessionStates(openOnly = false) {
+      return ok([...sessions.values()]
+        .filter(({ session }) => !openOnly || session.state === 'open')
+        .map(({ session, openedAt, closedAt }) => ({
+          sessionId: session.id, state: session.state, openedAt, closedAt,
+        })))
+    },
     async findFirstOpen() {
       const session = [...sessions.values()].find(
         ({ session }) => session.state === 'open',

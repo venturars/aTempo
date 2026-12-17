@@ -18,77 +18,21 @@ const candidate = {
   student,
 }
 
-it('limits historical attendance, notices and receipts to currently enrolled sessions and courses', async () => {
-  const sdk = {
-    usesPersistentDirectory: true,
-    listStudentPlannedSessions: async () => ({ ok: true, value: [candidate] }),
-    listStudentCourses: async () => ({
-      ok: true,
-      value: { courses: [candidate.course], student },
-    }),
-    listStudentNotices: async () => ({
-      ok: true,
-      value: [
-        { courseId: 'course' },
-        { courseId: 'other-organization-course' },
-      ],
-    }),
-    teacherSessions: {
-      listStudentAttendances: async () => ({
-        ok: true,
-        value: [
-          { sessionId: 'session' },
-          { sessionId: 'other-organization-session' },
-        ],
-      }),
-      getCheckInReceipt: async () => ({
-        ok: true,
-        value: { sessionId: 'other-organization-session', receipt: {} },
-      }),
-    },
-  } as unknown as Sdk
-  const service = new AttendanceService(sdk)
-  await expect(service.listStudentAttendances(student.email)).resolves.toEqual([
-    { sessionId: 'session' },
-  ])
-  await expect(service.listStudentNotices(student.email)).resolves.toEqual([
-    { courseId: 'course' },
-  ])
-  await expect(
-    service.getCheckInReceipt(student.email, 'attempt'),
-  ).rejects.toMatchObject({ status: 404 })
-})
-
-it('denies check-in without one open enrolled session and writes only to the selected session', async () => {
-  const listStudentPlannedSessions = jest
-    .fn()
-    .mockResolvedValue({ ok: true, value: [] })
-  const findOpenSessions = jest.fn().mockResolvedValue({ ok: true, value: [] })
+it('passes the selected session and manual method to planned attendance', async () => {
   const checkIn = jest.fn().mockResolvedValue({ ok: true, value: {} })
   const sdk = {
     usesPersistentDirectory: true,
-    listStudentPlannedSessions,
-    teacherSessions: { findOpenSessions, checkIn },
+    plannedAttendance: { checkIn },
   } as unknown as Sdk
   const service = new AttendanceService(sdk)
-  await expect(service.checkIn(student.email, '123456')).rejects.toBeDefined()
-  expect(checkIn).not.toHaveBeenCalled()
-  listStudentPlannedSessions.mockResolvedValue({ ok: true, value: [candidate] })
-  findOpenSessions.mockResolvedValue({ ok: true, value: [candidate.session] })
-  await service.checkIn(student.email, '123456')
-  expect(checkIn).toHaveBeenCalledWith(
-    expect.objectContaining({
-      sessionId: 'session',
-      courseId: 'course',
-      students: [student],
-    }),
-  )
-  findOpenSessions.mockResolvedValue({
-    ok: true,
-    value: [candidate.session, candidate.session],
+  await service.checkIn(student.email, '123456', undefined, 'session', 'manual')
+  expect(checkIn).toHaveBeenCalledWith({
+    actorEmail: student.email,
+    code: '123456',
+    attemptId: undefined,
+    sessionId: 'session',
+    method: 'manual',
   })
-  await expect(service.checkIn(student.email, '123456')).rejects.toBeDefined()
-  expect(checkIn).toHaveBeenCalledTimes(1)
 })
 
 it('rejects notices when no unique enrolled course exists', async () => {
@@ -126,33 +70,27 @@ it('uses the Madrid calendar day for persistent attendance just after summer mid
     const listStudentPlannedSessions = jest
       .fn()
       .mockResolvedValue({ ok: true, value: [candidate] })
-    const getTeacherAttendanceContexts = jest.fn().mockResolvedValue({
-      ok: true,
-      value: [{ session: candidate.session, students: [student] }],
-    })
-    const findOpenSessions = jest
-      .fn()
-      .mockResolvedValue({ ok: true, value: [candidate.session] })
     const checkIn = jest.fn().mockResolvedValue({ ok: true, value: {} })
     const openSession = jest.fn().mockResolvedValue({ ok: true, value: {} })
     const submitNotice = jest.fn().mockResolvedValue({ ok: true, value: {} })
     const sdk = {
       usesPersistentDirectory: true,
       listStudentPlannedSessions,
-      getTeacherAttendanceContexts,
-      teacherSessions: { findOpenSessions, checkIn, openSession },
+      plannedAttendance: { checkIn, openSession },
       submitNotice,
     } as unknown as Sdk
     const service = new AttendanceService(sdk)
     await service.openSession('session', 'teacher@example.test')
     expect(openSession).toHaveBeenCalledWith(
-      expect.objectContaining({ today: '2026-07-02' }),
+      expect.objectContaining({
+        actorEmail: 'teacher@example.test',
+        sessionId: 'session',
+      }),
     )
     await service.checkIn(student.email, '123456')
-    expect(listStudentPlannedSessions).toHaveBeenCalledWith({
-      actorEmail: student.email,
-      date: '2026-07-02',
-    })
+    expect(checkIn).toHaveBeenCalledWith(
+      expect.objectContaining({ actorEmail: student.email }),
+    )
     await service.submitNotice(student.email, {
       id: 'notice',
       kind: 'absence',
@@ -166,54 +104,32 @@ it('uses the Madrid calendar day for persistent attendance just after summer mid
   }
 })
 
-it('filters historic attendance and receipts to the currently enrolled sessions', async () => {
-  const listStudentPlannedSessions = jest
+it('delegates historical attendance and receipt authorization to planned attendance', async () => {
+  const listStudentAttendances = jest
     .fn()
-    .mockResolvedValue({ ok: true, value: [candidate] })
-  const listStudentAttendances = jest.fn().mockResolvedValue({
-    ok: true,
-    value: [
-      { sessionId: 'session', date: '2026-12-16', status: 'present' },
-      { sessionId: 'foreign-session', date: '2026-12-16', status: 'present' },
-    ],
-  })
-  const getCheckInReceipt = jest.fn().mockResolvedValue({
-    ok: true,
-    value: {
-      sessionId: 'foreign-session',
-      sessionDate: '2026-12-16',
-      receipt: { status: 'present' },
-    },
-  })
+    .mockResolvedValue({ ok: true, value: [] })
+  const getCheckInReceipt = jest
+    .fn()
+    .mockResolvedValue({ ok: true, value: null })
   const sdk = {
     usesPersistentDirectory: true,
-    listStudentPlannedSessions,
-    teacherSessions: { listStudentAttendances, getCheckInReceipt },
+    plannedAttendance: { listStudentAttendances, getCheckInReceipt },
   } as unknown as Sdk
   const service = new AttendanceService(sdk)
-  const rows = await service.listStudentAttendances(student.email)
-  expect(rows.map((row) => row.sessionId)).toEqual(['session'])
-  await expect(
-    service.getCheckInReceipt(student.email, 'attempt'),
-  ).rejects.toMatchObject({ status: 404 })
-  getCheckInReceipt.mockResolvedValue({
-    ok: true,
-    value: {
-      sessionId: 'session',
-      sessionDate: '2026-12-16',
-      receipt: { status: 'present' },
-    },
-  })
-  await expect(
-    service.getCheckInReceipt(student.email, 'attempt'),
-  ).resolves.toMatchObject({ sessionId: 'session' })
-  listStudentPlannedSessions.mockResolvedValue({ ok: true, value: [] })
   await expect(service.listStudentAttendances(student.email)).resolves.toEqual(
     [],
   )
+  expect(listStudentAttendances).toHaveBeenCalledWith({
+    actorEmail: student.email,
+  })
   await expect(
     service.getCheckInReceipt(student.email, 'attempt'),
   ).rejects.toMatchObject({ status: 404 })
+  expect(getCheckInReceipt).toHaveBeenCalledWith({
+    actorEmail: student.email,
+    attemptId: 'attempt',
+    sessionId: undefined,
+  })
 })
 
 it('filters personal notices to courses the student can still access', async () => {

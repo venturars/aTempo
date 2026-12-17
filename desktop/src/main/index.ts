@@ -190,7 +190,7 @@ async function requestRefreshedToken(
 
 function readPerson(value: unknown): AuthPerson | undefined {
   if (!isRecord(value)) return undefined
-  const { id, organization_id, roles, invitation_status } = value
+  const { id, organization_id, first_name, last_name, roles, invitation_status } = value
   if (
     typeof id !== 'string' ||
     !id ||
@@ -203,8 +203,8 @@ function readPerson(value: unknown): AuthPerson | undefined {
   return {
     id,
     organization_id,
-    ...(typeof value.first_name === 'string' ? { first_name: value.first_name } : {}),
-    ...(typeof value.last_name === 'string' ? { last_name: value.last_name } : {}),
+    ...(typeof first_name === 'string' ? { first_name } : {}),
+    ...(typeof last_name === 'string' ? { last_name } : {}),
     roles: roles.filter(
       (role) => role === 'organization_admin' || role === 'teacher' || role === 'student'
     ),
@@ -666,7 +666,7 @@ function flagValue(name: string): string | undefined {
 function apiQuery(): Record<string, string> {
   const query: Record<string, string> = {}
   const fixture = flagValue('api-fixture')
-  const transport = flagValue('api-transport') ?? (apiRouterUrl === '' ? undefined : 'http')
+  const transport = flagValue('api-transport') ?? (fixture !== undefined ? 'mock' : 'http')
   if (fixture !== undefined) {
     query.apiFixture = fixture
   }

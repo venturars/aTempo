@@ -17,6 +17,13 @@ SESSION_ID = "session-2026-12-11"
 SESSION_PATH = f"/teacher-sessions/{SESSION_ID}"
 OPEN_SESSION_PATH = "/teacher-sessions/open"
 STUDENT_ATTENDANCES_PATH = "/teacher-sessions/attendances/by-student"
+SERVICE_TOKEN = "test-service-token"
+
+
+def authorized_client(app):
+    client = app.test_client()
+    client.environ_base["HTTP_AUTHORIZATION"] = f"Bearer {SERVICE_TOKEN}"
+    return client
 
 
 def session_write(session_id: str = SESSION_ID) -> dict:
@@ -67,8 +74,40 @@ class TeacherSessionEndpointTests(unittest.TestCase):
         self.addCleanup(environment.stop)
         reset_pool()
         self.addCleanup(reset_pool)
-        self.app = create_app({"TESTING": True})
-        self.client = self.app.test_client()
+        self.app = create_app({"TESTING": True, "ATEMPO_SQLITE_SERVICE_TOKEN": SERVICE_TOKEN})
+        self.client = authorized_client(self.app)
+
+    def test_missing_service_token_refuses_all_teacher_session_operations(self) -> None:
+        self.app.config["ATEMPO_SQLITE_SERVICE_TOKEN"] = None
+        for method, path in [
+            ("get", SESSION_PATH),
+            ("put", SESSION_PATH),
+            ("post", SESSION_PATH + "/cancel-opening"),
+            ("get", OPEN_SESSION_PATH),
+            ("get", "/teacher-sessions/states"),
+            ("get", STUDENT_ATTENDANCES_PATH),
+            ("post", "/teacher-sessions/check-in-receipts/lookup"),
+        ]:
+            with self.subTest(method=method, path=path):
+                response = getattr(self.client, method)(path)
+                self.assertEqual(response.status_code, 503)
+                self.assertEqual(response.get_json(), {"error": "service_unavailable"})
+
+    def test_conditional_save_rejects_an_opening_after_states_were_read(self) -> None:
+        first = session_write()
+        self.assertEqual(self.client.put(SESSION_PATH, json=first).status_code, 200)
+        expected_states = self.client.get("/teacher-sessions/states").get_json()
+        second = session_write("session-concurrent")
+        self.assertEqual(
+            self.client.put("/teacher-sessions/session-concurrent", json=second).status_code, 200
+        )
+        update = {**first, "revision": 1, "records": [], "expectedStates": expected_states}
+        self.assertEqual(self.client.put(SESSION_PATH, json=update).status_code, 409)
+        self.assertEqual(self.client.get(SESSION_PATH).get_json(), {**first, "revision": 1})
+        update["expectedStates"] = self.client.get("/teacher-sessions/states").get_json()
+        saved = self.client.put(SESSION_PATH, json=update)
+        self.assertEqual(saved.status_code, 200)
+        self.assertEqual(saved.get_json(), {**first, "records": [], "revision": 2})
 
     def test_missing_session_and_empty_open_session(self) -> None:
         missing = self.client.get(SESSION_PATH)
@@ -78,6 +117,52 @@ class TeacherSessionEndpointTests(unittest.TestCase):
         self.assertEqual(no_open.status_code, 200)
         self.assertIsNone(no_open.get_json())
 
+    def test_cancelled_generation_rejects_late_opening_after_restart(self) -> None:
+        path = SESSION_PATH + "/cancel-opening"
+        self.assertEqual(self.client.post(path, json={"generation": 3}).get_json(), {"cancelled": True})
+        self.assertEqual(self.client.post(path, json={"generation": 2}).get_json(), {"cancelled": True})
+        reset_pool()
+        self.assertEqual(self.client.put(SESSION_PATH, json={**session_write(), "generation": 3}).status_code, 409)
+        self.assertEqual(self.client.put(SESSION_PATH, json=session_write()).status_code, 409)
+        self.assertEqual(self.client.put(SESSION_PATH, json={**session_write(), "generation": 4}).status_code, 200)
+        self.assertEqual(self.client.post(path, json={"generation": 4}).get_json(), {"cancelled": False})
+
+    def test_cancel_and_first_write_cannot_both_succeed(self) -> None:
+        barrier = Barrier(2)
+        def cancel():
+            client = authorized_client(self.app)
+            barrier.wait()
+            return client.post(SESSION_PATH + "/cancel-opening", json={"generation": 1}).get_json()["cancelled"]
+        def opening():
+            client = authorized_client(self.app)
+            barrier.wait()
+            return client.put(SESSION_PATH, json={**session_write(), "generation": 1}).status_code
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            cancelled = pool.submit(cancel)
+            opened = pool.submit(opening)
+            self.assertEqual((cancelled.result(), opened.result()) in [(True, 409), (False, 200)], True)
+
+    def test_session_state_lookup_excludes_records_and_requires_the_configured_token(self) -> None:
+        self.app.config["ATEMPO_SQLITE_SERVICE_TOKEN"] = "test-service-token"
+        auth = {"Authorization": "Bearer test-service-token"}
+        open_session = session_write()
+        self.assertEqual(self.client.put(SESSION_PATH, json=open_session, headers=auth).status_code, 200)
+        closed_id = "session-2026-12-10"
+        closed_session = session_write(closed_id)
+        closed_session["session"]["state"] = "closed"
+        self.assertEqual(
+            self.client.put(f"/teacher-sessions/{closed_id}", json=closed_session, headers=auth).status_code,
+            200,
+        )
+
+        states_path = "/teacher-sessions/states"
+        self.assertEqual(self.app.test_client().get(states_path).status_code, 401)
+        self.assertEqual(
+            self.client.get(f"{states_path}?state=open", headers=auth).get_json(),
+            [{"sessionId": SESSION_ID, "state": "open", "openedAt": open_session["openedAt"]}],
+        )
+        self.assertEqual(len(self.client.get(states_path, headers=auth).get_json()), 2)
+
     def test_snapshot_survives_recreating_the_app_and_database_pool(self) -> None:
         body = session_write()
         created = self.client.put(SESSION_PATH, json=body)
@@ -86,13 +171,22 @@ class TeacherSessionEndpointTests(unittest.TestCase):
         self.assertEqual(created.get_json(), snapshot)
 
         reset_pool()
-        restarted_client = create_app({"TESTING": True}).test_client()
+        restarted_client = authorized_client(create_app({"TESTING": True, "ATEMPO_SQLITE_SERVICE_TOKEN": SERVICE_TOKEN}))
 
         by_id = restarted_client.get(SESSION_PATH)
         first_open = restarted_client.get(OPEN_SESSION_PATH)
         self.assertEqual(by_id.status_code, 200)
         self.assertEqual(by_id.get_json(), snapshot)
         self.assertEqual(first_open.get_json(), snapshot)
+
+    def test_closed_timestamp_is_retained_and_listed_after_restart(self) -> None:
+        closed = session_write()
+        closed["session"]["state"] = "closed"
+        closed["closedAt"] = 1796972435000
+        self.assertEqual(self.client.put(SESSION_PATH, json=closed).status_code, 200)
+        reset_pool()
+        states = self.client.get("/teacher-sessions/states").get_json()
+        self.assertEqual(states[0]["closedAt"], closed["closedAt"])
 
     def test_student_attendances_project_the_current_marks_for_each_session(self) -> None:
         first = session_write()
@@ -105,7 +199,7 @@ class TeacherSessionEndpointTests(unittest.TestCase):
             self.assertEqual(self.client.put(path, json=body).status_code, 200)
 
         reset_pool()
-        client = create_app({"TESTING": True}).test_client()
+        client = authorized_client(create_app({"TESTING": True, "ATEMPO_SQLITE_SERVICE_TOKEN": SERVICE_TOKEN}))
 
         def history(student_id: str) -> dict:
             response = client.get(
@@ -187,7 +281,7 @@ class TeacherSessionEndpointTests(unittest.TestCase):
         self.assertEqual(self.client.put(SESSION_PATH, json=corrected).status_code, 200)
 
         reset_pool()
-        restarted = create_app({"TESTING": True}).test_client()
+        restarted = authorized_client(create_app({"TESTING": True, "ATEMPO_SQLITE_SERVICE_TOKEN": SERVICE_TOKEN}))
         self.assertEqual(
             restarted.post(lookup_path, json=lookup).get_json(), stored_receipt
         )
@@ -255,7 +349,7 @@ class TeacherSessionEndpointTests(unittest.TestCase):
         ready = Barrier(len(updates), timeout=5)
 
         def put(update: dict) -> int:
-            client = self.app.test_client()
+            client = authorized_client(self.app)
             ready.wait()
             return client.put(SESSION_PATH, json=update).status_code
 

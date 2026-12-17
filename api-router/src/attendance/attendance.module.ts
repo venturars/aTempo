@@ -15,6 +15,7 @@ import { CoursesController } from './courses.controller'
 import { SessionsController } from './sessions.controller'
 import { StudentAttendancesController } from './student-attendances.controller'
 import { StudentNoticesController } from './student-notices.controller'
+import { TeacherAttendanceGuard } from './teacher-attendance.guard'
 
 // Contrato de la clase de ejemplo, con acceso solo desde la demostración aislada.
 @Module({
@@ -34,6 +35,7 @@ import { StudentNoticesController } from './student-notices.controller'
     DemoStudentAttendanceGuard,
     ScopedTeacherAttendanceGuard,
     DemoCheckInGuard,
+    TeacherAttendanceGuard,
   ],
 })
 export class AttendanceModule {}

@@ -6,16 +6,13 @@ import {
   type Page,
   type Route
 } from '@playwright/test'
-import { studentHistoryHeaders } from './studentHistoryTestData'
+import { activeStudentPerson, studentHistoryHeaders } from './studentHistoryTestData'
 import { createNoticeServer, mockStudentNotices } from './studentNoticeTestData'
 
-const ada = { email: 'ada.lopez@clase.test', profile: 'student', person: null, demoStudent: true }
-const diego = {
-  email: 'diego.molero@clase.test',
-  profile: 'student',
-  person: null,
-  demoStudent: true
-}
+const adaPerson = activeStudentPerson('ada.lopez@clase.test', 'Ada', 'López')
+const diegoPerson = activeStudentPerson('diego.molero@clase.test', 'Diego', 'Molero')
+const ada = { email: adaPerson.email, profile: 'student', person: adaPerson }
+const diego = { email: diegoPerson.email, profile: 'student', person: diegoPerson }
 const studentMarks = {
   [ada.email]: [
     {
@@ -54,6 +51,9 @@ async function mockSession(
   options: FixtureOptions = {}
 ): Promise<SessionState> {
   const state = { expired: false, logoutFails: false }
+  await context.route('**/api/students/me/next-scheduled-session?*', (route) =>
+    route.fulfill({ json: { session: null, open_sessions: [] } })
+  )
   await mockStudentNotices(context, createNoticeServer(), (route) => {
     if (options.onNoticesEmail) return options.onNoticesEmail()
     return readSession(route)?.email ?? ada.email
@@ -202,9 +202,13 @@ test('reads valid sessions and the neutral identity without changing their meani
     page.evaluate(async () => {
       const modulePath = '/src/auth/webSession.ts'
       const { readWebSession } = await import(modulePath)
-      return readWebSession({ refresh: false })
+      try {
+        return await readWebSession({ refresh: false })
+      } catch (error) {
+        return { error: error instanceof Error ? error.message : String(error) }
+      }
     })
-  expect(await read()).toBeNull()
+  expect(await read()).toEqual({ error: 'EMAIL_VERIFICATION_PENDING' })
   for (const session of [
     { email: ada.email, profile: 'admin', person: null },
     { email: ada.email, profile: 'teacher', person: null },
@@ -725,6 +729,21 @@ test('real student uses API history and manual check-in without demo class', asy
   page
 }) => {
   await mockRealStudent(context)
+  await context.route('**/api/students/me/next-scheduled-session?*', (route) =>
+    route.fulfill({
+      json: {
+        session: null,
+        open_sessions: [
+          {
+            session_id: 'cf2a26b1-f67f-495d-aea3-365c37b639d2',
+            date: '2026-11-11',
+            starts_at: '09:00',
+            course_name: 'Diseño de sistemas'
+          }
+        ]
+      }
+    })
+  )
   const mark = {
     sessionId: 'real-session',
     date: '2026-11-11',

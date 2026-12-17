@@ -291,7 +291,7 @@ export class AuthController {
     const accessToken = readCookie(cookieHeader, accessCookieName)
     // La cabecera manda sobre la cookie; sin ninguna, el servicio responde 401.
     if (authorization || accessToken === undefined) {
-      return this.authService.getAuthenticatedUser(authorization)
+      return this.authService.getAuthenticatedUser(authorization, 'hidePerson')
     }
     response.setHeader('Cache-Control', 'no-store')
     const session = await this.webSessionService.getWebIdentity(accessToken)

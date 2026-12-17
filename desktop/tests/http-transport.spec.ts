@@ -16,18 +16,51 @@ import {
   sendRouterRequest,
   sendWithRefresh
 } from '../src/main/routerRequest'
-import type { RouterRequest } from '../src/preload/router'
+import type { AuthUser } from '../src/preload/auth'
+import type { RouterRequest, RouterResponse } from '../src/preload/router'
+import type { AttendanceRecord } from '../src/renderer/src/api/contract'
 import { createHttpTransport, type SendToRouter } from '../src/renderer/src/api/httpTransport'
 import { localDay } from '../src/renderer/src/api/isoTime'
 import { sampleSession, sampleStudents } from '../src/renderer/src/api/fixtures'
 import { organizationExample } from '../src/renderer/src/organization/organizationExample'
 import { exampleStudent } from '../src/renderer/src/student/studentExample'
+import { checkInUrlFor } from '../src/renderer/src/panel/classCode'
 import { teacherDemoAccount } from '../src/renderer/src/login/teacherDemoAccount'
 import en from '../src/renderer/src/locales/en.json'
 import es from '../src/renderer/src/locales/es.json'
 import { invalidAttendanceTimestamps, mixedTimestampHistory } from './studentHistoryTestData'
 
 const nextClassPath = '/students/me/next-scheduled-session'
+
+const teacherIdentity: AuthUser = {
+  email: 'docente@organizacion.test',
+  person: {
+    id: 'real-teacher',
+    organization_id: 'org-planning',
+    first_name: 'Nuria',
+    last_name: 'López',
+    roles: ['teacher'],
+    invitation_status: 'active'
+  }
+}
+
+const connectedStudent: AuthUser = {
+  email: 'ines@organizacion.test',
+  person: {
+    id: 'planned-student',
+    first_name: 'Inés',
+    last_name: 'Mora',
+    organization_id: 'org-planning',
+    roles: ['student'],
+    invitation_status: 'active'
+  }
+}
+
+async function logInTeacher(page: Page): Promise<void> {
+  await page.getByLabel(es.login.form.email, { exact: true }).fill(teacherIdentity.email)
+  await page.getByLabel(es.login.form.password, { exact: true }).fill('test-password')
+  await page.getByRole('button', { name: es.login.form.submit, exact: true }).click()
+}
 
 function throughMain(url: string, token: string | null = null, timeout = 10_000): SendToRouter {
   return (request) => sendRouterRequest(url, token, request, timeout)
@@ -38,6 +71,7 @@ test('sends each operation to its contract route with the access token', async (
   try {
     const client = createHttpTransport(throughMain(stub.url, 'token-123'))
     await client.listSessions('2026-11-23')
+    await client.listSessions()
     await client.getSession('session 1')
     await client.listAttendances('s1')
     await client.openSession('s1')
@@ -47,6 +81,7 @@ test('sends each operation to its contract route with the access token', async (
     await client.listCourseStudents('course-ai')
     expect(stub.requests.map(({ method, url, body }) => ({ method, url, body }))).toEqual([
       { method: 'GET', url: '/sessions?date=2026-11-23', body: undefined },
+      { method: 'GET', url: '/sessions', body: undefined },
       { method: 'GET', url: '/sessions/session%201', body: undefined },
       { method: 'GET', url: '/sessions/s1/attendances', body: undefined },
       { method: 'POST', url: '/sessions/s1/open', body: undefined },
@@ -84,7 +119,9 @@ test('allows only the declared desktop admin operations for the selected organiz
 })
 
 test('main only forwards the contract routes', () => {
+  expect(isContractRequest({ method: 'GET', path: '/sessions' })).toBe(true)
   expect(isContractRequest({ method: 'GET', path: '/sessions?date=2026-11-23' })).toBe(true)
+  expect(isContractRequest({ method: 'GET', path: '/sessions?course=unknown' })).toBe(false)
   expect(isContractRequest({ method: 'PUT', path: '/sessions/s1/attendances/a' })).toBe(true)
   expect(isContractRequest({ method: 'GET', path: '/students/me/attendances' })).toBe(true)
   expect(isContractRequest({ method: 'GET', path: '/students/me/attendances?studentId=ada' })).toBe(
@@ -164,10 +201,13 @@ async function exerciseStudentHistory(
   page: Page,
   setHistory: (reply: StubReply) => void
 ): Promise<void> {
-  await page.getByLabel('Correo', { exact: true }).fill(exampleStudent.email)
+  await page.getByLabel('Correo', { exact: true }).fill(connectedStudent.email)
   await page.getByLabel('Contraseña', { exact: true }).fill('auth0-test-password')
   await page.getByRole('button', { name: 'Entrar', exact: true }).click()
   await expect(page).toHaveURL(/#\/student\/dashboard$/)
+  await expect(
+    page.getByText(es.student.dashboard.welcome.replace('{name}', 'Inés Mora'), { exact: true })
+  ).toBeVisible()
   await page.getByRole('button', { name: 'Registrar asistencia', exact: true }).click()
   await expect(page.getByRole('link', { name: 'Abrir el portal web' })).toHaveAttribute(
     'href',
@@ -233,7 +273,7 @@ test('loads student history through the Electron main session, refreshes on focu
       }
     }
     if (url === '/auth/me' && authorization === `Bearer ${studentToken}`) {
-      return { status: 200, body: { email: exampleStudent.email, demoAccount: true } }
+      return { status: 200, body: connectedStudent }
     }
     if (url === studentHistoryPath && authorization === `Bearer ${studentToken}`) return history
     return { status: 401, body: {} }
@@ -265,8 +305,8 @@ test('loads student history through the Electron main session, refreshes on focu
 test('HTTP login checks identity and refresh failures preserve the admin form until rejection is confirmed', async ({
   page
 }, testInfo) => {
-  const adminEmail = teacherDemoAccount.email
-  const unsupportedEmail = exampleStudent.email
+  const adminEmail = 'admin@organizacion.test'
+  const unsupportedEmail = teacherDemoAccount.email
   const coursePath = '/organizations/org-neoland/courses/course-web?view=planning'
   const directory = new FakeAdminServer()
   directory.people[0] = { ...directory.people[0], email: adminEmail, roles: ['organization_admin'] }
@@ -401,7 +441,12 @@ test('HTTP login checks identity and refresh failures preserve the admin form un
 })
 
 const nextClassUrl = `${nextClassPath}?time_zone=America%2FLos_Angeles`
-const nextClass = { course_name: 'Taller de datos', date: '2027-09-07', starts_at: '21:05' }
+const nextClass = {
+  session_id: 'a4d126f3-52e2-44d9-a876-8a2728886d22',
+  course_name: 'Taller de datos',
+  date: '2027-09-07',
+  starts_at: '21:05'
+}
 const refreshedStudentToken = 'test-student-access-refreshed'
 const secondStudentToken = 'test-student-access-after-login'
 
@@ -413,8 +458,7 @@ test('opens the next scheduled class through main and preload in hidden Electron
   const stub = await startStub(({ url, authorization }) => {
     if (url === '/auth/login') return { status: 200, body: { accessToken: studentToken } }
     if (authorization !== `Bearer ${studentToken}`) return { status: 401, body: {} }
-    if (url === '/auth/me')
-      return { status: 200, body: { email: exampleStudent.email, demoAccount: true } }
+    if (url === '/auth/me') return { status: 200, body: connectedStudent }
     if (url === `${nextClassPath}?time_zone=Europe%2FMadrid`) {
       return { status: 200, body: { session: nextClass } }
     }
@@ -426,7 +470,7 @@ test('opens the next scheduled class through main and preload in hidden Electron
     const app = await launchHiddenElectron(['--api-transport=http'])
     try {
       const window = await app.firstWindow()
-      await window.getByLabel(es.login.form.email, { exact: true }).fill(exampleStudent.email)
+      await window.getByLabel(es.login.form.email, { exact: true }).fill(connectedStudent.email)
       await window.getByLabel(es.login.form.password, { exact: true }).fill('auth0-test-password')
       await window.getByRole('button', { name: es.login.form.submit, exact: true }).click()
       await window.getByRole('button', { name: es.student.dashboard.actions.nextClass }).click()
@@ -530,7 +574,7 @@ async function returnToStudentDashboard(page: Page): Promise<void> {
 }
 
 async function logInNextClassStudent(page: Page): Promise<void> {
-  await page.getByLabel(en.login.form.email, { exact: true }).fill(exampleStudent.email)
+  await page.getByLabel(en.login.form.email, { exact: true }).fill(connectedStudent.email)
   await page.getByLabel(en.login.form.password, { exact: true }).fill('auth0-test-password')
   await page.getByRole('button', { name: en.login.form.submit, exact: true }).click()
   await expect(page).toHaveURL(/#\/student\/dashboard$/)
@@ -548,7 +592,7 @@ async function openScheduledClassRenderer(
   let logins = 0
   await page.exposeFunction('startSessionForTest', () => {
     session.accessToken = logins++ === 0 ? studentToken : secondStudentToken
-    return { email: exampleStudent.email, demoAccount: true }
+    return connectedStudent
   })
   await page.exposeFunction('endSessionForTest', () => {
     session.accessToken = null
@@ -629,7 +673,10 @@ test.describe('next scheduled class in the compiled student renderer', () => {
   })
 
   test('returns to the dashboard from the authenticated empty state', async ({ page }) => {
-    const stub = await startStub(() => ({ status: 200, body: { session: null } }))
+    const stub = await startStub(() => ({
+      status: 200,
+      body: { session: null, open_sessions: [nextClass] }
+    }))
     try {
       await openScheduledClassRenderer(page, stub)
       await openNextClass(page)
@@ -767,13 +814,13 @@ test('the compiled student renderer renders both stored timestamp formats and re
       expect(isContractRequest(request)).toBe(true)
       return sendRouterRequest(stub.url, studentToken, request, 10_000)
     })
-    await page.addInitScript((email) => {
+    await page.addInitScript((user) => {
       Object.defineProperty(window, 'api', {
         value: {
           auth: {
             isConfigured: async () => true,
             me: async () => null,
-            login: async () => ({ email }),
+            login: async () => user,
             logout: async () => {}
           },
           router: {
@@ -782,7 +829,7 @@ test('the compiled student renderer renders both stored timestamp formats and re
           }
         }
       })
-    }, exampleStudent.email)
+    }, connectedStudent)
     await openBuiltRenderer(page)
     await exerciseStudentHistory(page, (reply) => {
       history = reply
@@ -922,6 +969,124 @@ test('reports a slow server as NETWORK_TIMEOUT', async () => {
   }
 })
 
+test('selects two sessions on one day and discards a late attendance response', async ({
+  page
+}) => {
+  const today = localDay()
+  const tomorrow = localDay(new Date(Date.now() + 24 * 60 * 60 * 1000))
+  const first = {
+    ...sampleSession(today),
+    id: 'ab1637ce-74a0-4511-b022-6a774edcaff0',
+    courseName: 'Álgebra',
+    room: 'Aula A',
+    state: 'open'
+  }
+  const second = {
+    ...first,
+    id: 'f5cab327-8046-4e31-b389-f733ecc7c910',
+    courseId: 'physics-course',
+    courseName: 'Física',
+    room: 'Laboratorio',
+    state: 'scheduled'
+  }
+  const future = {
+    ...sampleSession(tomorrow),
+    id: 'e2b9c9b2-3371-4abd-a3b6-a16adf0cc47c',
+    courseId: 'future-course',
+    courseName: 'Seminario',
+    room: 'Aula B'
+  }
+  const firstStarted = Promise.withResolvers<void>()
+  const releaseFirst = Promise.withResolvers<void>()
+  const firstReturned = Promise.withResolvers<void>()
+  const calls: RouterRequest[] = []
+  const response = (body: unknown): RouterResponse => ({
+    kind: 'response',
+    status: 200,
+    statusText: '',
+    body
+  })
+  const record = (studentId: string, name: string): AttendanceRecord => ({
+    studentId,
+    name,
+    status: 'pending',
+    checkedInAt: null,
+    updatedBy: null,
+    updatedAt: null,
+    reason: null
+  })
+  await page.exposeFunction('requestAttendanceForTest', async (request: RouterRequest) => {
+    calls.push(request)
+    if (request.path === '/sessions') return response([first, second, future])
+    if (request.path === `/sessions/${first.id}/attendances`) {
+      firstStarted.resolve()
+      await releaseFirst.promise
+      firstReturned.resolve()
+      return response([record('alumna-a', 'María en Álgebra')])
+    }
+    if (request.path === `/courses/${second.courseId}/students`)
+      return response([{ studentId: 'alumna-b', name: 'Paloma en Física' }])
+    if (request.method === 'POST' && request.path === `/sessions/${second.id}/open`)
+      return response({ ...second, state: 'open' })
+    if (request.path === `/sessions/${second.id}/attendances`)
+      return response([record('alumna-b', 'Paloma en Física')])
+    if (request.path.endsWith('/check-in-code'))
+      return response({
+        code: request.path.includes(second.id) ? '314159' : '721904',
+        expiresAt: new Date(Date.now() + 30_000).toISOString()
+      })
+    return response(
+      [first, second, future].find(({ id }) => request.path === `/sessions/${id}`) ?? []
+    )
+  })
+  await page.addInitScript((teacher) => {
+    Object.defineProperty(window, 'api', {
+      value: {
+        auth: {
+          isConfigured: async () => true,
+          me: async () => teacher,
+          login: async () => teacher,
+          logout: async () => {}
+        },
+        router: { request: Reflect.get(window, 'requestAttendanceForTest') }
+      }
+    })
+  }, teacherIdentity)
+
+  try {
+    await openBuiltRenderer(page, 'es', '?apiTransport=http', '#/teacher/panel')
+    await firstStarted.promise
+    await page
+      .getByRole('combobox', { name: es.panel.sessions.course, exact: true })
+      .selectOption(second.id)
+    await expect(page.getByRole('heading', { name: 'Física' })).toBeVisible()
+    await expect(page.locator('summary').filter({ hasText: 'Nuria López' })).toBeVisible()
+    await expect(page.getByText(/Laboratorio/).last()).toBeVisible()
+    await expect(page.getByText('Paloma en Física')).toBeVisible()
+    await page.getByRole('button', { name: es.panel.today.openList }).click()
+    await expect(page.getByText('314159', { exact: true })).toBeVisible()
+    releaseFirst.resolve()
+    await firstReturned.promise
+    await expect(page.getByText('María en Álgebra')).toHaveCount(0)
+    await expect(page.getByText('721904', { exact: true })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: es.panel.today.simulateArrival })).toHaveCount(0)
+
+    await page
+      .getByRole('combobox', { name: es.panel.sessions.date, exact: true })
+      .selectOption(tomorrow)
+    await expect(page.getByRole('heading', { name: 'Seminario' })).toBeVisible()
+    await expect(page.getByText(es.panel.sessions.noStudents)).toBeVisible()
+    await expect(page.getByText('Paloma en Física')).toHaveCount(0)
+    expect(calls).toContainEqual({ method: 'POST', path: `/sessions/${second.id}/open` })
+    expect(calls.some(({ path }) => path === `/sessions/${second.id}/check-in-code`)).toBe(true)
+    const qr = new URL(checkInUrlFor('https://student.example.test', '314159', second.id))
+    expect(qr.pathname).toBe('/student/check-in')
+    expect(Object.fromEntries(qr.searchParams)).toEqual({ code: '314159', session_id: second.id })
+  } finally {
+    releaseFirst.resolve()
+  }
+})
+
 test('runs the Today tab through main with --api-transport=http', async () => {
   const session = sampleSession(localDay())
   const students = sampleStudents()
@@ -936,6 +1101,8 @@ test('runs the Today tab through main with --api-transport=http', async () => {
   }))
   const stub = await startStub((request) => {
     const path = request.url.split('?')[0]
+    if (path === '/auth/login') return { status: 200, body: { accessToken: 'teacher-token' } }
+    if (path === '/auth/me') return { status: 200, body: teacherIdentity }
     if (path === '/sessions') return { status: 200, body: [session] }
     if (path === `/sessions/${session.id}`) return { status: 200, body: session }
     if (path === `/sessions/${session.id}/attendances`) return { status: 200, body: pending }
@@ -957,11 +1124,9 @@ test('runs the Today tab through main with --api-transport=http', async () => {
   try {
     const window = await app.firstWindow()
     await expect(window.getByRole('button', { name: 'Entrar' })).toBeVisible()
-    await window.evaluate(() => {
-      globalThis.location.hash = '#/teacher/panel'
-    })
+    await logInTeacher(window)
     await expect(window.getByRole('heading', { level: 1, name: 'Hoy' })).toBeVisible()
-    await expect(window.getByRole('button', { name: 'Diego Molero', exact: true })).toBeVisible()
+    await expect(window.getByText('Diego Molero', { exact: true })).toBeVisible()
     await window.getByRole('button', { name: 'Abrir lista', exact: true }).click()
     await expect(window.getByRole('alert')).toBeVisible()
     expect(stub.requests.map((request) => `${request.method} ${request.url}`)).toContain(
@@ -991,6 +1156,8 @@ test('the open list shows a student arrival registered on the router without rel
   let attendanceReads = 0
   const stub = await startStub((request) => {
     const path = request.url.split('?')[0]
+    if (path === '/auth/login') return { status: 200, body: { accessToken: 'teacher-token' } }
+    if (path === '/auth/me') return { status: 200, body: teacherIdentity }
     if (path === '/sessions') return { status: 200, body: [session] }
     if (path === `/sessions/${session.id}`) return { status: 200, body: session }
     if (path === `/sessions/${session.id}/check-in-code`) {
@@ -1018,11 +1185,9 @@ test('the open list shows a student arrival registered on the router without rel
   try {
     const window = await app.firstWindow()
     await expect(window.getByRole('button', { name: 'Entrar' })).toBeVisible()
-    await window.evaluate(() => {
-      globalThis.location.hash = '#/teacher/panel'
-    })
+    await logInTeacher(window)
     await expect(window.getByRole('heading', { level: 1, name: 'Hoy' })).toBeVisible()
-    const firstRow = window.getByRole('button', { name: records[0].name, exact: true })
+    const firstRow = window.getByText(records[0].name, { exact: true })
     await expect(firstRow).toBeVisible()
     await expect(window.getByText('09:04', { exact: true })).toBeVisible({ timeout: 10_000 })
     expect(attendanceReads).toBeGreaterThan(1)

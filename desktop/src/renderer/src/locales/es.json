@@ -72,7 +72,9 @@
       "passwordTooShort": "La contraseña tiene que tener al menos 8 caracteres.",
       "noMatch": "El correo o la contraseña no coinciden.",
       "invalid": "El correo o la contraseña no son válidos.",
-      "secureStorage": "Este dispositivo no puede proteger la sesión de forma segura."
+      "secureStorage": "Este dispositivo no puede proteger la sesión de forma segura.",
+      "serviceUnavailable": "No se ha podido iniciar sesión. Inténtalo de nuevo.",
+      "sessionExpired": "Tu sesión ha caducado. Vuelve a entrar."
     },
     "changePassword": {
       "notTeacher": "Entra con tu cuenta de profesor para cambiar la contraseña.",
@@ -322,6 +324,9 @@
       "status": "Estado"
     },
     "sessions": {
+      "loading": "Cargando sesiones",
+      "noClasses": "No tienes sesiones asignadas.",
+      "noStudents": "No hay alumnos matriculados en esta clase.",
       "date": "Fecha",
       "course": "Clase",
       "attendance": "Asistencia",

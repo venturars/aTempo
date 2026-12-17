@@ -7,6 +7,7 @@ import {
   type PlanningCourseReceipt,
 } from '../domain/planning'
 import type { PlanningRepository } from '../domain/planning-repository'
+import type { TeacherSessionRepository } from '../domain/teacher-session-repository'
 import { isStudent, isTeacher } from '../domain/roles'
 import { asUuid, parseUuid, type Uuid } from '../domain/scalars'
 import { parseNonEmptyText } from '../domain/text'
@@ -32,6 +33,7 @@ type NewCourseReceipt = Omit<PlanningCourseReceipt, 'courseId'>
 type PlanningCourseDeps = {
   persons: PersonRepository
   planning: PlanningRepository
+  attendance: TeacherSessionRepository
 }
 
 function parseAssignmentIds(
@@ -167,6 +169,7 @@ function createReceipt(
 export function createPlanningCourses({
   persons,
   planning,
+  attendance,
 }: PlanningCourseDeps) {
   const { requirePlanningAdmin, requireCourse } = createPlanningAccess(
     persons,
@@ -319,6 +322,39 @@ export function createPlanningCourses({
     ): Promise<Result<void>> {
       const course = await requireCourse(input)
       if (!course.ok) return course
+      for (const session of planning.listSessions(course.value.id)) {
+        if (session.attendanceFrozen) {
+          if (!attendance.cancelOpening)
+            return err(
+              new AppError(
+                'CONFLICT',
+                'El curso contiene una sesión con lista de asistencia.',
+              ),
+            )
+          const cancelled = await attendance.cancelOpening(
+            session.id,
+            session.version ?? 1,
+          )
+          if (!cancelled.ok) return cancelled
+          if (!cancelled.value)
+            return err(
+              new AppError(
+                'CONFLICT',
+                'El curso contiene una sesión con lista de asistencia.',
+              ),
+            )
+          continue
+        }
+        const stored = await attendance.findById(session.id)
+        if (!stored.ok) return stored
+        if (stored.value !== null)
+          return err(
+            new AppError(
+              'CONFLICT',
+              'El curso contiene una sesión con lista de asistencia.',
+            ),
+          )
+      }
       planning.removeCourse(course.value.id)
       return ok(undefined)
     },

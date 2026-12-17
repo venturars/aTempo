@@ -7,6 +7,7 @@ import {
   type Page
 } from '@playwright/test'
 import { launchHiddenElectron } from './helpers/electron'
+import type { AuthPerson } from '../src/preload/auth'
 
 type MockAuthServer = {
   url: string
@@ -19,6 +20,23 @@ type MockAuthServer = {
 const accessToken = 'mock-access-token-that-must-not-reach-the-renderer'
 const refreshToken = 'mock-refresh-token-that-must-not-reach-the-renderer'
 const logoutErrorBody = 'mock-logout-response-body-that-must-not-be-logged'
+
+const teacherPerson: AuthPerson = {
+  id: 'person-teacher',
+  organization_id: 'org-auth-test',
+  first_name: 'Ventura',
+  last_name: 'Rodríguez',
+  roles: ['teacher'],
+  invitation_status: 'active'
+}
+const studentPerson: AuthPerson = {
+  id: 'person-student',
+  organization_id: 'org-auth-test',
+  first_name: 'Ada',
+  last_name: 'López',
+  roles: ['student'],
+  invitation_status: 'active'
+}
 
 type AuthBridge = {
   auth: {
@@ -47,6 +65,8 @@ async function createMockAuthServer(logoutStatus: number | null): Promise<MockAu
   let meEmailOverride: string | null = null
   let lastLoginEmail: string | null = null
   const server: Server = createServer(async (request, response) => {
+    const path = new URL(request.url ?? '/', 'http://127.0.0.1').pathname
+    if (!path.startsWith('/auth/')) return sendJson(response, 404, { code: 'NOT_FOUND' })
     const body = await readBody(request)
     requests.push({
       method: request.method ?? '',
@@ -99,7 +119,13 @@ async function createMockAuthServer(logoutStatus: number | null): Promise<MockAu
         return
       }
       const email = meEmailOverride ?? lastLoginEmail ?? 'profesor@atempo.test'
-      sendJson(response, 200, { email })
+      const person =
+        email === 'profesor@atempo.test'
+          ? teacherPerson
+          : email === 'ada.lopez@clase.test'
+            ? studentPerson
+            : null
+      sendJson(response, 200, { email, person })
       return
     }
 
@@ -181,7 +207,7 @@ test.describe('Auth0 desktop session bridge', () => {
           const user = await (window as unknown as { api: AuthBridge }).api.auth.me()
           return { user, methods: Object.keys((window as unknown as { api: AuthBridge }).api.auth) }
         })
-        expect(bridge.user).toEqual({ email: 'profesor@atempo.test' })
+        expect(bridge.user).toEqual({ email: 'profesor@atempo.test', person: teacherPerson })
         expect(bridge.methods).toEqual(['isConfigured', 'login', 'register', 'me', 'logout'])
         expect(JSON.stringify(bridge)).not.toContain(accessToken)
         expect(JSON.stringify(bridge)).not.toContain(refreshToken)
@@ -261,7 +287,7 @@ test.describe('Auth0 desktop session bridge', () => {
             password: 'auth0-test-password'
           })
         )
-        expect(login).toEqual({ email: 'ada.lopez@clase.test' })
+        expect(login).toEqual({ email: 'ada.lopez@clase.test', person: studentPerson })
 
         router.setMeUnauthorized(true)
         await expect(

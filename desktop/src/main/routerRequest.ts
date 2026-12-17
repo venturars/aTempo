@@ -28,7 +28,7 @@ const adminRoutes: Record<RouterRequest['method'], RegExp[]> = {
 
 const contractRoutes: Record<RouterRequest['method'], RegExp[]> = {
   GET: [
-    /^\/sessions\?date=\d{4}-\d{2}-\d{2}$/,
+    /^\/sessions(?:\?date=\d{4}-\d{2}-\d{2})?$/,
     RegExp(`^/sessions/${segment}$`),
     RegExp(`^/sessions/${segment}/attendances$`),
     RegExp(`^/sessions/${segment}/check-in-code$`),

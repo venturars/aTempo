@@ -100,7 +100,9 @@ export class DemoAttendanceAccess {
       role === 'teacher'
         ? email === sampleTeacherEmail
         : this.roster.some(
-            (student) => this.sdk.normalizeEmail(student.email) === email,
+            (student) =>
+              student.email !== undefined &&
+              this.sdk.normalizeEmail(student.email) === email,
           )
     if (!allowed) throw attendanceScopeUnavailable()
 

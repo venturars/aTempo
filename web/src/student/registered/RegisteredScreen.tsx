@@ -1,56 +1,54 @@
 import { useEffect } from 'react'
 import { Link, Navigate } from '@tanstack/react-router'
-import { Alert, Button, buttonClassName, Spinner } from 'atempo-ui'
+import { Alert, Badge, Button, buttonClassName, Spinner } from 'atempo-ui'
 import { formatTime } from '../../lang/format'
 import { useText } from '../../lang/useText'
 import { RequireStudent } from '../../session/RequireStudent'
 import { useSessionStore } from '../../session/sessionStore'
+import { statusBadgeProps, statusLabelKey } from '../attendanceStatus'
+import { isScheduledSessionId } from '../classCode'
 import { flowTopWithoutHeader } from '../flowLayout'
 import {
   useStudentAttendanceHistory,
   useStudentAttendancesStore
 } from '../history/studentAttendancesStore'
 import { Tempito } from '../mascot/Tempito'
-import { dateKey } from '../studentDate'
-import { todayClass } from '../studentExample'
+import { usesStudentDemoPreview } from '../studentAccounts'
+import { dateFromKey, dateKey, formatDay } from '../studentDate'
 import { fireSideCannons } from './celebrate'
 
 // Primero se comprueba la sesión: sin ella, se va al login sin lanzar el confeti.
-export function RegisteredScreen(): React.JSX.Element {
+export function RegisteredScreen({ sessionId }: { sessionId?: string }): React.JSX.Element {
   const sessionVersion = useSessionStore((state) => state.sessionVersion)
   return (
     <RequireStudent>
-      <RegisteredView key={sessionVersion} />
+      <RegisteredView key={JSON.stringify([sessionVersion, sessionId])} sessionId={sessionId} />
     </RequireStudent>
   )
 }
 
-function RegisteredView(): React.JSX.Element | null {
+function RegisteredView({ sessionId }: { sessionId?: string }): React.JSX.Element | null {
   const t = useText()
   const demoStudent = useSessionStore((state) => state.demoStudent)
   const history = useStudentAttendanceHistory()
   const status = useStudentAttendancesStore((state) => state.status)
   const loadAttendances = useStudentAttendancesStore((state) => state.loadAttendances)
   const receipt = useStudentAttendancesStore((state) => state.checkInReceipt)
-  const confirmation = useStudentAttendancesStore((state) => state.confirmation)
-  const date = confirmation?.date ?? dateKey(new Date())
-  const saved = history.find(
-    (entry) =>
-      entry.arrival !== null &&
-      entry.date === date &&
-      (confirmation === null || entry.sessionId === confirmation.sessionId)
-  )
-  const confirmedArrival =
-    receipt !== null &&
-    (demoStudent ? receipt.classId === todayClass.id : receipt.classId === null) &&
-    receipt.date === date &&
-    (confirmation === null || receipt.sessionId === confirmation.sessionId)
-      ? receipt.arrival
-      : null
-  const arrival = confirmedArrival ?? saved?.arrival ?? null
+  const legacySessionId = useStudentAttendancesStore((state) => state.legacyConfirmation?.sessionId)
+  const targetId = sessionId ?? legacySessionId ?? null
+  const matchingReceipt = receipt?.sessionId === targetId ? receipt : null
+  const demo = demoStudent || usesStudentDemoPreview()
+  const today = demo ? dateKey(new Date()) : null
+  const saved = history.find((entry) => {
+    if (entry.arrival === null) return false
+    if (targetId !== null) return entry.sessionId === targetId
+    return entry.date === today && !isScheduledSessionId(entry.sessionId)
+  })
+  const mark = matchingReceipt ?? saved
+  const arrival = mark?.arrival ?? null
   const hasArrival = arrival !== null
   const historyPending = status === 'idle' || status === 'loading'
-  const historyNeedsRetry = confirmation !== null && status === 'error'
+  const historyNeedsRetry = targetId !== null && status === 'error'
 
   useEffect(() => {
     if (status === 'idle') void loadAttendances()
@@ -61,9 +59,8 @@ function RegisteredView(): React.JSX.Element | null {
     if (hasArrival) return fireSideCannons()
   }, [hasArrival])
 
-  if (arrival === null && confirmation === null && historyPending) return null
-  // La consulta válida decide si se retiró la marca de una confirmación vinculada.
-  if (arrival === null && (confirmation === null || status === 'ready')) {
+  if (!hasArrival && targetId === null && demo && historyPending) return null
+  if (!hasArrival && (targetId === null || status === 'ready')) {
     return <Navigate to="/student/dashboard" replace />
   }
 
@@ -71,7 +68,7 @@ function RegisteredView(): React.JSX.Element | null {
     <main
       className={`page-enter flex min-h-screen flex-col items-center justify-center gap-3 p-6 text-center ${flowTopWithoutHeader}`}
     >
-      {arrival !== null && (
+      {arrival !== null && mark !== undefined && (
         <>
           <Tempito mood="happy" className="mb-1 w-44 sm:w-48" />
           <h1 className="text-2xl font-semibold tracking-tight">{t('registered.title')}</h1>
@@ -81,6 +78,14 @@ function RegisteredView(): React.JSX.Element | null {
               {formatTime(arrival)}
             </span>
           </p>
+          {sessionId !== undefined ? (
+            <div className="flex items-center gap-2">
+              <Badge {...statusBadgeProps(mark.status)}>{t(statusLabelKey[mark.status])}</Badge>
+              <span className="text-sm text-base-content/60">
+                {formatDay(dateFromKey(mark.date))}
+              </span>
+            </div>
+          ) : null}
         </>
       )}
       {!hasArrival && historyPending && (

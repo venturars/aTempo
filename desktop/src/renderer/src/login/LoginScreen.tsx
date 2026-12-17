@@ -1,7 +1,7 @@
 import { FormEvent, useEffect } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { Alert, Button, PasswordInput } from 'atempo-ui'
-import { usesHttpTransport } from '../api/transportMode'
+import { explicitlyUsesMockTransport } from '../api/transportMode'
 import { dashboardPathForProfile, useSessionStore } from '../session/sessionStore'
 import { isInvitationUsed, useActivateStore } from './activateStore'
 import { findInvitation, type Invitation } from './invitations'
@@ -45,7 +45,7 @@ export function LoginScreen(): React.JSX.Element {
   // Los códigos de ejemplo solo se usan en la demo aislada.
   const { invitation: code } = useSearch({ strict: false })
   const authConfigured = useSessionStore((state) => state.authConfigured)
-  const demo = authConfigured === false && !usesHttpTransport()
+  const demo = authConfigured === false && explicitlyUsesMockTransport()
   const invitation = demo && code !== undefined ? findInvitation(code) : undefined
   const pending = invitation !== undefined && !isInvitationUsed(invitation) ? invitation : null
   const notice = demo ? linkNotice(code, invitation, pending) : ''
@@ -174,7 +174,7 @@ function LoginForm({ notice }: { notice: TextKey | '' }): React.JSX.Element {
     setSubmitting(true)
     let isValid: boolean
     try {
-      const isAuthConfigured = usesHttpTransport() || (await window.api.auth.isConfigured())
+      const isAuthConfigured = !explicitlyUsesMockTransport()
       isValid = isAuthConfigured ? await submitWithAuth() : submit()
     } catch {
       showLoginError()
@@ -245,7 +245,8 @@ function ActivateForm({ invitation }: { invitation: Invitation }): React.JSX.Ele
 
   function onSubmit(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault()
-    if (useSessionStore.getState().authConfigured !== false || usesHttpTransport()) return
+    if (useSessionStore.getState().authConfigured !== false || !explicitlyUsesMockTransport())
+      return
     const isValid = submit(invitation.code)
     const profile = useSessionStore.getState().profile
 

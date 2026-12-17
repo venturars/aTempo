@@ -67,7 +67,7 @@ test.describe('with an English browser', () => {
   test('matches the student screens in English at 390 px', async ({ page }) => {
     test.skip(process.platform !== 'darwin', 'Las capturas de referencia son de macOS.')
     await page.setViewportSize({ width: 390, height: 844 })
-    await page.goto('/')
+    await page.goto('/?demo=true')
     await page.evaluate(() => document.fonts.ready)
     await expect(page).toHaveScreenshot('web-language-login-en.png', { animations: 'disabled' })
     await signIn(page, 'Sign in')

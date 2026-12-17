@@ -38,8 +38,12 @@ export function checkInCode(period: number): string {
 }
 
 // El enlace que lleva el QR: la cámara del móvil abre el sitio del alumno y registra la entrada.
-export function checkInUrlFor(siteUrl: string, code: string): string {
-  return `${siteUrl.replace(/\/+$/, '')}/student/check-in?code=${classCode}-${code}`
+export function checkInUrlFor(siteUrl: string, code: string, sessionId?: string): string {
+  const params = new URLSearchParams({
+    code: sessionId === undefined ? `${classCode}-${code}` : code
+  })
+  if (sessionId !== undefined) params.set('session_id', sessionId)
+  return `${siteUrl.replace(/\/+$/, '')}/student/check-in?${params}`
 }
 
 export function checkInUrl(siteUrl: string, period: number): string {

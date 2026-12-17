@@ -2,11 +2,13 @@ import {
   ForbiddenException,
   Inject,
   Injectable,
+  Optional,
   Logger,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common'
 import type { Person, Sdk } from 'atempo-sdk'
+import { MOCK_ROSTER } from '../attendance/mock-roster.token'
 import { readBearerToken } from '../shared/bearer-token'
 import { ATEMPO_SDK } from '../shared/atempo-sdk.token'
 import { toPersonJson } from '../person/person-response.dto'
@@ -35,7 +37,12 @@ export class AuthService {
   constructor(
     private readonly identityProvider: IdentityProvider,
     @Inject(ATEMPO_SDK) private readonly sdk: Sdk,
+    @Optional() @Inject(MOCK_ROSTER) private readonly mockRoster?: unknown,
   ) {}
+
+  get usesMockIdentity(): boolean {
+    return this.mockRoster !== undefined
+  }
 
   async register(
     email: string,
@@ -165,10 +172,19 @@ export class AuthService {
     return email
   }
 
-  async getAuthenticatedUser(authorization?: string): Promise<MeResponseDto> {
-    return this.resolveAuthenticatedUser(
-      await this.verifyAccessToken(authorization),
-    )
+  async getAuthenticatedUser(
+    authorization?: string,
+    unverifiedEmail: 'allow' | 'hidePerson' | 'reject' = 'hidePerson',
+  ): Promise<MeResponseDto> {
+    const identity = await this.verifyAccessToken(authorization)
+    if (!identity.emailVerified && unverifiedEmail === 'reject') {
+      throw new ForbiddenException({ code: 'FORBIDDEN' })
+    }
+    if (!identity.emailVerified && unverifiedEmail === 'allow') {
+      const person = await this.findPersonAfterAuth(identity.email)
+      return { email: identity.email, person: person === null ? null : toPersonJson(person) }
+    }
+    return this.resolveAuthenticatedUser(identity)
   }
 
   async resolveAuthenticatedUser({
@@ -212,6 +228,13 @@ export class AuthService {
   }
 
   async getCheckInStudentEmail(authorization: string): Promise<string> {
+    if (!this.usesMockIdentity) {
+      const email = await this.requireEmailOwnership(authorization)
+      const scope = await this.sdk.getAttendanceScope({ actorEmail: email, role: 'student' })
+      assertAfterAuthAvailable(scope, this.logger)
+      if (!scope.ok) throw new ForbiddenException({ code: 'CHECK_IN_STUDENT_REQUIRED' })
+      return scope.value.actor.email
+    }
     const verified = await this.verifyAccessToken(authorization)
     if (!verified.emailVerified)
       throw new ForbiddenException({ code: 'FORBIDDEN' })

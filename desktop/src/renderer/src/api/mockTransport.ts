@@ -221,11 +221,11 @@ export function createMockTransport(fixture: FixtureName, today: string): MockTr
   const client: ApiClient = {
     listSessions: async (date) => {
       checkAccess()
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      if (date !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
         throw invalid([{ field: 'date', message: 'La fecha tiene que ser AAAA-MM-DD.' }])
       }
       return state.sessions
-        .filter((session) => dayOf(session.startsAt) === date)
+        .filter((session) => date === undefined || dayOf(session.startsAt) === date)
         .map((session) => ({ ...session }))
     },
 

@@ -10,7 +10,17 @@ import {
   type Session
 } from '../api/contract'
 import { arrivalStatus, checkedInByStudent } from '../api/attendanceRules'
-import { atSessionTime, clockTime, isClockTime, localDay } from '../api/isoTime'
+import {
+  atSessionTime,
+  atSessionTimeInZone,
+  clockTimeInZone,
+  clockTime,
+  clockTimeAtSessionOffset,
+  dayOf,
+  isClockTime,
+  localDay
+} from '../api/isoTime'
+import { usesHttpTransport } from '../api/transportMode'
 import type { TextKey } from '../lang/messages'
 import { text } from '../lang/useText'
 import { teacherDemoAccount } from '../login/teacherDemoAccount'
@@ -69,9 +79,9 @@ type PanelState = {
   todayLoad: TodayLoad
   // Cuenta los descartes de Hoy: cada uno pide una lectura nueva aunque todayLoad no cambie.
   todayResets: number
-  session: Session | null
-  todaySessions: Session[]
+  sessions: Session[]
   selectedSessionId: string | null
+  session: Session | null
   students: TodayStudent[]
   records: Record<string, AttendanceRecord>
   checkInCode: CheckInCode | null
@@ -100,7 +110,7 @@ type PanelState = {
   setStatsScroll: (scroll: number) => void
   setTab: (tab: PanelTab) => void
   loadToday: () => Promise<void>
-  selectTodaySession: (id: string) => Promise<void>
+  selectSession: (sessionId: string) => Promise<void>
   resetToday: () => void
   openSession: () => Promise<void>
   askClose: () => void
@@ -141,9 +151,17 @@ export function todayMark(
   return record === undefined ? 'pendiente' : markOf(record.status)
 }
 
-export function todayArrival(state: Pick<PanelState, 'records'>, studentId: string): string {
-  const checkedInAt = state.records[studentId]?.checkedInAt
-  return checkedInAt === null || checkedInAt === undefined ? '—' : clockTime(checkedInAt)
+export function todayArrival(
+  { records, session }: Pick<PanelState, 'records' | 'session'>,
+  studentId: string
+): string {
+  const checkedInAt = records[studentId]?.checkedInAt
+  if (!checkedInAt) return '—'
+  return session === null || !usesHttpTransport()
+    ? clockTime(checkedInAt)
+    : session.timeZone
+      ? clockTimeInZone(checkedInAt, session.timeZone)
+      : clockTimeAtSessionOffset(checkedInAt, session.startsAt)
 }
 
 const errorMessages: Partial<Record<ErrorCode, TextKey>> = {
@@ -158,7 +176,8 @@ const errorMessages: Partial<Record<ErrorCode, TextKey>> = {
   SESSION_NOT_OPEN: 'panel.errors.sessionNotOpen',
   SESSION_NOT_EDITABLE: 'panel.errors.sessionNotEditable',
   VALIDATION_FAILED: 'panel.errors.validationFailed',
-  TOO_MANY_REQUESTS: 'panel.errors.tooManyRequests'
+  TOO_MANY_REQUESTS: 'panel.errors.tooManyRequests',
+  SERVICE_UNAVAILABLE: 'panel.errors.generic'
 }
 
 const genericMessage: TextKey = 'panel.errors.generic'
@@ -210,6 +229,20 @@ function attendanceData(records: AttendanceRecord[]): Pick<PanelState, 'students
   }
 }
 
+const emptySelectedSession = {
+  session: null,
+  students: [],
+  records: {},
+  checkInCode: null,
+  busy: false,
+  todayError: null,
+  attendanceRefreshPending: null,
+  canSimulateArrival: false,
+  pendingCorrection: null,
+  correctionError: null,
+  confirmClose: false
+}
+
 export const usePanelStore = create<PanelState>((set, get) => {
   let todayRequest: Promise<void> | null = null
   let attendanceRequest: AbortController | null = null
@@ -249,14 +282,38 @@ export const usePanelStore = create<PanelState>((set, get) => {
     }
   }
 
+  function handleAccessError(error: unknown, retryMissing = true): boolean {
+    const signedOut = hasCode(error, 'UNAUTHENTICATED')
+    if (hasCode(error, 'SESSION_NOT_FOUND')) {
+      invalidateTodayReads()
+      set({
+        ...emptySelectedSession,
+        sessions: [],
+        selectedSessionId: null,
+        todayLoad: retryMissing ? 'loading' : 'failed',
+        todayError: retryMissing ? null : errorMessage(error)
+      })
+      if (retryMissing) {
+        todayRequest = null
+        void loadSessionRequest(undefined, true)
+      }
+      return true
+    }
+    if (!signedOut && !hasCode(error, 'FORBIDDEN')) return false
+    invalidateTodayReads()
+    set({
+      ...emptySelectedSession,
+      todayLoad: signedOut ? 'signedOut' : 'denied',
+      todayError: signedOut ? null : errorMessage(error)
+    })
+    return true
+  }
+
   function showCodeError(error: unknown): void {
     if (error === null || hasCode(error, 'REQUEST_CANCELLED')) {
       return
     }
-    if (hasCode(error, 'UNAUTHENTICATED')) {
-      set({ todayLoad: 'signedOut' })
-      return
-    }
+    if (handleAccessError(error)) return
     if (get().todayError === null) {
       set({ todayError: errorMessage(error) })
     }
@@ -276,8 +333,16 @@ export const usePanelStore = create<PanelState>((set, get) => {
     }
     if (result.code !== null) {
       set({ checkInCode: result.code })
+    } else if (hasCode(result.error, 'SESSION_NOT_OPEN')) {
+      await reloadSession(session.id, () => !signal.aborted && get().session === session, signal)
+      return
     }
-    if (!recovering || hasCode(result.error, 'UNAUTHENTICATED')) {
+    if (
+      !recovering ||
+      hasCode(result.error, 'UNAUTHENTICATED') ||
+      hasCode(result.error, 'FORBIDDEN') ||
+      hasCode(result.error, 'SESSION_NOT_FOUND')
+    ) {
       showCodeError(result.error)
     }
   }
@@ -357,7 +422,10 @@ export const usePanelStore = create<PanelState>((set, get) => {
       const session = await getApiClient().getSession(sessionId, { signal })
       await showSession(session, isCurrent, { signal, recovering: true })
     } catch (error) {
-      if (isCurrent()) {
+      if (!isCurrent() || handleAccessError(error)) return
+      if (hasCode(error, 'SESSION_NOT_FOUND')) {
+        set({ ...emptySelectedSession, todayLoad: 'failed', todayError: errorMessage(error) })
+      } else {
         markRefreshPending('session', error)
       }
     }
@@ -371,55 +439,69 @@ export const usePanelStore = create<PanelState>((set, get) => {
     if (!isCurrent() || hasCode(error, 'REQUEST_CANCELLED')) {
       return
     }
-    if (hasCode(error, 'UNAUTHENTICATED')) {
-      set({ todayLoad: 'signedOut' })
-      return
-    }
+    if (handleAccessError(error)) return
     set({ todayError: errorMessage(error) })
     if (needsReread(error)) {
       await reloadSession(sessionId, isCurrent)
     }
   }
 
-  async function loadToday(): Promise<void> {
+  async function loadSessions(selectedId?: string, retryingMissing = false): Promise<void> {
     const signal = invalidateTodayReads()
     const isCurrent = (): boolean => !signal.aborted
-    set({ todayError: null })
+    set({ ...emptySelectedSession, todayLoad: 'loading', studentName: null })
     try {
-      const sessions = await getApiClient().listSessions(localDay(), { signal })
-      if (!isCurrent()) return
-      const session = sessions.find((item) => item.id === get().selectedSessionId) ?? sessions[0]
-      if (session === undefined) {
-        set({
-          todayLoad: 'empty',
-          todaySessions: [],
-          selectedSessionId: null,
-          session: null,
-          students: [],
-          records: {},
-          attendanceRefreshPending: null
-        })
+      const connected = usesHttpTransport()
+      const client = getApiClient()
+      let { sessions, selectedSessionId } = get()
+      if (selectedId === undefined) {
+        const today = localDay()
+        sessions = await client.listSessions(connected ? undefined : today, { signal })
+        if (!isCurrent()) return
+        selectedSessionId =
+          sessions.find(({ id }) => id === selectedSessionId)?.id ??
+          sessions.find(({ startsAt }) => dayOf(startsAt) === today)?.id ??
+          sessions.find(({ startsAt }) => dayOf(startsAt) > today)?.id ??
+          sessions.at(-1)?.id ??
+          null
+        set({ sessions, selectedSessionId })
+      } else {
+        selectedSessionId = selectedId
+        set({ selectedSessionId })
+      }
+      if (selectedSessionId === null) {
+        set({ todayLoad: 'empty' })
         return
       }
-      set({ todaySessions: sessions, selectedSessionId: session.id })
+      const session = connected
+        ? await client.getSession(selectedSessionId, { signal })
+        : sessions.find(({ id }) => id === selectedSessionId)
+      if (!isCurrent()) return
+      if (session?.id !== selectedSessionId) {
+        throw new ApiError(404, 'Not Found', 'SESSION_NOT_FOUND', 'La sesión no existe.')
+      }
       await showSession(session, isCurrent, { signal })
     } catch (error) {
-      if (!isCurrent() || hasCode(error, 'REQUEST_CANCELLED')) {
+      if (
+        !isCurrent() ||
+        hasCode(error, 'REQUEST_CANCELLED') ||
+        handleAccessError(error, !retryingMissing)
+      )
         return
-      }
-      if (hasCode(error, 'UNAUTHENTICATED')) {
-        set({ todayLoad: 'signedOut' })
-        return
-      }
-      set({
-        todayLoad: hasCode(error, 'FORBIDDEN') ? 'denied' : 'failed',
-        todayError: errorMessage(error)
-      })
+      set({ todayLoad: 'failed', todayError: errorMessage(error) })
     }
   }
 
+  function loadSessionRequest(selectedId?: string, retryingMissing = false): Promise<void> {
+    const request = loadSessions(selectedId, retryingMissing).finally(() => {
+      if (todayRequest === request) todayRequest = null
+    })
+    todayRequest = request
+    return request
+  }
+
   async function changeTodaySession(
-    change: (sessionId: string) => Promise<Session>
+    change: (sessionId: string, signal: AbortSignal) => Promise<Session>
   ): Promise<void> {
     const { session, busy } = get()
     if (session === null || busy) return
@@ -428,7 +510,12 @@ export const usePanelStore = create<PanelState>((set, get) => {
     const isCurrent = (): boolean => !signal.aborted
     set({ busy: true, todayError: null })
     try {
-      await showSession(await change(session.id), isCurrent, { signal })
+      const changed = await change(session.id, signal)
+      if (!isCurrent()) return
+      if (changed.id !== session.id) {
+        throw new ApiError(404, 'Not Found', 'SESSION_NOT_FOUND', 'La sesión no existe.')
+      }
+      await showSession(changed, isCurrent, { signal })
     } catch (error) {
       await showFailure(error, session.id, isCurrent)
     } finally {
@@ -440,18 +527,9 @@ export const usePanelStore = create<PanelState>((set, get) => {
     tab: 0,
     todayLoad: 'loading',
     todayResets: 0,
-    session: null,
-    todaySessions: [],
+    ...emptySelectedSession,
+    sessions: [],
     selectedSessionId: null,
-    students: [],
-    records: {},
-    checkInCode: null,
-    busy: false,
-    todayError: null,
-    attendanceRefreshPending: null,
-    canSimulateArrival: false,
-    pendingCorrection: null,
-    correctionError: null,
     sessionMarks: {},
     changes: [],
     classId: null,
@@ -472,76 +550,38 @@ export const usePanelStore = create<PanelState>((set, get) => {
     setTab: (tab) => {
       set({ tab, studentName: null, classId: null, confirmClose: false })
     },
-    loadToday: () => {
-      if (todayRequest !== null) return todayRequest
-      if (get().busy) return Promise.resolve()
-      const request = loadToday().finally(() => {
-        if (todayRequest === request) todayRequest = null
-      })
-      todayRequest = request
-      return request
-    },
-    selectTodaySession: async (id) => {
-      const { busy, selectedSessionId, todaySessions, pendingCorrection, confirmClose } = get()
+    loadToday: () => todayRequest ?? loadSessionRequest(),
+    selectSession: (sessionId) => {
+      const { selectedSessionId, sessions, todayLoad, busy, pendingCorrection, confirmClose } =
+        get()
       if (
         busy ||
         pendingCorrection !== null ||
         confirmClose ||
-        id === selectedSessionId ||
-        !todaySessions.some((item) => item.id === id)
+        (sessionId === selectedSessionId && todayLoad !== 'failed' && todayLoad !== 'denied') ||
+        !sessions.some(({ id }) => id === sessionId)
       ) {
-        return
+        return Promise.resolve()
       }
-      const signal = invalidateTodayReads()
-      const isCurrent = (): boolean => !signal.aborted
-      set({
-        selectedSessionId: id,
-        session: null,
-        students: [],
-        records: {},
-        checkInCode: null,
-        attendanceRefreshPending: null,
-        todayError: null,
-        busy: true
-      })
-      try {
-        const session = await getApiClient().getSession(id, { signal })
-        await showSession(session, isCurrent, { signal })
-      } catch (error) {
-        if (!isCurrent() || hasCode(error, 'REQUEST_CANCELLED')) return
-        set({
-          todayLoad: hasCode(error, 'UNAUTHENTICATED')
-            ? 'signedOut'
-            : hasCode(error, 'FORBIDDEN')
-              ? 'denied'
-              : 'failed',
-          todayError: errorMessage(error)
-        })
-      } finally {
-        if (isCurrent()) set({ busy: false })
-      }
+      return loadSessionRequest(sessionId)
     },
     resetToday: () => {
       invalidateTodayReads()
       todayRequest = null
       set({
+        ...emptySelectedSession,
         todayLoad: 'loading',
         todayResets: get().todayResets + 1,
-        session: null,
-        todaySessions: [],
+        sessions: [],
         selectedSessionId: null,
-        students: [],
-        records: {},
-        checkInCode: null,
-        busy: false,
-        todayError: null,
-        attendanceRefreshPending: null,
-        canSimulateArrival: false,
-        pendingCorrection: null,
-        correctionError: null
+        studentName: null,
+        classId: null,
+        sessionMarks: {},
+        changes: []
       })
     },
-    openSession: () => changeTodaySession((sessionId) => getApiClient().openSession(sessionId)),
+    openSession: () =>
+      changeTodaySession((sessionId, signal) => getApiClient().openSession(sessionId, { signal })),
     askClose: () => {
       set({ confirmClose: true })
     },
@@ -550,7 +590,9 @@ export const usePanelStore = create<PanelState>((set, get) => {
     },
     closeSession: async () => {
       set({ confirmClose: false })
-      await changeTodaySession((sessionId) => getApiClient().closeSession(sessionId))
+      await changeTodaySession((sessionId, signal) =>
+        getApiClient().closeSession(sessionId, { signal })
+      )
     },
     reopenSession: async () => {
       const demo = getDemoControls()
@@ -595,12 +637,20 @@ export const usePanelStore = create<PanelState>((set, get) => {
           await reloadSession(session.id, isCurrent, request.signal)
           return
         }
+        const currentSession = await getApiClient().getSession(session.id, {
+          signal: request.signal
+        })
+        if (!isCurrent()) return
+        if (currentSession.state !== session.state) {
+          await showSession(currentSession, isCurrent, { signal: request.signal })
+          return
+        }
         const records = await getApiClient().listAttendances(session.id, { signal: request.signal })
         if (!isCurrent()) return
         set({ ...attendanceData(records), attendanceRefreshPending: null })
         updateDemo()
       } catch (error) {
-        if (isCurrent()) markRefreshPending('attendances', error)
+        if (isCurrent() && !handleAccessError(error)) markRefreshPending('attendances', error)
       } finally {
         if (attendanceRequest === request) {
           attendanceRequest = null
@@ -667,14 +717,26 @@ export const usePanelStore = create<PanelState>((set, get) => {
       if (record.status !== 'present' && record.status !== 'late') {
         return
       }
+      const checkedInAt = session.timeZone
+        ? atSessionTimeInZone(session.startsAt, time, session.timeZone, record.checkedInAt)
+        : atSessionTime(session.startsAt, time)
+      if (checkedInAt === null) {
+        set({ todayError: 'panel.errors.validationFailed' })
+        return
+      }
+      const status = session.timeZone
+        ? Date.parse(checkedInAt) <= Date.parse(session.startsAt) + session.lateMinutes * 60_000
+          ? 'present'
+          : 'late'
+        : arrivalStatus(session, time)
       set({
         correctionError: null,
         pendingCorrection: {
           studentId,
           name: record.name,
           correction: {
-            status: arrivalStatus(session, time),
-            checkedInAt: atSessionTime(session.startsAt, time)
+            status,
+            checkedInAt
           }
         }
       })
@@ -689,10 +751,15 @@ export const usePanelStore = create<PanelState>((set, get) => {
       const isCurrent = (): boolean => !signal.aborted
       set({ busy: true, todayError: null, correctionError: null })
       try {
-        const record = await getApiClient().correctAttendance(session.id, pending.studentId, {
-          ...pending.correction,
-          ...(reason.trim() === '' ? {} : { reason: reason.trim() })
-        })
+        const record = await getApiClient().correctAttendance(
+          session.id,
+          pending.studentId,
+          {
+            ...pending.correction,
+            ...(reason.trim() === '' ? {} : { reason: reason.trim() })
+          },
+          { signal }
+        )
         if (!isCurrent()) return
         const previous = get().records[pending.studentId]
         set((state) => ({
@@ -715,7 +782,7 @@ export const usePanelStore = create<PanelState>((set, get) => {
                 ]
         }))
       } catch (error) {
-        if (!isCurrent()) return
+        if (!isCurrent() || handleAccessError(error)) return
         if (keepsCorrection(error)) {
           set({ correctionError: correctionErrorMessage(error) })
           if (needsReread(error)) {

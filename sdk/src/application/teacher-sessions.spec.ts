@@ -18,6 +18,7 @@ function makeTeacherSessions(
 ) {
   const repository: TeacherSessionRepository = {
     findById: async () => ok(null),
+    listSessionStates: async () => ok([]),
     findFirstOpen: async () => ok(null),
     listAttendancesForStudent: async ({ studentId }) =>
       history.get(studentId) ?? ok([]),
@@ -173,6 +174,7 @@ it('rechecks enrollment after a stale write before retrying check-in', async () 
   const repository: TeacherSessionRepository = {
     findFirstOpen: jest.fn(async () => ok(opened)),
     findById: jest.fn(async () => ok(opened)),
+    listSessionStates: async () => ok([]),
     listAttendancesForStudent: async () => ok([]),
     findCheckInReceipt: async () => ok(null),
     save: jest.fn(async () => ok('stale-revision' as const)),
@@ -212,6 +214,7 @@ it('does not attach a second attempt after a concurrent arrival wins the revisio
     ],
   }
   const repository: TeacherSessionRepository = {
+    listSessionStates: async () => ok([]),
     findFirstOpen: jest.fn(async () => ok(opened)),
     findById: jest.fn(async () => ok(confirmed)),
     listAttendancesForStudent: async () => ok([]),

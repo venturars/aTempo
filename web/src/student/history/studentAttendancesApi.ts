@@ -1,6 +1,7 @@
 import { apiUrl } from '../../shared/apiUrl'
 import { isValidEmail } from '../../shared/identity'
 import { isAttendanceTimestamp } from '../attendanceStatus'
+import { isStudentDate } from '../studentDate'
 
 export type StudentAttendance = {
   sessionId: string
@@ -21,8 +22,8 @@ function isStudentAttendance(value: unknown): value is StudentAttendance {
   const { sessionId, date, checkedInAt, status } = value as Record<string, unknown>
   return (
     typeof sessionId === 'string' &&
-    typeof date === 'string' &&
-    /^\d{4}-\d{2}-\d{2}$/.test(date) &&
+    sessionId.length > 0 &&
+    isStudentDate(date) &&
     (checkedInAt === null || isAttendanceTimestamp(checkedInAt)) &&
     (status === 'present' || status === 'late' || status === 'absent')
   )

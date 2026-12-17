@@ -16,6 +16,7 @@ import { ATEMPO_SDK } from '../src/shared/atempo-sdk.token'
 import { MOCK_ATTENDANCE_SDK } from '../src/attendance/mock-roster.token'
 import { configuredWebOrigin } from '../src/shared/cookies'
 import { createTestClassNoticeRepository } from './support/class-notice-repository'
+import { createTestTeacherSessionRepository } from './support/teacher-session-repository'
 
 const now = Date.parse('2026-11-30T08:05:00Z')
 const nextDay = '2026-12-01'
@@ -250,6 +251,7 @@ describe('Student notices (e2e)', () => {
     const router = await startRouter({
       adminState,
       classNoticeRepository: notices,
+      teacherSessionRepository: createTestTeacherSessionRepository(),
     })
     await router
       .post('/students/me/notices')

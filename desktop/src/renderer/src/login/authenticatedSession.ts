@@ -9,23 +9,19 @@ export function startAuthenticatedSession(user: AuthUser): Profile | null {
   const session = useSessionStore.getState()
   const email = normalizeEmail(user.email)
   const person = user.person
-  const canOpenAdministration =
-    usesHttpTransport() &&
-    person?.invitation_status === 'active' &&
-    person.roles.includes('organization_admin')
-  if (canOpenAdministration) {
-    session.startSession('admin', email)
-    return 'admin'
-  }
   if (person?.invitation_status === 'active') {
-    const displayName =
-      [person.first_name, person.last_name].filter(Boolean).join(' ').trim() || email
+    const name = [person.first_name, person.last_name].filter(Boolean).join(' ').trim() || email
+    const canOpenAdministration = usesHttpTransport() && person.roles.includes('organization_admin')
     if (person.roles.includes('teacher')) {
-      session.startTeacherSession(email, displayName)
+      session.startTeacherSession(email, name, { canOpenAdministration })
       return 'teacher'
     }
+    if (canOpenAdministration) {
+      session.startSession('admin', email)
+      return 'admin'
+    }
     if (person.roles.includes('student')) {
-      session.startStudentSession(email, 'router', displayName)
+      session.startStudentSession(email, 'router', name)
       return 'student'
     }
   }

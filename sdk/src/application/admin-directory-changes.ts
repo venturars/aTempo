@@ -73,6 +73,8 @@ function compactSessions(
   sessions: ScheduledSessionRecord[],
 ): AdminDirectoryChanges['sessionBatch'] {
   if (sessions.length < 2) return undefined
+  if (sessions.some((session) => session.attendanceFrozen !== undefined))
+    return undefined
 
   const { courseId, organizationId, startsAt, endsAt, room, version } =
     sessions[0]!

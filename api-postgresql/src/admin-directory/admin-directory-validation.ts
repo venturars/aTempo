@@ -167,6 +167,7 @@ function isRecordList(name: string, value: unknown, legacy = false): boolean {
       !isVersion(item.version)
     )
       return false
+    if (name === 'sessions' && item.attendanceFrozen !== undefined && typeof item.attendanceFrozen !== 'boolean') return false
 
     const key = recordKey(name, item)
     if (keys.has(key)) return false

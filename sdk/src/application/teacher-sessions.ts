@@ -28,6 +28,7 @@ import type {
   TeacherSessionRepository,
   TeacherSessionSnapshot,
   TeacherSessionWrite,
+  TeacherSessionState,
 } from '../domain/teacher-session-repository'
 
 const MAX_WRITE_ATTEMPTS = 3
@@ -35,6 +36,7 @@ const MAX_WRITE_ATTEMPTS = 3
 type SessionInput = {
   readonly sessionId: string
   readonly dailySession: ClassSession
+  readonly generation?: number
 }
 
 type SessionChange<T> = {
@@ -90,13 +92,21 @@ function replaceAttendance(
   ]
 }
 
-export function createTeacherSessions(repository: TeacherSessionRepository) {
+export function createTeacherSessions(
+  repository: TeacherSessionRepository,
+  { persistScheduled = true } = {},
+) {
   async function findSession({
     sessionId,
     dailySession,
   }: SessionInput): Promise<Result<StoredTeacherSession | null>> {
     const found = await repository.findById(sessionId)
-    if (!found.ok || found.value !== null || sessionId !== dailySession.id) {
+    if (
+      !persistScheduled ||
+      !found.ok ||
+      found.value !== null ||
+      sessionId !== dailySession.id
+    ) {
       return found
     }
     const inserted = await repository.save(scheduledSession(dailySession))
@@ -112,19 +122,30 @@ export function createTeacherSessions(repository: TeacherSessionRepository) {
 
   async function requireSession(
     input: SessionInput,
-  ): Promise<Result<StoredTeacherSession>> {
+  ): Promise<Result<TeacherSessionWrite>> {
     const found = await findSession(input)
     if (!found.ok) {
       return found
     }
-    return found.value === null ? err(sessionNotFound()) : ok(found.value)
+    if (found.value !== null) {
+      return !persistScheduled &&
+        found.value.session.courseId !== input.dailySession.courseId
+        ? err(sessionNotFound())
+        : ok(found.value)
+    }
+    return !persistScheduled && input.sessionId === input.dailySession.id
+      ? ok(scheduledSession(input.dailySession))
+      : err(sessionNotFound())
   }
 
   async function changeSession<T>(
     load: () => Promise<Result<TeacherSessionWrite>>,
     apply: (session: TeacherSessionWrite) => Result<SessionChange<T>>,
+    validateStates?: () => Promise<Result<readonly TeacherSessionState[]>>,
   ): Promise<Result<T>> {
     for (let attempt = 0; attempt < MAX_WRITE_ATTEMPTS; attempt += 1) {
+      const states = await validateStates?.()
+      if (states && !states.ok) return states
       const current = await load()
       if (!current.ok) {
         return current
@@ -136,10 +157,41 @@ export function createTeacherSessions(repository: TeacherSessionRepository) {
       if (change.value.snapshot === undefined) {
         return ok(change.value.value)
       }
+      const receipt = change.value.receipt
+      if (receipt !== undefined && !persistScheduled) {
+        const { studentId, attemptId } = receipt
+        const previous = await repository.findCheckInReceipt({
+          studentId,
+          attemptId,
+        })
+        if (!previous.ok) return previous
+        if (previous.value !== null) {
+          if (
+            previous.value.sessionId === current.value.session.id &&
+            current.value.revision !== null
+          ) {
+            // Si el recibo apareció después de cargar la lista, se relee con su revisión.
+            const fresh = await repository.findById(current.value.session.id)
+            if (!fresh.ok) return fresh
+            if (fresh.value?.revision !== current.value.revision) continue
+            return ok(change.value.value)
+          }
+          return err(
+            new AppError(
+              'CONFLICT',
+              'Este intento de fichaje ya está asociado a otra sesión.',
+              undefined,
+              'CHECK_IN_ATTEMPT_CONFLICT',
+            ),
+          )
+        }
+      }
       const saved = await repository.save({
         ...change.value.snapshot,
+        generation: current.value.generation,
         receipt: change.value.receipt,
         revision: current.value.revision,
+        expectedStates: states?.value,
       })
       if (!saved.ok) {
         return saved
@@ -161,11 +213,17 @@ export function createTeacherSessions(repository: TeacherSessionRepository) {
         return current
       }
       if (current.value !== null) {
-        return ok(current.value)
+        return !persistScheduled &&
+          current.value.session.courseId !== input.dailySession.courseId
+          ? err(sessionNotFound())
+          : ok(current.value)
       }
       // Al abrir hoy por primera vez, el alta incluye la lista inicial.
       return input.sessionId === input.dailySession.id
-        ? ok(scheduledSession(input.dailySession))
+        ? ok({
+            ...scheduledSession(input.dailySession),
+            generation: input.generation,
+          })
         : err(sessionNotFound())
     }, apply)
   }
@@ -205,6 +263,7 @@ export function createTeacherSessions(repository: TeacherSessionRepository) {
     async listStudentAttendances(input: {
       readonly email: string
       readonly students: readonly ClassStudent[]
+      readonly sessionIds?: ReadonlySet<string>
     }): Promise<Result<StudentAttendance[]>> {
       const student = findStudentByEmail(input.students, input.email)
       if (student === undefined) {
@@ -217,6 +276,7 @@ export function createTeacherSessions(repository: TeacherSessionRepository) {
         return stored
       }
       const attendances = stored.value
+        .filter(({ sessionId }) => input.sessionIds?.has(sessionId) ?? true)
         .toSorted(
           (left, right) =>
             Date.parse(right.startsAt) - Date.parse(left.startsAt) ||
@@ -260,27 +320,91 @@ export function createTeacherSessions(repository: TeacherSessionRepository) {
       })
     },
 
-    closeSession(input: SessionInput & { readonly closedAt: string }) {
+    closeSession(
+      input: SessionInput & {
+        readonly closedAt: string
+        readonly currentTime?: () => number
+        readonly students?: readonly ClassStudent[]
+      },
+    ) {
       return updateSession(input, ({ session, records, openedAt }) => {
+        const existing = new Set(records.map((record) => record.studentId))
+        const newRecords = (input.students ?? [])
+          .filter((student) => !existing.has(student.studentId))
+          .map(createPendingRecord)
+        const closedAt = input.currentTime
+          ? new Date(input.currentTime()).toISOString()
+          : input.closedAt
         const closed = closeSession({
           session,
-          records,
-          closedAt: input.closedAt,
+          records: [...records, ...newRecords],
+          closedAt,
         })
         if (!closed.ok) {
           return closed
         }
         return ok({
           value: closed.value.session,
-          snapshot: { ...closed.value, openedAt },
+          snapshot: {
+            ...closed.value,
+            openedAt,
+            closedAt: Date.parse(closedAt),
+          },
         })
       })
     },
 
-    async checkInCode(input: SessionInput & { readonly now: number }) {
+    async checkInCode(
+      input: SessionInput & {
+        readonly now: number
+        readonly currentTime?: () => number
+        readonly codeForSession?: (sessionId: string, period: number) => string
+      },
+    ) {
+      if (!persistScheduled) {
+        // A successful issuance advances the same revision as closing. If a
+        // close raced this read, one write retries before the code is returned.
+        for (let attempt = 0; attempt < MAX_WRITE_ATTEMPTS; attempt += 1) {
+          const issued = await updateSession(
+            input,
+            ({ session, openedAt, closedAt, records }) => {
+              const code = getCheckInCode({
+                session,
+                now: input.currentTime?.() ?? input.now,
+                codeForPeriod: input.codeForSession?.bind(
+                  undefined,
+                  input.sessionId,
+                ),
+              })
+              if (!code.ok) return code
+              return ok({
+                value: code.value,
+                snapshot: { session, openedAt, closedAt, records },
+              })
+            },
+          )
+          if (!issued.ok) return issued
+          if (
+            Date.parse(issued.value.expiresAt) >
+            (input.currentTime?.() ?? input.now)
+          ) {
+            return issued
+          }
+          // A slow write can outlive its period. Fence a fresh code rather
+          // than returning one that has already expired.
+        }
+        return err<never>(saveConflict())
+      }
       const stored = await requireSession(input)
       return stored.ok
-        ? getCheckInCode({ session: stored.value.session, now: input.now })
+        ? getCheckInCode({
+            session: stored.value.session,
+            now: input.now,
+            codeForPeriod: input.codeForSession?.bind(
+              undefined,
+              input.sessionId,
+            ),
+          })
         : stored
     },
 
@@ -321,25 +445,33 @@ export function createTeacherSessions(repository: TeacherSessionRepository) {
         session: ClassSession,
       ) => Promise<Result<boolean>>
       readonly attemptId?: string
+      readonly session?: ClassSession
+      readonly codeForSession?: (sessionId: string, period: number) => string
+      readonly validateStates?: () => Promise<
+        Result<readonly TeacherSessionState[]>
+      >
       readonly students: readonly ClassStudent[]
       readonly email: string
       readonly code: string
       readonly now: number
+      readonly currentNow?: () => number
     }) {
-      let sessionId: string | undefined = input.sessionId
+      let sessionId = input.session?.id ?? input.sessionId
       return changeSession<
         Arrival & { readonly sessionId: string; readonly sessionDate: string }
       >(
         async () => {
           const current =
             sessionId === undefined
-              ? await repository.findFirstOpen()
+              ? await repository.findFirstOpen(input.courseId)
               : await repository.findById(sessionId)
           if (!current.ok) {
             return current
           }
           if (
             current.value?.session.state !== 'open' ||
+            (input.session !== undefined &&
+              current.value.session.courseId !== input.session.courseId) ||
             (input.courseId !== undefined &&
               current.value.session.courseId !== input.courseId)
           ) {
@@ -359,8 +491,12 @@ export function createTeacherSessions(repository: TeacherSessionRepository) {
         (current) => {
           const validation = validateCheckInCode({
             code: input.code,
-            now: input.now,
+            now: input.currentNow?.() ?? input.now,
             openedAt: current.openedAt,
+            codeForPeriod: input.codeForSession?.bind(
+              undefined,
+              current.session.id,
+            ),
           })
           if (!validation.ok) {
             return validation
@@ -373,7 +509,7 @@ export function createTeacherSessions(repository: TeacherSessionRepository) {
             session: current.session,
             students: input.students,
             email: input.email,
-            now: input.now,
+            now: input.currentNow?.() ?? input.now,
             existing,
           })
           if (!arrival.ok) {
@@ -386,30 +522,40 @@ export function createTeacherSessions(repository: TeacherSessionRepository) {
               current.session.startsAt,
             ),
           }
-          if (!arrival.value.created) {
-            return ok({ value })
-          }
-          const { studentId, checkedInAt, status, updatedAt } =
+          const { studentId, checkedInAt, status, updatedAt, updatedBy } =
             arrival.value.record
+          const receipt =
+            input.attemptId !== undefined &&
+            (arrival.value.created ||
+              (input.session !== undefined && updatedBy === studentId)) &&
+            (status === 'present' || status === 'late') &&
+            checkedInAt !== null &&
+            updatedAt !== null
+              ? {
+                  attemptId: input.attemptId,
+                  studentId,
+                  checkedInAt,
+                  status,
+                  updatedAt,
+                }
+              : undefined
+          if (!arrival.value.created && receipt === undefined)
+            return ok({ value })
+
           return ok({
             value,
-            receipt:
-              input.attemptId === undefined
-                ? undefined
-                : {
-                    attemptId: input.attemptId,
-                    studentId,
-                    checkedInAt,
-                    status,
-                    updatedAt,
-                  },
+            receipt,
             snapshot: {
               session: current.session,
               openedAt: current.openedAt,
-              records: replaceAttendance(current.records, arrival.value.record),
+              closedAt: current.closedAt,
+              records: arrival.value.created
+                ? replaceAttendance(current.records, arrival.value.record)
+                : current.records,
             },
           })
         },
+        input.validateStates,
       )
     },
 
@@ -428,7 +574,7 @@ export function createTeacherSessions(repository: TeacherSessionRepository) {
       }
       return updateSession<AttendanceRecord>(
         input,
-        ({ session, records, openedAt }) => {
+        ({ session, records, openedAt, closedAt }) => {
           const student = input.students.find(
             (item) => item.studentId === input.studentId,
           )
@@ -460,6 +606,7 @@ export function createTeacherSessions(repository: TeacherSessionRepository) {
             snapshot: {
               session,
               openedAt,
+              closedAt,
               records: replaceAttendance(records, corrected.value),
             },
           })

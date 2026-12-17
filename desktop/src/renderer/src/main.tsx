@@ -12,6 +12,7 @@ import {
 import { useAdminStore } from '@web/admin/adminStore'
 import { configureApiBaseUrl } from '@web/shared/apiUrl'
 import { routeTree } from './routeTree.gen'
+import { explicitlyUsesMockTransport, usesHttpTransport } from './api/transportMode'
 import { useText } from './lang/useText'
 import { startAuthenticatedSession } from './login/authenticatedSession'
 import { AuthInvitationScreen } from './login/AuthInvitationScreen'
@@ -74,6 +75,16 @@ export function AuthSessionBootstrap(): React.JSX.Element {
 
   const isAdministration = pathname === '/admin' || pathname.startsWith('/admin/')
   const isOrganization = pathname === '/organization/dashboard'
+  const isConnectedTeacherPanel = pathname === '/teacher/panel' && usesHttpTransport()
+
+  useEffect(() => {
+    if (!checkingAuth && isConnectedTeacherPanel && profile !== 'teacher') {
+      void router.navigate({
+        to: profile === null ? '/' : dashboardPathForProfile(profile),
+        replace: true
+      })
+    }
+  }, [checkingAuth, isConnectedTeacherPanel, profile])
 
   useEffect(() => {
     const bridge = window.api.invitation
@@ -105,11 +116,13 @@ export function AuthSessionBootstrap(): React.JSX.Element {
   useEffect(() => {
     let active = true
     const { sessionVersion } = useSessionStore.getState()
-    void window.api.auth
-      .isConfigured()
+    const isConfigured = explicitlyUsesMockTransport()
+      ? Promise.resolve(false)
+      : Promise.resolve().then(() => window.api.auth.isConfigured())
+    void isConfigured
       .then(async (isConfigured) => {
         if (!active) return
-        useSessionStore.getState().setAuthConfigured(isConfigured)
+        useSessionStore.getState().setAuthConfigured(isConfigured || usesHttpTransport())
         if (!isConfigured) return
         const user = await window.api.auth.me()
         // A pending restore must not clear a session created by a newer login.
@@ -180,7 +193,8 @@ export function AuthSessionBootstrap(): React.JSX.Element {
 
   return (
     <>
-      {checkingAuth && (isAdministration || isOrganization) ? null : (
+      {(checkingAuth && (isAdministration || isOrganization)) ||
+      (isConnectedTeacherPanel && profile !== 'teacher') ? null : (
         <RouterProvider router={router} />
       )}
       {authConfigured && profile !== null && !isAdministration && !ownLogout.includes(pathname) ? (

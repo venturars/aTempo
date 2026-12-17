@@ -7,7 +7,7 @@ import {
   useSessionStore,
   verifyMismatchedWebSession
 } from '../../session/sessionStore'
-import { clockTime, type AttendanceStatus } from '../attendanceStatus'
+import { attendanceClockTime, type AttendanceStatus } from '../attendanceStatus'
 import { useFlashStore } from '../flashStore'
 import type { ClassEntry } from '../studentExample'
 import { listStudentAttendances, type StudentAttendance } from './studentAttendancesApi'
@@ -17,26 +17,25 @@ type CheckInReceipt = {
   sessionId: string | null
   date: string
   arrival: string
+  status: 'presente' | 'tarde'
 }
 type ConfirmedClassSession = {
   classId: string | null
   sessionId: string
   date: string
 }
-type AttendanceConfirmation = ConfirmedClassSession & {
-  entryKey: string | null
-}
+type LegacyConfirmation = { sessionId: string; entryKey: string | null }
 
 type StudentAttendancesState = {
   attendances: StudentAttendance[]
   status: 'idle' | 'loading' | 'ready' | 'error'
   checkInReceipt: CheckInReceipt | null
   confirmedClassSession: ConfirmedClassSession | null
-  confirmation: AttendanceConfirmation | null
+  legacyConfirmation: LegacyConfirmation | null
   loadAttendances: () => Promise<void>
   refreshAfterCheckIn: (receipt: CheckInReceipt | null) => void
-  prepareConfirmation: (sessionId: string | null) => void
-  trackConfirmationEntry: (entryKey: string | null) => void
+  prepareLegacyConfirmation: (sessionId: string) => void
+  trackLegacyConfirmationEntry: (entryKey: string | null) => void
 }
 
 const emptyAttendances = {
@@ -44,7 +43,7 @@ const emptyAttendances = {
   status: 'idle',
   checkInReceipt: null,
   confirmedClassSession: null,
-  confirmation: null
+  legacyConfirmation: null
 } satisfies Partial<StudentAttendancesState>
 
 let pendingRequest: AbortController | null = null
@@ -54,7 +53,7 @@ let restoringCheckIn: {
   revision: string
   checkInReceipt: CheckInReceipt | null
   confirmedClassSession: ConfirmedClassSession | null
-  confirmation: AttendanceConfirmation | null
+  legacyConfirmation: LegacyConfirmation | null
 } | null = null
 
 function cancelPendingRequest(): void {
@@ -136,10 +135,11 @@ export const useStudentAttendancesStore = create<StudentAttendancesState>((set, 
       }
     }
     if (result.kind === 'ready') {
+      const receipt = get().checkInReceipt
       set({
         status: 'ready',
         attendances: result.attendances,
-        checkInReceipt: null
+        checkInReceipt: receipt?.sessionId === null ? receipt : null
       })
     } else {
       set({ status: 'error' })
@@ -155,37 +155,34 @@ export const useStudentAttendancesStore = create<StudentAttendancesState>((set, 
     cancelPendingRequest()
     if (receipt !== null) {
       checkInRevision = webSessionRevision()
-      const { classId, date, sessionId } = receipt
+      const { date, sessionId, classId } = receipt
       set({
         checkInReceipt: receipt,
-        confirmedClassSession: sessionId === null ? null : { classId, date, sessionId }
+        confirmedClassSession: sessionId === null ? null : { date, sessionId, classId }
       })
     }
     void get().loadAttendances()
   },
-  prepareConfirmation: (sessionId) => {
-    const confirmedSession = get().confirmedClassSession
-    set({
-      confirmation:
-        confirmedSession !== null && confirmedSession.sessionId === sessionId
-          ? { ...confirmedSession, entryKey: null }
-          : null
-    })
+  prepareLegacyConfirmation: (sessionId) => {
+    set({ legacyConfirmation: { sessionId, entryKey: null } })
   },
-  trackConfirmationEntry: (entryKey) => {
-    const { confirmation } = get()
-    if (confirmation !== null) {
+  trackLegacyConfirmationEntry: (entryKey) => {
+    const { legacyConfirmation } = get()
+    if (legacyConfirmation !== null) {
       if (
         entryKey === null ||
-        (confirmation.entryKey !== null && confirmation.entryKey !== entryKey)
+        (legacyConfirmation.entryKey !== null && legacyConfirmation.entryKey !== entryKey)
       ) {
-        set({ confirmation: null })
-      } else if (confirmation.entryKey === null) {
-        set({ confirmation: { ...confirmation, entryKey } })
+        set({ legacyConfirmation: null })
+      } else if (legacyConfirmation.entryKey === null) {
+        set({ legacyConfirmation: { ...legacyConfirmation, entryKey } })
       }
     }
-    if (restoringCheckIn?.confirmation && restoringCheckIn.confirmation.entryKey !== entryKey) {
-      restoringCheckIn.confirmation = null
+    if (
+      restoringCheckIn?.legacyConfirmation &&
+      restoringCheckIn.legacyConfirmation.entryKey !== entryKey
+    ) {
+      restoringCheckIn.legacyConfirmation = null
     }
   }
 }))
@@ -198,13 +195,13 @@ useSessionStore.subscribe((state, previous) => {
       state.requiredVerification?.reason === 'restored' &&
       checkInRevision === webSessionRevision()
     ) {
-      const { checkInReceipt, confirmedClassSession, confirmation } =
+      const { checkInReceipt, confirmedClassSession, legacyConfirmation } =
         useStudentAttendancesStore.getState()
       restoringCheckIn = {
         revision: checkInRevision,
         checkInReceipt,
         confirmedClassSession,
-        confirmation
+        legacyConfirmation
       }
     }
     checkInRevision = null
@@ -249,7 +246,7 @@ export function useStudentAttendanceHistory(): StudentHistoryEntry[] {
       attendances.map(({ sessionId, date, checkedInAt, status }) => ({
         sessionId,
         date,
-        arrival: checkedInAt === null ? null : clockTime(checkedInAt),
+        arrival: checkedInAt === null ? null : attendanceClockTime(checkedInAt, sessionId),
         status: historyStatus[status]
       })),
     [attendances]

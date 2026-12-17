@@ -1,4 +1,4 @@
-import type { CourseStudentDto } from '../attendance/dto'
+import type { ClassStudent } from 'atempo-sdk'
 
 // La plantilla de la clase de hoy vive en `attendance/`; aquí se reexporta para las pruebas e2e.
 export {
@@ -39,13 +39,13 @@ function slugOf(name: string): string {
 
 // Ada López es la alumna de demo de la web (ada.lopez@clase.test en Auth0). Está en la clase
 // para que pueda registrar su llegada con el QR del profesor (POST /check-ins).
-const webDemoStudent: CourseStudentDto = {
+const webDemoStudent: ClassStudent = {
   studentId: 'student-ada-lopez',
   name: 'Ada López',
   email: 'ada.lopez@clase.test',
 }
 
-export function sampleStudents(): CourseStudentDto[] {
+export function sampleStudents(): ClassStudent[] {
   return [
     { ...webDemoStudent },
     ...rosterNames.map((name) => ({

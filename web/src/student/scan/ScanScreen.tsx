@@ -4,11 +4,15 @@ import type { TextKey } from '../../lang/messages'
 import { useText } from '../../lang/useText'
 import { RequireStudent } from '../../session/RequireStudent'
 import { useSessionStore } from '../../session/sessionStore'
+import { isScheduledSessionId } from '../classCode'
+import { useStudentSchedule } from '../dashboard/studentSchedule'
+import { usesStudentDemoPreview } from '../studentAccounts'
 import { flowTopBelowHeader } from '../flowLayout'
 import { checkInWithCode, type CheckInProblem } from '../checkIn/checkInApi'
 import {
   findScannerCheckIn,
   finishCheckIn,
+  hasRejectedScannerCheckIn,
   isActiveCheckIn,
   keepCheckInForLogin,
   startScannerCheckIn,
@@ -31,8 +35,10 @@ const scanProblemMessage: Record<Exclude<CheckInProblem, 'signed-out'>, TextKey>
   'wrong-class': 'scan.errors.wrongClass',
   expired: 'scan.errors.expired',
   'not-enrolled': 'scan.errors.notEnrolled',
+  'session-changed': 'checkIn.errors.sessionChanged',
   'already-marked': 'scan.errors.alreadyMarked',
-  unavailable: 'scan.errors.unavailable'
+  unavailable: 'scan.errors.unavailable',
+  'fresh-code-required': 'checkIn.errors.freshCode'
 }
 
 // Safari no sabe leer QR desde una página web, y sin https no hay cámara.
@@ -53,39 +59,45 @@ function cameraProblemFor(caught: unknown): TextKey {
 
 // Primero se comprueba la sesión: sin ella, se va al login sin pedir la cámara.
 export function ScanScreen({
-  startWithCode = false
+  startWithCode = false,
+  startFresh = false
 }: {
   startWithCode?: boolean
+  startFresh?: boolean
 }): React.JSX.Element {
   const sessionVersion = useSessionStore((state) => state.sessionVersion)
   const demoStudent = useSessionStore((state) => state.demoStudent)
   return (
     <RequireStudent>
-      <ScanView key={sessionVersion} startWithCode={startWithCode} demoStudent={demoStudent} />
+      <ScanView key={sessionVersion} startWithCode={startWithCode} startFresh={startFresh} demoStudent={demoStudent} />
     </RequireStudent>
   )
 }
 
 function ScanView({
   startWithCode,
-  demoStudent
+  demoStudent,
+  startFresh
 }: {
   startWithCode: boolean
   demoStudent: boolean
+  startFresh: boolean
 }): React.JSX.Element {
   const t = useText()
   const navigate = useNavigate()
   const videoRef = useRef<HTMLVideoElement>(null)
+  const freshCodeRequested = useRef(startFresh)
   const streamRef = useRef<MediaStream | null>(null)
   const scanIdRef = useRef(0)
+  const [rejected] = useState(hasRejectedScannerCheckIn)
   const [resumedAttempt] = useState(() => {
     const { email, sessionVersion } = useSessionStore.getState()
-    return findScannerCheckIn(email, sessionVersion)
+    return startFresh ? null : findScannerCheckIn(email, sessionVersion)
   })
   const [canScan] = useState(() => demoStudent && browserCanScan())
   const [mode, setMode] = useState<ScannerMode>(
     demoStudent
-      ? (resumedAttempt?.scannerMode ?? (startWithCode || !canScan ? 'code' : 'scan'))
+      ? (resumedAttempt?.scannerMode ?? (rejected || startWithCode || !canScan ? 'code' : 'scan'))
       : 'code'
   )
   const [typedCode, setTypedCode] = useState(
@@ -94,12 +106,20 @@ function ScanView({
   const [cameraProblem, setCameraProblem] = useState<TextKey | null>(
     canScan || !demoStudent ? null : browserCannotScan
   )
-  const [codeError, setCodeError] = useState<StudentMessage | null>(null)
+  const [codeError, setCodeError] = useState<StudentMessage | null>(
+    rejected ? { key: 'checkIn.errors.sessionChanged' } : null
+  )
   // Una lectura cada vez: mientras el servidor responde no se manda otra.
   const [sending, setSending] = useState(resumedAttempt !== null)
   const sendingRef = useRef(false)
   // El campo se enfoca solo cuando el alumno lo pide, para no abrir el teclado sin querer.
   const [focusCode, setFocusCode] = useState(startWithCode)
+  const [selectedSession, setSelectedSession] = useState('')
+  const demo = usesStudentDemoPreview()
+  const { schedule } = useStudentSchedule()
+  const legacyDemo = demo || (schedule.kind === 'ready' && !schedule.requiresSelection)
+  const selectedIsOpen = schedule.kind === 'ready' &&
+    schedule.openSessions.some((session) => session.session_id === selectedSession)
 
   const stopCamera = useCallback((): void => {
     scanIdRef.current += 1
@@ -110,7 +130,7 @@ function ScanView({
 
   // El servidor registra la llegada (POST /check-ins); aquí solo se enseña lo que ha pasado.
   const sendAttempt = useCallback(
-    (attempt: CheckInAttempt): void => {
+    (attempt: CheckInAttempt, explicitRetry = false): void => {
       if (sendingRef.current || !isActiveCheckIn(attempt)) return
       sendingRef.current = true
       const { sessionVersion } = useSessionStore.getState()
@@ -121,7 +141,7 @@ function ScanView({
         setMode('code')
       }
 
-      void checkInWithCode(attempt).then((outcome) => {
+      void checkInWithCode(attempt, explicitRetry).then((outcome) => {
         if (
           'discarded' in outcome ||
           !isActiveCheckIn(attempt) ||
@@ -135,14 +155,26 @@ function ScanView({
             void navigate({ to: '/', replace: true })
             return
           }
-          finishCheckIn(attempt)
+          if (outcome.problem === 'fresh-code-required') {
+            freshCodeRequested.current = true
+            setTypedCode('')
+          }
+          if (outcome.problem !== 'unavailable' && outcome.problem !== 'fresh-code-required')
+            finishCheckIn(attempt)
           showFailure({ key: scanProblemMessage[outcome.problem] })
         } else {
           finishCheckIn(attempt)
           if (outcome.result.registered) {
             stopCamera()
-            useStudentAttendancesStore.getState().prepareConfirmation(outcome.result.sessionId)
-            void navigate({ to: '/student/registered' })
+            const { sessionId } = outcome.result
+            const scheduled = isScheduledSessionId(sessionId)
+            if (sessionId !== null && !scheduled) {
+              useStudentAttendancesStore.getState().prepareLegacyConfirmation(sessionId)
+            }
+            void navigate({
+              to: '/student/registered',
+              search: { session_id: scheduled ? sessionId : undefined }
+            })
           } else {
             showFailure(outcome.result.message)
           }
@@ -185,7 +217,12 @@ function ScanView({
           stopCamera()
           if (!sendingRef.current) {
             setSending(true)
-            sendAttempt(startScannerCheckIn(value, 'scan'))
+            const fresh = freshCodeRequested.current
+            freshCodeRequested.current = false
+            sendAttempt(
+              startScannerCheckIn(value, 'scan', useSessionStore.getState().email, undefined, fresh),
+              true
+            )
           }
           return
         }
@@ -226,9 +263,20 @@ function ScanView({
 
   function onSubmitCode(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault()
-    if (sending || sendingRef.current || typedCode.trim() === '') return
+    if (sending || sendingRef.current || typedCode.trim() === '' || (!legacyDemo && !selectedIsOpen)) return
     setSending(true)
-    sendAttempt(startScannerCheckIn(typedCode, 'code'))
+    const fresh = freshCodeRequested.current
+    freshCodeRequested.current = false
+    sendAttempt(
+      startScannerCheckIn(
+        typedCode,
+        'code',
+        useSessionStore.getState().email,
+        legacyDemo ? undefined : selectedSession,
+        fresh
+      ),
+      true
+    )
   }
 
   return (
@@ -285,6 +333,23 @@ function ScanView({
             </div>
             {cameraProblem !== null ? <CameraProblem text={t(cameraProblem)} /> : null}
             <form className="field w-full max-w-xs text-left" noValidate onSubmit={onSubmitCode}>
+              {!legacyDemo ? (
+                <>
+                  <label htmlFor="manual-class">{t('scan.chooseClass')}</label>
+                  <select id="manual-class" className="select w-full" value={selectedSession} onChange={(event) => setSelectedSession(event.target.value)} disabled={schedule.kind !== 'ready'}>
+                    <option value="">{t('scan.chooseClassPlaceholder')}</option>
+                    {schedule.kind === 'ready' ? schedule.openSessions.map((session) => (
+                      <option key={session.session_id} value={session.session_id}>
+                        {session.course_name} — {session.date} {session.starts_at}
+                      </option>
+                    )) : null}
+                  </select>
+                  {schedule.kind === 'error' ? <p role="alert">{t('scan.classesUnavailable')}</p> : null}
+                  {schedule.kind === 'ready' && schedule.openSessions.length === 0 ? (
+                    <p role="status">{t('scan.noOpenClasses')}</p>
+                  ) : null}
+                </>
+              ) : null}
               <label className="sr-only" htmlFor="codigo-clase">
                 {t('scan.codeLabel')}
               </label>
@@ -304,7 +369,7 @@ function ScanView({
                     setCodeError(null)
                   }}
                 />
-                <Button tone="primary" type="submit" disabled={sending}>
+                <Button tone="primary" type="submit" disabled={sending || (!legacyDemo && !selectedIsOpen)}>
                   {t('scan.register')}
                 </Button>
               </div>

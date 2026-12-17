@@ -14,6 +14,9 @@ const logger = new Logger('mapAttendanceError')
 // El código de la respuesta es el `reason` del error, que es el que ya respondían las rutas de asistencia.
 export function mapAttendanceError(error: AppError): ContractException {
   if (error.code === 'PERSISTENCE' || error.code === 'CONFIGURATION') {
+    if (error.reason === 'POSTGRES_ADMIN_DIRECTORY_UNAVAILABLE') {
+      return mapAppError(error)
+    }
     logger.error(
       `${error.code} en api-sqlite (${error.reason ?? 'sin código'})`,
     )
