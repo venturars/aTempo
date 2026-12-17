@@ -125,7 +125,7 @@ La demo aislada abre el Resumen con los datos de ejemplo y la insignia de protot
 
 ## Probar los avisos
 
-Los avisos necesitan el router con Auth0. Arranca `pnpm run atempo` desde la raíz, que abre Electron con `--api-transport=http`. Un administrador del tenant tiene que marcar como verificados los correos de `profesor@atempo.test` y `ada.lopez@clase.test` en Auth0, y el token de acceso tiene que llevar `email_verified: true`.
+Los avisos necesitan el router con Auth0. Arranca `pnpm run atempo` desde la raíz, que abre Electron con `--api-transport=http`. Un administrador del tenant tiene que marcar como verificados los correos de `profesor@atempo.test` y `ada.lopez@clase.test` en Auth0. El router obtiene el estado del JWT o de `/userinfo`, como explica [Correo verificado](../api-router/README.md#correo-verificado).
 
 1. Entra como `ada.lopez@clase.test` y pulsa **Avisar de retrasos o ausencias** (`#/student/notice`).
 2. Elige **Llego tarde** o **No puedo ir**, el día y, en un retraso, la hora de llegada, después de las 09:00 y antes de las 18:00. El motivo es opcional. Pulsa **Enviar**.
@@ -138,7 +138,7 @@ La demo aislada abre el formulario, pero el envío falla porque no tiene router.
 
 1. Arranca `pnpm run atempo` desde la raíz. Entra en Electron con un docente activo asignado a un curso de prueba que tenga una sesión programada para hoy. En **Hoy**, selecciona esa sesión y pulsa **Abrir lista**. El QR lleva su UUID y el código de seis cifras cambia cada 30 segundos.
 2. En la web, inicia sesión con un alumno activo matriculado en ese curso. Abre el enlace del QR o escribe el código en **Registrar asistencia**. Comprueba la llegada en la lista de **Hoy** que emitió el QR.
-3. Abre **Resumen** en la web y compara la fecha de la clase, el estado y el instante de llegada con la marca de **Hoy**. **Hoy** usa el desfase del inicio de la clase y el historial web usa la zona del navegador. Si difieren, convierte ambas horas a la misma zona. Comprueba la persistencia al recargar y volver a entrar con las mismas cuentas. Para ver la marca en Electron, entra con la cuenta alumna y abre **Resumen de asistencia**. **Registrar asistencia** en Electron lleva al portal web.
+3. Abre **Resumen** en la web y compara la fecha de la clase, el estado y el instante de llegada con la marca de **Hoy**. **Hoy** usa la zona de planificación correspondiente al instante de llegada y el historial web usa la zona del navegador. Si difieren, convierte ambas horas a la misma zona. Comprueba la persistencia al recargar y volver a entrar con las mismas cuentas. Para ver la marca en Electron, entra con la cuenta alumna y abre **Resumen de asistencia**. **Registrar asistencia** en Electron lleva al portal web.
 4. Como profesor, cambia el estado o la hora con la lista abierta o cerrada. Puedes añadir un motivo y consultar la corrección al pasar el ratón por el estado. Comprueba la marca corregida al volver a abrir **Resumen** en la web o **Resumen de asistencia** en Electron. Si el historial de Electron ya está abierto, se actualiza al recuperar el foco de la ventana.
 
 Para verificar la versión desplegada con cuentas Auth0 de Staging QA, sigue la [aceptación manual](../README.md#aceptación-manual-después-del-despliegue). El portal documenta [el fichaje](../web/README.md#registrar-la-asistencia) y [las comprobaciones de identidad del historial](../web/README.md#probar-el-historial-y-las-rutas-del-alumno).
