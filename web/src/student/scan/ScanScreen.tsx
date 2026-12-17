@@ -66,21 +66,18 @@ export function ScanScreen({
   startFresh?: boolean
 }): React.JSX.Element {
   const sessionVersion = useSessionStore((state) => state.sessionVersion)
-  const demoStudent = useSessionStore((state) => state.demoStudent)
   return (
     <RequireStudent>
-      <ScanView key={sessionVersion} startWithCode={startWithCode} startFresh={startFresh} demoStudent={demoStudent} />
+      <ScanView key={sessionVersion} startWithCode={startWithCode} startFresh={startFresh} />
     </RequireStudent>
   )
 }
 
 function ScanView({
   startWithCode,
-  demoStudent,
   startFresh
 }: {
   startWithCode: boolean
-  demoStudent: boolean
   startFresh: boolean
 }): React.JSX.Element {
   const t = useText()
@@ -94,17 +91,15 @@ function ScanView({
     const { email, sessionVersion } = useSessionStore.getState()
     return startFresh ? null : findScannerCheckIn(email, sessionVersion)
   })
-  const [canScan] = useState(() => demoStudent && browserCanScan())
+  const [canScan] = useState(browserCanScan)
   const [mode, setMode] = useState<ScannerMode>(
-    demoStudent
-      ? (resumedAttempt?.scannerMode ?? (rejected || startWithCode || !canScan ? 'code' : 'scan'))
-      : 'code'
+    resumedAttempt?.scannerMode ?? (rejected || startWithCode || !canScan ? 'code' : 'scan')
   )
   const [typedCode, setTypedCode] = useState(
     resumedAttempt?.scannerMode === 'code' ? resumedAttempt.code : ''
   )
   const [cameraProblem, setCameraProblem] = useState<TextKey | null>(
-    canScan || !demoStudent ? null : browserCannotScan
+    canScan ? null : browserCannotScan
   )
   const [codeError, setCodeError] = useState<StudentMessage | null>(
     rejected ? { key: 'checkIn.errors.sessionChanged' } : null
