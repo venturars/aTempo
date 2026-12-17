@@ -1,6 +1,12 @@
 import { ApiProperty } from '@nestjs/swagger'
 import { Transform } from 'class-transformer'
-import { IsISO8601, IsString, IsUUID, Matches, MinLength } from 'class-validator'
+import {
+  IsISO8601,
+  IsString,
+  IsUUID,
+  Matches,
+  MinLength,
+} from 'class-validator'
 
 const CONTRACT_ADDRESS_PATTERN = /^0x[0-9a-fA-F]{40}$/
 

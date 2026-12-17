@@ -229,6 +229,17 @@ describe('Auth0 identity provider (e2e)', () => {
     expect(afterAuth).not.toHaveBeenCalled()
   })
 
+  it('reports a temporary provider outage when userinfo is unavailable', async () => {
+    fetchMock
+      .mockResolvedValueOnce(auth0JwksResponse('first-key'))
+      .mockResolvedValueOnce(new Response('unavailable', { status: 503 }))
+
+    await getMe('first-key', { sub: subject }).expect(503, {
+      code: 'AUTH_PROVIDER_UNAVAILABLE',
+    })
+    expect(afterAuth).not.toHaveBeenCalled()
+  })
+
   it('rejects a token with a boolean verification claim and an invalid signature', async () => {
     fetchMock.mockResolvedValueOnce(auth0JwksResponse('first-key'))
     const token = auth0AccessToken('first-key', {

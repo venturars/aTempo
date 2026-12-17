@@ -217,6 +217,13 @@ FROM base AS devcontainer
 
 CMD ["sleep", "infinity"]
 
+# One-off production migration with the same PostgreSQL client as development.
+FROM postgres:17.12-trixie AS neon-schema
+WORKDIR /workspace
+COPY scripts/apply-neon-schema.sh /workspace/scripts/apply-neon-schema.sh
+COPY postgres/init/ /workspace/postgres/init/
+ENTRYPOINT ["sh", "/workspace/scripts/apply-neon-schema.sh"]
+
 # Opcional: las librerías de escritorio que Chromium necesita para abrir la ventana de Electron.
 # Solo las usa el servicio desktop-gui. Nombres de Debian 13: varias acaban en t64.
 # Con estas cuatro, apt instala el resto como dependencias (atk, cups, drm, las de X11…).
@@ -230,3 +237,4 @@ RUN apt-snapshot-install \
     libnss3=2:3.110-1+deb13u5 \
     libasound2t64=1.2.14-1+deb13u1 \
     libgbm1=25.0.7-2+deb13u1
+

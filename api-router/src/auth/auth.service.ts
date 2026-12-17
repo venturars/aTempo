@@ -16,12 +16,19 @@ import {
   assertAfterAuthAvailable,
   readAfterAuthResult,
 } from './after-auth-result'
-import { IdentityProvider, type VerifiedIdentity } from './identity-provider'
+import {
+  IdentityProvider,
+  SignupNotCreated,
+  SignupPasswordRejected,
+  type SignupRecoveryClaims,
+  type VerifiedIdentity,
+} from './identity-provider'
 import { LoginResponseDto } from './login-response.dto'
 import { LogoutResponseDto } from './logout-response.dto'
 import { MeResponseDto } from './me-response.dto'
 import { RefreshResponseDto } from './refresh-response.dto'
 import { RegisterResponseDto } from './register-response.dto'
+import type { RegistrationProgress } from './signup-retry'
 
 @Injectable()
 export class AuthService {
@@ -40,8 +47,25 @@ export class AuthService {
   async register(
     email: string,
     password: string,
+    progress?: RegistrationProgress,
+    verifyIdentity = false,
   ): Promise<RegisterResponseDto> {
-    const { userId } = await this.identityProvider.signUp({ email, password })
+    const confirmedUserId = progress?.confirmedUserId
+    let userId = confirmedUserId
+    if (userId === undefined) {
+      try {
+        userId = (await this.identityProvider.signUp({ email, password }))
+          .userId
+      } catch (error) {
+        if (
+          error instanceof SignupPasswordRejected ||
+          error instanceof SignupNotCreated
+        )
+          await progress?.onSignupNotCreated()
+        throw error
+      }
+    }
+    if (confirmedUserId === undefined) await progress?.onAccountCreated(userId)
 
     // afterAuth se ejecuta en login, tras el alta en Auth0.
     const { accessToken, refreshToken } = await this.login(email, password)
@@ -51,7 +75,32 @@ export class AuthService {
       })
     }
 
+    if (verifyIdentity || confirmedUserId !== undefined) {
+      const accountId = await this.identityProvider.verifyAccountId(accessToken)
+      const identity =
+        await this.identityProvider.verifyAccessToken(accessToken)
+      if (
+        accountId !== userId ||
+        this.sdk.normalizeEmail(identity.email) !==
+          this.sdk.normalizeEmail(email)
+      ) {
+        throw new UnauthorizedException({ code: 'INVALID_CREDENTIALS' })
+      }
+    }
+
     return { userId, token: accessToken, refreshToken }
+  }
+
+  createSignupRecoveryProof(claims: SignupRecoveryClaims): string {
+    return this.identityProvider.createSignupRecoveryProof(claims)
+  }
+
+  readSignupRecoveryProof(
+    proof: string | undefined,
+    email: string,
+    key: string | undefined,
+  ): string {
+    return this.identityProvider.readSignupRecoveryProof(proof, email, key)
   }
 
   async logout(refreshToken: string): Promise<LogoutResponseDto> {
@@ -83,6 +132,13 @@ export class AuthService {
       throw new UnauthorizedException({ code: 'INVALID_TOKEN' })
     }
     return this.identityProvider.verifyAccessToken(token)
+  }
+
+  async verifyAccountId(authorization?: string): Promise<string> {
+    const token = authorization?.match(/^Bearer\s+([^\s]+)$/i)?.[1]
+    if (token === undefined)
+      throw new UnauthorizedException({ code: 'INVALID_TOKEN' })
+    return this.identityProvider.verifyAccountId(token)
   }
 
   async requireEmailOwnership(authorization?: string): Promise<string> {

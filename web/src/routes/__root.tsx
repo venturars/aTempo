@@ -9,6 +9,7 @@ import {
 import { subscribeToWebSessionChanges } from "../auth/webSession";
 import { useText } from "../lang/useText";
 import { LoginScreen } from "../login/LoginScreen";
+import { useSignUpStore } from "../admin/signUpStore";
 import {
   invalidateWebSession,
   rehydrateWebSession,
@@ -49,6 +50,10 @@ function RootLayout(): React.JSX.Element {
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
   });
+  const hasPendingSignUp = useSignUpStore((state) => state.isOpen);
+  const isRegistering =
+    hasPendingSignUp &&
+    (pathname === "/admin" || pathname.startsWith("/admin/"));
   const navigate = useNavigate();
   const router = useRouter();
   const restoreSession = useCallback((): void => {
@@ -109,7 +114,7 @@ function RootLayout(): React.JSX.Element {
   }, [restoreSession, router]);
 
   useEffect(() => {
-    if (!isReady || profile === null) return;
+    if (!isReady || isRegistering || profile === null) return;
     if (
       profile === "admin" &&
       (pathname === "/" || pathname.startsWith("/student/"))
@@ -124,7 +129,7 @@ function RootLayout(): React.JSX.Element {
     ) {
       void navigate({ to: "/student/dashboard", replace: true });
     }
-  }, [isReady, navigate, pathname, profile]);
+  }, [isReady, isRegistering, navigate, pathname, profile]);
 
   useEffect(() => {
     if (
@@ -140,7 +145,8 @@ function RootLayout(): React.JSX.Element {
     }
   }, [email, isReady, pathname, profile, sessionVersion]);
 
-  if (!isReady) {
+  // El formulario público conserva su intento mientras se verifica la cookie de otra pestaña.
+  if (!isReady && !isRegistering) {
     if (verificationFailed) {
       return (
         <main className="flex min-h-screen flex-col items-center justify-center gap-4 px-4">

@@ -32,6 +32,9 @@
     "lastName": "Apellidos",
     "email": "Correo",
     "password": "Contraseña",
+    "currentPassword": "Contraseña actual",
+    "passwordSetHint": "La contraseña de la cuenta ya está definida.",
+    "currentPasswordHint": "Introduce la contraseña actual de tu cuenta para continuar.",
     "passwordHint": "Al menos 8 caracteres.",
     "submit": "Crear cuenta",
     "submitting": "Creando la cuenta…",
@@ -45,9 +48,14 @@
       "email": "Escribe un correo válido.",
       "password": "La contraseña tiene que tener al menos 8 caracteres.",
       "existingAccount": "Ya hay una cuenta con este correo.",
+      "existingAccountSignIn": "Ya hay una cuenta con este correo. Entra con esa cuenta.",
       "existingDocument": "Ya hay una cuenta con este documento.",
       "weakPassword": "Esa contraseña no es lo bastante segura. Prueba con una más larga, con letras y cifras.",
-      "connection": "No se ha podido conectar con aTempo. Prueba otra vez."
+      "validation": "Revisa los datos del formulario y corrige los que no sean válidos.",
+      "rejected": "No se ha podido completar el alta. Revisa los datos del formulario e inténtalo de nuevo.",
+      "connection": "Hay un problema temporal de conexión o de servicio. Vuelve a intentarlo más tarde.",
+      "registrationUnresolved": "Todavía no se ha podido completar el alta. Pide ayuda a la persona o al equipo que te facilitó el acceso por el canal habitual.",
+      "unresolved": "Todavía no sabemos si se creó la organización. Vuelve a intentarlo con los mismos datos o pide ayuda."
     }
   },
   "common": {

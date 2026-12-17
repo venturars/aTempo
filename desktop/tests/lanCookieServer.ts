@@ -12,6 +12,7 @@ type CookieWrite = { operation: Authentication | 'logout'; access: string | unde
 type LanCookieOptions = {
   holdLogoutBody?: boolean
   holdAuthenticationBody?: Authentication
+  holdRegistrationError?: 400 | 409
   rejectLogin?: boolean
   registeredSessionPerson?: () => unknown
 }
@@ -48,6 +49,7 @@ export async function startLanCookieServer(
   {
     holdLogoutBody,
     holdAuthenticationBody,
+    holdRegistrationError,
     rejectLogin,
     registeredSessionPerson
   }: LanCookieOptions = {}
@@ -68,6 +70,9 @@ export async function startLanCookieServer(
     const url = new URL(request.url!, webUrl)
     const access = /(?:^|;\s*)atempo_access=([^;]+)/.exec(request.headers.cookie ?? '')?.[1]
     switch (url.pathname) {
+      case '/api/auth/signup-capabilities':
+        send(response, 200, { recoveryProof: true })
+        return
       case '/api/auth/me':
         if (access === 'student-access') send(response, 200, student)
         else if (access === 'admin-access' || access === 'renewed-admin') send(response, 200, admin)
@@ -97,12 +102,19 @@ export async function startLanCookieServer(
           return
         }
         const registration = operation === 'register'
+        if (registration && holdRegistrationError !== undefined) {
+          response.writeHead(holdRegistrationError, { 'Content-Type': 'application/json' })
+          response.write('{')
+          heldAuthentication.resolve(response)
+          return
+        }
         const status = registration ? 201 : 200
         const account = registration ? 'registered' : 'student'
         const cookies = [
           cookie('atempo_access', `${account}-access`),
           cookie('atempo_refresh', `${account}-refresh`)
         ]
+        if (registration) response.setHeader('X-Signup-Recovery-Proof', 'lan-signup-recovery-proof')
         if (holdAuthenticationBody === operation) {
           response.writeHead(status, { 'Content-Type': 'application/json', 'Set-Cookie': cookies })
           response.write('{')

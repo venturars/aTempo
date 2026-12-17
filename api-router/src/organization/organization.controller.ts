@@ -2,9 +2,11 @@ import {
   Body,
   Controller,
   Get,
+  Headers,
   Param,
   Patch,
   Post,
+  Req,
   UseGuards,
 } from '@nestjs/common'
 import {
@@ -14,6 +16,11 @@ import {
   ApiTags,
 } from '@nestjs/swagger'
 import { AdminDirectoryGuard } from '../auth/admin-directory.guard'
+import {
+  getVerifiedActorEmail,
+  getVerifiedActorId,
+} from '../auth/verified-actor'
+import type { Request } from 'express'
 import { CreateOrganizationDto } from './create-organization.dto'
 import {
   CreateOrganizationResponseDto,
@@ -33,8 +40,15 @@ export class OrganizationController {
   @ApiCreatedResponse({ type: CreateOrganizationResponseDto })
   create(
     @Body() body: CreateOrganizationDto,
+    @Headers('idempotency-key') key: string | undefined,
+    @Req() request: Request,
   ): Promise<CreateOrganizationResponseDto> {
-    return this.organizations.create(body)
+    return this.organizations.create(
+      body,
+      key,
+      getVerifiedActorEmail(request),
+      getVerifiedActorId(request),
+    )
   }
 
   @Get(':organizationId')

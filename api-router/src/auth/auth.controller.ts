@@ -14,7 +14,6 @@ import {
 import type { Request, Response } from 'express'
 import {
   ApiBody,
-  ApiConflictResponse,
   ApiCreatedResponse,
   ApiForbiddenResponse,
   ApiHeader,
@@ -41,6 +40,7 @@ import {
   accessCookieName,
   clearAuthCookies,
   refreshCookieName,
+  signupRecoveryCookieName,
   readCookie,
   setAuthCookies,
 } from '../shared/cookies'
@@ -54,34 +54,68 @@ export class AuthController {
     private readonly webSessionService: WebSessionService,
   ) {}
 
+  @Get('signup-capabilities')
+  signupCapabilities(@Res({ passthrough: true }) response: Response): {
+    recoveryProof: boolean
+  } {
+    response.setHeader('Cache-Control', 'no-store')
+    return { recoveryProof: true }
+  }
+
   @Post('register')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation(apiDocs.registerOperation)
+  @ApiHeader(apiDocs.registerIdempotencyHeader)
   @ApiBody({ type: RegisterRequestDto })
   @ApiCreatedResponse({ type: RegisterResponseDto })
-  @ApiConflictResponse({ description: 'El email ya existe' })
-  @ApiResponse({ status: 400, description: 'Email o contraseña no válidos' })
-  @ApiResponse(apiDocs.auth0UnavailableResponse)
+  @ApiResponse(apiDocs.registerBadRequestResponse)
+  @ApiResponse(apiDocs.registerConflictResponse)
+  @ApiResponse(apiDocs.registerUnavailableResponse)
   async register(
     @Body() body: RegisterRequestDto,
     @Headers('origin') origin: string | undefined,
-    @Headers('cookie') cookieHeader: string | undefined,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ): Promise<RegisterResponseDto | WebSessionDto> {
     rejectForeignOrigin(origin)
     if (isWebOrigin(origin)) {
       response.setHeader('Cache-Control', 'no-store')
-      const previousRefresh = readCookie(cookieHeader, refreshCookieName)
-      await this.webSessionService.revoke(previousRefresh)
       const result = await this.webSessionService.register(
         body.email,
         body.password,
+        idempotencyKey,
       )
+      if (result.recoveryProof)
+        response.setHeader('X-Signup-Recovery-Proof', result.recoveryProof)
       setAuthCookies(response, request, result.cookies)
       return result.user
     }
     return this.authService.register(body.email, body.password)
+  }
+
+  @Post('signup-recovery')
+  @HttpCode(HttpStatus.OK)
+  async recoverSignup(
+    @Body() body: LoginRequestDto,
+    @Headers('origin') origin: string | undefined,
+    @Headers('x-signup-recovery-proof') proof: string | undefined,
+    @Headers('idempotency-key') key: string | undefined,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<WebSessionDto> {
+    rejectForeignOrigin(origin)
+    if (!isWebOrigin(origin))
+      throw new UnauthorizedException({ code: 'INVALID_CREDENTIALS' })
+    response.setHeader('Cache-Control', 'no-store')
+    const result = await this.webSessionService.recoverSignup(
+      body.email,
+      body.password,
+      proof,
+      key,
+    )
+    setAuthCookies(response, request, result.cookies)
+    return result.user
   }
 
   @Post('logout')
@@ -131,7 +165,10 @@ export class AuthController {
         throw new UnauthorizedException({ code: 'INVALID_CREDENTIALS' })
       }
       try {
-        const cookies = await this.webSessionService.refresh(refreshToken)
+        const cookies = await this.webSessionService.refresh(
+          refreshToken,
+          readCookie(cookieHeader, signupRecoveryCookieName),
+        )
         setAuthCookies(response, request, cookies)
         return {}
       } catch (error) {
@@ -154,15 +191,12 @@ export class AuthController {
   async login(
     @Body() body: LoginRequestDto,
     @Headers('origin') origin: string | undefined,
-    @Headers('cookie') cookieHeader: string | undefined,
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ): Promise<LoginResponseDto | WebSessionDto> {
     rejectForeignOrigin(origin)
     if (isWebOrigin(origin)) {
       response.setHeader('Cache-Control', 'no-store')
-      const previousRefresh = readCookie(cookieHeader, refreshCookieName)
-      await this.webSessionService.revoke(previousRefresh)
       const result = await this.webSessionService.login(
         body.email,
         body.password,

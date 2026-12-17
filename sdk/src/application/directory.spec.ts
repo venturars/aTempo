@@ -1,6 +1,11 @@
 import { AppError } from '../shared/app-error'
 import { createSdk } from '../composition/create-sdk'
 import { fixedAssignedCourseCount } from '../domain/assigned-course-count'
+import type {
+  AdminDirectoryState,
+  AdminDirectoryStore,
+} from '../domain/admin-directory-state'
+import { err, ok } from '../shared/result'
 
 const admin = {
   name: 'Neoland',
@@ -20,6 +25,135 @@ const teacher = {
 }
 
 describe('organization directory', () => {
+  it('recovers the same durable attempt after a committed response is lost, without adopting other inputs', async () => {
+    let revision = 0
+    let state: AdminDirectoryState | null = null
+    let loseResponse = true
+    let failBeforeSaving = true
+    const store: AdminDirectoryStore = {
+      read: async () => ok({ revision, state }),
+      save: async (patch) => {
+        if (patch.revision !== revision) return ok(false)
+        if (failBeforeSaving) {
+          failBeforeSaving = false
+          return err(new AppError('PERSISTENCE', 'Unavailable'))
+        }
+        state = {
+          version: 2,
+          organizations:
+            patch.changes.upserts?.organizations ?? state?.organizations ?? [],
+          people: patch.changes.upserts?.people ?? state?.people ?? [],
+          courses: [],
+          enrollments: [],
+          planningCourses: [],
+          sessions: [],
+        }
+        revision++
+        if (loseResponse) {
+          loseResponse = false
+          return err(new AppError('PERSISTENCE', 'Response lost'))
+        }
+        return ok(true)
+      },
+    }
+    const idempotency = {
+      key: '98b87496-7401-41c5-8629-ec29d3ecc21a',
+      actorId: 'auth0|one',
+      actorEmail: 'profesor@atempo.test',
+    }
+    const command = { ...admin, idempotency }
+    expect(
+      (await createSdk({ adminState: store }).createOrganization(command)).ok,
+    ).toBe(false)
+    expect(revision).toBe(0)
+    const reopened = createSdk({ adminState: store })
+    expect((await reopened.createOrganization(command)).ok).toBe(false)
+    expect(revision).toBe(1)
+    const result = await reopened.createOrganization(command)
+    expect(result.ok).toBe(true)
+    expect(revision).toBe(1)
+    expect(
+      (await reopened.createOrganization({ ...command, name: 'Another name' }))
+        .ok,
+    ).toBe(false)
+    expect(
+      (
+        await reopened.createOrganization({
+          ...command,
+          idempotency: { ...idempotency, actorId: 'auth0|two' },
+        })
+      ).ok,
+    ).toBe(false)
+    expect(revision).toBe(1)
+    if (state !== null) {
+      const incomplete: AdminDirectoryState = {
+        ...(state as AdminDirectoryState),
+        people: [],
+      }
+      state = incomplete
+    }
+    expect((await reopened.createOrganization(command)).ok).toBe(false)
+    expect(revision).toBe(1)
+  })
+
+  it('serializes overlapping attempts and rejects a different payload', async () => {
+    const sdk = createSdk()
+    const idempotency = {
+      key: '98b87496-7401-41c5-8629-ec29d3ecc21a',
+      actorId: 'auth0|one',
+      actorEmail: 'profesor@atempo.test',
+    }
+    const [first, different] = await Promise.all([
+      sdk.createOrganization({ ...admin, idempotency }),
+      sdk.createOrganization({ ...admin, name: 'Different', idempotency }),
+    ])
+    expect(first.ok).toBe(true)
+    expect(different.ok).toBe(false)
+    expect(sdk.persons.size()).toBe(1)
+  })
+
+  it('resolves simultaneous same-attempt writes through shared revision checks', async () => {
+    let revision = 0
+    let state: AdminDirectoryState | null = null
+    let collisions = 0
+    const store: AdminDirectoryStore = {
+      read: async () => ok({ revision, state }),
+      save: async (patch) => {
+        if (patch.revision !== revision) {
+          collisions++
+          return ok(false)
+        }
+        state = {
+          version: 2,
+          organizations: patch.changes.upserts?.organizations ?? [],
+          people: patch.changes.upserts?.people ?? [],
+          courses: [],
+          enrollments: [],
+          planningCourses: [],
+          sessions: [],
+        }
+        revision++
+        return ok(true)
+      },
+    }
+    const command = {
+      ...admin,
+      idempotency: {
+        key: '98b87496-7401-41c5-8629-ec29d3ecc21a',
+        actorId: 'auth0|one',
+        actorEmail: 'profesor@atempo.test',
+      },
+    }
+    const [first, second] = await Promise.all([
+      createSdk({ adminState: store }).createOrganization(command),
+      createSdk({ adminState: store }).createOrganization(command),
+    ])
+    expect(first.ok).toBe(true)
+    expect(second).toEqual(first)
+    expect(collisions).toBe(1)
+    expect(revision).toBe(1)
+  })
+
   it('creates an organization and its admin without Auth0', async () => {
     const sdk = createSdk()
 

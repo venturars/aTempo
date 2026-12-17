@@ -32,6 +32,9 @@
     "lastName": "Last name",
     "email": "Email",
     "password": "Password",
+    "currentPassword": "Current password",
+    "passwordSetHint": "The account password is already set.",
+    "currentPasswordHint": "Enter your current account password to resume.",
     "passwordHint": "At least 8 characters.",
     "submit": "Create account",
     "submitting": "Creating the account…",
@@ -45,9 +48,14 @@
       "email": "Enter a valid email.",
       "password": "The password needs at least 8 characters.",
       "existingAccount": "There's already an account with this email.",
+      "existingAccountSignIn": "There's already an account with this email. Sign in with that account.",
       "existingDocument": "There's already an account with this document.",
       "weakPassword": "That password isn't strong enough. Try a longer one with letters and numbers.",
-      "connection": "Couldn't connect to aTempo. Try again."
+      "validation": "Check the form and correct any invalid information.",
+      "rejected": "We couldn't complete your signup. Check the form and try again.",
+      "connection": "There's a temporary connection or service problem. Try again later.",
+      "registrationUnresolved": "We couldn't complete this signup yet. Please contact the person or team who provided access through your usual channel for help.",
+      "unresolved": "We still don't know whether the organization was created. Try again with the same details or ask for help."
     }
   },
   "common": {
