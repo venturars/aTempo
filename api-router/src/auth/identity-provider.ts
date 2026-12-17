@@ -48,6 +48,7 @@ export abstract class IdentityProvider {
     proof: string | undefined,
     email: string,
     key: string | undefined,
+    allowExpired?: boolean,
   ): string
 
   /** Crea la cuenta, sin abrir sesión. */

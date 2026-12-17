@@ -285,7 +285,7 @@ export async function recoverSignupSession(
   password: string,
   expectedRevision: string,
   key: string,
-  proof: string
+  proof?: string
 ): Promise<WebRegistrationResult> {
   await pendingLogout?.catch(() => undefined)
   try {
@@ -293,10 +293,12 @@ export async function recoverSignupSession(
       await assertCanRefresh(expectedRevision)
       const response = await jsonRequest('/auth/signup-recovery', 'POST', { email, password }, signal, {
         'Idempotency-Key': key,
-        'X-Signup-Recovery-Proof': proof
+        ...(proof ? { 'X-Signup-Recovery-Proof': proof } : {})
       })
       if (!response.ok) {
-        await response.body?.cancel().catch(() => undefined)
+        const body = await response.json().catch(() => null) as { code?: unknown } | null
+        if (response.status === 409 && body?.code === 'SIGNUP_ALREADY_LINKED')
+          return { ok: false, error: { kind: 'existingAccount' } }
         return { ok: false, error: { kind: 'unavailable' } }
       }
       const stale = webSessionRevision() !== expectedRevision || pendingLogout !== null

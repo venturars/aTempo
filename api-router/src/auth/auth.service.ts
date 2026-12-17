@@ -102,8 +102,14 @@ export class AuthService {
     proof: string | undefined,
     email: string,
     key: string | undefined,
+    allowExpired?: boolean,
   ): string {
-    return this.identityProvider.readSignupRecoveryProof(proof, email, key)
+    return this.identityProvider.readSignupRecoveryProof(
+      proof,
+      email,
+      key,
+      allowExpired,
+    )
   }
 
   async logout(refreshToken: string): Promise<LogoutResponseDto> {

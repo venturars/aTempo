@@ -1,11 +1,12 @@
 import { generateKeyPairSync, randomUUID, sign } from 'node:crypto'
 import { INestApplication } from '@nestjs/common'
 import { Test, TestingModule } from '@nestjs/testing'
-import { AppError, err, type Sdk } from 'atempo-sdk'
+import { AppError, err, ok, type Sdk } from 'atempo-sdk'
 import request from 'supertest'
 import { App } from 'supertest/types'
 import { AppModule } from '../src/app.module'
 import { createSignupRecoveryProof } from '../src/auth/auth0-signup-recovery-proof'
+import { AuthService } from '../src/auth/auth.service'
 import { SignupRetry } from '../src/auth/signup-retry'
 import { configureApp } from '../src/configure-app'
 import { ATEMPO_SDK } from '../src/shared/atempo-sdk.token'
@@ -603,12 +604,21 @@ describe('Web authentication cookies (e2e)', () => {
     })
     const key = randomUUID()
     let subject = 'auth0|new-admin'
+    let emailVerified = false
+    jest
+      .spyOn(app.get<Sdk>(ATEMPO_SDK), 'afterAuth')
+      .mockResolvedValue(ok({ email: 'nueva@escuela.test', person: null }))
     const revoked: string[] = []
     fetchMock.mockImplementation(
       async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input)
         if (url.endsWith('/dbconnections/signup'))
           return auth0Response({ _id: 'new-admin' })
+        if (
+          url.endsWith('/oauth/token') &&
+          JSON.parse(String(init?.body)).password === 'wrong-password'
+        )
+          return auth0Response({ error: 'invalid_grant' }, 401)
         if (
           url.endsWith('/oauth/token') &&
           JSON.parse(String(init?.body)).grant_type === 'refresh_token' &&
@@ -619,7 +629,7 @@ describe('Web authentication cookies (e2e)', () => {
           return auth0Response({
             access_token: createAccessToken({
               ...tokenClaims(subject, 'nueva@escuela.test'),
-              email_verified: false,
+              email_verified: emailVerified,
             }),
             refresh_token: 'new-grant',
           })
@@ -644,8 +654,17 @@ describe('Web authentication cookies (e2e)', () => {
     expect(initial.headers['access-control-expose-headers']).toContain(
       'X-Signup-Recovery-Proof',
     )
+    const unverified = await request(app.getHttpServer())
+      .post('/auth/signup-recovery')
+      .set('Origin', 'http://localhost:5191')
+      .set('Cookie', 'atempo_refresh=old-grant')
+      .set('Idempotency-Key', key)
+      .set('X-Signup-Recovery-Proof', proof)
+      .send({ email: 'nueva@escuela.test', password: 'test-password' })
+      .expect(401)
+    expect(unverified.headers['set-cookie']).toBeUndefined()
+    emailVerified = true
     for (const kind of [
-      'missing',
       'tampered',
       'wrong-key',
       'wrong-email',
@@ -711,6 +730,45 @@ describe('Web authentication cookies (e2e)', () => {
       subject: 'auth0|new-admin',
     })
     clock.mockRestore()
+    for (const recoveryProof of [undefined, expiredProof]) {
+      let recovery = request(app.getHttpServer())
+        .post('/auth/signup-recovery')
+        .set('Origin', 'http://localhost:5191')
+        .set('Idempotency-Key', key)
+      if (recoveryProof)
+        recovery = recovery.set('X-Signup-Recovery-Proof', recoveryProof)
+      const resumed = await recovery
+        .send({ email: 'nueva@escuela.test', password: 'test-password' })
+        .expect(200)
+      expect(String(resumed.headers['set-cookie'])).toContain('atempo_access=')
+    }
+    const wrongPassword = await request(app.getHttpServer())
+      .post('/auth/signup-recovery')
+      .set('Origin', 'http://localhost:5191')
+      .set('Cookie', 'atempo_refresh=old-grant')
+      .set('Idempotency-Key', key)
+      .send({ email: 'nueva@escuela.test', password: 'wrong-password' })
+      .expect(401)
+    expect(wrongPassword.headers['set-cookie']).toBeUndefined()
+    expect(revoked).not.toContain('old-grant')
+
+    const linked = jest
+      .spyOn(app.get(AuthService), 'resolveAuthenticatedUser')
+      .mockResolvedValueOnce({
+        email: 'nueva@escuela.test',
+        person: {},
+      } as never)
+    const alreadyLinked = await request(app.getHttpServer())
+      .post('/auth/signup-recovery')
+      .set('Origin', 'http://localhost:5191')
+      .set('Cookie', 'atempo_refresh=old-grant')
+      .set('Idempotency-Key', key)
+      .send({ email: 'nueva@escuela.test', password: 'test-password' })
+      .expect(409)
+    expect(alreadyLinked.body.code).toBe('SIGNUP_ALREADY_LINKED')
+    expect(alreadyLinked.headers['set-cookie']).toBeUndefined()
+    expect(revoked).not.toContain('old-grant')
+    linked.mockRestore()
     for (const invalidCookie of [
       cookieFor(`${cookieValue.proof}x`),
       cookieFor(expiredProof),

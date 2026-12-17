@@ -140,16 +140,15 @@ export const useSignUpStore = create<SignUpState>((set, get) => ({
     }
     if (attempt.requiresRecovery || sessionRevision !== currentRevision) {
       const needsRecovery = Boolean(attempt.recoveryProof) || organizationUncertain || attempt.requiresRecovery
-      if (needsRecovery && !attempt.recoveryProof) {
-        set({ errors: {}, formError: 'signUp.errors.unresolved', isSubmitting: false })
-        return false
-      }
-      const result = needsRecovery
-        ? await recoverSignupSession(email, values.password, currentRevision, attempt.key, attempt.recoveryProof!)
+      let result = needsRecovery
+        ? await recoverSignupSession(email, values.password, currentRevision, attempt.key, attempt.recoveryProof)
         : await registerWebSession(email, values.password, attempt.key, currentRevision)
+      if (!result.ok && result.error.kind === 'existingAccount') {
+        result = await recoverSignupSession(email, values.password, currentRevision, attempt.key)
+      }
       if (submissionSequence !== submission || get().registration?.key !== attempt.key) return false
       if (!result.ok) {
-        set(organizationUncertain
+        set(organizationUncertain && result.error.kind !== 'existingAccount'
           ? { errors: {}, formError: 'signUp.errors.unresolved', isSubmitting: false }
           : { ...registrationErrors(result.error), isSubmitting: false })
         return false

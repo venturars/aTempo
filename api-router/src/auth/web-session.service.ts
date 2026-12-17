@@ -1,4 +1,5 @@
 import {
+  ConflictException,
   Inject,
   Injectable,
   ForbiddenException,
@@ -6,6 +7,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common'
 import type { Sdk } from 'atempo-sdk'
+import { isUUID } from 'class-validator'
 import { ATEMPO_SDK } from '../shared/atempo-sdk.token'
 import { AuthService } from './auth.service'
 import type { MeResponseDto } from './me-response.dto'
@@ -34,10 +36,7 @@ export class WebSessionService {
     @Inject(ATEMPO_SDK) private readonly sdk: Sdk,
   ) {}
 
-  async login(
-    emailInput: string,
-    password: string,
-  ): Promise<OpenedWebSession> {
+  async login(emailInput: string, password: string): Promise<OpenedWebSession> {
     const email = this.sdk.normalizeEmail(emailInput)
     const tokens = await this.authService.login(email, password)
     if (!tokens.refreshToken?.trim()) throw this.invalidCredentials()
@@ -62,21 +61,30 @@ export class WebSessionService {
     key: string | undefined,
   ): Promise<OpenedWebSession> {
     const email = this.sdk.normalizeEmail(emailInput)
-    const originalSubject = this.authService.readSignupRecoveryProof(
-      proof,
-      email,
-      key,
-    )
+    if (!key || !isUUID(key, '4')) throw this.invalidCredentials()
     const tokens = await this.authService.login(email, password)
     const authorization = `Bearer ${tokens.accessToken}`
     const verified = await this.authService.verifyAccessToken(authorization)
     const subject = await this.authService.verifyAccountId(authorization)
+    const originalSubject = proof
+      ? this.authService.readSignupRecoveryProof(proof, email, key, true)
+      : subject
     if (
       subject !== originalSubject ||
+      !verified.emailVerified ||
       this.sdk.normalizeEmail(verified.email) !== email ||
-      tokens.refreshToken === undefined
-    )
+      !tokens.refreshToken?.trim()
+    ) {
       throw this.invalidCredentials()
+    }
+    const { person } = await this.authService.resolveAuthenticatedUser(verified)
+    if (person !== null)
+      throw new ConflictException({ code: 'SIGNUP_ALREADY_LINKED' })
+    const recoveryProof = this.authService.createSignupRecoveryProof({
+      email,
+      key,
+      subject,
+    })
     const user: WebSessionDto = {
       email,
       profile: this.sdk.getNewAccountWebProfile(),
@@ -87,7 +95,7 @@ export class WebSessionService {
         accessToken: tokens.accessToken,
         refreshToken: tokens.refreshToken,
         identity: this.serializeIdentity(user),
-        signupRecovery: JSON.stringify({ proof, key }),
+        signupRecovery: JSON.stringify({ proof: recoveryProof, key }),
       },
       user,
     }

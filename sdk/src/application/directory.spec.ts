@@ -96,6 +96,30 @@ describe('organization directory', () => {
     expect(revision).toBe(1)
   })
 
+  it('recognizes a previously committed attempt created with the client key', async () => {
+    const sdk = createSdk()
+    const previousKey = '98b87496-7401-41c5-8629-ec29d3ecc21a'
+    const currentKey = 'a8b87496-7401-41c5-8629-ec29d3ecc21a'
+    const actor = { actorId: 'auth0|one', actorEmail: 'profesor@atempo.test' }
+    const previous = await sdk.createOrganization({
+      ...admin,
+      idempotency: { ...actor, key: previousKey },
+    })
+    const recovered = await sdk.createOrganization({
+      ...admin,
+      idempotency: { ...actor, key: currentKey, previousKey },
+    })
+    expect(previous.ok).toBe(true)
+    expect(recovered).toEqual(previous)
+    expect(sdk.persons.size()).toBe(1)
+    const different = await sdk.createOrganization({
+      ...admin,
+      name: 'Different',
+      idempotency: { ...actor, key: currentKey, previousKey },
+    })
+    expect(different.ok).toBe(false)
+  })
+
   it('serializes overlapping attempts and rejects a different payload', async () => {
     const sdk = createSdk()
     const idempotency = {

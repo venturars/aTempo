@@ -206,6 +206,15 @@ describe('Organizations HTTP (e2e)', () => {
     await create('invalid-token').expect(401)
   })
 
+  it('rejects an invalid idempotency key before creating an organization', async () => {
+    await request(app.getHttpServer())
+      .post('/organizations')
+      .set(auth)
+      .set('Idempotency-Key', 'not-a-uuid')
+      .send(adminBody)
+      .expect(400)
+  })
+
   it('rejects duplicate tax_id on second organization', async () => {
     await request(app.getHttpServer())
       .post('/organizations')

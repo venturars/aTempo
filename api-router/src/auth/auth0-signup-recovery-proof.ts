@@ -23,6 +23,7 @@ export function readSignupRecoveryProof(
   proof: string | undefined,
   email: string,
   key: string | undefined,
+  allowExpired?: boolean,
 ): string {
   const invalid = () =>
     new UnauthorizedException({ code: 'INVALID_CREDENTIALS' })
@@ -46,7 +47,7 @@ export function readSignupRecoveryProof(
       !('subject' in claims) ||
       !('expiresAt' in claims) ||
       typeof claims.expiresAt !== 'number' ||
-      claims.expiresAt <= Date.now() ||
+      (!allowExpired && claims.expiresAt <= Date.now()) ||
       claims.email !== email ||
       claims.key !== key ||
       typeof claims.subject !== 'string' ||

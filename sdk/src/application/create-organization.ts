@@ -21,7 +21,12 @@ export type CreateOrganizationInput = {
   email: string
   birthDate?: string | null
   phone?: string | null
-  idempotency?: { key: string; actorEmail: string; actorId: string }
+  idempotency?: {
+    key: string
+    previousKey?: string
+    actorEmail: string
+    actorId: string
+  }
 }
 
 export type CreateOrganizationValue = {
@@ -81,14 +86,42 @@ export function createCreateOrganization(deps: CreateOrganizationDeps) {
         key.value.toLowerCase(),
         'person',
       )
-      const previousOrganization =
-        await deps.organizations.findById(organizationId)
-      const previousPerson = await deps.persons.findById(personId)
-      if (previousOrganization || previousPerson) {
+      const previousKey = input.idempotency.previousKey
+      if (previousKey !== undefined) {
+        const parsed = parseUuid(previousKey)
+        if (!parsed.ok || parsed.value[14]?.toLowerCase() !== '4')
+          return err(
+            new AppError('VALIDATION', 'El intento de alta no es válido.'),
+          )
+      }
+      const previousKeys = [
+        ...new Set(
+          [key.value.toLowerCase(), previousKey?.toLowerCase()].filter(
+            (value): value is string => value !== undefined,
+          ),
+        ),
+      ]
+      for (const previousKey of previousKeys) {
+        const previousOrganizationId = attemptId(
+          input.idempotency.actorId,
+          previousKey,
+          'organization',
+        )
+        const previousPersonId = attemptId(
+          input.idempotency.actorId,
+          previousKey,
+          'person',
+        )
+        const previousOrganization = await deps.organizations.findById(
+          previousOrganizationId,
+        )
+        const previousPerson = await deps.persons.findById(previousPersonId)
+        if (!previousOrganization && !previousPerson) continue
+
         if (
           previousOrganization?.name === name.value &&
           previousOrganization.taxId === taxId.value &&
-          previousPerson?.organizationId === organizationId &&
+          previousPerson?.organizationId === previousOrganizationId &&
           previousPerson.firstName === fields.value.firstName &&
           previousPerson.lastName === fields.value.lastName &&
           previousPerson.identificationDocument ===

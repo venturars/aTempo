@@ -2078,7 +2078,9 @@ test.describe('organization sign-up', () => {
         expect(registrationKeys).toHaveLength(2)
         expect(registrationKeys[0]).toBeTruthy()
         expect(registrationKeys[1]).toBe(registrationKeys[0])
-        await expect(page.getByLabel(text.email, { exact: true })).toHaveValue('nora@escuela.example')
+        await expect(page.getByLabel(text.email, { exact: true })).toHaveValue(
+          'nora@escuela.example'
+        )
         await expect(page.getByLabel(text.password, { exact: true })).toHaveValue('texto-visible')
         expect(api.requests).toEqual([])
       })
@@ -2111,6 +2113,9 @@ test.describe('organization sign-up', () => {
       })
 
       test('offers sign-in for an explicit existing-account conflict', async ({ page }) => {
+        await page.route('**/api/auth/signup-recovery', (route) =>
+          route.fulfill({ status: 409, json: { code: 'SIGNUP_ALREADY_LINKED' } })
+        )
         await openSignUp(page, text)
         await fillSignUp(page, { email: 'profesor@atempo.test' }, text)
         await submit(page, text)
@@ -2138,7 +2143,10 @@ test.describe('organization sign-up', () => {
       recoveries++
       expect(await route.request().headerValue('x-signup-recovery-proof')).toBe('valid-test-proof')
       expect(await route.request().headerValue('idempotency-key')).toBe(keys[0])
-      await route.fulfill({ status: 200, json: { email: 'nora@escuela.example', profile: 'admin', person: null } })
+      await route.fulfill({
+        status: 200,
+        json: { email: 'nora@escuela.example', profile: 'admin', person: null }
+      })
     })
     await page.route('**/api/organizations', async (route) => {
       keys.push(await route.request().headerValue('idempotency-key'))
@@ -2157,7 +2165,40 @@ test.describe('organization sign-up', () => {
     expect(new Set(keys).size).toBe(1)
   })
 
-  test('does not create an organization when the session changes during signup recovery', async ({ context, page }) => {
+  test('recovers signup after reloading during email verification', async ({ page }) => {
+    let verified = false
+    let recoveries = 0
+    await page.route('**/api/auth/signup-recovery', async (route) => {
+      recoveries++
+      expect(await route.request().headerValue('x-signup-recovery-proof')).toBeNull()
+      await route.fulfill({
+        status: 200,
+        json: { email: 'nora@escuela.example', profile: 'admin', person: null }
+      })
+    })
+    await page.route('**/api/organizations', async (route) => {
+      if (!verified) return route.fulfill({ status: 403, json: { code: 'FORBIDDEN' } })
+      return route.fulfill(api.handle('POST', '/organizations', route.request().postDataJSON()))
+    })
+    await openSignUp(page)
+    await fillSignUp(page)
+    await submit(page)
+    await expect(page.getByText(/Verifica tu correo con el mensaje de Auth0/)).toBeVisible()
+    verified = true
+    registrationFailure = { status: 409, json: { code: 'USER_EXISTS' } }
+    await page.reload()
+    await openSignUp(page)
+    await fillSignUp(page)
+    await submit(page)
+    await expect(adminNavigation(page)).toBeVisible()
+    expect(recoveries).toBe(1)
+    expect(registrations).toHaveLength(2)
+  })
+
+  test('does not create an organization when the session changes during signup recovery', async ({
+    context,
+    page
+  }) => {
     const recoveryStarted = Promise.withResolvers<void>()
     const finishRecovery = Promise.withResolvers<void>()
     let organizationAttempts = 0
@@ -2168,7 +2209,10 @@ test.describe('organization sign-up', () => {
     await page.route('**/api/auth/signup-recovery', async (route) => {
       recoveryStarted.resolve()
       await finishRecovery.promise
-      await route.fulfill({ status: 200, json: { email: 'nora@escuela.example', profile: 'admin', person: null } })
+      await route.fulfill({
+        status: 200,
+        json: { email: 'nora@escuela.example', profile: 'admin', person: null }
+      })
     })
     const other = await context.newPage()
     try {
