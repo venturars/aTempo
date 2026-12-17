@@ -31,6 +31,8 @@ describe('Organizations HTTP (e2e)', () => {
       .overrideProvider(IdentityProvider)
       .useValue({
         verifyAccessToken: async (token: string) => {
+          if (token === 'unverified-token')
+            return { email: 'profesor@atempo.test', emailVerified: false }
           if (token === 'other-token')
             return { email: 'otro@atempo.test', emailVerified: true }
           if (token === 'test-token' || token === 'web-token')
@@ -54,6 +56,24 @@ describe('Organizations HTTP (e2e)', () => {
       .post('/organizations')
       .send(adminBody)
       .expect(401)
+  })
+
+  it('requires verified email ownership before creating the first organization', async () => {
+    await request(app.getHttpServer())
+      .post('/organizations')
+      .set('Authorization', 'Bearer unverified-token')
+      .send(adminBody)
+      .expect(403)
+    await request(app.getHttpServer())
+      .post('/organizations')
+      .set('Authorization', 'Bearer other-token')
+      .send(adminBody)
+      .expect(403)
+    await request(app.getHttpServer())
+      .post('/organizations')
+      .set(auth)
+      .send(adminBody)
+      .expect(201)
   })
 
   it('accepts the web access cookie', async () => {

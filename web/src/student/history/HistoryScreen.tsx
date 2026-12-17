@@ -45,14 +45,6 @@ export type HistoryFixture = 'carga' | 'vacio' | 'error'
 
 export function HistoryScreen({ fixture }: { fixture?: HistoryFixture }): React.JSX.Element {
   const t = useText()
-  const demoStudent = useSessionStore((state) => state.demoStudent)
-  if (!demoStudent) {
-    return (
-      <StudentLayout>
-        <p>{t('dashboard.subtitle.noClass')}</p>
-      </StudentLayout>
-    )
-  }
   return (
     <StudentLayout>
       <h1 className="text-2xl font-semibold tracking-tight">{t('history.title')}</h1>

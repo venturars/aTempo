@@ -48,7 +48,7 @@ Para conectar Hoy y Administración con `api-router`, arráncalo desde la raíz 
 ATEMPO_API_ROUTER_URL=http://localhost:3000 pnpm exec electron-vite dev -- --api-transport=http
 ```
 
-Usa una cuenta de Auth0 con un perfil admitido en el [login](#login-con-auth0). El proceso principal añade el token de acceso del login a las peticiones. Si falta, el router responde `401` y la app vuelve al login. Las personas administradoras activas pueden abrir su directorio y planificación en [Administración HTTP](#administración-http). Las sesiones, fichajes y correcciones de Hoy por HTTP corresponden a la demo aislada: se guardan en memoria, se pierden al reiniciar el router y no se comparten entre instancias. El router también ofrece rutas persistentes para los cursos reales con autorización por rol y asignación; la vista Hoy de ejemplo permanece reservada a la demo. «Simular llegada» y «Volver a abrir» son controles del modo demo y quedan desactivados con HTTP. El ejemplo usa macOS/Linux; en PowerShell, asigna la variable con `$env:` antes de ejecutar `pnpm`.
+Usa una cuenta de Auth0 con un perfil admitido en el [login](#login-con-auth0). El proceso principal añade el token de acceso del login a las peticiones. Si falta, el router responde `401` y la app vuelve al login. Las personas administradoras activas pueden abrir su directorio y planificación en [Administración HTTP](#administración-http). Con una ficha docente activa, Hoy consulta una sesión del día y el alumnado del curso asignado mediante las rutas persistentes del router, con autorización por rol y organización. Permite abrir y cerrar lista, obtener el código y corregir marcas. Las vistas y datos de ejemplo quedan reservados a la demo aislada, cuyo estado en memoria se pierde al reiniciar el router y no se comparte entre instancias. «Simular llegada» y «Volver a abrir» son controles del modo demo y quedan desactivados con HTTP. El ejemplo usa macOS/Linux; en PowerShell, asigna la variable con `$env:` antes de ejecutar `pnpm`.
 
 ## Login con Auth0
 
@@ -60,7 +60,7 @@ Ante `401`, el proceso principal comparte la renovación en curso (`POST /auth/r
 
 ## Administración HTTP
 
-Con `--api-transport=http`, Personas, Cursos y Mis clases usan el mismo directorio y planificación en PostgreSQL que la web. En la interfaz de Hoy, las sesiones de asistencia y los fichajes solo están disponibles para la demo aislada y usan memoria transitoria del router, separada de SQLite. La API ofrece operaciones persistentes sujetas al rol, la organización y la inscripción, pero este panel aún no las conecta.
+Con `--api-transport=http`, Personas, Cursos y Mis clases usan el mismo directorio y planificación en PostgreSQL que la web. Hoy usa las operaciones persistentes de asistencia sujetas al rol, la organización y la asignación del docente. Las sesiones y los fichajes de ejemplo de la demo aislada usan memoria transitoria del router, separada de SQLite.
 
 En **Personas**, puedes preparar la invitación de un alumno o profesor y consultar el estado del correo en su ficha pendiente. Usa **Reintentar envío** si el correo está sin enviar o falló. Si el correo se envió y el enlace ya caducó, usa **Renovar enlace** en la misma ficha. **Comprobar envío** vuelve a consultar la fila sin enviar correo cuando el envío está en curso o el enlace todavía figura vigente. El [router](../api-router/README.md#emisión-de-invitaciones) reserva el envío y registra la aceptación de SMTP. La persona activa su ficha mediante el [enlace de correo](#aceptar-una-invitación-en-electron).
 
@@ -88,7 +88,7 @@ La aplicación instalada debe estar registrada para el esquema `atempo:` y tener
 
 1. Abre el enlace de correo en la web y elige abrir aTempo. El enlace de escritorio tiene la forma `atempo://invite#token=<token>`. Puede abrir la aplicación o traer al frente una instancia que ya esté abierta.
 2. Entra con la cuenta Auth0 del destinatario. Si necesitas crear la cuenta, hazlo en el formulario de invitación, verifica el correo en Auth0 y vuelve al enlace para entrar. La ficha y sus permisos se activan al confirmar el canje. [Verificación de correo en Auth0](https://auth0.com/docs/manage-users/user-accounts/verify-emails)
-3. Comprueba que se abre **Panel docente** para el profesor o el portal del alumno. La pestaña **Hoy** utiliza la sesión de ejemplo y queda reservada a la demo mientras se conecta la asistencia de cada organización. Cierra sesión y vuelve a entrar con la misma cuenta. Puedes reabrir el enlace tras abandonar el intento, mientras siga vigente. Si el enlace ya se usó, vuelve al login. Si caducó, pide otro a tu organización.
+3. Comprueba que se abre **Panel docente** para el profesor o el portal del alumno. En **Hoy**, el profesor activo ve una sesión del día y el alumnado del curso asignado; las vistas de ejemplo quedan reservadas a la demo. Cierra sesión y vuelve a entrar con la misma cuenta. Puedes reabrir el enlace tras abandonar el intento, mientras siga vigente. Si el enlace ya se usó, vuelve al login. Si caducó, pide otro a tu organización.
 
 Prueba con un enlace de captura local y un doble de Auth0. Usa un buzón de prueba dedicado para comprobar el correo de verificación con Auth0.
 
@@ -146,9 +146,11 @@ Los avisos de ejemplo necesitan el router con Auth0, directorio en modo demo y c
 
 La demo local de Electron sin router abre el formulario, pero el envío falla. **Avisos de la clase** solo aparece con `--api-transport=http`. La app mantiene los avisos cargados en memoria; el router los guarda en memoria separada de SQLite, los pierde al reiniciar y no los comparte entre instancias.
 
+En esta primera versión, el formulario de avisos de Electron aplica el calendario y horario de la demo también a alumnos de cursos reales: rechaza los fines de semana y algunas horas de llegada válidas para su clase. El formulario web admite las fechas y horas de la sesión real.
+
 ## Probar el QR, el historial y las correcciones
 
-1. Arranca `pnpm run atempo` desde la raíz. Como profesor en Electron, entra en **Hoy** y pulsa **Abrir lista**. El QR y el código de seis cifras cambian cada 30 segundos.
+1. Arranca `pnpm run atempo` desde la raíz. Como profesor de demo en Electron, entra en **Hoy** y pulsa **Abrir lista**. El QR y el código de seis cifras cambian cada 30 segundos. En cursos reales se muestran solo las seis cifras para introducirlas en la web.
 2. En la web del alumno, inicia sesión con Auth0 como Ada López (`ada.lopez@clase.test`). Abre el enlace del QR o escribe el código en **Registrar asistencia**. Comprueba en **Hoy** que la llegada de Ada aparece en unos segundos.
 3. Abre **Resumen** en la web y compara la fecha, la hora y el estado con la marca de **Hoy**. Puedes abrir el resumen en otro navegador con la misma cuenta. En Electron integrado, inicia sesión como Ada y abre **Resumen de asistencia**. Ambos historiales muestran la hora guardada, también si un espacio separa la fecha de la hora. Si quieres ver el panel del profesor y el historial de Electron en la misma ventana, alterna las cuentas. **Registrar asistencia** en Electron lleva a las instrucciones y al enlace para abrir el portal web.
 4. Como profesor, cambia el estado o la hora con la lista abierta o cerrada. Puedes añadir un motivo y consultar la corrección al pasar el ratón por el estado. Comprueba la marca corregida al volver a abrir **Resumen** en la web o **Resumen de asistencia** en Electron. Si el historial de Electron ya está abierto, se actualiza al recuperar el foco de la ventana.

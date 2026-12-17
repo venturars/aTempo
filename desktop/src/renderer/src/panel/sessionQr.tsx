@@ -14,11 +14,13 @@ const renewRetryDelay = 5000
 export function SessionQr({
   code,
   expiresAt,
-  onExpire
+  onExpire,
+  showQr = true
 }: {
   code: string | null
   expiresAt: string | null
   onExpire: () => Promise<boolean>
+  showQr?: boolean
 }): React.JSX.Element {
   const t = useText()
   const [now, setNow] = useState(() => Date.now())
@@ -56,25 +58,28 @@ export function SessionQr({
   const seconds = Math.min(30, Math.max(1, Math.ceil((expiry - now) / 1000)))
   const qr = useMemo(
     () =>
-      code === null ? null : encode(checkInUrlFor(studentSiteUrl, code), { ecc: 'M', border: 2 }),
-    [code]
+      !showQr || code === null
+        ? null
+        : encode(checkInUrlFor(studentSiteUrl, code), { ecc: 'M', border: 2 }),
+    [code, showQr]
   )
 
   return (
     <div className="flex w-72 max-w-full flex-col items-center gap-3">
-      {qr === null ? (
-        <div className="aspect-square w-full rounded-box bg-base-200" />
-      ) : (
-        <svg
-          viewBox={`0 0 ${qr.size} ${qr.size}`}
-          className="class-qr aspect-square w-full rounded-box"
-          shapeRendering="crispEdges"
-          role="img"
-          aria-label={t('panel.qr.label')}
-        >
-          <path d={modulesPath(qr.data)} fill="currentColor" />
-        </svg>
-      )}
+      {showQr &&
+        (qr === null ? (
+          <div className="aspect-square w-full rounded-box bg-base-200" />
+        ) : (
+          <svg
+            viewBox={`0 0 ${qr.size} ${qr.size}`}
+            className="class-qr aspect-square w-full rounded-box"
+            shapeRendering="crispEdges"
+            role="img"
+            aria-label={t('panel.qr.label')}
+          >
+            <path d={modulesPath(qr.data)} fill="currentColor" />
+          </svg>
+        ))}
       {code === null ? (
         <p className="text-sm">{t('panel.qr.requesting')}</p>
       ) : (

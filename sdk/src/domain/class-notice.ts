@@ -51,6 +51,7 @@ export type CreateClassNoticeInput = {
   readonly studentId: string
   readonly today: string
   readonly createdAt: string
+  readonly allowWeekendClasses?: boolean
 }
 
 function isWeekend(date: string): boolean {
@@ -58,7 +59,11 @@ function isWeekend(date: string): boolean {
   return weekday === SATURDAY || weekday === SUNDAY
 }
 
-function checkDate(date: string, today: string): Result<string> {
+function checkDate(
+  date: string,
+  today: string,
+  allowWeekendClasses: boolean,
+): Result<string> {
   const parsed = parseDateOnly(date)
   if (!parsed.ok) {
     return parsed
@@ -66,7 +71,7 @@ function checkDate(date: string, today: string): Result<string> {
   if (parsed.value < today) {
     return err(attendanceError('NOTICE_DATE_PAST'))
   }
-  if (isWeekend(parsed.value)) {
+  if (!allowWeekendClasses && isWeekend(parsed.value)) {
     return err(attendanceError('NOTICE_NO_CLASS_THAT_DAY'))
   }
   return ok(parsed.value)
@@ -106,7 +111,11 @@ export function createClassNotice(
   input: CreateClassNoticeInput,
 ): Result<ClassNotice> {
   const { submission, course } = input
-  const date = checkDate(submission.date, input.today)
+  const date = checkDate(
+    submission.date,
+    input.today,
+    input.allowWeekendClasses === true,
+  )
   if (!date.ok) {
     return date
   }

@@ -1,5 +1,5 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react'
-import { Link, Navigate, useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 import type { TextKey } from '../../lang/messages'
 import { useText } from '../../lang/useText'
 import { RequireStudent } from '../../session/RequireStudent'
@@ -61,16 +61,18 @@ export function ScanScreen({
   const demoStudent = useSessionStore((state) => state.demoStudent)
   return (
     <RequireStudent>
-      {demoStudent ? (
-        <ScanView key={sessionVersion} startWithCode={startWithCode} />
-      ) : (
-        <Navigate to="/student/dashboard" replace />
-      )}
+      <ScanView key={sessionVersion} startWithCode={startWithCode} demoStudent={demoStudent} />
     </RequireStudent>
   )
 }
 
-function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Element {
+function ScanView({
+  startWithCode,
+  demoStudent
+}: {
+  startWithCode: boolean
+  demoStudent: boolean
+}): React.JSX.Element {
   const t = useText()
   const navigate = useNavigate()
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -80,15 +82,17 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
     const { email, sessionVersion } = useSessionStore.getState()
     return findScannerCheckIn(email, sessionVersion)
   })
-  const [canScan] = useState(browserCanScan)
+  const [canScan] = useState(() => demoStudent && browserCanScan())
   const [mode, setMode] = useState<ScannerMode>(
-    resumedAttempt?.scannerMode ?? (startWithCode || !canScan ? 'code' : 'scan')
+    demoStudent
+      ? (resumedAttempt?.scannerMode ?? (startWithCode || !canScan ? 'code' : 'scan'))
+      : 'code'
   )
   const [typedCode, setTypedCode] = useState(
     resumedAttempt?.scannerMode === 'code' ? resumedAttempt.code : ''
   )
   const [cameraProblem, setCameraProblem] = useState<TextKey | null>(
-    canScan ? null : browserCannotScan
+    canScan || !demoStudent ? null : browserCannotScan
   )
   const [codeError, setCodeError] = useState<StudentMessage | null>(null)
   // Una lectura cada vez: mientras el servidor responde no se manda otra.

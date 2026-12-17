@@ -1,8 +1,10 @@
 import { create } from 'zustand'
 import {
+  invalidLoginErrorCode,
   publishWebSessionChange,
   registerErrorCodes,
   registerWebSession,
+  resumeAdminRegistration,
   webSessionRevision
 } from '../auth/webSession'
 import { invalidateWebSession, useSessionStore } from '../session/sessionStore'
@@ -22,7 +24,7 @@ type SignUpState = {
   formError: AdminError | null
   isSubmitting: boolean
   // Correo con acceso ya creado: si falla la organización, el reintento no vuelve a registrarlo.
-  registration: { email: string; sessionRevision: string } | null
+  registration: { email: string; sessionRevision: string; needsFreshIdentity: boolean } | null
   setValue: (field: SignUpField, value: string) => void
   reset: () => void
   submit: () => Promise<boolean>
@@ -88,24 +90,42 @@ export const useSignUpStore = create<SignUpState>((set, get) => ({
     set({ errors: {}, formError: null, isSubmitting: true })
 
     const registration = get().registration
-    let sessionRevision = registration?.email === email ? registration.sessionRevision : undefined
-    if (sessionRevision !== webSessionRevision()) {
-      try {
-        sessionRevision = await registerWebSession(email, values.password)
-      } catch (error) {
-        const code = error instanceof Error ? error.message : ''
-        if (code === registerErrorCodes.existingAccount)
-          set({ errors: { email: 'signUp.errors.existingAccount' }, isSubmitting: false })
-        else
-          set({
-            formError: registerErrorText[code] ?? 'signUp.errors.connection',
-            isSubmitting: false
-          })
-        return false
+    let sessionRevision: string
+    try {
+      if (registration?.email === email && registration.sessionRevision === webSessionRevision()) {
+        sessionRevision = registration.needsFreshIdentity
+          ? await resumeAdminRegistration(email, values.password, registration.sessionRevision)
+          : registration.sessionRevision
+      } else {
+        const initialRevision = webSessionRevision()
+        try {
+          sessionRevision = await registerWebSession(email, values.password, initialRevision)
+        } catch (error) {
+          if (!(error instanceof Error) || error.message !== registerErrorCodes.existingAccount)
+            throw error
+          sessionRevision = await resumeAdminRegistration(email, values.password, initialRevision)
+        }
       }
-      set({ registration: { email, sessionRevision } })
+      if (!get().isSubmitting || get().values.email.trim().toLowerCase() !== email) return false
+      set({ registration: { email, sessionRevision, needsFreshIdentity: false } })
+    } catch (error) {
+      const code = error instanceof Error ? error.message : ''
+      if (code === 'WEB_SESSION_CHECK_FAILED')
+        set({ formError: 'errors.sessionExpired', isSubmitting: false })
+      else if (code === invalidLoginErrorCode)
+        set({
+          errors: { password: 'signUp.errors.invalidCredentials' },
+          isSubmitting: false
+        })
+      else
+        set({
+          formError: registerErrorText[code] ?? 'signUp.errors.connection',
+          isSubmitting: false
+        })
+      return false
     }
 
+    if (!get().isSubmitting || get().values.email.trim().toLowerCase() !== email) return false
     if (sessionRevision !== webSessionRevision() || useSessionStore.getState().isLoggingOut) {
       set({ formError: 'errors.sessionExpired', isSubmitting: false })
       return false
@@ -120,22 +140,41 @@ export const useSignUpStore = create<SignUpState>((set, get) => ({
       identification_document: document,
       email
     })
-    if (!result.ok) {
-      // Los 409 de la SDK: «El tax_id ya existe.», «El documento ya existe.» o «El correo ya existe.».
-      const serverText = typeof result.error === 'string' ? '' : result.error.server
-      const duplicate = /ya existe/.test(serverText)
-      if (duplicate && /tax_id|documento/.test(serverText))
-        set({ errors: { document: 'signUp.errors.existingDocument' }, isSubmitting: false })
-      else if (duplicate && /correo/.test(serverText))
-        set({ errors: { email: 'signUp.errors.existingAccount' }, isSubmitting: false })
-      else set({ formError: result.error, isSubmitting: false })
-      return false
-    }
-
+    if (!get().isSubmitting || get().values.email.trim().toLowerCase() !== email) return false
     if (sessionRevision !== webSessionRevision() || useSessionStore.getState().isLoggingOut) {
       set({ formError: 'errors.sessionExpired', isSubmitting: false })
       return false
     }
+    if (!result.ok) {
+      // Los 409 de la SDK: «El tax_id ya existe.», «El documento ya existe.» o «El correo ya existe.».
+      const serverText = typeof result.error === 'string' ? '' : result.error.server
+      const duplicate = /ya existe/.test(serverText)
+      if (result.status === 401)
+        set({
+          registration: { email, sessionRevision, needsFreshIdentity: true },
+          formError: result.error,
+          isSubmitting: false
+        })
+      else if (result.status === 403)
+        set({
+          registration: { email, sessionRevision, needsFreshIdentity: true },
+          formError: 'signUp.errors.verifyEmail',
+          isSubmitting: false
+        })
+      else if (duplicate && /tax_id|documento/.test(serverText))
+        set({
+          errors: { document: 'signUp.errors.existingDocument' },
+          isSubmitting: false
+        })
+      else if (duplicate && /correo/.test(serverText))
+        set({
+          errors: { email: 'signUp.errors.existingAccount' },
+          isSubmitting: false
+        })
+      else set({ formError: result.error, isSubmitting: false })
+      return false
+    }
+
     publishWebSessionChange()
     invalidateWebSession()
     get().reset()

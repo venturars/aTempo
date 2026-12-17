@@ -71,12 +71,12 @@ const sendErrors: Record<Exclude<SubmitNoticeOutcome, 'saved' | 'discarded'>, Te
 }
 
 // El mismo horario que aplica el servidor.
-function findFormError(kind: NoticeKind, day: Date, arrival: string): TextKey | '' {
-  if (!todayClass.weekdays.includes(day.getDay())) return 'notice.errors.noClassThatDay'
+function findFormError(kind: NoticeKind, day: Date, arrival: string, demoStudent: boolean): TextKey | '' {
+  if (demoStudent && !todayClass.weekdays.includes(day.getDay())) return 'notice.errors.noClassThatDay'
   if (kind === 'absence') return ''
   if (arrival === '') return 'notice.errors.arrivalMissing'
-  if (minutesOfDay(arrival) <= minutesOfDay(noticeHours.start)) return 'notice.errors.beforeStart'
-  if (minutesOfDay(arrival) >= minutesOfDay(noticeHours.end)) return 'notice.errors.afterEnd'
+  if (demoStudent && minutesOfDay(arrival) <= minutesOfDay(noticeHours.start)) return 'notice.errors.beforeStart'
+  if (demoStudent && minutesOfDay(arrival) >= minutesOfDay(noticeHours.end)) return 'notice.errors.afterEnd'
   return ''
 }
 
@@ -104,17 +104,7 @@ function useIsMounted(): React.RefObject<boolean> {
 }
 
 export function NoticeScreen(): React.JSX.Element {
-  const t = useText()
   const demoStudent = useSessionStore((state) => state.demoStudent)
-  if (demoStudent) return <DemoNoticeScreen />
-  return (
-    <StudentLayout>
-      <p>{t('dashboard.subtitle.noClass')}</p>
-    </StudentLayout>
-  )
-}
-
-function DemoNoticeScreen(): React.JSX.Element {
   const t = useText()
   const navigate = useNavigate()
   const showFlash = useFlashStore((state) => state.showFlash)
@@ -146,7 +136,7 @@ function DemoNoticeScreen(): React.JSX.Element {
   async function onSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
     if (isSending) return
-    const formError = findFormError(kind, day, arrival)
+    const formError = findFormError(kind, day, arrival, demoStudent)
     setError(formError)
     if (formError !== '') return
 
@@ -198,6 +188,7 @@ function DemoNoticeScreen(): React.JSX.Element {
               arrival={arrival}
               error={isArrivalError ? errorText : ''}
               onChange={chooseArrival}
+              demoStudent={demoStudent}
             />
           ) : null}
           <div className="field">
@@ -232,17 +223,25 @@ function DemoNoticeScreen(): React.JSX.Element {
 function ArrivalField({
   arrival,
   error,
-  onChange
+  onChange,
+  demoStudent
 }: {
   arrival: string
   error: string
   onChange: (arrival: string) => void
+  demoStudent: boolean
 }): React.JSX.Element {
   const t = useText()
   return (
     <div className="field">
       <label htmlFor="hora-llegada">{t('notice.arrival')}</label>
-      <TimeField id="hora-llegada" value={arrival} invalid={error !== ''} onChange={onChange} />
+      <TimeField
+        id="hora-llegada"
+        value={arrival}
+        invalid={error !== ''}
+        onChange={onChange}
+        initialHour={demoStudent ? undefined : '00'}
+      />
       {error !== '' ? (
         <p className="text-sm text-error" role="alert">
           {error}

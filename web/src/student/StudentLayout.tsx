@@ -33,7 +33,6 @@ export function StudentLayout({
 }): React.JSX.Element {
   const t = useText()
   const student = useCurrentStudent()
-  const demoStudent = useSessionStore((state) => state.demoStudent)
   const endStudentSession = useSessionStore((state) => state.endStudentSession)
   const isLoggingOut = useSessionStore((state) => state.isLoggingOut)
   const logoutError = useSessionStore((state) => state.logoutError)
@@ -65,16 +64,14 @@ export function StudentLayout({
             >
               aTempo
             </Link>
-            {demoStudent ? (
-              <nav className="flex items-stretch sm:-mx-3.5" aria-label={t('account.mainNav')}>
-                <Link className="nav-link" to="/student/notice">
-                  {t('account.notice')}
-                </Link>
-                <Link className="nav-link" to="/student/history">
-                  {t('account.history')}
-                </Link>
-              </nav>
-            ) : null}
+            <nav className="flex items-stretch sm:-mx-3.5" aria-label={t('account.mainNav')}>
+              <Link className="nav-link" to="/student/notice">
+                {t('account.notice')}
+              </Link>
+              <Link className="nav-link" to="/student/history">
+                {t('account.history')}
+              </Link>
+            </nav>
             <div className="ml-auto flex items-center sm:pr-2">
               <ThemeToggle
                 dark={theme === 'atempo-oscuro'}
