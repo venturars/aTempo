@@ -376,7 +376,7 @@ describe('Mock API v1 (e2e)', () => {
           .expect(validTeacher ? 200 : 403)
         if (validTeacher) expect(listed.body).toEqual([])
         await request(persistentApp.getHttpServer())
-          .post(`/sessions/${sessionId}/open`)
+          .post('/sessions/00000000-0000-4000-8000-000000000003/open')
           .set('Cookie', 'atempo_access=teacher-token')
           .set('Origin', 'http://localhost:5191')
           .send({})
