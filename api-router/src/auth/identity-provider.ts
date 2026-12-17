@@ -1,8 +1,19 @@
-import { BadRequestException } from '@nestjs/common'
+import {
+  BadRequestException,
+  ServiceUnavailableException,
+} from '@nestjs/common'
 
 export class SignupPasswordRejected extends BadRequestException {
   constructor() {
     super({ code: 'SIGNUP_WEAK_PASSWORD' })
+  }
+}
+
+export class SignupNotCreated extends ServiceUnavailableException {
+  constructor(
+    code: 'AUTH_PROVIDER_UNAVAILABLE' | 'AUTH_PROVIDER_NOT_CONFIGURED',
+  ) {
+    super({ code })
   }
 }
 

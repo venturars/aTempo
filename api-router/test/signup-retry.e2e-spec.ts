@@ -145,8 +145,8 @@ describe('shared signup retry storage', () => {
       new SignupRetry().register(
         key,
         'a@example.test',
-        async ({ onPasswordRejected }) => {
-          await onPasswordRejected()
+        async ({ onSignupNotCreated }) => {
+          await onSignupNotCreated()
         },
       ),
     ).rejects.toThrow()

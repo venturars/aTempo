@@ -19,6 +19,7 @@ import { Auth0TokenVerifier } from './auth0-token-verifier'
 import {
   Credentials,
   IdentityProvider,
+  SignupNotCreated,
   SignupPasswordRejected,
   IssuedTokens,
   RenewedTokens,
@@ -45,7 +46,20 @@ export class Auth0IdentityProvider extends IdentityProvider {
   }
 
   async signUp({ email, password }: Credentials): Promise<{ userId: string }> {
-    const config = readAuth0Config()
+    let config: Auth0Config
+    try {
+      config = readAuth0Config()
+    } catch (error) {
+      if (
+        error instanceof ServiceUnavailableException &&
+        isRecord(error.getResponse()) &&
+        (error.getResponse() as Record<string, unknown>).code ===
+          'AUTH_PROVIDER_NOT_CONFIGURED'
+      ) {
+        throw new SignupNotCreated('AUTH_PROVIDER_NOT_CONFIGURED')
+      }
+      throw error
+    }
     const response = await postToAuth0(config, 'dbconnections/signup', {
       client_id: config.clientId,
       email,
@@ -170,7 +184,8 @@ function postToAuth0(
 }
 
 function signUpFailure(status: number, result: unknown): Error {
-  if (status === 408 || status === 429 || status >= 500 || !isRecord(result)) {
+  if (status === 429) return new SignupNotCreated('AUTH_PROVIDER_UNAVAILABLE')
+  if (status === 408 || status >= 500 || !isRecord(result)) {
     return providerUnavailable()
   }
   if (result.code === 'invalid_signup') {

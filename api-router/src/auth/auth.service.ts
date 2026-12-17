@@ -16,6 +16,7 @@ import {
 } from './after-auth-result'
 import {
   IdentityProvider,
+  SignupNotCreated,
   SignupPasswordRejected,
   type SignupRecoveryClaims,
   type VerifiedIdentity,
@@ -49,8 +50,11 @@ export class AuthService {
         userId = (await this.identityProvider.signUp({ email, password }))
           .userId
       } catch (error) {
-        if (error instanceof SignupPasswordRejected)
-          await progress?.onPasswordRejected()
+        if (
+          error instanceof SignupPasswordRejected ||
+          error instanceof SignupNotCreated
+        )
+          await progress?.onSignupNotCreated()
         throw error
       }
     }

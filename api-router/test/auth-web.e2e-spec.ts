@@ -377,11 +377,60 @@ describe('Web authentication cookies (e2e)', () => {
     expect(signups).toBe(2)
   })
 
+  it.each(['rate limit', 'missing configuration'])(
+    'allows the same signup key after %s is resolved',
+    async (failure) => {
+      const key = randomUUID()
+      const email = 'nueva@escuela.test'
+      const accessToken = createAccessToken(
+        tokenClaims('auth0|new-admin', email),
+      )
+      let signups = 0
+      fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url.endsWith('/dbconnections/signup')) {
+          signups++
+          if (failure === 'rate limit' && signups === 1)
+            return auth0Response({ error: 'too_many_requests' }, 429)
+          return auth0Response({ _id: 'new-admin' })
+        }
+        if (url.endsWith('/oauth/token'))
+          return auth0Response({
+            access_token: accessToken,
+            refresh_token: 'refresh',
+          })
+        if (url.includes('/.well-known/jwks.json'))
+          return auth0Response({ keys: [signingKey] })
+        if (url.includes('/health')) return auth0Response({ status: 'ok' })
+        throw new Error(`Unexpected fetch: ${url}`)
+      })
+      const submit = () =>
+        request(app.getHttpServer())
+          .post('/auth/register')
+          .set('Origin', 'http://localhost:5191')
+          .set('Idempotency-Key', key)
+          .send({ email, password: 'test-password' })
+      if (failure === 'missing configuration')
+        delete process.env.AUTH0_CLIENT_ID
+      await submit().expect(503, {
+        code:
+          failure === 'rate limit'
+            ? 'AUTH_PROVIDER_UNAVAILABLE'
+            : 'AUTH_PROVIDER_NOT_CONFIGURED',
+      })
+      expect(signups).toBe(failure === 'rate limit' ? 1 : 0)
+      process.env.AUTH0_CLIENT_ID = auth0Config.AUTH0_CLIENT_ID
+      await submit().expect(201, { email, profile: 'admin', person: null })
+      expect(signups).toBe(failure === 'rate limit' ? 2 : 1)
+    },
+  )
+
   it.each([
     ['ambiguous response', 400, { code: 'invalid_signup' }],
     ['timeout response', 408, { code: 'invalid_password' }],
     ['server error', 503, { code: 'invalid_password' }],
     ['transport failure', 0, {}],
+    ['malformed success response', 200, {}],
   ])('does not repeat signup after %s', async (_label, status, body) => {
     const key = randomUUID()
     let signups = 0

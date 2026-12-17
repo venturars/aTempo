@@ -9,7 +9,7 @@ import { isUUID } from 'class-validator'
 export type RegistrationProgress = {
   confirmedUserId?: string
   onAccountCreated(userId: string): Promise<void>
-  onPasswordRejected(): Promise<void>
+  onSignupNotCreated(): Promise<void>
 }
 
 type Attempt = { key: string; emailHash: string; lease: string }
@@ -46,7 +46,7 @@ export class SignupRetry {
           const response = await this.request('confirm', attempt, userId)
           if (response.confirmed !== true) throw this.unavailable()
         },
-        onPasswordRejected: async () => {
+        onSignupNotCreated: async () => {
           const response = await this.request('discard', attempt)
           if (response.discarded !== true) throw this.unavailable()
         },

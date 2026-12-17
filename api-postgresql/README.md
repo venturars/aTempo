@@ -71,7 +71,7 @@ Los tres métodos requieren `Authorization: Bearer` con el valor de `ATEMPO_ADMI
 
 `POST /internal/signup-attempt` gestiona las reservas, confirmaciones y liberaciones de los intentos de alta en PostgreSQL. Requiere el mismo `ATEMPO_ADMIN_STATE_TOKEN` que el directorio y no está en Swagger. Guarda huellas de la clave y del correo, el identificador de cuenta confirmado y el estado de reserva; no guarda contraseñas ni tokens. La reserva es atómica entre instancias. Los registros caducan a los 30 minutos: la API borra los caducados al arrancar y después cada minuto, incluso sin tráfico de alta; si la base falla, vuelve a intentarlo en el siguiente barrido. Mantén la base y sus copias de seguridad en infraestructura privada.
 
-Tras un rechazo definitivo de contraseña, el router puede pedir que se descarte la reserva. La operación solo elimina un intento sin cuenta confirmada cuando coinciden la clave, el correo y la reserva activa de esa ejecución. Si no coinciden o la reserva ha caducado, no elimina el registro; tampoco descarta el estado de un resultado incierto.
+Tras un rechazo definitivo de contraseña o un 429 de Auth0, o si falta la configuración antes de enviar el alta, el router puede pedir que se descarte la reserva. La operación solo elimina un intento sin cuenta confirmada cuando coinciden la clave, el correo y la reserva activa de esa ejecución. Si no coinciden o la reserva ha caducado, no elimina el registro; tampoco descarta el estado de un resultado incierto.
 
 ## Arranque
 
