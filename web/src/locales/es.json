@@ -92,6 +92,7 @@
     },
     "subtitle": {
       "noClass": "Hoy no tienes clase",
+      "scheduleUnavailable": "La información de tu clase aún no está disponible aquí.",
       "inClassSince": "{course} · En clase desde las {time}",
       "absentNotice": "{course} · Avisaste que hoy no vienes",
       "classOver": "{course} · La clase de hoy ya terminó",

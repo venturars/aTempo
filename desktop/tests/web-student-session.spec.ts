@@ -747,6 +747,10 @@ test('real student uses API history and manual check-in without demo class', asy
   await page.goto('/')
   await signIn(page, realStudent.email)
   await expect(page.getByRole('link', { name: 'Registrar asistencia' })).toBeVisible()
+  await expect(
+    page.getByText('La información de tu clase aún no está disponible aquí.')
+  ).toBeVisible()
+  await expect(page.getByText('Hoy no tienes clase')).toHaveCount(0)
   await expect(page.getByText('AI Engineering')).toHaveCount(0)
   await page.getByRole('link', { name: 'Resumen', exact: true }).click()
   await expect(rowAt(page, '08:42')).toBeVisible()
@@ -758,6 +762,11 @@ test('real student uses API history and manual check-in without demo class', asy
   await expect(page).toHaveURL(/\/student\/registered$/)
   await expect(page.getByText('08:42', { exact: true })).toBeVisible()
   await expect(page.getByText('AI Engineering')).toHaveCount(0)
+  await page.goto('/student/dashboard')
+  await expect(
+    page.getByText('La información de tu clase aún no está disponible aquí.')
+  ).toBeVisible()
+  await expect(page.getByText('Hoy no tienes clase')).toHaveCount(0)
   expect(postedCode).toBe('123456')
 })
 

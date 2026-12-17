@@ -89,7 +89,7 @@ function DashboardContent(): React.JSX.Element {
       : null
   const state = demoStudent
     ? homeStateFor(now, history, notices, confirmedArrival, confirmedSessionId)
-    : { kind: 'no-class' as const }
+    : { kind: 'schedule-unavailable' as const }
 
   return (
     <div className="flex w-full max-w-lg flex-col items-center gap-8 text-center">

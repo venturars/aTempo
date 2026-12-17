@@ -92,6 +92,7 @@
     },
     "subtitle": {
       "noClass": "No class today",
+      "scheduleUnavailable": "Your class information isn't available here yet.",
       "inClassSince": "{course} · In class since {time}",
       "absentNotice": "{course} · You said you can't come today",
       "classOver": "{course} · Today's class is over",
