@@ -375,36 +375,35 @@ export async function acceptWebInvitation(
   await pendingLogout?.catch(() => undefined)
   return withSessionCookieLock(async (signal) => {
     if (!isInvitationCurrent()) throw sessionCheckError()
+    const expectedEmail = confirmedEmail.trim().toLowerCase()
+    let redeem: Response
     if (credentials !== undefined) {
-      const login = await jsonRequest(
+      redeem = await jsonRequest(
         '/auth/invitations/login',
         'POST',
-        { ...credentials, email: credentials.email.trim().toLowerCase() },
+        { ...credentials, email: credentials.email.trim().toLowerCase(), token },
         signal
       )
-      if (login.status === 401) throw new WebInvitationError('INVALID_CREDENTIALS')
-      if (!login.ok) throw new WebInvitationError('INVITATION_UNAVAILABLE')
-      publishWebSessionChange()
-      onCookieChange()
+      if (redeem.status === 401) throw new WebInvitationError('INVALID_CREDENTIALS')
+    } else {
+      if (!isInvitationCurrent()) throw sessionCheckError()
+      const identity = await jsonRequest('/auth/invitations/identity', 'GET', undefined, signal)
+      if (!identity.ok) await throwInvitationResponseError(identity)
+      const { email } = (await identity.json()) as { email?: unknown }
+      if (email !== expectedEmail) throw new WebInvitationError('WEB_SESSION_CHANGED')
+      if (!isInvitationCurrent()) throw sessionCheckError()
+      redeem = await jsonRequest(
+        '/auth/invitations/redeem',
+        'POST',
+        { token, expected_email: expectedEmail },
+        signal
+      )
     }
-
-    if (!isInvitationCurrent()) throw sessionCheckError()
-    const expectedEmail = confirmedEmail.trim().toLowerCase()
-    const identity = await jsonRequest('/auth/invitations/identity', 'GET', undefined, signal)
-    if (!identity.ok) await throwInvitationResponseError(identity)
-    const { email } = (await identity.json()) as { email?: unknown }
-    if (email !== expectedEmail) throw new WebInvitationError('WEB_SESSION_CHANGED')
-    if (!isInvitationCurrent()) throw sessionCheckError()
-    const redeem = await jsonRequest(
-      '/auth/invitations/redeem',
-      'POST',
-      { token, expected_email: expectedEmail },
-      signal
-    )
     if (!redeem.ok) await throwInvitationResponseError(redeem)
 
     // Las otras pestañas vuelven a verificar su sesión cuando se confirma el canje.
     const revision = publishWebSessionChange()
+    if (credentials !== undefined) onCookieChange()
     const person = (await redeem.json()) as ApiPerson | null
     const response = await jsonRequest('/auth/me', 'GET', undefined, signal)
     if (!response.ok) throw sessionCheckError()

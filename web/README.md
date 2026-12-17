@@ -93,6 +93,8 @@ Si una comprobación necesaria para abrir las rutas privadas falla, esas rutas q
 2. Si ya tienes una cuenta Auth0 con el correo de la invitación, entra con ella. Si necesitas crearla, elige el alta en la pantalla de invitación, verifica el correo en Auth0 y vuelve a abrir el enlace para entrar. El alta desde el enlace deja la ficha pendiente hasta aceptar. [Verificación de correo en Auth0](https://auth0.com/docs/manage-users/user-accounts/verify-emails)
 3. Tras confirmar el canje, el alumno entra en su portal y el profesor puede abrir el panel de aTempo instalado. Ambos pueden volver a entrar con su cuenta. Si abandonas antes de aceptar, vuelve a abrir el enlace vigente. Si ya lo usaste, entra desde el login. Si caducó, pide otro a tu organización.
 
+Si ya tenías una sesión abierta y entras con otra cuenta para aceptar, la sesión anterior se conserva cuando se rechazan las credenciales o la invitación. La nueva sesión se instala después de verificar el correo y aceptar la invitación.
+
 Para probar el flujo completo, usa el doble de Auth0 y un enlace de prueba o captura local. Para probar la verificación con un tenant de Auth0, usa un buzón de prueba dedicado. En Administración, comprueba el estado antes y después y la selección de la persona en un curso de la organización.
 
 ## Probar al alumno

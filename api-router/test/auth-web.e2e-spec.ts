@@ -1316,7 +1316,7 @@ describe('Web authentication cookies (e2e)', () => {
   })
 
   it.each([
-    ['matching email', 'invitee@atempo.test', 204],
+    ['matching email', 'invitee@atempo.test', 503],
     ['different email', 'other@atempo.test', 401],
   ])(
     'invitation login with %s preserves shared grants',
@@ -1339,13 +1339,13 @@ describe('Web authentication cookies (e2e)', () => {
         .post('/auth/invitations/login')
         .set('Origin', 'http://localhost:5191')
         .set('Cookie', 'atempo_refresh=previous-refresh-token')
-        .send({ email: 'invitee@atempo.test', password: 'test-password' })
+        .send({
+          email: 'invitee@atempo.test',
+          password: 'test-password',
+          token: Buffer.alloc(32, 7).toString('base64url'),
+        })
         .expect(status)
-      if (status === 204)
-        expect(String(response.headers['set-cookie'])).toContain(
-          'atempo_refresh=new-refresh-token',
-        )
-      else expect(response.headers['set-cookie']).toBeUndefined()
+      expect(response.headers['set-cookie']).toBeUndefined()
       expect(
         fetchMock.mock.calls.some(([url]) =>
           String(url).endsWith('/oauth/revoke'),

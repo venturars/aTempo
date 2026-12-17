@@ -300,7 +300,11 @@ describe('Invitaciones de personas (HTTP)', () => {
       .post('/auth/invitations/login')
       .set('Origin', configuredWebOrigin())
       .set('Cookie', 'atempo_refresh=previous-refresh')
-      .send({ email: student.email, password: 'bad-password' })
+      .send({
+        email: student.email,
+        password: 'bad-password',
+        token: invitationToken(1),
+      })
       .expect(401)
     expect(response.headers['set-cookie']).toBeUndefined()
     expect(
@@ -309,6 +313,48 @@ describe('Invitaciones de personas (HTTP)', () => {
       ),
     ).toBe(false)
   })
+
+  it.each([
+    ['expired invitation', student.email, true, true],
+    ['different invitee', teacher.email, true, false],
+    ['unverified identity', student.email, false, false],
+  ])(
+    'does not replace the previous cookies for %s',
+    async (_label, email, verified, expired) => {
+      await issue().expect(201)
+      if (expired) directory.setTime(expiresAt)
+      fetchMock.mockImplementation(async (input) => {
+        if (input === auth0JwksUrl) return auth0JwksResponse(kid)
+        if (String(input).endsWith('/oauth/token')) {
+          return Response.json({
+            access_token: accessToken(email, verified),
+            refresh_token: 'new-refresh',
+          })
+        }
+        throw new Error('Unexpected identity provider request')
+      })
+      const response = await api()
+        .post('/auth/invitations/login')
+        .set('Origin', configuredWebOrigin())
+        .set(
+          'Cookie',
+          `atempo_access=${accessToken(adminEmail)}; atempo_refresh=previous-refresh`,
+        )
+        .send({
+          email,
+          password: 'test-password-123',
+          token: invitationToken(1),
+        })
+      expect(response.status).toBeGreaterThanOrEqual(400)
+      expect(response.headers['set-cookie']).toBeUndefined()
+      expect(directory.revision()).toBe(1)
+      expect(
+        fetchMock.mock.calls.some(([url]) =>
+          String(url).endsWith('/oauth/revoke'),
+        ),
+      ).toBe(false)
+    },
+  )
 
   it('admite login sin refresh y elimina la cookie de renovación anterior', async () => {
     await issue().expect(201)
@@ -323,8 +369,12 @@ describe('Invitaciones de personas (HTTP)', () => {
       .post('/auth/invitations/login')
       .set('Origin', configuredWebOrigin())
       .set('Cookie', 'atempo_refresh=previous-refresh')
-      .send({ email: student.email, password: 'test-password-123' })
-      .expect(204)
+      .send({
+        email: student.email,
+        password: 'test-password-123',
+        token: invitationToken(1),
+      })
+      .expect(200)
     const cookies = response.headers['set-cookie'] as unknown as string[]
     expect(cookies).toEqual(
       expect.arrayContaining([
@@ -332,13 +382,6 @@ describe('Invitaciones de personas (HTTP)', () => {
         expect.stringMatching(/^atempo_refresh=;.*Expires=/i),
       ]),
     )
-    const cookie = cookies.map((header) => header.split(';')[0]).join('; ')
-    await api()
-      .post(redeemPath)
-      .set('Origin', configuredWebOrigin())
-      .set('Cookie', cookie)
-      .send({ token: invitationToken(1), expected_email: student.email })
-      .expect(200)
   })
 
   it('muestra la ficha pendiente y mantiene el mismo identificador al canjear por correo o cookie', async () => {
@@ -465,6 +508,7 @@ describe('Invitaciones de personas (HTTP)', () => {
       const credentials = {
         email: invitee.email,
         password: 'test-password-123',
+        token: invitationToken(1),
       }
       const tokenEndpoint = `https://${auth0Config.AUTH0_DOMAIN}/oauth/token`
       fetchMock.mockImplementation(async (input) => {
@@ -488,8 +532,7 @@ describe('Invitaciones de personas (HTTP)', () => {
         .set('Origin', origin)
         .send(credentials)
         .expect('Cache-Control', 'no-store')
-        .expect(204)
-      expect(response.text).toBe('')
+        .expect(200)
       const cookieHeaders = response.headers[
         'set-cookie'
       ] as unknown as string[]
@@ -505,17 +548,8 @@ describe('Invitaciones de personas (HTTP)', () => {
       const cookie = cookieHeaders
         .map((header) => header.split(';')[0])
         .join('; ')
-      await api().get('/auth/me').set('Cookie', cookie).expect(401)
-      await api().get(peoplePath).set('Cookie', cookie).expect(403)
-      expect(directory.revision()).toBe(1)
-
       const active = { ...pending, invitation_status: 'active' }
-      await api()
-        .post(redeemPath)
-        .set('Cookie', cookie)
-        .set('Origin', origin)
-        .send({ token: invitationToken(1), expected_email: invitee.email })
-        .expect(200, active)
+      expect(response.body).toEqual(active)
       await api().get('/auth/me').set('Cookie', cookie).expect(200, {
         email: invitee.email,
         profile: invitee.role,

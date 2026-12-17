@@ -162,11 +162,15 @@ test('opens an invitation at launch and while running, then activates an Auth0 t
       await enterCredentials(page)
       await page.getByRole('button', { name: 'Entrar y aceptar' }).click()
       await expect(page).toHaveURL(/#\/teacher\/panel$/)
-      await expect(page.getByRole('heading', { name: 'Panel docente' })).toBeVisible()
-      await expect(page.getByRole('status')).toContainText('La asistencia de tu organización')
-      expect(
-        stub.requests.some(({ url }) => url.startsWith('/sessions') || url.startsWith('/courses'))
-      ).toBe(false)
+      await expect(page.getByText('Lucía Ramos', { exact: true }).first()).toBeVisible()
+      await expect(page.getByText('No tienes clases hoy.', { exact: true })).toBeVisible()
+      expect(stub.requests).toContainEqual(
+        expect.objectContaining({
+          url: expect.stringMatching(/^\/sessions\?date=/),
+          method: 'GET',
+          authorization
+        })
+      )
       expect(active).toBe(true)
       const redeemRequests = stub.requests.filter(({ url }) => url === '/auth/invitations/redeem')
       expect(redeemRequests).toEqual(

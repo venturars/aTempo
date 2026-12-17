@@ -47,10 +47,21 @@ class InvitationRouter {
         this.verified = false
         return route.fulfill({ status: 201 })
       }
-      if (operation === 'invitations/login' || (operation === 'login' && this.active)) {
+      if (operation === 'invitations/login') {
+        const failure =
+          this.failure ?? (this.verified ? undefined : { status: 403, code: 'FORBIDDEN' })
+        if (failure) return route.fulfill({ status: failure.status, json: { code: failure.code } })
+        if (this.active)
+          return route.fulfill({ status: 409, json: { code: 'INVITATION_ALREADY_USED' } })
+        this.active = true
         return route.fulfill({
-          status: operation === 'login' ? 200 : 204,
-          json: operation === 'login' ? session : undefined,
+          json: this.person,
+          headers: { 'Set-Cookie': 'atempo_access=fixture; Path=/; HttpOnly; SameSite=Lax' }
+        })
+      }
+      if (operation === 'login' && this.active) {
+        return route.fulfill({
+          json: session,
           headers: { 'Set-Cookie': 'atempo_access=fixture; Path=/; HttpOnly; SameSite=Lax' }
         })
       }
@@ -119,11 +130,7 @@ test('removes the fragment, lets an existing student resume, and opens an active
   await accept(page, router.email)
   await expect(page).toHaveURL('/student/dashboard')
   expect(router.invitationRequests()).toEqual([
-    { operation: 'invitations/login', body: { email: router.email, password } },
-    {
-      operation: 'invitations/redeem',
-      body: { token, expected_email: router.email }
-    }
+    { operation: 'invitations/login', body: { email: router.email, password, token } }
   ])
   const storage = await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))
   expect(storage).not.toContain(token)
@@ -186,7 +193,9 @@ test('an invited student without enrollment sees the server rejection when sendi
   await page.goto(link)
   await accept(page, router.email)
   await expect(page).toHaveURL('/student/dashboard')
-  await expect(page.getByText('La información de tu clase aún no está disponible aquí.')).toBeVisible()
+  await expect(
+    page.getByText('La información de tu clase aún no está disponible aquí.')
+  ).toBeVisible()
   await expect(page.getByText('Hoy no tienes clase')).toHaveCount(0)
   await page.goto('/student/notice')
   await page.getByRole('button', { name: 'No puedo ir' }).click()
@@ -194,10 +203,33 @@ test('an invited student without enrollment sees the server rejection when sendi
   await expect(page.getByRole('alert')).toContainText('No estás matriculado')
   await expect(page).toHaveURL('/student/notice')
   await expect(page.getByText('Gracias por avisar')).toHaveCount(0)
-  expect(noticeRequests).toEqual([expect.objectContaining({
-    kind: 'absence',
-    expected_email: router.email
-  })])
+  expect(noticeRequests).toEqual([
+    expect.objectContaining({
+      kind: 'absence',
+      expected_email: router.email
+    })
+  ])
+})
+
+test('a rejected invitation leaves an existing browser session intact', async ({
+  context,
+  page
+}) => {
+  const router = new InvitationRouter('student')
+  router.active = true
+  router.failure = { status: 409, code: 'INVITATION_EXPIRED' }
+  await router.install(context)
+  await page.goto('/')
+  await enterCredentials(page, router.email)
+  await page.getByRole('button', { name: 'Entrar', exact: true }).click()
+  await expect(page).toHaveURL('/student/dashboard')
+  const before = await context.cookies()
+  await page.goto(link)
+  await accept(page, 'other@invitation.test')
+  await expect(page.getByRole('alert')).toContainText(/ha caducado/i)
+  expect(await context.cookies()).toEqual(before)
+  await page.getByRole('button', { name: 'Volver al inicio de sesión' }).click()
+  await expect(page).toHaveURL('/student/dashboard')
 })
 
 test('does not consume an invitation when another tab changes the account', async ({
@@ -208,9 +240,11 @@ test('does not consume an invitation when another tab changes the account', asyn
   router.active = true
   await router.install(context)
   let consumed = false
-  await context.route(/\/api\/auth\/invitations\/(login|redeem)$/, async (route) => {
+  await context.route(/\/api\/auth\/(?:login|invitations\/redeem)$/, async (route) => {
     const operation = new URL(route.request().url()).pathname.split('/').pop()
     if (operation === 'login') {
+      const body = route.request().postDataJSON() as { email: string }
+      if (body.email === router.email) return route.fallback()
       return route.fulfill({
         status: 204,
         headers: { 'Set-Cookie': 'atempo_access=other; Path=/; HttpOnly; SameSite=Lax' }
@@ -234,7 +268,7 @@ test('does not consume an invitation when another tab changes the account', asyn
   const otherTab = await context.newPage()
   await otherTab.goto('/')
   await otherTab.evaluate(() =>
-    fetch('/api/auth/invitations/login', {
+    fetch('/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: 'other@invitation.test', password: 'another-password' })

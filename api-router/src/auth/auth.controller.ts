@@ -5,6 +5,7 @@ import {
   Get,
   Header,
   Headers,
+  Inject,
   HttpCode,
   HttpStatus,
   Post,
@@ -13,13 +14,13 @@ import {
   UnauthorizedException,
 } from '@nestjs/common'
 import type { Request, Response } from 'express'
+import type { Sdk } from 'atempo-sdk'
 import {
   ApiBody,
   ApiCreatedResponse,
   ApiConflictResponse,
   ApiForbiddenResponse,
   ApiHeader,
-  ApiNoContentResponse,
   ApiOkResponse,
   ApiOperation,
   ApiResponse,
@@ -28,7 +29,7 @@ import {
 } from '@nestjs/swagger'
 import * as apiDocs from './auth-api-docs'
 import { AuthService } from './auth.service'
-import { LoginRequestDto } from './login-request.dto'
+import { InvitationLoginRequestDto, LoginRequestDto } from './login-request.dto'
 import { LoginResponseDto } from './login-response.dto'
 import { LogoutRequestDto } from './logout-request.dto'
 import { LogoutResponseDto } from './logout-response.dto'
@@ -49,6 +50,9 @@ import {
   setAuthCookies,
 } from '../shared/cookies'
 import { isWebOrigin, rejectForeignOrigin } from './web-origin'
+import { ATEMPO_SDK } from '../shared/atempo-sdk.token'
+import { unwrapSdk } from '../contract/map-app-error'
+import { PersonResponseDto, toPersonJson } from '../person/person-response.dto'
 
 @ApiTags('auth')
 @Controller('auth')
@@ -56,6 +60,7 @@ export class AuthController {
   constructor(
     private readonly authService: AuthService,
     private readonly webSessionService: WebSessionService,
+    @Inject(ATEMPO_SDK) private readonly sdk: Sdk,
   ) {}
 
   @Get('signup-capabilities')
@@ -117,20 +122,20 @@ export class AuthController {
   }
 
   @Post('invitations/login')
-  @HttpCode(HttpStatus.NO_CONTENT)
+  @HttpCode(HttpStatus.OK)
   @Header('Cache-Control', 'no-store')
-  @ApiOperation({ summary: 'Abre una sesión web para canjear una invitación' })
-  @ApiBody({ type: LoginRequestDto })
-  @ApiNoContentResponse({ description: 'Sesión Auth0 en cookies HttpOnly' })
+  @ApiOperation({ summary: 'Canjea una invitación y abre la sesión web' })
+  @ApiBody({ type: InvitationLoginRequestDto })
+  @ApiOkResponse({ type: PersonResponseDto })
   @ApiForbiddenResponse({ description: 'Origen web no permitido' })
   @ApiUnauthorizedResponse({ description: 'Credenciales no válidas' })
   @ApiResponse(apiDocs.auth0UnavailableResponse)
   async loginForInvitation(
-    @Body() body: LoginRequestDto,
+    @Body() body: InvitationLoginRequestDto,
     @Headers('origin') origin: string | undefined,
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
-  ): Promise<void> {
+  ): Promise<PersonResponseDto> {
     if (!isWebOrigin(origin)) {
       throw new ForbiddenException({ code: 'WEB_ORIGIN_NOT_ALLOWED' })
     }
@@ -138,7 +143,17 @@ export class AuthController {
       body.email,
       body.password,
     )
+    const email = await this.authService.requireEmailOwnership(
+      `Bearer ${cookies.accessToken}`,
+    )
+    const person = unwrapSdk(
+      await this.sdk.redeemPersonInvitation({
+        token: body.token,
+        actorEmail: email,
+      }),
+    )
     setAuthCookies(response, request, cookies)
+    return toPersonJson(person)
   }
 
   @Post('signup-recovery')
