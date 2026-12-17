@@ -24,6 +24,7 @@ type PendingCheckIn = CheckInTarget & {
   attemptId?: string
   submittedBy?: string
   scannerMode?: ScannerMode
+  requiresFreshCode?: boolean
 }
 export type ScannerMode = 'scan' | 'code'
 export type CheckInAttempt = PendingCheckIn & {
@@ -50,7 +51,8 @@ export function startCheckIn(
     sessionId: prior?.submittedBy !== undefined ? prior.sessionId : target.sessionId,
     scannedAt: firstScanTime(target, scannedAt, prior),
     attemptId: prior?.attemptId ?? newCreationKey(),
-    submittedBy: prior?.submittedBy
+    submittedBy: prior?.submittedBy,
+    requiresFreshCode: prior?.requiresFreshCode
   }
   return activeAttempt
 }
@@ -137,6 +139,36 @@ export function forgetSubmittedCheckIn(attempt: PendingCheckIn): void {
   writeSubmitted(readSubmitted().filter((item) => item.attemptId !== attempt.attemptId))
 }
 
+// A POST 401 cannot have written attendance, even if logout already saved a copy.
+export function requireFreshCodeAfterRejectedPost(attempt: CheckInAttempt): void {
+  const submittedBy = attempt.submittedBy
+  const matchesAttempt = (pending: PendingCheckIn | null): pending is PendingCheckIn =>
+    pending !== null &&
+    pending.attemptId === attempt.attemptId &&
+    pending.submittedBy === submittedBy
+  const requireFreshCode = (pending: PendingCheckIn): void => {
+    pending.submittedBy = undefined
+    pending.requiresFreshCode = true
+  }
+  forgetSubmittedCheckIn(attempt)
+  if (matchesAttempt(pendingInTab)) requireFreshCode(pendingInTab)
+  if (matchesAttempt(consumedPending)) requireFreshCode(consumedPending)
+  if (matchesAttempt(activeAttempt)) {
+    requireFreshCode(activeAttempt)
+    activeAttempt.submission = undefined
+  }
+  try {
+    const stored = readPending()
+    if (matchesAttempt(stored)) {
+      requireFreshCode(stored)
+      localStorage.setItem(pendingCheckInKey, JSON.stringify(stored))
+    }
+  } catch {
+    // The matching in-memory copy remains usable if storage is unavailable.
+  }
+  requireFreshCode(attempt)
+}
+
 function readSubmitted(): PendingCheckIn[] {
   if (submittedStorageUnavailable) return submittedInTab
   try {
@@ -212,8 +244,15 @@ export function keepCheckInForLogin(attempt = activeAttempt): void {
   if (attempt === null || activeAttempt !== attempt) return
   activeAttempt = null
   if (attempt.rejected) return
-  const { code, sessionId, scannedAt, attemptId, submittedBy } = attempt
-  pendingInTab = { code, sessionId, scannedAt, attemptId, submittedBy }
+  const { code, sessionId, scannedAt, attemptId, submittedBy, requiresFreshCode } = attempt
+  pendingInTab = {
+    code,
+    sessionId,
+    scannedAt,
+    attemptId,
+    submittedBy,
+    requiresFreshCode
+  }
   try {
     pendingInTab.scannedAt = firstScanTime(pendingInTab, scannedAt, readPending())
     localStorage.setItem(pendingCheckInKey, JSON.stringify(pendingInTab))
@@ -248,7 +287,8 @@ function readStoredCheckIn(raw: string | null): PendingCheckIn | null {
           : undefined,
       scannedAt: parsed.scannedAt,
       attemptId: typeof parsed.attemptId === 'string' ? parsed.attemptId : undefined,
-      submittedBy: typeof parsed.submittedBy === 'string' ? parsed.submittedBy : undefined
+      submittedBy: typeof parsed.submittedBy === 'string' ? parsed.submittedBy : undefined,
+      requiresFreshCode: parsed.requiresFreshCode === true ? true : undefined
     }
   } catch {
     return null

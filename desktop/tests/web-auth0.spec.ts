@@ -2170,6 +2170,12 @@ test.describe('class QR check-in through the router', () => {
         held: [attempt]
       } = await delayCheckIns(page, 1, scannedAt)
       const original = page.waitForResponse('**/api/check-ins')
+      let committed = false
+      await page.route('**/api/check-ins/receipt', (route) =>
+        committed
+          ? fulfillCheckIn(route, { ...checkInRecord('present', scannedAt), status: 200 })
+          : route.fulfill(checkInError(404, 'CHECK_IN_RECEIPT_NOT_FOUND'))
+      )
       const expected = { code: '123456', expected_email: studentEmail, attempt_id: attemptId }
       await page.clock.setFixedTime(scannedAt)
       try {
@@ -2200,10 +2206,11 @@ test.describe('class QR check-in through the router', () => {
       }
 
       expect(await (await original).finished()).toBeNull()
+      committed = true
       expect(await legacyArrivals(page)).toEqual([])
       await signIn(page, studentEmail)
       await expect(page.getByRole('heading', { level: 1, name: 'Disfruta la clase' })).toBeVisible()
-      expect(requests).toEqual([expected, expected])
+      expect(requests).toEqual([expected])
       await expectHistoryMark(page, '08:04')
     })
   }
@@ -2216,8 +2223,14 @@ test.describe('class QR check-in through the router', () => {
     await qrTab.clock.setFixedTime(scannedAt)
     const {
       requests,
-      held: [first, retried]
-    } = await delayCheckIns(qrTab, 2, scannedAt)
+      held: [first]
+    } = await delayCheckIns(qrTab, 1, scannedAt)
+    let committed = false
+    await qrTab.route('**/api/check-ins/receipt', (route) =>
+      committed
+        ? fulfillCheckIn(route, { ...checkInRecord('present', scannedAt), status: 200 })
+        : route.fulfill(checkInError(404, 'CHECK_IN_RECEIPT_NOT_FOUND'))
+    )
     const pending = {
       code: qrCode,
       scannedAt: scannedAt.getTime(),
@@ -2235,31 +2248,26 @@ test.describe('class QR check-in through the router', () => {
       await signOutStudent(page)
       await expect(loginHint).toBeVisible()
       expect(await savedCheckIn(qrTab)).toEqual(pending)
-      first.release.resolve()
-      expect(await (await firstResponse).finished()).toBeNull()
-
-      const retriedResponse = qrTab.waitForResponse('**/api/check-ins')
       await signIn(qrTab, studentEmail)
-      await retried.requested.promise
+      await expect(qrTab.getByRole('heading', { name: /no se ha podido registrar/i })).toBeVisible()
       await page.goto('/student/dashboard')
       await expect(page.getByRole('heading', { level: 1 })).toContainText('Ada')
       await qrTab.clock.setFixedTime(new Date(scannedAt.getTime() + 8 * 60_000))
       await signOutStudent(page)
       await expect(loginHint).toBeVisible()
       expect(await savedCheckIn(qrTab)).toEqual(pending)
-      retried.release.resolve()
-      expect(await (await retriedResponse).finished()).toBeNull()
+      first.release.resolve()
+      expect(await (await firstResponse).finished()).toBeNull()
+      committed = true
       expect(await legacyArrivals(qrTab)).toEqual([])
 
       await qrTab.clock.setFixedTime(new Date(scannedAt.getTime() + 11 * 60_000))
       await signIn(qrTab, studentEmail)
-      await expect(qrTab).toHaveURL(/\/student\/dashboard/)
-      await expect(qrTab.getByText(/pasaron más de 10 minutos/i)).toBeVisible()
-      expect(requests).toEqual([expected, expected])
+      await expect(qrTab).toHaveURL(/\/student\/registered/)
+      expect(requests).toEqual([expected])
       expect(await legacyArrivals(qrTab)).toEqual([])
     } finally {
       first.release.resolve()
-      retried.release.resolve()
     }
   })
 
@@ -2377,22 +2385,110 @@ test.describe('class QR check-in through the router', () => {
   ] as const) {
     test(`reports a service failure for a receipt containing ${description}`, async ({ page }) => {
       await seedCheckInHistory(page)
+      await page.evaluate(
+        ({ key, attempt }) => sessionStorage.setItem(key, JSON.stringify([attempt])),
+        {
+          key: storageKeys.submittedCheckIn,
+          attempt: {
+            code: qrCode,
+            scannedAt: scannedAt.getTime(),
+            attemptId: 'ec7a3c22-fe8b-4279-a788-872125835ff4',
+            submittedBy: studentEmail
+          }
+        }
+      )
       const received = await mockCheckIns(page.context(), () => checkInError(401, 'INVALID_TOKEN'))
       await page.route('**/api/check-ins/receipt', (route) => route.fulfill({ json: receipt }))
       await page.goto(qr)
-      await expect(page.getByText(/entra para registrar tu asistencia/i)).toBeVisible()
-      await signIn(page, exampleStudent.email)
       await expect(page.getByRole('heading', { name: /no se ha podido registrar/i })).toBeVisible()
-      expect(received).toEqual(['123456'])
+      expect(received).toEqual([])
       await expectAccountsUnchanged(page)
     })
   }
+
+  test('a receipt lookup 401 retains the original attempt and recovers after sign-in', async ({
+    page,
+    context
+  }) => {
+    await page.evaluate(
+      ({ key, attempt }) => sessionStorage.setItem(key, JSON.stringify([attempt])),
+      {
+        key: storageKeys.submittedCheckIn,
+        attempt: {
+          code: qrCode,
+          scannedAt: scannedAt.getTime(),
+          attemptId: 'ec7a3c22-fe8b-4279-a788-872125835ff4',
+          submittedBy: studentEmail
+        }
+      }
+    )
+    const received = await mockCheckIns(context, () => checkInError(500, 'UNEXPECTED_POST'))
+    let lookups = 0
+    await page.route('**/api/check-ins/receipt', (route) => {
+      expect(route.request().postDataJSON().attempt_id).toBe('ec7a3c22-fe8b-4279-a788-872125835ff4')
+      lookups += 1
+      return lookups === 1
+        ? route.fulfill(checkInError(401, 'INVALID_TOKEN'))
+        : fulfillCheckIn(route, { ...checkInRecord('present', scannedAt), status: 200 })
+    })
+    await page.goto(qr)
+    await expect(page.getByText(/entra para registrar tu asistencia/i)).toBeVisible()
+    await signIn(page, studentEmail)
+    await expect(page).toHaveURL(/\/student\/registered/)
+    expect(lookups).toBe(2)
+    expect(received).toEqual([])
+  })
+
+  test('a POST rejected after logout requires a fresh code after sign-in', async ({
+    context,
+    page
+  }) => {
+    const qrTab = await context.newPage()
+    const requested = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const posts: string[] = []
+    await qrTab.route('**/api/check-ins', async (route) => {
+      posts.push(route.request().postDataJSON().code)
+      if (posts.length === 1) {
+        requested.resolve()
+        await release.promise
+        await route.fulfill(checkInError(401, 'INVALID_TOKEN'))
+      } else {
+        await fulfillCheckIn(route, checkInRecord('present', scannedAt))
+      }
+    })
+    await mockMissingReceipt(qrTab)
+    try {
+      const response = qrTab.waitForResponse('**/api/check-ins')
+      await qrTab.goto(qr)
+      await requested.promise
+      await signOutStudent(page)
+      await expect(qrTab.getByText('Entra para registrar tu asistencia.')).toBeVisible()
+      expect(await savedCheckIn(qrTab)).toEqual(
+        expect.objectContaining({ submittedBy: studentEmail })
+      )
+      release.resolve()
+      expect((await response).status()).toBe(401)
+      await expect
+        .poll(() => savedCheckIn(qrTab))
+        .toEqual(expect.objectContaining({ requiresFreshCode: true }))
+      await signIn(qrTab, studentEmail)
+      await expect(qrTab.getByRole('heading', { name: 'Este QR ya no vale' })).toBeVisible()
+      expect(posts).toEqual(['123456'])
+      await qrTab.goto(qr.replace('123456', '654321'))
+      await expect(qrTab).toHaveURL(/\/student\/registered/)
+      expect(posts).toEqual(['123456', '654321'])
+    } finally {
+      release.resolve()
+      await qrTab.close()
+    }
+  })
 
   for (const [description, body] of [
     ['empty', ''],
     ['malformed', '{']
   ]) {
-    test(`retries the QR after signing in again for a 401 with ${description} content`, async ({
+    test(`asks for a fresh QR after signing in again for a 401 with ${description} content`, async ({
       page
     }) => {
       await mockMissingReceipt(page)
@@ -2401,8 +2497,11 @@ test.describe('class QR check-in through the router', () => {
       await page.goto(qr)
       await expect(page.getByText(/entra para registrar tu asistencia/i)).toBeVisible()
       await signIn(page, exampleStudent.email)
+      await expect(page.getByRole('heading', { name: 'Este QR ya no vale' })).toBeVisible()
+      expect(received).toEqual(['123456'])
+      await page.goto(qr.replace('123456', '654321'))
       await expect(page).toHaveURL(/\/student\/registered/)
-      expect(received).toEqual(['123456', '123456'])
+      expect(received).toEqual(['123456', '654321'])
     })
   }
 

@@ -13,6 +13,7 @@ import {
   isCheckInExpired,
   rejectCheckIn,
   rememberSubmittedCheckIn,
+  requireFreshCodeAfterRejectedPost,
   submittedCheckInsFor,
   type CheckInAttempt
 } from './pendingCheckIn'
@@ -168,6 +169,7 @@ export async function checkInWithCode(attempt: CheckInAttempt): Promise<CheckInO
   const code = codeForTarget(attempt, todayClass.id)
   if (code === null) return { problem: 'wrong-class' }
   if (email === null || profile !== 'student') return { problem: 'signed-out' }
+  if (attempt.requiresFreshCode) return { problem: 'expired' }
   if (isLoggingOut || !isReady) return { discarded: true }
   if (attempt.submission?.generation !== sessionVersion) {
     const resuming = attempt.submittedBy === email
@@ -240,6 +242,11 @@ async function submitCheckIn(
           }
         : {})
     })
+    // A direct 401 is rejected by the router before attendance can be written.
+    // The code has no trusted expiry, so sign-in must ask for a fresh scan.
+    if (reply.answer === 'signed-out') {
+      requireFreshCodeAfterRejectedPost(attempt)
+    }
     // El primer envío puede haberse confirmado entre la consulta y este reintento.
     if (
       (reply.answer === 'unavailable' ||
