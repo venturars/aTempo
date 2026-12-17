@@ -421,7 +421,7 @@ test('a directory denial hides records during the role check and returns the dua
 test('loads the four demo people without the admin HTTP bridge', async ({ page }) => {
   const router = new AdminRouter()
   await router.install(page, false)
-  await page.goto(url)
+  await page.goto(`${url}?apiTransport=mock`)
   await page.getByLabel('Correo', { exact: true }).fill(adminDemoAccount.email)
   await page.getByLabel('Contraseña', { exact: true }).fill(adminDemoAccount.password)
   await page.getByRole('button', { name: 'Entrar', exact: true }).click()

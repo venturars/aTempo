@@ -16,7 +16,7 @@ import {
   mockStudentAttendances,
   studentHistoryHeaders
 } from './studentHistoryTestData'
-import { classMorning, mockStudentSession, signIn } from './studentSession'
+import { classMorning, mockStudentSession, openStudentClass, signIn } from './studentSession'
 import type { NoticeServer } from './studentNoticeTestData'
 
 // Las pantallas del alumno en el móvil, en los dos temas.
@@ -34,14 +34,24 @@ async function mockArrival(page: Page): Promise<string[]> {
   const saved: StudentAttendance[] = []
   await mockStudentAttendances(page.context(), saved)
   await page.context().route(checkInUrl, (route) => {
-    const { code } = route.request().postDataJSON() as { code: string }
+    const { code, session_id } = route.request().postDataJSON() as {
+      code: string
+      session_id?: string
+    }
     received.push(code)
-    const arrival = { ...adaMark, checkedInAt: '2026-11-11T08:40:00+01:00' }
+    const arrival = {
+      ...adaMark,
+      sessionId: session_id ?? adaMark.sessionId,
+      checkedInAt: '2026-11-11T08:40:00+01:00'
+    }
     saved[0] = arrival
     return route.fulfill({
       status: 201,
       json: arrival,
-      headers: { 'X-Atempo-CheckIn-Session': encodeURIComponent(arrival.sessionId) }
+      headers: {
+        'X-Atempo-CheckIn-Session': encodeURIComponent(arrival.sessionId),
+        'X-Atempo-CheckIn-Date': arrival.date
+      }
     })
   })
   return received
@@ -249,6 +259,18 @@ async function changeStudentPath(page: Page, path: string): Promise<void> {
 for (const method of ['manual code', 'QR link'] as const) {
   test(`late ${method} results cannot replace corrected attendance`, async ({ page, context }) => {
     await mockStudentSession(context)
+    const firstArrival =
+      method === 'manual code'
+        ? { ...originalArrival, sessionId: openStudentClass.session_id }
+        : originalArrival
+    const secondArrival =
+      method === 'manual code'
+        ? { ...correctedArrival, sessionId: openStudentClass.session_id }
+        : correctedArrival
+    const headers = {
+      'X-Atempo-CheckIn-Session': firstArrival.sessionId,
+      'X-Atempo-CheckIn-Date': firstArrival.date
+    }
     const firstPost = Promise.withResolvers<void>()
     const releasePost = Promise.withResolvers<void>()
     let rows: StudentAttendance[] = []
@@ -260,11 +282,11 @@ for (const method of ['manual code', 'QR link'] as const) {
       if (code === '123456') {
         firstPost.resolve()
         await releasePost.promise
-        await route.fulfill({ status: 201, json: originalArrival })
+        await route.fulfill({ status: 201, json: firstArrival, headers })
         return
       }
       expect(code).toBe('654321')
-      await route.fulfill({ status: 201, json: correctedArrival })
+      await route.fulfill({ status: 201, json: secondArrival, headers })
     })
 
     async function submitCode(code: string): Promise<void> {
@@ -274,6 +296,7 @@ for (const method of ['manual code', 'QR link'] as const) {
       }
       await changeStudentPath(page, '/student/scan?escribir=true')
       const input = page.locator('#codigo-clase')
+      await page.getByLabel('Elige tu clase').selectOption(openStudentClass.session_id)
       await input.fill(code)
       await input.press('Enter')
     }
@@ -288,9 +311,9 @@ for (const method of ['manual code', 'QR link'] as const) {
         await page.getByRole('link', { name: 'Cerrar', exact: true }).click()
       }
       await expect(page).toHaveURL(/\/student\/dashboard$/)
-      rows = [correctedArrival]
+      rows = [secondArrival]
       await submitCode('654321')
-      await expect(page).toHaveURL(/\/student\/registered$/)
+      await expect(page).toHaveURL(/\/student\/registered(?:\?|$)/)
       await expect(page.getByText('08:53', { exact: true })).toBeVisible()
       await page.getByRole('link', { name: 'Volver al inicio', exact: true }).click()
       await page.getByRole('link', { name: 'Resumen', exact: true }).click()
@@ -301,7 +324,7 @@ for (const method of ['manual code', 'QR link'] as const) {
         (response) => studentHistoryUrl.test(response.url()) && response.ok()
       )
       releasePost.resolve()
-      expect(await (await refreshed).json()).toEqual([correctedArrival])
+      expect(await (await refreshed).json()).toEqual([secondArrival])
       await expect(page).toHaveURL(/\/student\/history$/)
       await expect(historyRows(page).first()).toContainText('08:53')
       await expect(page.getByText('08:42', { exact: true })).toHaveCount(0)
@@ -1563,9 +1586,12 @@ test.describe('student QR reader', () => {
       expect(await reader.frameCount()).toBe(3)
       expect(await reader.liveTracks()).toBe(0)
       expect(reader.received).toEqual([])
+      await page
+        .getByLabel(/Elige tu clase|Choose your class/)
+        .selectOption(openStudentClass.session_id)
       await page.getByRole('textbox', { name: /Código de la clase|Class code/ }).fill('654321')
       await page.getByRole('button', { name: /^(Registrar|Record)$/ }).click()
-      await expect(page).toHaveURL(/\/student\/registered$/)
+      await expect(page).toHaveURL(/\/student\/registered(?:\?|$)/)
       expect(reader.received).toEqual(['654321'])
     })
   }
