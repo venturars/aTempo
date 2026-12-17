@@ -1,4 +1,7 @@
-import { UnauthorizedException } from '@nestjs/common'
+import {
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common'
 import { createSdk } from 'atempo-sdk'
 import { Auth0Config } from '../src/auth/auth0-config'
 import { Auth0SigningKeys } from '../src/auth/auth0-signing-keys'
@@ -185,7 +188,6 @@ describe('Auth0TokenVerifier (unit)', () => {
   })
 
   it.each([
-    ['a network error', () => Promise.reject(new Error('network down'))],
     ['an HTTP error', async () => userInfoResponse({ error: 'x' }, 401)],
     [
       'a body without email',
@@ -211,6 +213,39 @@ describe('Auth0TokenVerifier (unit)', () => {
       expect(rejectionCode(reason)).toEqual({ code: 'INVALID_TOKEN' })
     },
   )
+
+  it.each([
+    ['a network error', () => Promise.reject(new Error('network down'))],
+    [
+      'a service outage',
+      async () => userInfoResponse({ error: 'unavailable' }, 503),
+    ],
+    ['rate limiting', async () => userInfoResponse({ error: 'limited' }, 429)],
+    [
+      'a timeout response',
+      async () => userInfoResponse({ error: 'timeout' }, 408),
+    ],
+    [
+      'a response stream failure',
+      async () =>
+        ({
+          ok: true,
+          status: 200,
+          text: async () => {
+            throw new TypeError('connection lost')
+          },
+        }) as unknown as Response,
+    ],
+  ])('reports provider unavailability for %s', async (_label, respond) => {
+    userInfoFetch.mockImplementationOnce(respond)
+    const reason = await verifier
+      .verify(tokenWithoutEmailClaims(), config, userInfoFetch)
+      .catch((error: unknown) => error)
+    expect(reason).toBeInstanceOf(ServiceUnavailableException)
+    expect((reason as ServiceUnavailableException).getResponse()).toEqual({
+      code: 'AUTH_PROVIDER_UNAVAILABLE',
+    })
+  })
 
   it('rejects an invalid signature without calling /userinfo', async () => {
     const token = withInvalidSignature(

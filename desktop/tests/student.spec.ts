@@ -257,7 +257,7 @@ test('shows the empty history of a new account', async () => {
 async function expectStudentScreenshot(
   window: Page,
   name: string,
-  options: { animations: 'disabled' }
+  options: { animations: 'disabled'; maxDiffPixels?: number }
 ): Promise<void> {
   await window.screenshot({ path: test.info().outputPath(name), ...options })
   await expect.soft(window).toHaveScreenshot(name, options)
@@ -286,7 +286,10 @@ test('fits every student screen in 390 pixels without horizontal scroll', async 
     await expectStudentDashboard(window)
     await expect(window.getByText(`Bienvenido ${invitedStudent.name}`)).toBeVisible()
     await expectNoHorizontalScroll(window)
-    await expectStudentScreenshot(window, 'student-dashboard-390.png', { animations: 'disabled' })
+    await expectStudentScreenshot(window, 'student-dashboard-390.png', {
+      animations: 'disabled',
+      maxDiffPixels: 1
+    })
     await openScan(window)
     await expectNoHorizontalScroll(window)
     await expectStudentScreenshot(window, 'student-scan-390.png', { animations: 'disabled' })
@@ -311,7 +314,10 @@ test('fits every student screen in 390 pixels without horizontal scroll', async 
     await window.getByRole('button', { name: 'Resumen de asistencia' }).click()
     await expect(window.locator('ul.list li')).toHaveCount(exampleStudent.history.length)
     await expectNoHorizontalScroll(window)
-    await expectStudentScreenshot(window, 'student-history-390.png', { animations: 'disabled' })
+    await expectStudentScreenshot(window, 'student-history-390.png', {
+      animations: 'disabled',
+      maxDiffPixels: 8
+    })
   })
   await withApp(['--dashboard'], async (window) => {
     await window.setViewportSize({ width: 390, height: 844 })

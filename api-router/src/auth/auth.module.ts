@@ -10,6 +10,7 @@ import { Auth0TokenVerifier } from './auth0-token-verifier'
 import { IdentityProvider } from './identity-provider'
 import { InvitationsController } from './invitations.controller'
 import { SessionGuard } from './session.guard'
+import { SignupRetry } from './signup-retry'
 import { WebSessionService } from './web-session.service'
 
 @Module({
@@ -23,6 +24,7 @@ import { WebSessionService } from './web-session.service'
     WebSessionService,
     Auth0SigningKeys,
     Auth0TokenVerifier,
+    SignupRetry,
     { provide: IdentityProvider, useClass: Auth0IdentityProvider },
   ],
   // POST /check-ins del mock obtiene el correo verificado con getCheckInEmail.

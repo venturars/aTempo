@@ -1,4 +1,4 @@
-import { useEffect, type ChangeEvent, type FormEvent } from 'react'
+import { type ChangeEvent, type FormEvent } from 'react'
 import { Alert, Button, PasswordInput, TextLink } from 'atempo-ui'
 import { useText } from '../lang/useText'
 import { useAdminErrorText, useAdminText, type AdminTextKey } from './adminText'
@@ -44,12 +44,12 @@ export function SignUpForm({
   const errors = useSignUpStore((state) => state.errors)
   const formError = useSignUpStore((state) => state.formError)
   const isSubmitting = useSignUpStore((state) => state.isSubmitting)
+  const organizationUncertain = useSignUpStore((state) => state.organizationUncertain)
+  const registration = useSignUpStore((state) => state.registration)
+  const accountCreated = Boolean(registration?.recoveryProof)
+  const needsPassword = accountCreated && Boolean(registration?.requiresRecovery)
   const setValue = useSignUpStore((state) => state.setValue)
   const submit = useSignUpStore((state) => state.submit)
-  const reset = useSignUpStore((state) => state.reset)
-
-  useEffect(() => reset, [reset])
-
   async function onSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
     if (await submit()) onDone()
@@ -60,20 +60,22 @@ export function SignUpForm({
       {fields.map(({ field, label, type, autoComplete, hint }) => {
         const id = `sign-up-${field}`
         const error = errors[field]
-        const note = error ?? hint
+        const note = error ?? (field === 'password' && accountCreated
+          ? needsPassword ? 'signUp.currentPasswordHint' : 'signUp.passwordSetHint'
+          : hint)
         const inputProps = {
           id,
           className: error ? 'input input-error w-full' : 'input w-full',
-          autoComplete,
+          autoComplete: field === 'password' && needsPassword ? 'current-password' : autoComplete,
           value: values[field],
           'aria-invalid': error !== undefined,
           'aria-describedby': note ? `${id}-note` : undefined,
-          disabled: isSubmitting,
+          disabled: isSubmitting || (field === 'password' && accountCreated ? !needsPassword : organizationUncertain),
           onChange: (event: ChangeEvent<HTMLInputElement>) => setValue(field, event.target.value)
         }
         return (
           <div className="field" key={field}>
-            <label htmlFor={id}>{t(label)}</label>
+            <label htmlFor={id}>{t(field === 'password' && needsPassword ? 'signUp.currentPassword' : label)}</label>
             {type === 'password' ? (
               <PasswordInput
                 {...inputProps}

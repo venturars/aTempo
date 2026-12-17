@@ -17,7 +17,7 @@
     "dev:dashboard": "electron-vite dev -- --dashboard",
     "build": "pnpm run typecheck && electron-vite build",
     "test:ci": "playwright test tests/preload.spec.ts --workers=1",
-    "test:visual": "electron-vite build && pnpm --dir ../web run build && playwright test",
+    "test:visual": "electron-vite build && pnpm --dir ../web run build && node tests/helpers/hidden-preflight.cjs && node --test tests/hidden-*.test.cjs && node tests/helpers/run-guarded-visual.cjs",
     "postinstall": "install-electron && electron-builder install-app-deps",
     "build:unpack": "node scripts/check-release-config.mjs && pnpm run build && electron-builder --dir",
     "build:win": "node scripts/check-release-config.mjs && pnpm run build && electron-builder --win",

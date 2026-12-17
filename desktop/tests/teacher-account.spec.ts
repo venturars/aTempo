@@ -378,7 +378,9 @@ test('teacher can change password, sign out and sign back in with the new passwo
     await confirm.fill(chosenPassword)
     await save.click()
     await expect(dialog).toBeHidden()
-    await expect(window.getByRole('status')).toHaveText('Contraseña actualizada.')
+    await expect(
+      window.getByRole('status').filter({ hasText: 'Contraseña actualizada.' })
+    ).toHaveText('Contraseña actualizada.')
     await logOutFromPanel(window, 'Ventura Rodriguez')
     await expectNormalLogin(window)
     await enter(window, 'profesor@atempo.test', 'Profesor123!')

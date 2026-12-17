@@ -81,7 +81,7 @@ if [ "$copy_env" = "1" ]; then
 fi
 
 say "actualizando y levantando las APIs en la VM..."
-remote "set -eu; cd '$vm_dir'; git pull --ff-only; sudo docker compose -f docker-compose.production.yml build; sudo docker compose -f docker-compose.production.yml up -d"
+remote "set -eu; cd '$vm_dir'; git pull --ff-only; sudo docker compose -f docker-compose.production.yml build neon-schema; sudo docker compose -f docker-compose.production.yml run --rm --no-deps neon-schema; sudo docker compose -f docker-compose.production.yml build; sudo docker compose -f docker-compose.production.yml up -d"
 say "APIs desplegadas en la VM."
 
 say "publicando el Worker atempo-web (sin --var: el origen es el secreto ATEMPO_API_ORIGIN)..."

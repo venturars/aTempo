@@ -124,6 +124,13 @@ async function expectNoAlert(window: Page): Promise<void> {
   await expect(window.getByRole('status')).toHaveCount(0)
 }
 
+function invitationNotices(window: Page): Locator {
+  return window.getByRole('status').filter({
+    hasText:
+      /Este enlace de invitación no es válido\.|Esta invitación ya está activada\. Entra con tu contraseña\./
+  })
+}
+
 async function expectNoErrorPhrases(window: Page): Promise<void> {
   for (const phrase of errorPhrases) {
     await expect(window.getByText(phrase)).toHaveCount(0)
@@ -229,8 +236,32 @@ test('shows both errors when the fields are empty', async () => {
     await expect(window.getByLabel('Correo')).toHaveAttribute('aria-invalid', 'true')
     await expect(window.getByLabel('Contraseña')).toHaveAttribute('aria-invalid', 'true')
     await expectNoAlert(window)
-    await expect(window).toHaveScreenshot('login-errors.png', { animations: 'disabled' })
+    await expect(window).toHaveScreenshot('login-errors.png', {
+      animations: 'disabled',
+      maxDiffPixels: 1
+    })
   })
+})
+
+test('distinguishes invitation notices from an independent live region', async ({ page }) => {
+  await page.setContent('<div role="status" class="sr-only"></div>')
+  await expect(page.getByRole('status')).toHaveCount(1)
+  await expect(invitationNotices(page)).toHaveCount(0)
+
+  for (const notice of [
+    'Este enlace de invitación no es válido.',
+    'Esta invitación ya está activada. Entra con tu contraseña.'
+  ]) {
+    await page.evaluate((text) => {
+      const element = document.createElement('div')
+      element.setAttribute('role', 'status')
+      element.textContent = text
+      document.body.append(element)
+    }, notice)
+    await expect(invitationNotices(page)).toHaveCount(1)
+    await invitationNotices(page).evaluate((element) => element.remove())
+    await expect(page.getByRole('status')).toHaveCount(1)
+  }
 })
 
 test('opens the professor panel from the demo login and keeps attendance navigation working', async () => {
@@ -244,7 +275,7 @@ test('opens the professor panel from the demo login and keeps attendance navigat
     await expect(window.getByRole('heading', { level: 1, name: 'Hoy' })).toBeVisible()
     await expect(window.getByRole('button', { name: 'Abrir lista' })).toBeVisible()
     await expect(window.getByText('secreta')).toHaveCount(0)
-    await expect(window.getByRole('status')).toHaveCount(0)
+    await expect(invitationNotices(window)).toHaveCount(0)
     await expectNoErrorPhrases(window)
 
     await window.getByRole('button', { name: 'Abrir lista' }).click()

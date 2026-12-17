@@ -296,7 +296,8 @@ export type NewOrganizationFields = {
 
 // Alta de la organización (#238): crea la organización y a quien la registra como su admin.
 export function createOrganization(
-  fields: NewOrganizationFields
+  fields: NewOrganizationFields,
+  idempotencyKey?: string
 ): Promise<ApiResult<{ organization: ApiOrganization; person: ApiPerson }>> {
-  return send('/organizations', 'POST', fields)
+  return send('/organizations', 'POST', fields, idempotencyKey)
 }

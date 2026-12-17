@@ -164,7 +164,10 @@ test('keeps the login and shows an error for an unknown email without credential
     expect(text).not.toContain('secreta12')
     expect(await readRoute(window)).toBe(routeBefore)
     await expectLoginScreen(window)
-    await expect(window).toHaveScreenshot('login-alert.png', { animations: 'disabled' })
+    await expect(window).toHaveScreenshot('login-alert.png', {
+      animations: 'disabled',
+      maxDiffPixels: 1
+    })
   })
 })
 

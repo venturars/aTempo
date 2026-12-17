@@ -6,6 +6,7 @@ import {
   useRouter,
   useRouterState
 } from '@tanstack/react-router'
+import { useSignUpStore } from '../admin/signUpStore'
 import { subscribeToWebSessionChanges, type WebSession } from '../auth/webSession'
 import { useText } from '../lang/useText'
 import { InvitationScreen } from '../login/InvitationScreen'
@@ -42,9 +43,11 @@ function RootLayout(): React.JSX.Element {
   const isReady = useSessionStore((state) => state.isReady)
   const verificationFailed = useSessionStore((state) => state.requiredVerification?.failed)
   const profile = useSessionStore((state) => state.profile)
+  const hasPendingSignUp = useSignUpStore((state) => state.isOpen)
   const pathname = useRouterState({
     select: (state) => state.location.pathname
   })
+  const isRegistering = hasPendingSignUp && (pathname === '/admin' || pathname.startsWith('/admin/'))
   const navigate = useNavigate()
   const router = useRouter()
   const restoreSession = useCallback((): void => {
@@ -106,7 +109,7 @@ function RootLayout(): React.JSX.Element {
   }, [router])
 
   useEffect(() => {
-    if (invitation !== null || !isReady || profile === null) return
+    if (invitation !== null || !isReady || isRegistering || profile === null) return
     if (profile === 'admin' && (pathname === '/' || pathname.startsWith('/student/'))) {
       void navigate({ to: '/admin', replace: true })
     } else if (profile === 'student' && pathname.startsWith('/admin')) {
@@ -116,7 +119,7 @@ function RootLayout(): React.JSX.Element {
     } else if (profile === 'teacher' && pathname !== '/') {
       void navigate({ to: '/', replace: true })
     }
-  }, [invitation, isReady, navigate, pathname, profile])
+  }, [invitation, isReady, isRegistering, navigate, pathname, profile])
 
   function onInvitationAccepted(session: WebSession): void {
     useSessionStore.getState().setSession(session)
@@ -139,7 +142,8 @@ function RootLayout(): React.JSX.Element {
     )
   }
 
-  if (!isReady) {
+  // El formulario público conserva su intento mientras se verifica la cookie de otra pestaña.
+  if (!isReady && !isRegistering) {
     if (verificationFailed) {
       return (
         <main className="flex min-h-screen flex-col items-center justify-center gap-4 px-4">

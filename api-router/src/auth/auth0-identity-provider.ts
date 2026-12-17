@@ -11,13 +11,20 @@ import {
   readAuth0Config,
 } from './auth0-config'
 import { isRecord } from './auth0-shapes'
+import {
+  createSignupRecoveryProof,
+  readSignupRecoveryProof,
+} from './auth0-signup-recovery-proof'
 import { Auth0TokenVerifier } from './auth0-token-verifier'
 import {
   Credentials,
   IdentityProvider,
+  SignupNotCreated,
+  SignupPasswordRejected,
   IssuedTokens,
   RenewedTokens,
   type VerifiedIdentity,
+  type SignupRecoveryClaims,
 } from './identity-provider'
 
 @Injectable()
@@ -26,8 +33,33 @@ export class Auth0IdentityProvider extends IdentityProvider {
     super()
   }
 
+  createSignupRecoveryProof(claims: SignupRecoveryClaims): string {
+    return createSignupRecoveryProof(claims)
+  }
+
+  readSignupRecoveryProof(
+    proof: string | undefined,
+    email: string,
+    key: string | undefined,
+  ): string {
+    return readSignupRecoveryProof(proof, email, key)
+  }
+
   async signUp({ email, password }: Credentials): Promise<{ userId: string }> {
-    const config = readAuth0Config()
+    let config: Auth0Config
+    try {
+      config = readAuth0Config()
+    } catch (error) {
+      if (
+        error instanceof ServiceUnavailableException &&
+        isRecord(error.getResponse()) &&
+        (error.getResponse() as Record<string, unknown>).code ===
+          'AUTH_PROVIDER_NOT_CONFIGURED'
+      ) {
+        throw new SignupNotCreated('AUTH_PROVIDER_NOT_CONFIGURED')
+      }
+      throw error
+    }
     const response = await postToAuth0(config, 'dbconnections/signup', {
       client_id: config.clientId,
       email,
@@ -36,7 +68,7 @@ export class Auth0IdentityProvider extends IdentityProvider {
     })
 
     const result: unknown = await response.json().catch(() => null)
-    if (!response.ok) throw signUpFailure(result)
+    if (!response.ok) throw signUpFailure(response.status, result)
     if (!isRecord(result) || !isFilledText(result._id)) throw invalidResponse()
 
     const rawId = result._id
@@ -130,6 +162,10 @@ export class Auth0IdentityProvider extends IdentityProvider {
   async verifyAccessToken(accessToken: string): Promise<VerifiedIdentity> {
     return this.tokenVerifier.verify(accessToken, readAuth0Config())
   }
+
+  async verifyAccountId(accessToken: string): Promise<string> {
+    return this.tokenVerifier.verifySubject(accessToken, readAuth0Config())
+  }
 }
 
 function postToAuth0(
@@ -147,15 +183,28 @@ function postToAuth0(
   })
 }
 
-function signUpFailure(result: unknown): Error {
-  if (!isRecord(result)) return providerUnavailable()
+function signUpFailure(status: number, result: unknown): Error {
+  if (status === 429) return new SignupNotCreated('AUTH_PROVIDER_UNAVAILABLE')
+  if (status === 408 || status >= 500 || !isRecord(result)) {
+    return providerUnavailable()
+  }
+  if (result.code === 'invalid_signup') {
+    return new BadRequestException({ code: 'INVALID_SIGNUP' })
+  }
   if (result.code === 'user_exists') {
     return new ConflictException({ code: 'USER_EXISTS' })
   }
   if (
     result.code === 'invalid_password' ||
-    result.code === 'invalid_signup' ||
     result.name === 'PasswordStrengthError'
+  ) {
+    if (status === 400) return new SignupPasswordRejected()
+    return new BadRequestException({ code: 'SIGNUP_WEAK_PASSWORD' })
+  }
+  if (
+    status === 400 &&
+    ((typeof result.code === 'string' && result.code.trim() !== '') ||
+      result.name === 'BadRequestError')
   ) {
     return new BadRequestException({ code: 'INVALID_SIGNUP' })
   }

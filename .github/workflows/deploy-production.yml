@@ -104,6 +104,8 @@ jobs:
               fi
               git checkout --detach \"\$DESTINO\"
               git reset --hard \"\$DESTINO\"
+              sudo docker compose --env-file .env.production -f docker-compose.production.yml build neon-schema
+              sudo docker compose --env-file .env.production -f docker-compose.production.yml run --rm --no-deps neon-schema
               sudo docker compose --env-file .env.production -f docker-compose.production.yml build
               sudo docker compose --env-file .env.production -f docker-compose.production.yml up -d
               SMOKE_PUBLIC_URL='https://92-6-189-227.sslip.io/health' bash scripts/smoke-deploy.sh

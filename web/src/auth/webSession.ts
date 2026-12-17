@@ -12,11 +12,16 @@ export type WebSession = {
 }
 
 export const invalidLoginErrorCode = 'WEB_LOGIN_INVALID_CREDENTIALS'
-export const registerErrorCodes = {
-  existingAccount: 'WEB_REGISTER_EXISTING_ACCOUNT',
-  weakPassword: 'WEB_REGISTER_WEAK_PASSWORD',
-  failed: 'WEB_REGISTER_FAILED'
-} as const
+const registrationFields = ['email', 'password'] as const
+type WebRegistrationField = (typeof registrationFields)[number]
+
+export type WebRegistrationFailure =
+  | { kind: 'existingAccount' | 'weakPassword' | 'unavailable' | 'unresolved' | 'rejected' }
+  | { kind: 'validation'; fields: WebRegistrationField[] }
+
+type WebRegistrationResult =
+  | { ok: true; revision: string; recoveryProof?: string }
+  | { ok: false; error: WebRegistrationFailure }
 
 const sessionChangeKey = 'atempo-web-session-change'
 const sessionLogoutLock = 'atempo-web-session-logout'
@@ -90,7 +95,8 @@ function jsonRequest(
   path: string,
   method: 'POST' | 'GET',
   body?: unknown,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  headers?: Record<string, string>
 ): Promise<Response> {
   return fetch(apiUrl(path), {
     method,
@@ -99,7 +105,7 @@ function jsonRequest(
     redirect: path.startsWith('/auth/invitations/') ? 'error' : 'follow',
     keepalive: false,
     signal,
-    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    headers: body === undefined ? headers : { 'Content-Type': 'application/json', ...headers },
     body: body === undefined ? undefined : JSON.stringify(body)
   })
 }
@@ -195,59 +201,113 @@ export async function loginWebSession(
   }
 }
 
+function readInvalidRegistrationFields(details: unknown): WebRegistrationField[] {
+  if (!Array.isArray(details)) return []
+  return registrationFields.filter((field) =>
+    details.some(
+      (detail: unknown) =>
+        typeof detail === 'object' && detail !== null && 'field' in detail && detail.field === field
+    )
+  )
+}
+
+async function readRegistrationFailure(response: Response): Promise<WebRegistrationFailure> {
+  const { status } = response
+  if (status === 503) {
+    const body = await response.json().catch(() => null) as { code?: unknown } | null
+    return { kind: body?.code === 'SIGNUP_RETRY_UNRESOLVED' ? 'unresolved' : 'unavailable' }
+  }
+  if (status !== 400 && status !== 409) {
+    await response.body?.cancel().catch(() => undefined)
+    return { kind: status === 408 || status === 429 || status >= 500 ? 'unavailable' : 'rejected' }
+  }
+
+  const bodyText = await response.text()
+  let body: { code?: unknown; details?: unknown } | null
+  try {
+    body = JSON.parse(bodyText)
+  } catch {
+    return { kind: 'rejected' }
+  }
+  if (status === 409) return { kind: body?.code === 'USER_EXISTS' ? 'existingAccount' : 'rejected' }
+
+  switch (body?.code) {
+    case 'SIGNUP_WEAK_PASSWORD':
+      return { kind: 'weakPassword' }
+    case 'VALIDATION_FAILED':
+      return { kind: 'validation', fields: readInvalidRegistrationFields(body.details) }
+    case 'VALIDATION':
+      return { kind: 'validation', fields: [] }
+    default:
+      return { kind: 'rejected' }
+  }
+}
+
 // Crear cuenta: Auth0 crea el acceso y el router deja la sesión web abierta, como en el login.
 export async function registerWebSession(
   email: string,
   password: string,
+  idempotencyKey: string,
   expectedRevision: string
-): Promise<string> {
+): Promise<WebRegistrationResult> {
   await pendingLogout?.catch(() => undefined)
-  return withSessionCookieLock(async (signal) => {
-    if (pendingLogout !== null || webSessionRevision() !== expectedRevision)
-      throw sessionCheckError()
-    const response = await jsonRequest(
-      '/auth/register',
-      'POST',
-      { email: email.trim().toLowerCase(), password },
-      signal
-    )
-    const stale = webSessionRevision() !== expectedRevision || pendingLogout !== null
-    const revision = response.ok ? publishWebSessionChange() : null
-    await response.body?.cancel().catch(() => undefined)
-    if (stale) throw sessionCheckError()
-    if (revision !== null) return revision
-    if (response.status === 409) throw new Error(registerErrorCodes.existingAccount)
-    if (response.status === 400) throw new Error(registerErrorCodes.weakPassword)
-    throw new Error(registerErrorCodes.failed)
-  })
+  try {
+    return await withSessionCookieLock<WebRegistrationResult>(async (signal) => {
+      await assertCanRefresh(expectedRevision)
+      const capabilities = await jsonRequest('/auth/signup-capabilities', 'GET', undefined, signal)
+      const support = (await capabilities.json().catch(() => null)) as { recoveryProof?: unknown } | null
+      if (!capabilities.ok || support?.recoveryProof !== true) {
+        return { ok: false, error: { kind: 'unavailable' } }
+      }
+      await assertCanRefresh(expectedRevision)
+      const response = await jsonRequest(
+        '/auth/register',
+        'POST',
+        { email: email.trim().toLowerCase(), password },
+        signal,
+        { 'Idempotency-Key': idempotencyKey }
+      )
+      if (!response.ok) return { ok: false, error: await readRegistrationFailure(response) }
+      const stale = webSessionRevision() !== expectedRevision || pendingLogout !== null
+      const revision = publishWebSessionChange()
+      const recoveryProof = response.headers.get('X-Signup-Recovery-Proof')
+      await response.body?.cancel().catch(() => undefined)
+      if (stale || !recoveryProof) return { ok: false, error: { kind: 'unavailable' } }
+      return { ok: true, revision, recoveryProof }
+    })
+  } catch {
+    return { ok: false, error: { kind: 'unavailable' } }
+  }
 }
 
-// Autentica una cuenta ya creada sin exigir una ficha, para terminar el alta de su organización.
-export async function resumeAdminRegistration(
+export async function recoverSignupSession(
   email: string,
   password: string,
-  expectedRevision: string
-): Promise<string> {
+  expectedRevision: string,
+  key: string,
+  proof: string
+): Promise<WebRegistrationResult> {
   await pendingLogout?.catch(() => undefined)
-  return withSessionCookieLock(async (signal) => {
-    if (pendingLogout !== null || webSessionRevision() !== expectedRevision)
-      throw sessionCheckError()
-    const response = await jsonRequest(
-      '/auth/invitations/login',
-      'POST',
-      { email: email.trim().toLowerCase(), password },
-      signal
-    )
-    if (!response.ok) {
-      await consumeResponse(response)
-      throw new Error(response.status === 401 ? invalidLoginErrorCode : 'WEB_LOGIN_FAILED')
-    }
-    const stale = webSessionRevision() !== expectedRevision || pendingLogout !== null
-    const revision = publishWebSessionChange()
-    await consumeResponse(response)
-    if (stale) throw sessionCheckError()
-    return revision
-  })
+  try {
+    return await withSessionCookieLock<WebRegistrationResult>(async (signal) => {
+      await assertCanRefresh(expectedRevision)
+      const response = await jsonRequest('/auth/signup-recovery', 'POST', { email, password }, signal, {
+        'Idempotency-Key': key,
+        'X-Signup-Recovery-Proof': proof
+      })
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => undefined)
+        return { ok: false, error: { kind: 'unavailable' } }
+      }
+      const stale = webSessionRevision() !== expectedRevision || pendingLogout !== null
+      const revision = publishWebSessionChange()
+      await response.body?.cancel().catch(() => undefined)
+      if (stale) return { ok: false, error: { kind: 'unavailable' } }
+      return { ok: true, revision }
+    })
+  } catch {
+    return { ok: false, error: { kind: 'unavailable' } }
+  }
 }
 
 function isPerson(value: unknown): value is ApiPerson {

@@ -15,7 +15,7 @@ import { BearerGuard } from '../shared/bearer.guard'
 import { AuthService } from './auth.service'
 import type { MeResponseDto } from './me-response.dto'
 import { directoryAuthorization } from './directory-authorization'
-import { setVerifiedActorEmail } from './verified-actor'
+import { setVerifiedActorEmail, setVerifiedActorId } from './verified-actor'
 
 @Injectable()
 export class AdminDirectoryGuard implements CanActivate {
@@ -31,6 +31,17 @@ export class AdminDirectoryGuard implements CanActivate {
       .switchToHttp()
       .getRequest<Request<Record<string, string>, unknown, unknown>>()
     const authorization = directoryAuthorization(request)
+    if (
+      request.method === 'POST' &&
+      /\/organizations\/?$/.test(request.path) &&
+      request.headers['idempotency-key'] !== undefined
+    ) {
+      setVerifiedActorId(
+        request,
+        await this.auth.verifyAccountId(authorization),
+      )
+    }
+
     const { organizationId, personId } = request.params
     const submittedEmail = readSubmittedEmail(request.body)
 

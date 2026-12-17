@@ -3,6 +3,7 @@ import type { Request, Response, CookieOptions } from 'express'
 export const accessCookieName = 'atempo_access'
 export const refreshCookieName = 'atempo_refresh'
 export const identityCookieName = 'atempo_identity'
+export const signupRecoveryCookieName = 'atempo_signup_recovery'
 export const defaultWebOrigin = 'http://localhost:5191'
 
 export function configuredWebOrigin(): string {
@@ -47,7 +48,12 @@ export function authCookieOptions(request: Request): CookieOptions {
 export function setAuthCookies(
   response: Response,
   request: Request,
-  tokens: { accessToken: string; refreshToken?: string; identity: string },
+  tokens: {
+    accessToken: string
+    refreshToken?: string
+    identity: string
+    signupRecovery?: string
+  },
 ): void {
   const options = authCookieOptions(request)
   response.cookie(accessCookieName, tokens.accessToken, options)
@@ -57,6 +63,14 @@ export function setAuthCookies(
     response.clearCookie(refreshCookieName, options)
   }
   response.cookie(identityCookieName, tokens.identity, options)
+  if (tokens.signupRecovery) {
+    response.cookie(signupRecoveryCookieName, tokens.signupRecovery, {
+      ...options,
+      maxAge: 30 * 60 * 1000,
+    })
+  } else {
+    response.clearCookie(signupRecoveryCookieName, options)
+  }
 }
 
 export function clearAuthCookies(response: Response, request: Request): void {
@@ -64,4 +78,5 @@ export function clearAuthCookies(response: Response, request: Request): void {
   response.clearCookie(accessCookieName, options)
   response.clearCookie(refreshCookieName, options)
   response.clearCookie(identityCookieName, options)
+  response.clearCookie(signupRecoveryCookieName, options)
 }

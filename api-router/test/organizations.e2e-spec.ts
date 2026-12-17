@@ -1,6 +1,13 @@
 import { INestApplication, UnauthorizedException } from '@nestjs/common'
 import { Test, TestingModule } from '@nestjs/testing'
-import { createSdk } from 'atempo-sdk'
+import {
+  AppError,
+  createSdk,
+  err,
+  ok,
+  type AdminDirectoryState,
+  type AdminDirectoryStore,
+} from 'atempo-sdk'
 import request from 'supertest'
 import { App } from 'supertest/types'
 import { AppModule } from '../src/app.module'
@@ -30,12 +37,23 @@ describe('Organizations HTTP (e2e)', () => {
       .useValue(createSdk())
       .overrideProvider(IdentityProvider)
       .useValue({
+        verifyAccountId: async (token: string) => {
+          if (token === 'other-token' || token === 'same-email-other-token')
+            return 'auth0|other'
+          if (token === 'test-token' || token === 'web-token')
+            return 'auth0|owner'
+          throw new UnauthorizedException({ code: 'INVALID_TOKEN' })
+        },
         verifyAccessToken: async (token: string) => {
           if (token === 'unverified-token')
             return { email: 'profesor@atempo.test', emailVerified: false }
           if (token === 'other-token')
             return { email: 'otro@atempo.test', emailVerified: true }
-          if (token === 'test-token' || token === 'web-token')
+          if (
+            token === 'test-token' ||
+            token === 'web-token' ||
+            token === 'same-email-other-token'
+          )
             return { email: 'profesor@atempo.test', emailVerified: true }
           throw new UnauthorizedException({ code: 'INVALID_TOKEN' })
         },
@@ -171,6 +189,23 @@ describe('Organizations HTTP (e2e)', () => {
     expect(list.body).toHaveLength(2)
   })
 
+  it('replays a signup only for the verified subject and unchanged request', async () => {
+    const key = '98b87496-7401-41c5-8629-ec29d3ecc21a'
+    const create = (token: string, body = adminBody) =>
+      request(app.getHttpServer())
+        .post('/organizations')
+        .set('Authorization', `Bearer ${token}`)
+        .set('Idempotency-Key', key)
+        .send(body)
+    const first = await create('test-token').expect(201)
+    const replay = await create('test-token').expect(201)
+    expect(replay.body).toEqual(first.body)
+    await create('test-token', { ...adminBody, name: 'Altered' }).expect(409)
+    const other = await create('same-email-other-token').expect(409)
+    expect(JSON.stringify(other.body)).not.toContain(first.body.organization.id)
+    await create('invalid-token').expect(401)
+  })
+
   it('rejects duplicate tax_id on second organization', async () => {
     await request(app.getHttpServer())
       .post('/organizations')
@@ -196,5 +231,69 @@ describe('Organizations HTTP (e2e)', () => {
     await request(app.getHttpServer())
       .get('/organization/dashboard?time_zone=Europe/Madrid')
       .expect(401)
+  })
+})
+
+describe('Organization signup with a persistent directory', () => {
+  it('recovers a committed lost response only for the verified subject', async () => {
+    let revision = 0
+    let state: AdminDirectoryState | null = null
+    let loseResponse = true
+    const store: AdminDirectoryStore = {
+      read: async () => ok({ revision, state }),
+      save: async (patch) => {
+        if (patch.revision !== revision) return ok(false)
+        state = {
+          version: 2,
+          organizations: patch.changes.upserts?.organizations ?? [],
+          people: patch.changes.upserts?.people ?? [],
+          courses: [],
+          enrollments: [],
+          planningCourses: [],
+          sessions: [],
+        }
+        revision++
+        if (loseResponse) {
+          loseResponse = false
+          return err(new AppError('PERSISTENCE', 'Lost response'))
+        }
+        return ok(true)
+      },
+    }
+    const fixture = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(ATEMPO_SDK)
+      .useValue(createSdk({ adminState: store }))
+      .overrideProvider(IdentityProvider)
+      .useValue({
+        verifyAccessToken: async () => ({
+          email: 'profesor@atempo.test',
+          emailVerified: true,
+        }),
+        verifyAccountId: async (token: string) =>
+          token === 'other' ? 'auth0|other' : 'auth0|owner',
+      })
+      .compile()
+    const app = fixture.createNestApplication()
+    configureApp(app)
+    await app.init()
+    try {
+      const create = (token: string) =>
+        request(app.getHttpServer())
+          .post('/organizations')
+          .set('Authorization', `Bearer ${token}`)
+          .set('Idempotency-Key', '98b87496-7401-41c5-8629-ec29d3ecc21a')
+          .send(adminBody)
+      await create('owner').expect(503)
+      expect(revision).toBe(1)
+      const replay = await create('owner').expect(201)
+      expect(replay.body.organization.tax_id).toBe('B87654321')
+      const other = await create('other').expect(409)
+      expect(JSON.stringify(other.body)).not.toContain(
+        replay.body.organization.id,
+      )
+      expect(revision).toBe(1)
+    } finally {
+      await app.close()
+    }
   })
 })
