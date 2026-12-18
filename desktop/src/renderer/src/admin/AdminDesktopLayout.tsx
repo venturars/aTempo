@@ -1,23 +1,18 @@
-import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo } from 'react'
 import { Button, buttonClassName, Spinner } from 'atempo-ui'
 import { Link, Navigate, Outlet, useNavigate } from '@tanstack/react-router'
 import { setAdminApi, useAdminStore } from '@web/admin/adminStore'
 import { adminText, AdminLocaleProvider, type AdminTextKey } from '@web/admin/adminText'
-import { ThemeToggle } from '@web/shared/ThemeToggle'
+import { DesktopThemeToggle } from '../DesktopThemeToggle'
 import { usesHttpTransport } from '../api/transportMode'
 import { LanguagePicker } from '../lang/LanguagePicker'
 import { useLanguageStore } from '../lang/languageStore'
 import { useText } from '../lang/useText'
 import { useSessionStore } from '../session/sessionStore'
-import { saveTheme } from '../theme'
 import { demoAdminApi } from './demoAdminApi'
 import { routerAdminApi } from './routerAdminApi'
 
 const pageWidth = 'mx-auto w-full max-w-5xl px-4 sm:px-6'
-
-function currentTheme(): string {
-  return document.documentElement.getAttribute('data-theme') ?? 'atempo-oscuro'
-}
 
 // La misma cabecera que AdminLayout de la web, con la sesión de Electron en lugar de las cookies.
 export function AdminDesktopLayout(): React.JSX.Element {
@@ -29,7 +24,6 @@ export function AdminDesktopLayout(): React.JSX.Element {
   const currentPersonId = useAdminStore((state) => state.currentPersonId)
   const loadState = useAdminStore((state) => state.loadState)
   const navigate = useNavigate()
-  const [theme, setTheme] = useState(currentTheme)
   const currentPerson = people.find((person) => person.id === currentPersonId)
   const lang = useLanguageStore((state) => state.lang)
   const region = useLanguageStore((state) => state.region)
@@ -102,13 +96,6 @@ export function AdminDesktopLayout(): React.JSX.Element {
     )
   }
 
-  function onTheme(): void {
-    const next = theme === 'atempo-claro' ? 'atempo-oscuro' : 'atempo-claro'
-    document.documentElement.setAttribute('data-theme', next)
-    saveTheme(next)
-    setTheme(next)
-  }
-
   function onExit(): void {
     endSession()
     void navigate({ to: '/', replace: true })
@@ -133,11 +120,7 @@ export function AdminDesktopLayout(): React.JSX.Element {
             <div className="ml-auto flex items-center gap-4 sm:ml-0">
               {overviewLink}
               {backToToday}
-              <ThemeToggle
-                dark={theme === 'atempo-oscuro'}
-                label={t('layout.darkTheme')}
-                onToggle={onTheme}
-              />
+              <DesktopThemeToggle />
               <Button variant="ghost" size="sm" type="button" onClick={onExit}>
                 {t('layout.logOut')}
               </Button>

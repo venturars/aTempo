@@ -6,6 +6,7 @@ import type {
   InvitationPrompt,
   InvitationResult
 } from '../../../preload/auth'
+import { DesktopThemeToggle } from '../DesktopThemeToggle'
 import { LanguagePicker } from '../lang/LanguagePicker'
 import type { TextKey } from '../lang/messages'
 import { useText } from '../lang/useText'
@@ -98,8 +99,9 @@ export function AuthInvitationScreen({
     <main className="flex min-h-screen flex-col gap-8 p-4 md:flex-row md:p-8">
       <InvitePanel />
       <section className="flex w-full max-w-md flex-col gap-6 rounded-box bg-base-100 p-4 md:p-8">
-        <div className="flex justify-end">
+        <div className="flex items-center justify-end gap-3">
           <LanguagePicker size="xs" />
+          <DesktopThemeToggle />
         </div>
         <h1 className="text-2xl font-medium">
           {t(creating ? 'login.authInvitation.createTitle' : 'login.authInvitation.title')}
