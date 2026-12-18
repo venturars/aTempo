@@ -36,8 +36,31 @@ jobs:
           }
 
       - name: Instalar APM
+        # La versión y los checksums salen del Dockerfile: es la única fuente.
         run: |
-          curl -sSL https://aka.ms/apm-unix | sh
+          leer_arg() {
+            valor=$(sed -n "s/^ARG $1=//p" Dockerfile | head -n 1)
+            [[ -n "$valor" ]] || {
+              echo "El Dockerfile no define $1." >&2
+              exit 1
+            }
+            echo "$valor"
+          }
+          APM_VERSION=$(leer_arg APM_VERSION)
+          case "$(uname -m)" in
+            aarch64|arm64) arch=arm64; sha256=$(leer_arg APM_SHA256_ARM64) ;;
+            x86_64) arch=x86_64; sha256=$(leer_arg APM_SHA256_X86_64) ;;
+            *)
+              echo "Arquitectura sin binario de APM: $(uname -m)" >&2
+              exit 1
+              ;;
+          esac
+          curl -fsSL -o /tmp/apm.tar.gz "https://github.com/microsoft/apm/releases/download/v${APM_VERSION}/apm-linux-${arch}.tar.gz"
+          echo "${sha256}  /tmp/apm.tar.gz" | sha256sum -c -
+          mkdir -p "$HOME/.local/apm" "$HOME/.local/bin"
+          tar -xzf /tmp/apm.tar.gz -C "$HOME/.local/apm" --strip-components=1
+          rm /tmp/apm.tar.gz
+          ln -sf "$HOME/.local/apm/apm" "$HOME/.local/bin/apm"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Obtener la última release estable
@@ -108,11 +131,13 @@ jobs:
             exit 0
           fi
           python3 .github/scripts/self-release.py set "$DEPENDENCY_REPO" "$REF"
-          # --force: el runner no tiene recibos de despliegue y el paquete local
-          # comparte esos ficheros con la dependencia. Sin esto, APM rechaza la escritura.
-          for TARGET in claude cursor codex; do
-            apm update "$DEPENDENCY_REPO" --target "$TARGET" --yes --force
-          done
+          # Regenera el lock entero, no solo los ficheros de un target.
+          apm install --no-frozen
+
+      - name: Comprobar el lock
+        # Si el lock sale roto, el job falla y no se abre la pull request.
+        run: |
+          CI=1 apm install --frozen
 
       - name: Crear o actualizar la PR
         uses: peter-evans/create-pull-request@v7

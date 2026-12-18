@@ -1,17 +1,27 @@
 import { create } from 'zustand'
-import { useSessionStore } from '../session/sessionStore'
+import type { TextKey } from '../lang/messages'
+import { afterPendingLogout, useSessionStore } from '../session/sessionStore'
 import { normalizeEmail, useStudentAccountsStore } from '../student/studentAccounts'
-import { exampleStudent } from '../student/studentExample'
-import { teacherDemoAccount } from './teacherDemoAccount'
+import { adminDemoAccount } from './adminDemoAccount'
+import { startAuthenticatedSession } from './authenticatedSession'
+import { useTeacherAccountsStore } from './teacherAccounts'
 import { validateLogin } from './validateLogin'
 
 // Mismo aviso para cualquier fallo: así no se sabe qué correos tienen cuenta.
-const loginErrorText = 'El correo o la contraseña no coinciden con la cuenta de ejemplo.'
-const authLoginErrorText = 'El correo o la contraseña no son válidos.'
-const secureStorageErrorText = 'Este dispositivo no puede proteger la sesión de forma segura.'
+const loginErrorKey: TextKey = 'login.errors.noMatch'
+const authLoginErrorKey: TextKey = 'login.errors.invalid'
+const secureStorageErrorKey: TextKey = 'login.errors.secureStorage'
+
+type LoginForm = {
+  email: string
+  password: string
+  emailError: TextKey | ''
+  passwordError: TextKey | ''
+  loginError: TextKey | ''
+}
 
 // El formulario vacío: al arrancar, al entrar y al salir de la pantalla.
-const emptyLoginForm = {
+const emptyLoginForm: LoginForm = {
   email: '',
   password: '',
   emailError: '',
@@ -19,12 +29,7 @@ const emptyLoginForm = {
   loginError: ''
 }
 
-type LoginState = {
-  email: string
-  password: string
-  emailError: string
-  passwordError: string
-  loginError: string
+type LoginState = LoginForm & {
   isSubmitting: boolean
   setEmail: (email: string) => void
   setPassword: (password: string) => void
@@ -32,6 +37,7 @@ type LoginState = {
   submitWithAuth: () => Promise<boolean>
   setSubmitting: (isSubmitting: boolean) => void
   showLoginError: () => void
+  showSessionExpired: () => void
   reset: () => void
 }
 
@@ -57,15 +63,27 @@ export const useLoginStore = create<LoginState>((set, get) => ({
       return false
     }
 
-    const normalizedEmail = normalizeEmail(email)
+    // Sin Auth0, la cuenta de demo del admin abre la administración compartida con la web (#265).
+    if (normalizeEmail(email) === adminDemoAccount.email) {
+      if (password !== adminDemoAccount.password) {
+        set({ emailError: '', passwordError: '', loginError: loginErrorKey })
+        return false
+      }
+      useSessionStore.getState().startSession('admin', adminDemoAccount.email)
+      set(emptyLoginForm)
+      return true
+    }
 
-    if (normalizedEmail === teacherDemoAccount.email) {
-      if (password !== teacherDemoAccount.password) {
-        set({ emailError: '', passwordError: '', loginError: loginErrorText })
+    // Sin Auth0: la cuenta de ejemplo y las invitaciones activadas durante este arranque.
+    const teacher = useTeacherAccountsStore.getState().findByEmail(email)
+
+    if (teacher !== undefined) {
+      if (password !== teacher.password) {
+        set({ emailError: '', passwordError: '', loginError: loginErrorKey })
         return false
       }
 
-      useSessionStore.setState({ profile: 'teacher', email: normalizedEmail })
+      useSessionStore.getState().startTeacherSession(normalizeEmail(email), teacher.name)
       // El formulario se vacía al entrar. El correo sigue en la sesión.
       set(emptyLoginForm)
       return true
@@ -75,7 +93,7 @@ export const useLoginStore = create<LoginState>((set, get) => ({
 
     if (account !== undefined) {
       if (account.password !== password) {
-        set({ emailError: '', passwordError: '', loginError: loginErrorText })
+        set({ emailError: '', passwordError: '', loginError: loginErrorKey })
         return false
       }
 
@@ -84,7 +102,7 @@ export const useLoginStore = create<LoginState>((set, get) => ({
       return true
     }
 
-    set({ emailError: '', passwordError: '', loginError: loginErrorText })
+    set({ emailError: '', passwordError: '', loginError: loginErrorKey })
     return false
   },
   submitWithAuth: async () => {
@@ -97,29 +115,38 @@ export const useLoginStore = create<LoginState>((set, get) => ({
     }
 
     const normalizedEmail = normalizeEmail(email)
-    const isTeacher = normalizedEmail === teacherDemoAccount.email
-    if (!isTeacher && normalizedEmail !== exampleStudent.email) {
-      set({ emailError: '', passwordError: '', loginError: authLoginErrorText })
-      return false
-    }
 
     set({ isSubmitting: true, loginError: '' })
     try {
-      await window.api.auth.login({ email: normalizedEmail, password })
-      const profile = isTeacher ? 'teacher' : 'student'
-      useSessionStore.getState().startSession(profile, normalizedEmail)
+      await afterPendingLogout()
+      const user = await window.api.auth.login({ email: normalizedEmail, password })
+      if (startAuthenticatedSession(user) === null) {
+        useSessionStore.getState().endSession()
+        set({
+          emailError: '',
+          passwordError: '',
+          loginError: authLoginErrorKey,
+          isSubmitting: false
+        })
+        return false
+      }
       set({ ...emptyLoginForm, isSubmitting: false })
       return true
     } catch (error) {
       const message = error instanceof Error ? error.message : ''
       const loginError =
-        message === 'SECURE_STORAGE_UNAVAILABLE' ? secureStorageErrorText : authLoginErrorText
+        message === 'SECURE_STORAGE_UNAVAILABLE'
+          ? secureStorageErrorKey
+          : message === 'AUTH_SERVICE_UNAVAILABLE'
+            ? 'login.errors.serviceUnavailable'
+            : authLoginErrorKey
       set({ emailError: '', passwordError: '', loginError, isSubmitting: false })
       return false
     }
   },
   setSubmitting: (isSubmitting) => set({ isSubmitting }),
-  showLoginError: () => set({ emailError: '', passwordError: '', loginError: authLoginErrorText }),
+  showLoginError: () => set({ emailError: '', passwordError: '', loginError: authLoginErrorKey }),
+  showSessionExpired: () => set({ ...emptyLoginForm, loginError: 'login.errors.sessionExpired' }),
   reset: () => {
     set({ ...emptyLoginForm, isSubmitting: false })
   }

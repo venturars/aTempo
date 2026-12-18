@@ -1,0 +1,163 @@
+name: "Deploy: producción"
+
+# Despliega una referencia concreta en producción. Se lanza de dos formas:
+#   1. Al publicar una release: despliega el commit de esa release.
+#   2. A mano, en Actions → "Deploy: producción" → "Run workflow": elige la rama,
+#      tag o commit que quieres desplegar.
+# Antes del primer despliegue hay que añadir estos secretos al repositorio:
+#   ATEMPO_SSH_KEY           clave privada SSH para entrar en la VM
+#   ATEMPO_VM_HOST           host o IP pública de la VM
+#   CLOUDFLARE_API_TOKEN     token con permiso de edición en Workers
+# Y estas variables del repositorio:
+#   CLOUDFLARE_ACCOUNT_ID    account ID de Cloudflare
+#   ATEMPO_VM_USER           usuario SSH (por defecto ubuntu)
+#   ATEMPO_VM_DIR            ruta del repositorio en la VM (por defecto /home/ubuntu/aTempo)
+# Opcional, ATEMPO_VM_KNOWN_HOSTS fija la huella SSH de la VM; sin ella se usa ssh-keyscan.
+# Ningún valor se escribe en el repositorio ni se imprime en los logs.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Rama, tag o commit a desplegar en producción"
+        required: true
+        type: string
+        default: "454-feat-deploy-free-cloud-stack"
+
+permissions:
+  contents: read
+
+# Dos despliegues a la vez se harían cola: producción siempre acaba en un estado conocido.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  desplegar:
+    runs-on: ubuntu-latest
+    steps:
+      # La release aporta el commit; la ejecución manual aporta el campo ref.
+      - name: Resolver la referencia a desplegar
+        id: destino
+        env:
+          EVENTO: ${{ github.event_name }}
+          COMMIT_RELEASE: ${{ github.sha }}
+          REF_MANUAL: ${{ inputs.ref }}
+        run: |
+          if [ "$EVENTO" = "release" ]; then
+            REF="$COMMIT_RELEASE"
+          else
+            REF="$REF_MANUAL"
+          fi
+          case "$REF" in
+            ''|*[!A-Za-z0-9._/-]*|*..*|*//*)
+              echo "::error::Referencia no válida. Use un nombre de rama, tag o commit."
+              exit 1
+              ;;
+          esac
+          echo "ref=$REF" >> "$GITHUB_OUTPUT"
+          echo "Referencia a desplegar: $REF"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.destino.outputs.ref }}
+
+      - name: Fijar el commit a desplegar
+        id: checkout-commit
+        run: |
+          COMMIT=$(git rev-parse --verify HEAD)
+          echo "sha=$COMMIT" >> "$GITHUB_OUTPUT"
+
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      # Las pruebas y el build deben pasar antes de contactar con producción.
+      - name: Comprobar la configuración del despliegue
+        run: node --test tests/deployment/*.test.mjs
+
+      - run: pnpm install --frozen-lockfile
+        working-directory: web
+      - run: pnpm build
+        working-directory: web
+
+      - name: Preparar SSH
+        env:
+          ATEMPO_SSH_KEY: ${{ secrets.ATEMPO_SSH_KEY }}
+          ATEMPO_VM_HOST: ${{ secrets.ATEMPO_VM_HOST }}
+          ATEMPO_VM_KNOWN_HOSTS: ${{ secrets.ATEMPO_VM_KNOWN_HOSTS }}
+        run: |
+          if [ -z "$ATEMPO_SSH_KEY" ] || [ -z "$ATEMPO_VM_HOST" ]; then
+            echo "::error::Faltan los secretos ATEMPO_SSH_KEY o ATEMPO_VM_HOST."
+            exit 1
+          fi
+          install -m 700 -d "$HOME/.ssh"
+          printf '%s\n' "$ATEMPO_SSH_KEY" > "$HOME/.ssh/id_ed25519"
+          chmod 600 "$HOME/.ssh/id_ed25519"
+          if [ -n "$ATEMPO_VM_KNOWN_HOSTS" ]; then
+            printf '%s\n' "$ATEMPO_VM_KNOWN_HOSTS" >> "$HOME/.ssh/known_hosts"
+          else
+            ssh-keyscan -H "$ATEMPO_VM_HOST" >> "$HOME/.ssh/known_hosts"
+          fi
+
+      # La VM usa el mismo commit que pasó las pruebas y el build de la web.
+      - name: Desplegar las APIs en la VM
+        env:
+          COMMIT: ${{ steps.checkout-commit.outputs.sha }}
+          ATEMPO_VM_HOST: ${{ secrets.ATEMPO_VM_HOST }}
+          ATEMPO_VM_USER: ${{ vars.ATEMPO_VM_USER || 'ubuntu' }}
+          ATEMPO_VM_DIR: ${{ vars.ATEMPO_VM_DIR || '/home/ubuntu/aTempo' }}
+        run: |
+          if [[ ! "$COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::El commit a desplegar no es válido."
+            exit 1
+          fi
+          ssh -i "$HOME/.ssh/id_ed25519" -o StrictHostKeyChecking=yes \
+            "$ATEMPO_VM_USER@$ATEMPO_VM_HOST" "
+              set -eu
+              cd '$ATEMPO_VM_DIR'
+              git fetch origin --prune --tags
+              if ! git cat-file -e '$COMMIT^{commit}'; then
+                echo 'No existe el commit $COMMIT en la VM.' >&2
+                exit 1
+              fi
+              git checkout --detach '$COMMIT'
+              git reset --hard '$COMMIT'
+              sudo docker compose --env-file .env.production -f docker-compose.production.yml build neon-schema
+              sudo docker compose --env-file .env.production -f docker-compose.production.yml run --rm --no-deps neon-schema
+              sudo docker compose --env-file .env.production -f docker-compose.production.yml build
+              sudo docker compose --env-file .env.production -f docker-compose.production.yml up -d
+              SMOKE_PUBLIC_URL='https://92-6-189-227.sslip.io/health' bash scripts/smoke-deploy.sh
+            "
+
+      # El origen de la API ya es un secreto del Worker: el deploy no necesita --var.
+      - name: Desplegar el Worker de la web
+        working-directory: web
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::Faltan el secreto CLOUDFLARE_API_TOKEN o la variable CLOUDFLARE_ACCOUNT_ID."
+            exit 1
+          fi
+          pnpm exec wrangler deploy --config deploy/wrangler.toml
+
+      - name: Comprobar la web y su API
+        run: |
+          for intento in 1 2 3 4 5 6 7 8 9 10; do
+            if curl -fsS -o /dev/null "https://atempo-web.brodriguezserrano54.workers.dev/api/health"; then
+              echo "La web y su API responden."
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "::error::La web no respondió tras el despliegue."
+          exit 1

@@ -5,6 +5,7 @@
   "type": "module",
   "packageManager": "pnpm@10.33.0",
   "dependencies": {
+    "atempo-ui": "file:../../ui",
     "react": "19.3.1",
     "react-day-picker": "9.14.0",
     "react-dom": "19.3.1"
@@ -26,6 +27,8 @@
     "storybook": "storybook dev -p 6006",
     "build-storybook": "storybook build",
     "guide": "node scripts/write-guide.mjs",
-    "guide:check": "node scripts/write-guide.mjs --check"
+    "guide:check": "node scripts/write-guide.mjs --check",
+    "test": "node --test 'scripts/*.test.mjs'",
+    "test:ci": "node --test 'scripts/*.test.mjs'"
   }
 }

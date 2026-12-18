@@ -1,6 +1,10 @@
 import { useEffect, useId, useState } from 'react'
+import { Alert, Button, ButtonGroup, ButtonGroupItem } from 'atempo-ui'
 import { useSettingsStore } from './settingsStore'
 import { rosterNames, todayEntry } from './roster'
+import { saveTheme } from '../theme'
+import { LanguagePicker } from '../lang/LanguagePicker'
+import { useText } from '../lang/useText'
 
 function Bell(): React.JSX.Element {
   return (
@@ -51,6 +55,7 @@ function Toggle({
 }
 
 export function SettingsView(): React.JSX.Element {
+  const t = useText()
   const preferences = useSettingsStore()
   const [theme, setTheme] = useState(
     () => document.documentElement.dataset.theme ?? 'atempo-oscuro'
@@ -60,6 +65,7 @@ export function SettingsView(): React.JSX.Element {
   const missing = rosterNames.filter((_, index) => todayEntry[index] === '—')
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme)
+    saveTheme(theme)
   }, [theme])
   useEffect(() => {
     if (!notice || paused) return
@@ -69,28 +75,28 @@ export function SettingsView(): React.JSX.Element {
   const notifications = [
     {
       key: 'arrival',
-      label: 'Llegada de alumnos',
-      description: 'Cuando un alumno registra su asistencia.'
+      label: t('settings.notifications.arrival.label'),
+      description: t('settings.notifications.arrival.description')
     },
     {
       key: 'beforeStart',
-      label: 'Antes de empezar la clase',
-      description: 'Recibe un recordatorio 5 minutos antes del inicio.'
+      label: t('settings.notifications.beforeStart.label'),
+      description: t('settings.notifications.beforeStart.description')
     },
     {
       key: 'beforeLate',
-      label: 'Alumnos que faltan por llegar',
-      description: 'Recibe la lista 1 minuto antes de que empiecen a contar los retrasos.'
+      label: t('settings.notifications.beforeLate.label'),
+      description: t('settings.notifications.beforeLate.description')
     },
     {
       key: 'lateSummary',
-      label: 'Resumen de retrasos',
-      description: 'Recibe el resumen de retrasos y ausencias al terminar el margen.'
+      label: t('settings.notifications.lateSummary.label'),
+      description: t('settings.notifications.lateSummary.description')
     },
     {
       key: 'beforeEnd',
-      label: 'Alumnos que no han asistido',
-      description: 'Recibe sus nombres 1 minuto antes del final de la clase.'
+      label: t('settings.notifications.beforeEnd.label'),
+      description: t('settings.notifications.beforeEnd.description')
     }
   ] as const
   return (
@@ -98,27 +104,29 @@ export function SettingsView(): React.JSX.Element {
       <section className="card bg-base-100 shadow-sm" aria-labelledby="session-settings">
         <div className="card-body gap-3">
           <h2 id="session-settings" className="text-lg font-medium">
-            Registro de asistencia
+            {t('settings.attendance.title')}
           </h2>
           <div>
             <div className="flex flex-wrap items-center justify-between gap-4">
               <label htmlFor="late-minutes" className="text-sm font-medium">
-                Margen de retraso
+                {t('settings.attendance.lateMargin')}
               </label>
-              <div className="join">
-                <button
+              <ButtonGroup>
+                <Button
                   type="button"
-                  className="btn btn-sm btn-square join-item"
-                  aria-label="Reducir margen de retraso"
-                  disabled={preferences.lateMinutes === 0}
+                  size="sm"
+                  shape="square"
+                  aria-label={t('settings.attendance.decreaseMargin')}
+                  disabled
                   onClick={() => preferences.update({ lateMinutes: preferences.lateMinutes - 1 })}
                 >
                   −
-                </button>
-                <label className="input input-sm join-item minute-stepper">
+                </Button>
+                <ButtonGroupItem as="label" className="input input-sm minute-stepper">
                   <input
                     id="late-minutes"
                     aria-describedby="late-help"
+                    disabled
                     type="number"
                     min="0"
                     max="60"
@@ -131,21 +139,24 @@ export function SettingsView(): React.JSX.Element {
                         preferences.update({ lateMinutes: value })
                     }}
                   />
-                  <span className="text-sm text-base-content/60">min</span>
-                </label>
-                <button
+                  <span className="text-sm text-base-content/60">
+                    {t('settings.attendance.minutes')}
+                  </span>
+                </ButtonGroupItem>
+                <Button
                   type="button"
-                  className="btn btn-sm btn-square join-item"
-                  aria-label="Aumentar margen de retraso"
-                  disabled={preferences.lateMinutes === 60}
+                  size="sm"
+                  shape="square"
+                  aria-label={t('settings.attendance.increaseMargin')}
+                  disabled
                   onClick={() => preferences.update({ lateMinutes: preferences.lateMinutes + 1 })}
                 >
                   +
-                </button>
-              </div>
+                </Button>
+              </ButtonGroup>
             </div>
             <p id="late-help" className="mt-2 text-sm text-base-content/60">
-              Llegar en los primeros {preferences.lateMinutes} minutos es puntual.
+              {t('settings.attendance.lateHelp')}
             </p>
           </div>
         </div>
@@ -154,19 +165,19 @@ export function SettingsView(): React.JSX.Element {
         <div className="card-body gap-2">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 id="notification-settings" className="text-lg font-medium">
-              Notificaciones
+              {t('settings.notifications.title')}
             </h2>
-            <button
+            <Button
               type="button"
-              className="btn btn-sm"
+              size="sm"
               onClick={() => {
                 setPaused(false)
                 setNotice((value) => value + 1)
               }}
             >
               <Bell />
-              Probar notificación
-            </button>
+              {t('settings.notifications.test')}
+            </Button>
           </div>
           <div>
             {notifications.map((item) => (
@@ -184,34 +195,47 @@ export function SettingsView(): React.JSX.Element {
       <section className="card bg-base-100 shadow-sm" aria-labelledby="theme-settings">
         <div className="card-body gap-3">
           <h2 id="theme-settings" className="text-lg font-medium">
-            Tema
+            {t('settings.theme.title')}
           </h2>
           <div className="flex items-center justify-between gap-4">
-            <span className="text-sm font-medium">Apariencia</span>
-            <div className="join">
+            <span className="text-sm font-medium">{t('settings.theme.appearance')}</span>
+            <ButtonGroup>
               {[
-                { value: 'atempo-oscuro', label: 'Noche' },
-                { value: 'atempo-claro', label: 'Tinta' }
+                { value: 'atempo-oscuro', label: t('settings.theme.dark') },
+                { value: 'atempo-claro', label: t('settings.theme.light') }
               ].map((option) => (
-                <button
+                <Button
                   type="button"
                   key={option.value}
                   aria-pressed={theme === option.value}
-                  className={`btn btn-sm join-item min-w-24 ${theme === option.value ? 'btn-primary' : ''}`}
+                  size="sm"
+                  tone={theme === option.value ? 'primary' : undefined}
+                  className="min-w-24"
                   onClick={() => setTheme(option.value)}
                 >
                   {option.label}
-                </button>
+                </Button>
               ))}
-            </div>
+            </ButtonGroup>
+          </div>
+        </div>
+      </section>
+      <section className="card bg-base-100 shadow-sm" aria-labelledby="language-settings">
+        <div className="card-body gap-3">
+          <h2 id="language-settings" className="text-lg font-medium">
+            {t('settings.language.title')}
+          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <span className="text-sm font-medium">{t('settings.language.label')}</span>
+            <LanguagePicker />
           </div>
         </div>
       </section>
       <div role="status" aria-live="polite" className="toast toast-end toast-bottom z-50">
         {notice > 0 ? (
-          <div
+          <Alert
             key={notice}
-            className="alert w-[min(380px,calc(100vw-32px))] bg-base-100 p-4 text-base-content shadow-sm"
+            className="w-[min(380px,calc(100vw-32px))] bg-base-100 p-4 text-base-content shadow-sm"
             onMouseEnter={() => setPaused(true)}
             onMouseLeave={() => setPaused(false)}
             onFocusCapture={() => setPaused(true)}
@@ -219,26 +243,27 @@ export function SettingsView(): React.JSX.Element {
           >
             <Bell />
             <div>
-              <p className="text-sm font-medium">La clase termina en un minuto</p>
+              <p className="text-sm font-medium">{t('settings.notice.title')}</p>
               <p className="mt-1 text-sm text-base-content/60">
-                {missing.length === 1
-                  ? '1 alumno no ha asistido: '
-                  : `${missing.length} alumnos no han asistido: `}
-                {missing.map((name) => name.split(' ')[0]).join(', ')}.
+                {t('settings.notice.missing', {
+                  count: missing.length,
+                  names: missing.map((name) => name.split(' ')[0]).join(', ')
+                })}
               </p>
             </div>
-            <button
+            <Button
               type="button"
-              aria-label="Cerrar notificación"
-              className="btn btn-xs btn-square"
+              aria-label={t('settings.notice.close')}
+              size="xs"
+              shape="square"
               onClick={() => {
                 setNotice(0)
                 setPaused(false)
               }}
             >
               ×
-            </button>
-          </div>
+            </Button>
+          </Alert>
         ) : null}
       </div>
     </div>

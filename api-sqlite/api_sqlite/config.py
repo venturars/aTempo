@@ -4,12 +4,10 @@ import os
 
 
 def load_settings() -> dict[str, object]:
-    """Return Flask settings, keeping this database separate from Electron."""
+    """Return the Flask settings for the service and its Swagger documentation."""
     return {
         "PORT": int(os.getenv("PORT", "3002")),
-        "SQLITE_DATABASE_URL": os.getenv(
-            "SQLITE_DATABASE_URL", "sqlite:///./api-sqlite.sqlite"
-        ),
+        "ATEMPO_SQLITE_SERVICE_TOKEN": os.getenv("ATEMPO_SQLITE_SERVICE_TOKEN"),
         "SWAGGER": {
             "title": "aTempo SQLite API",
             "uiversion": 3,
@@ -18,7 +16,8 @@ def load_settings() -> dict[str, object]:
                 {
                     "endpoint": "openapi",
                     "route": "/docs-json",
-                    "rule_filter": lambda rule: rule.rule == "/health",
+                    "rule_filter": lambda rule: rule.rule == "/health"
+                    or rule.endpoint.startswith("operational_sessions."),
                     "model_filter": lambda tag: True,
                 }
             ],

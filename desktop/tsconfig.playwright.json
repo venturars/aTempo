@@ -1,0 +1,13 @@
+{
+  "compilerOptions": {
+    "baseUrl": ".",
+    "jsx": "react-jsx",
+    "paths": {
+      "atempo-ui": ["../ui/src/index.ts"],
+      "react": ["node_modules/react"],
+      "react/*": ["node_modules/react/*"],
+      "zustand": ["node_modules/zustand"],
+      "@tanstack/react-router": ["node_modules/@tanstack/react-router"]
+    }
+  }
+}

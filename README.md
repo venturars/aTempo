@@ -1,88 +1,46 @@
 # aTempo
 
-aTempo registra la asistencia de los alumnos de una clase. Este repositorio tiene el prototipo de escritorio para profesor y alumno y la guía visual compartida.
+aTempo registra la asistencia de los alumnos de una clase. Este repositorio tiene la app de escritorio (`desktop/`), la web del alumno (`web/`), la administración disponible en ambos clientes y la guía visual compartida.
 
 La visión, los perfiles y las decisiones de producto están en [principles.md](principles.md).
 
+La demo local de Electron funciona con datos de ejemplo sin Auth0. La web del alumno y la administración HTTP requieren Auth0 y `api-router`. Para arrancar web y Electron juntos, ejecuta `pnpm run atempo` desde la raíz.
+
 ## Arranque rápido con Auth0
 
-Con el `.env` local configurado para Auth0 y las dependencias nativas de `desktop/` instaladas, ejecuta desde la raíz del checkout en Windows, macOS o Linux:
+Necesitas Node 24, pnpm 10.33.0, Docker disponible y un `.env` local con la [configuración de Auth0](api-router/README.md#auth0). En Windows y macOS, si Docker Desktop está instalado, el comando intenta iniciarlo cuando el motor no responde. En Linux, arranca manualmente el motor Docker antes de ejecutar el comando. Desde la raíz del checkout en Windows, macOS o Linux, ejecuta:
 
 ```sh
 pnpm run atempo
 ```
 
-El comando inicia Docker Desktop si está instalado y hace falta, crea el proyecto Compose `auth0-atempo`, instala las dependencias del router en su volumen Docker, sirve `api-router` en el puerto 3004 y abre Electron conectado a ese router. En Linux, si usas el motor Docker sin Desktop, arráncalo antes con las herramientas de tu distribución. El puerto 3004 permite mantener otro router en el 3000; puedes cambiarlo con `pnpm run atempo --port 3005`. En un worktree dentro de `.worktrees/`, el script usa el `.env` de la copia principal si no hay uno en el worktree. El router queda arrancado al cerrar Electron. Usa las cuentas y contraseñas configuradas en Auth0 para este modo.
+El comando instala las dependencias de `web/` y `desktop/` si faltan y actualiza la copia instalada de `atempo-ui` cuando no coincide con `ui/`. También compila la SDK y prepara los volúmenes Docker de las APIs. En el proyecto Compose `atempo` arranca el router, `api-postgresql`, `api-sqlite`, `api-rustfs` y Datasette con sus almacenes. `postgres-admin-migration` prepara el directorio de administración, `create-bucket` crea el bucket de justificantes e `init-db` prepara la base operativa que consulta Datasette. `api-sqlite-init` prepara las tablas operativas en la base de Flask.
 
-## Probar las demos de profesor y alumno
+Si la preparación falla y el comando puede comprobar que el instalador no llegó a arrancar, libera el bloqueo. Corrige el error y vuelve a arrancar. Si la instalación falla o se interrumpe y el bloqueo sigue presente, el mensaje indica su ruta. Comprueba y detén todos los procesos de instalación asociados, incluidos los que sigan activos después de cerrar el arranque. Cuando hayan terminado, elimina el directorio de bloqueo indicado y vuelve a arrancar. La marca de instalación pendiente se conserva para que se reintente la instalación.
 
-Para abrir Electron en tu ordenador necesitas Node 24 y pnpm 10.33.0. Desde la raíz de la copia que vas a revisar, instala las dependencias nativas y arranca la aplicación:
+El router escucha en el puerto 3000, la web en <http://localhost:5191> y Electron usa ese mismo router. Con `pnpm run atempo --port 3005` la web y Electron pasan a usar el puerto 3005. En un worktree dentro de `.worktrees/`, el script usa el `.env` de la copia principal si el worktree carece de uno. Los servicios Docker quedan arrancados al cerrar Electron. Para arrancar solo el router y sus servicios de persistencia, usa `pnpm run atempo --router-only`. Ese modo arranca `api-postgresql` con su base y `api-sqlite`. Usa las cuentas y contraseñas configuradas en Auth0.
 
-```sh
-cd desktop
-node --version
-pnpm --version
-pnpm install --frozen-lockfile
-pnpm dev
-```
+PostgreSQL guarda la organización, las personas, los cursos, las asignaciones, las matrículas y las sesiones programadas. **Hoy** muestra al docente las sesiones de los cursos que tiene asignados. Al abrir una lista, el router usa el UUID de la sesión programada para guardar en SQLite el estado, los fichajes, los recibos y las correcciones. El alumno ve la próxima clase y el historial de los cursos en que está matriculado.
 
-Comprueba que las versiones muestran `v24.x` y `10.33.0`.
+El lanzador usa `ATEMPO_ADMIN_STATE_TOKEN` para conectar el router con `api-postgresql` y `ATEMPO_SQLITE_SERVICE_TOKEN` para conectar con `api-sqlite`. Toma ambas credenciales del entorno o del `.env`. Si faltan, genera credenciales locales y las reutiliza desde `.env.admin-state` y `.env.sqlite-service`, junto al `.env` y fuera de Git.
 
-Desde un arranque nuevo, usa el formulario **Entrar** con una de estas cuentas públicas de ejemplo:
+Los avisos de retraso y ausencia de la clase de ejemplo, enviados desde la [web](web/README.md#avisar-de-un-retraso-o-una-ausencia) y consultados por el profesor en [Electron](desktop/README.md#probar-los-avisos), también se guardan en memoria aislada y se pierden al reiniciar el router. Con directorio persistente, las rutas del router usan los cursos y matrículas reales. El alumno puede enviar avisos y consultarlos en Resumen, consultar sus marcas y registrar la asistencia con el código de seis cifras de una sesión abierta en la que esté matriculado. Inicio mantiene el estado sin curso de ejemplo para fichas reales.
 
-| Perfil | Correo | Contraseña | Destino |
-| --- | --- | --- | --- |
-| Profesor | `profesor@atempo.test` | `Profesor123!` | Hoy, en el panel del profesor |
-| Alumno | `ada.lopez@clase.test` | `clase-2026` | Dashboard de Ada López |
-
-Como profesor, entra en **Hoy** y pulsa **Abrir lista** para ver la lista de alumnos y pasar lista.
-
-Para probar al alumno desde el login, sal completamente de la aplicación: en macOS usa **Cmd+Q**; cerrar solo la ventana no termina el proceso. Detén también `pnpm dev` con **Ctrl+C** en su terminal y vuelve a ejecutar `pnpm dev` desde `desktop/`.
-
-Como alumno, pulsa **Registrar asistencia**, **Escanear** y **Llegar a las 08:58**. Debe aparecer el estado **Presente** con la hora **08:58**. Pulsa **Volver** y **Resumen de asistencia** para comprobar la nueva entrada en el historial.
-
-El correo admite mayúsculas y espacios laterales; la contraseña debe coincidir exactamente. Una contraseña incorrecta o un correo desconocido muestran un error y conservan el login. El registro crea alumnos y reserva el correo del profesor.
-
-Las cuentas, la sesión y la asistencia de ejemplo viven en memoria del renderer. Recargarlo o reiniciar completamente la aplicación vacía la sesión, restablece los datos de ejemplo y elimina los alumnos registrados durante ese arranque. Repite la salida completa y el arranque para probar otra cuenta desde cero.
-
-El lector del alumno ofrece lecturas simuladas y no usa cámara. Estos flujos no se conectan al backend ni a un servicio de autenticación.
-
-## Qué hay
-
-| Carpeta | Qué es |
-| --- | --- |
-| `desktop/` | Prototipo para profesor y alumno con Electron y React; las demos usan datos en memoria. La pantalla de arranque es el login. Cada pantalla tiene su dirección en el hash, por ejemplo `#/sign-up` para el registro. |
-| `api-router/` | API REST con NestJS entre los frontends y la SDK de lógica de negocio (pendiente). |
-| `api-postgresql/` | API REST con NestJS entre la SDK y PostgreSQL. |
-| `api-rustfs/` | API REST con Express entre la SDK y RustFS (persistencia de objetos). |
-| `api-sqlite/` | Servicio Flask con Pydantic y SQLAlchemy Core entre la SDK prevista y SQLite. |
-| `postgres/` | Core PostgreSQL y Drizzle Studio para ver sus tablas. No se abre desde el escritorio ni desde el API-router. |
-| `sqlite/` | SQLite operativo de fichaje y Datasette. Distinto del `atempo.sqlite` del escritorio. |
-| `rustfs/` | Justificantes (bucket `justifications`) y consola de RustFS. |
-| `blockend/` | Anvil, Hardhat, contrato por curso y Otterscan. |
-| `docs/storybook/` | Fuente de verdad visual: Tailwind y daisyUI. Las pantallas usan las clases. No hay un paquete de componentes. |
-| `docs/guia/` | Markdown generado desde Storybook. No se versiona. Lo leen los agentes. |
-| `docs/` | Cómo se construye: constitución, arquitectura, estilo, árbol y modelo de cada almacén. |
-| `permanent-data.md` | Enlaces entre las cuatro bases. No es un quinto almacén. |
-
-Cada servicio tiene sus dependencias propias y no hay workspace en la raíz. Los paquetes JavaScript usan pnpm 10.33.0 y versiones fijas. `api-sqlite/` usa Python y dependencias fijadas en `pyproject.toml`. `postgres/`, `sqlite/`, `blockend/` y `rustfs/` se instalan y arrancan en el ordenador. Compose de la raíz orquesta los mismos procesos, cada uno con su perfil (`db`, `sqlite`, `blockend` y `rustfs`); no es requisito. Ninguno entra en el compose de instalación. El modelo de cada una está en `docs/` (nombres en MAYÚSCULAS) y el arranque nativo en su `README.md`.
-
-| Almacén | Visor | URL |
-| --- | --- | --- |
-| PostgreSQL | Drizzle Studio | <https://local.drizzle.studio> |
-| SQLite operativo | Datasette | <http://localhost:8001> |
-| RustFS | Consola | <http://localhost:9001/rustfs/console/> |
-| Anvil | Otterscan | <http://localhost:5100> |
+Para arrancar Electron o la web por separado, mira [desktop/README.md](desktop/README.md#arrancar) y [web/README.md](web/README.md#solo-la-web).
 
 ## Instalación
 
-Docker instala el paquete [delivery-workflow](https://github.com/venturars/delivery-workflow) y las dependencias con las mismas versiones para todo el equipo: Node 24, pnpm 10.33.0 y APM 0.35.0. El porqué está en [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#entorno-de-instalación).
+Docker instala el paquete [delivery-workflow](https://github.com/venturars/delivery-workflow) y las dependencias con las mismas versiones para todo el equipo: Node 24, pnpm 10.33.0 y APM 0.39.2. El porqué está en [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#entorno-de-instalación).
 
 Necesitas en tu ordenador:
 
-- [Docker Desktop](https://www.docker.com/products/docker-desktop/), en marcha.
-- git, [GitHub CLI](https://cli.github.com) (`gh`), Node 20 o superior y bash, para el flujo de delivery-workflow. En Windows, con WSL o Git Bash.
-- Un `.env` en la raíz, ignorado por Git. Añade `GITHUB_TOKEN=tu_token` para delivery-workflow y `ATEMPO_POSTGRES_PASSWORD` con una contraseña aleatoria hexadecimal de 64 caracteres para PostgreSQL local. Crea el token en <https://github.com/settings/tokens/new?scopes=repo>: un token clásico de tu cuenta con el permiso `repo`. Las APIs montan solo su carpeta y no reciben el `.env`; el servicio `setup` y las herramientas de desarrollo conservan el montaje de raíz que necesitan. En CI se usa una contraseña efímera.
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/), en marcha, con Docker Engine 25 o posterior.
+- git, [GitHub CLI](https://cli.github.com) (`gh`), Node 24 o superior y bash, para el flujo de delivery-workflow. En Windows, con WSL o Git Bash.
+- Un `.env` en la raíz, ignorado por Git, con dos valores:
+  - `FORGE_TOKEN=tu_token`, para delivery-workflow. Crea el token en <https://github.com/settings/tokens/new?scopes=repo>: un token clásico de tu cuenta con el permiso `repo`. Un `.env` que ya use `GITHUB_TOKEN` sigue valiendo.
+  - `ATEMPO_POSTGRES_PASSWORD`, con una contraseña aleatoria hexadecimal de 64 caracteres para PostgreSQL local.
+
+  Las APIs montan solo su carpeta y no reciben el `.env`; el servicio `setup` y las herramientas de desarrollo conservan el montaje de raíz que necesitan. En CI se usa una contraseña efímera.
 
 En Git Bash, genera y añade la contraseña a `.env` antes de ejecutar Compose:
 
@@ -101,339 +59,198 @@ docker compose run --rm setup
 
 La primera vez, `setup` construye la imagen de Docker: tarda unos minutos. Las siguientes, unos segundos.
 
-`setup` instala delivery-workflow para Cursor, Codex y Claude Code en la raíz del proyecto, las dependencias Node de `desktop/`, `docs/storybook/`, `api-router/`, `api-postgresql/`, `api-rustfs/`, `blockend/` y `postgres/` en volúmenes Docker, y `api-sqlite/` en un entorno virtual Linux. Los paquetes Node, el entorno Python y los datos de las APIs viven en volúmenes; las dependencias Linux no llegan a tu carpeta.
+`setup` instala:
 
-Desde entonces, git lanza `setup` después de `git pull`, de cambiar de rama o de un rebase si cambió `apm.yml`, `apm.lock.yaml`, un lockfile de pnpm, `api-sqlite/pyproject.toml`, el script de setup, el entrypoint o el `Dockerfile`. Si cambió el `Dockerfile` o el entrypoint, reconstruye la imagen antes de instalar:
+- delivery-workflow para OpenCode, Codex y Claude Code, en la raíz del proyecto.
+- Las dependencias Node de `ui/`, `desktop/`, `docs/storybook/`, `sdk/`, `api-router/`, `api-postgresql/`, `api-rustfs/`, `blockend/` y `postgres/`, en volúmenes Docker. Con `api-postgresql/` van las de `data-access/postgres/` y `errors/node/`. Con `api-rustfs/` van las de `data-access/rustfs/` y `errors/node/`.
+- `api-sqlite/` en un entorno virtual Linux, con `data-access/sqlite/` y `errors/python/` como editables.
+
+Si ya tenías los volúmenes de antes de que `api-rustfs/` enlazara `data-access/rustfs/`, vuelve a lanzar `docker compose run --rm setup`. Los paquetes Node, el entorno Python y los datos de las APIs viven en volúmenes; las dependencias Linux no llegan a tu carpeta.
+
+Desde entonces, git lanza `setup` después de `git pull`, de cambiar de rama o de un rebase si cambió `apm.yml`, `apm.lock.yaml`, un lockfile de pnpm, `api-sqlite/pyproject.toml`, `data-access/sqlite/pyproject.toml`, `errors/python/pyproject.toml`, el script de setup, el entrypoint, la lista de carpetas de dependencias (`docker/dependency-folders.txt`) o el `Dockerfile`. Si cambió el `Dockerfile`, el entrypoint o esa lista, reconstruye la imagen antes de instalar:
 
 ```sh
 docker compose build
 ```
 
 `docker compose run` usa la imagen existente si ya está creada. También puedes reconstruir y ejecutar `setup` en un paso con `docker compose run --build --rm setup`. Si Docker no está en marcha, git avisa y sigue; ejecuta ese comando cuando lo arranques.
-Para cambiar de versión de delivery-workflow, cambia la etiqueta en `apm.yml` (por ejemplo, `#v0.1.2` por `#v0.1.3`), lanza `docker compose run --rm setup` y sube `apm.yml` y `apm.lock.yaml` en una pull request `chore`.
+`apm.yml` fija la versión de `venturars/delivery-workflow` con una etiqueta. Para cambiar de versión, sustituye esa etiqueta por la de la versión que quieras instalar, lanza `docker compose run --rm setup` y sube `apm.yml` y `apm.lock.yaml` en una pull request `chore`.
 
-Si tu herramienta abre Dev Containers, como VS Code, puedes abrir el proyecto con `.devcontainer/devcontainer.json`: usa la misma imagen. Es opcional.
+Si tu herramienta abre Dev Containers, como VS Code, puedes abrir el proyecto con `.devcontainer/devcontainer.json`: usa la misma imagen base, con un comando que mantiene el contenedor en marcha (etapa `devcontainer` del `Dockerfile`). Es opcional.
 
-## Postgres
-
-Instalación y arranque en el ordenador: [postgres/README.md](postgres/README.md). Visor: Drizzle Studio en <https://local.drizzle.studio>. Tests: `createdb atempo_schema_test` y `PGDATABASE=atempo_schema_test sh test/run.sh` desde `postgres/`.
-
-### Con Docker (orquestador)
-
-Necesitas Docker Desktop en marcha, como en [Instalación](#instalación).
-
-Desde la raíz del repositorio:
-
-1. Arranca PostgreSQL y Drizzle Studio:
-
-   ```sh
-   docker compose --profile db up -d postgres drizzle-studio
-   ```
-
-2. Comprueba que `postgres` está `healthy`:
-
-   ```sh
-   docker compose --profile db ps
-   ```
-
-3. Comprueba que el esquema está cargado:
-
-   ```sh
-   docker compose --profile db exec postgres psql -U atempo -d atempo -c '\dt'
-   ```
-
-   No necesitas `psql` en tu ordenador para esto.
-
-4. Abre Drizzle Studio en <https://local.drizzle.studio>. Esa página habla con el servidor del contenedor `drizzle-studio` en <http://localhost:4983>. La primera vez, antes de arrancarlo, ejecuta `docker compose run --rm setup` para instalar las dependencias de `postgres/`.
-
-Si quieres conectarte desde tu ordenador con un cliente propio, usa `localhost:5433` y las credenciales configuradas en `.env`. PostgreSQL 17 comparte `postgres-data` con la API. Si tienes datos de PostgreSQL 16 en el volumen anterior, no lo montes directamente en PostgreSQL 17: haz una copia de seguridad y una migración explícita antes de cambiar de versión.
-
-### Cambiar usuario o contraseña
-
-Configura `ATEMPO_POSTGRES_PASSWORD` en el `.env` ignorado de la raíz; se acepta `POSTGRES_PASSWORD` como alternativa. El usuario y la base son `atempo` por defecto. Compose lee las credenciales para inicializar PostgreSQL y configurar la API.
-
-PostgreSQL aplica el usuario, la contraseña y la base al crear el volumen por primera vez. Cambiar esas variables no modifica un volumen existente; no borres el volumen para actualizar credenciales sin una copia de seguridad.
-
-### Parar
-
-- `docker compose --profile db stop`: para los contenedores y conserva los datos.
-- `docker compose --profile db down`: quita los contenedores. Los datos siguen en el volumen.
-- Para borrar también los datos, tras `down` lanza `docker volume rm atempo_postgres-data`. La próxima vez Docker crea la base vacía y vuelve a cargar el esquema.
-
-Para instalar PostgreSQL sin Docker, mira [postgres/README.md](postgres/README.md).
-
-## SQLite operativo
-
-Instalación y arranque en el ordenador: [sqlite/README.md](sqlite/README.md). Visor: Datasette en <http://localhost:8001>. Tests: `sh test/run.sh` desde `sqlite/`.
-
-### Con Docker (orquestador)
-
-Necesitas Docker Desktop en marcha, como en [Instalación](#instalación).
-
-Desde la raíz del repositorio:
-
-1. Arranca Datasette. Su servicio `init-db` crea `sqlite/data/operational.sqlite` a partir de `sqlite/schema.sql` solo si el fichero no existe:
-
-   ```sh
-   docker compose --profile sqlite up -d datasette
-   ```
-
-2. Comprueba que la API responde. Devuelve JSON con las filas de `session`:
-
-   ```sh
-   curl http://localhost:8001/operational/session.json
-   ```
-
-3. Abre Datasette en <http://localhost:8001> para verlo en el navegador.
-
-Para parar, `docker compose --profile sqlite stop` conserva los datos. `docker compose --profile sqlite down` quita los contenedores, pero no borra el fichero `sqlite/data/operational.sqlite`: para empezar de cero, bórralo a mano. Docker y la versión sin Docker usan el mismo puerto `8001`: no los tengas a la vez.
-
-Para ver cómo instalar `sqlite3` y Datasette sin Docker, mira [sqlite/README.md](sqlite/README.md).
-
-## Blockend
-
-Instalación (una vez) y arranque (cada sesión) en el ordenador: [blockend/README.md](blockend/README.md). Anvil es la cadena (`:8545`). Otterscan es el visor (`:5100`). Tests: `pnpm test` desde `blockend/` (no necesita Anvil).
-
-### Con Docker (orquestador)
-
-Necesitas Docker Desktop en marcha, como en [Instalación](#instalación).
-
-Desde la raíz del repositorio:
-
-1. Arranca Anvil y Otterscan:
-
-   ```sh
-   docker compose --profile blockend up -d anvil otterscan
-   ```
-
-2. Comprueba que Anvil responde. Devuelve `0x7a69`, que es el chain id 31337:
-
-   ```sh
-   curl -s -X POST -H "Content-Type: application/json" --data '{"jsonrpc":"2.0","method":"eth_chainId","params":[],"id":1}' http://localhost:8545
-   ```
-
-3. Abre Otterscan en <http://localhost:5100> para ver el log.
-
-Para desplegar el contrato de un curso, sigue [blockend/README.md](blockend/README.md). El deploy se lanza en local con pnpm, contra Anvil. Publica la ABI en `blockend/abi/CourseAttendance.json` y el metadata que Otterscan lee en `blockend/sourcify/`. Recarga la dirección del contrato en Otterscan: la pestaña Contract muestra las funciones.
-
-Para parar, `docker compose --profile blockend stop` o `down`. En los dos casos se pierde el libro: Anvil guarda los datos en memoria. Al volver a arrancar hay que desplegar otra vez el contrato. La dirección puede cambiar, así que actualiza `course.contract_address` en PostgreSQL.
-
-## Justificantes con RustFS
-
-Instalación y arranque en el ordenador: [rustfs/README.md](rustfs/README.md). Visor: <http://localhost:9001/rustfs/console/>. Tests: `sh test/run.sh` desde `rustfs/`, con RustFS en `:9000`.
-
-### Con Docker (orquestador)
-
-Necesitas Docker Desktop en marcha, como en [Instalación](#instalación).
-
-Desde la raíz del repositorio:
-
-1. Arranca RustFS y el servicio que crea el bucket `justifications`:
-
-   ```sh
-   docker compose --profile rustfs up -d rustfs create-bucket
-   ```
-
-   `create-bucket` espera a que la API responda, crea el bucket si no existe y sale. Para ver su resultado: `docker compose --profile rustfs logs create-bucket`.
-
-2. Comprueba que la API responde:
-
-   ```sh
-   curl http://localhost:9000/health
-   ```
-
-3. Abre la consola en <http://localhost:9001/rustfs/console/> con `RUSTFS_ACCESS_KEY` y `RUSTFS_SECRET_KEY` de [rustfs/.env.example](rustfs/.env.example), o las que pongas en `.env`.
-
-Para cambiar las credenciales, copia `RUSTFS_ACCESS_KEY` y `RUSTFS_SECRET_KEY` de [rustfs/.env.example](rustfs/.env.example) a tu `.env` de la raíz. Son para desarrollo: cámbialas antes de exponer el puerto 9000 a una red.
-
-Para parar, `docker compose --profile rustfs stop` conserva los datos. Con `down` se quitan los contenedores, y los objetos siguen en el volumen `rustfs-data`. Para borrarlos, tras `down`, lanza `docker volume rm atempo_rustfs-data`.
-
-El modelo de los objetos está en [docs/RUSTFS.md](docs/RUSTFS.md). El README de la carpeta, en [rustfs/README.md](rustfs/README.md).
-
-## Pruebas de almacenes
-
-En el host (Git Bash en Windows). Postgres usa `atempo_schema_test`, no `atempo`. RustFS tiene que estar en `:9000`. Hardhat no necesita Anvil.
+El entrypoint solo cambia el dueño de un volumen de dependencias la primera vez, cuando su carpeta raíz es de root. Si un volumen que ya es de `node` tiene ficheros de root dentro, fuerza el cambio con el servicio que lo monta (aquí `sdk` y su carpeta `/work/sdk/node_modules`):
 
 ```sh
-createdb atempo_schema_test && PGDATABASE=atempo_schema_test sh postgres/test/run.sh
-sh sqlite/test/run.sh
-sh rustfs/test/run.sh
-cd blockend && pnpm test
+docker compose run --rm --user root --entrypoint chown sdk -R node:node /work/sdk/node_modules
 ```
 
-Compose, contra instancias efímeras. No usan `postgres-data`, `sqlite/data/operational.sqlite` ni `rustfs-data`:
+Los comandos de `pnpm` de cada proyecto se lanzan con `docker compose run --rm <servicio> pnpm <script>`; el README de cada proyecto dice cuáles.
+
+## Servicios de Compose
+
+Después de `docker compose run --rm setup`, las cuatro APIs arrancan juntas desde la raíz:
 
 ```sh
-docker compose run --rm postgres-test
-docker compose run --rm sqlite-test
-docker compose run --rm rustfs-test
-docker compose run --rm blockend pnpm test
+docker compose up api-router api-postgresql api-sqlite api-rustfs
 ```
 
-`postgres-test`, `sqlite-test` y `rustfs-test` van en el perfil `test`. `blockend pnpm test` usa la red interna de Hardhat, no Anvil. Tras cambiar el `Dockerfile`, `docker compose run --build --rm setup` instala también `blockend/`.
+Compose inicia PostgreSQL, RustFS, `create-bucket` y `api-sqlite-init` como dependencias. `docker compose up` sin nombres de servicio también arranca `rustfs` y `create-bucket`. Con Compose directamente, configura `ATEMPO_ADMIN_STATE_TOKEN` y `ATEMPO_SQLITE_SERVICE_TOKEN` en el `.env` para el directorio, la asistencia conectada, los avisos y el Resumen de la organización. Consulta [la configuración del router](api-router/README.md#docker-compose).
 
-## Escritorio
+Compose comprueba la salud de cada API llamando a su `GET /health` desde dentro del contenedor, y `docker compose ps` muestra si el servicio está `healthy` o `unhealthy`. La comprobación se repite cada 5 s mientras la API arranca y cada 30 s después. En [api-router](api-router/README.md), la respuesta solo confirma que el proceso atiende. [api-postgresql](api-postgresql/README.md) comprueba además PostgreSQL, [api-sqlite](api-sqlite/README.md) que puede leer su base y [api-rustfs](api-rustfs/README.md) RustFS y el bucket. En Compose, ningún servicio espera a que una API esté `healthy` para arrancar. `pnpm run atempo` sí espera: usa `docker compose up -d --wait`, así que no sigue hasta que `api-router`, `api-postgresql`, `api-sqlite` y `api-rustfs` están `healthy`, y se detiene con un error si alguna queda `unhealthy`. Con `--router-only` espera a las tres primeras, que son las que arranca.
 
-Las comprobaciones se lanzan en Docker, con las versiones del equipo:
+Drizzle Studio, SQLite operativo y blockend van en los perfiles `db`, `sqlite` y `blockend`. `postgres`, `rustfs` y `create-bucket` no tienen perfil, porque las APIs dependen de ellos. Compose no es obligatorio para los almacenes: cada README explica también cómo arrancarlos en el ordenador.
 
-```sh
-docker compose run --rm desktop pnpm typecheck
-docker compose run --rm desktop pnpm lint
-```
+| Perfil | Arranque desde la raíz | Detalle |
+| --- | --- | --- |
+| `db` | `docker compose --profile db up -d postgres drizzle-studio` | [postgres](postgres/README.md#con-docker) |
+| `sqlite` | `docker compose --profile sqlite up -d datasette` | [sqlite](sqlite/README.md#con-docker) |
+| `blockend` | `docker compose --profile blockend up -d anvil otterscan` | [blockend](blockend/README.md#con-docker) |
 
-La forma recomendada de abrir la ventana de Electron es en tu ordenador. Para eso necesitas pnpm 10.33.0 en tu ordenador (`npm install --global pnpm@10.33.0`) e instalar allí sus dependencias, aparte de las de Docker:
+RustFS con Docker está en [rustfs](rustfs/README.md#con-docker).
 
-```sh
-cd desktop
-pnpm install
-pnpm dev
-```
+### Staging QA
 
-`pnpm typecheck` comprueba los tipos. `pnpm run test:visual` construye la app y ejecuta las pruebas de Playwright con Electron oculto en macOS. Se lanza en tu ordenador, no en Docker. Antes de la suite se comprueba el arnés con el [smoke de escritorio](desktop/README.md#visual-test).
+Combina `docker-compose.staging-qa.yml` con `docker-compose.yml` en la configuración de Staging QA (`-f docker-compose.yml -f docker-compose.staging-qa.yml`). El archivo adicional fija `API_MOCK=false` y `ATEMPO_ATTENDANCE_TIME_ZONE=Europe/Madrid` para el router de ese entorno. La zona IANA del servidor determina cómo se interpretan la fecha y las horas de la planificación. El reloj del servidor rige la apertura, la vigencia del código y la llegada.
 
-Las pruebas Electron usan `tests/helpers/electron.ts` para ejecutar el main, preload y renderer construidos con las ventanas nativas ocultas. El arnés funciona en macOS y aborta en otras plataformas. Instala guardas antes de cargar el main, comprueba visibilidad y foco nativos y vigila el PID en primer plano desde antes del arranque hasta el cierre. Conserva las auditorías en el directorio temporal `atempo-hidden-*` indicado en la salida. El arranque normal con `pnpm dev` no cambia.
+#### Verificación previa a la integración
 
-Antes de las suites, es obligatorio construir sin abrir la app y pasar el smoke oculto, sin reintentos:
+El recorrido automatizado pasó en un entorno efímero con PostgreSQL y SQLite persistidos, el archivo adicional de Staging QA y un proveedor local de OAuth/JWKS de prueba. Verificó la próxima clase, las listas abiertas en paralelo, el aislamiento, el fichaje sin duplicados y la recuperación de la marca y el recibo al recargar.
 
-```sh
-pnpm exec electron-vite build
-pnpm exec playwright test tests/hidden-electron.spec.ts --workers=1 --retries=0 --timeout=30000 --global-timeout=45000
-```
+#### Aceptación manual después del despliegue
 
-El helper comprueba la fuente y el build antes de lanzar Electron. Si falla una guarda, la observación de macOS o el smoke, el arnés aborta y cierra sus procesos; las suites quedan bloqueadas. No hay alternativa con ventanas visibles.
+1. Confirma la versión desplegada en Staging QA y la zona `Europe/Madrid` del router. Usa una organización y cuentas de prueba habilitadas en Auth0, con correo verificado, una persona docente activa y una persona alumna activa.
+2. Prepara un curso con el docente asignado, el alumno matriculado y sesiones para hoy y para una fecha futura. Prepara otro curso con una sesión para hoy a la misma hora. Usa la fecha civil de Staging QA y una hora viable para la comprobación.
+3. Entra en Electron con el docente. En **Hoy**, elige la sesión del primer curso y abre su lista. Abre en paralelo la lista del otro curso desde una cuenta docente autorizada. Entra en la web con el alumno matriculado y comprueba la próxima clase. Ficha con el QR del primer curso o con su código de seis cifras y verifica que la llegada se aplica a la lista elegida.
+4. Entra en **Hoy** con un docente activo sin cursos asignados de la misma organización. Comprueba que su vista está vacía y que el router rechaza consultar o abrir la lista del primer curso con esa cuenta. Entra en el portal con un alumno activo sin matrícula de la misma organización y comprueba que la agenda y el historial están vacíos. Verifica que el fichaje del primer curso se rechaza con esa cuenta y con otra cuenta alumna de una organización distinta. Repite el fichaje con la cuenta matriculada y comprueba que queda una sola marca.
+5. Compara la fecha de la clase, el estado y el instante de llegada entre **Hoy** en Electron y **Resumen** en la web. **Hoy** presenta la hora en la zona de planificación correspondiente al instante de llegada y **Resumen** la muestra en la zona del navegador. Si difieren, convierte ambas horas a la misma zona para comprobar el instante. Recarga ambos clientes y vuelve a entrar con las mismas cuentas en perfiles limpios. Comprueba que muestran la misma marca guardada. Registra la versión, el resultado y la evidencia sin copiar credenciales ni datos de las cuentas.
 
-Tras pasar el smoke, construir Storybook desde `docs/storybook` con `pnpm build-storybook` y ejecutar las suites desde `desktop`:
+La aceptación manual queda pendiente hasta completar estos pasos con el proveedor Auth0 de Staging QA.
 
-```sh
-pnpm run test:visual --workers=1 --retries=0 --global-timeout=300000 --update-snapshots=none
-```
+## Despliegue de producción
 
-La suite del sistema visual sirve `docs/storybook/storybook-static` en `http://127.0.0.1:6006` y lo cierra al terminar, aunque falle. Necesita las dependencias de `docs/storybook/` instaladas en tu ordenador (`pnpm install` en esa carpeta), no solo en Docker, y el puerto 6006 libre: si tienes Storybook en Docker, páralo antes con `docker compose stop storybook`.
+La web y las APIs se despliegan por separado:
 
-Cada pull request a `staging` pasa lint, typecheck y el build de Storybook en GitHub Actions ([code-check.yml](.github/workflows/code-check.yml)), en cada paquete que cambia. Un paquete es cualquier carpeta con un `pnpm-lock.yaml`, así que uno nuevo entra solo. Si cambia `desktop/`, `web/` o algo compartido (`.github/`, `Dockerfile`, `docker-compose.yml`), el job `admin-tests` instala Chromium y ejecuta los tests de administración de desktop con Playwright, sin abrir Electron (`playwright.admin.config.ts`, un solo worker, sin reintentos ni snapshots nuevos). Si no cambia ninguno, el job se salta y «Code: check / ci» pasa igual. Si una comprobación o esos tests fallan, «Code: check / ci» queda en rojo.
+- La web es un Worker de Cloudflare bajo `*.workers.dev`. Su código está en `web/deploy/`: sirve el estático de `web/dist` y reenvía `/api` al router. Así la web y la API comparten sitio y las cookies llegan en todas las peticiones.
+- Las APIs (`api-router`, `api-postgresql`, `api-sqlite` y `api-rustfs`) corren en una VM ARM64 de Oracle Always Free con `docker-compose.production.yml`. Caddy (`Caddyfile`) termina HTTPS en los puertos 80 y 443 y reenvía a `api-router`. Las demás APIs quedan en la red interna de Compose y no publican puerto.
+- PostgreSQL está en Neon. La API operativa de sesiones y asistencias usa Turso: `api-sqlite` habla con Turso por HTTP. El router aplica la autorización por organización, curso y rol a las rutas de asistencia persistentes. Los justificantes están en R2, con las variables `RUSTFS_*`. La identidad la da Auth0 en su plan Free.
 
-### Ventana de Electron desde Docker (experimental)
+`pnpm run atempo` es el arranque local con Docker y Vite, no el despliegue de producción. Producción se lanza solo con el Compose de producción.
 
-`desktop-gui` construye la app dentro de Docker y abre su ventana en tu pantalla, a través del servidor X11 de tu ordenador. Es más lenta que `pnpm dev` en el ordenador: no usa la GPU y no recarga al editar. Solo está probada en macOS.
+### Claves de entorno
 
-En macOS, una sola vez:
+Copia `.env.production.example` a `.env.production` en la VM. Ese fichero está ignorado por Git y se rellena allí, nunca en el repositorio. Las claves que importan al despliegue son:
 
-1. Instala XQuartz: `brew install --cask xquartz`, desde una terminal donde puedas escribir tu contraseña.
-2. Abre XQuartz. En Ajustes → Seguridad, activa «Permitir conexiones de clientes de red». Cierra XQuartz y ábrelo otra vez.
+- `ATEMPO_PUBLIC_HOST`: nombre público de la VM para el certificado de Caddy.
+- `ATEMPO_WEB_ORIGIN`: origen HTTPS de la web en el Worker. El router lo usa en CORS con credenciales y en el origen de las cookies.
+- `ATEMPO_PERSISTENCE=production`: sin el mock del panel y con los almacenes reales. El router no arranca si falta alguna de sus claves obligatorias.
+- `ATEMPO_ADMIN_STATE_TOKEN`: el token que el router exige en producción para el estado de administración.
+- `ATEMPO_SQLITE_SERVICE_TOKEN`: la credencial compartida por el router y `api-sqlite` para las sesiones, los avisos y el Resumen de la organización. Es obligatoria para el router en producción.
+- `AUTH0_DOMAIN`, `AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET` y `AUTH0_AUDIENCE`: la configuración de Auth0.
+- `DATABASE_URL`: la cadena de conexión a Neon para `api-postgresql`.
+- `SQLITE_DATABASE_URL` y `TURSO_AUTH_TOKEN`: la URL de Turso en el esquema `libsql://` y su token. La URL de Turso va en `SQLITE_DATABASE_URL`; no existe una clave `TURSO_DATABASE_URL`.
+- `RUSTFS_ENDPOINT`, `RUSTFS_PORT`, `RUSTFS_USE_SSL`, `RUSTFS_ACCESS_KEY` y `RUSTFS_SECRET_KEY`: el endpoint de R2 y sus credenciales.
 
-Cada vez que abras XQuartz, deja entrar a Docker y arranca la app:
+### Primer despliegue en la VM
 
-```sh
-/opt/X11/bin/xhost +localhost
-docker compose up desktop-gui
-```
+1. Aplica el esquema en Neon con `DATABASE_URL` en el entorno: `scripts/apply-neon-schema.sh`.
+2. Aplica el esquema en Turso con `SQLITE_DATABASE_URL` y `TURSO_AUTH_TOKEN` en el entorno: `scripts/apply-turso-schema.sh`.
 
-Para pararla, `Ctrl+C`. Al terminar, `/opt/X11/bin/xhost -localhost` vuelve a cerrar la pantalla.
+Los dos scripts son idempotentes. Leen las variables del entorno y no imprimen sus valores.
 
-En Linux o Windows con WSL2, cambia la pantalla con `ATEMPO_DISPLAY`. Por ejemplo, `ATEMPO_DISPLAY=:0 docker compose up desktop-gui`, además de montar el socket de X11 de tu sistema. Está sin probar.
+3. Levanta las APIs: `docker compose -f docker-compose.production.yml up -d --build`.
+4. Comprueba el `/health` de las cuatro APIs con `scripts/smoke-deploy.sh`. Sale con 0 solo si las cuatro responden 200. Con `SMOKE_PUBLIC_URL` también sondea la URL pública por HTTPS.
+5. Configura el origen de la API como secreto del Worker, desde `web/`: `pnpm exec wrangler secret put --config deploy/wrangler.toml ATEMPO_API_ORIGIN`, y pega la URL HTTPS de la VM cuando lo pida. El secreto no se guarda en el repositorio; sin él, el Worker responde `502 API_PROXY_UNAVAILABLE`.
+6. Despliega la web: desde `web/`, `pnpm install`, `pnpm build` y `pnpm exec wrangler deploy --config deploy/wrangler.toml`, sin `--var`. Como el origen ya es secreto, esa orden no necesita más datos.
 
-## Guía visual
+### Despliegues posteriores y backups
 
-```sh
-docker compose up storybook
-```
+La reserva de planificación requiere que todas las instancias del router y los demás procesos que abren listas o modifican la planificación usen una versión que la respete. Antes de permitir escrituras de la nueva versión, detén los procesos antiguos, despliega y verifica primero la versión compatible de `api-sqlite` y después actualiza todos los procesos que abren listas o cambian la planificación. No repartas estas operaciones entre versiones antiguas y nuevas de SQLite: la versión antigua no aplica la protección frente a aperturas tardías. Una versión antigua del router tampoco debe retomarse sin resolver antes la compatibilidad de los datos. Mantén disponible SQLite para comprobar las sesiones históricas al editar o eliminar. Si una lista histórica guardada no coincide con su planificación, la apertura queda bloqueada y requiere conciliar manualmente ambos registros antes de continuar; no hay una conciliación automática.
 
-Storybook queda en <http://localhost:6006>. Abre en el tema `atempo-oscuro`. La barra de Storybook cambia a `atempo-claro`. Para pararlo, `Ctrl+C` o `docker compose stop storybook`.
+Desde el ordenador, `sh scripts/deploy.sh` prepara las dependencias de `web/`, actualiza la copia de `atempo-ui` si hace falta y compila la web. Si falla alguno de esos pasos, el despliegue se detiene antes de actualizar la VM. Una vez compilada la web, el script ejecuta `git pull --ff-only`, `docker compose -f docker-compose.production.yml build neon-schema` y `docker compose -f docker-compose.production.yml run --rm --no-deps neon-schema` para aplicar el esquema de Neon, seguido de `build` y `up -d` en la VM y publica el Worker con `wrangler deploy` sin `--var`. Al final comprueba `/api/health` a través del Worker y muestra la URL pública. No imprime secretos.
 
-El markdown para los agentes se genera en [docs/guia](docs/guia/README.md) y no se sube a git. Si cambia Storybook, desde la raíz:
+Variables del script:
 
-```sh
-docker compose run --rm storybook pnpm guide
-```
+- `ATEMPO_VM_HOST` (obligatoria): host SSH de la VM.
+- `ATEMPO_SSH_KEY` (obligatoria): ruta a la clave privada SSH de la VM.
+- `ATEMPO_VM_USER` (opcional, por defecto `ubuntu`): usuario SSH.
+- `ATEMPO_VM_DIR` (opcional, por defecto `/home/ubuntu/aTempo`): carpeta del repositorio en la VM.
+- `ATEMPO_COPY_ENV=1` (opcional): copia `.env.production` local a la VM con `scp` después de compilar la web y antes de actualizar las APIs.
 
-Ese comando es obligatorio: sin él, el markdown se queda desfasado. No se edita `docs/guia/` a mano.
+Para una copia de seguridad, `sh scripts/backup-deploy.sh` crea `backups/<fecha-hora>/` (ignorado por Git) con:
 
-## API-router
+- `.env.production` local, con permisos 600.
+- `neon-atempo.dump`: dump de Neon hecho con `pg_dump` desde un contenedor `postgres:18-alpine`, con `DATABASE_URL` de `.env.production`.
+- `r2-justifications/`: el bucket `justifications` de R2, sincronizado con `amazon/aws-cli`. Las variables `RUSTFS_*` se usan como `AWS_*`.
+- Turso: si la CLI `turso` está instalada, se intenta volcar la base. Si no, el script avisa de que Turso no se ha volcado y hay que usar sus exportaciones.
 
-```sh
-docker compose up api-router
-```
+Variables del script de copia: `ATEMPO_ENV_FILE` (opcional, por defecto `.env.production`), `ATEMPO_BACKUP_STAMP` (opcional, nombre de la carpeta) y `ATEMPO_TURSO_DATABASE_NAME` (opcional, base de Turso para la CLI). Las demás claves salen de `.env.production`. La carpeta contiene secretos: guárdala fuera del ordenador.
 
-El servicio queda en <http://localhost:3000>. `GET /health` debe devolver `{ "status": "ok" }`. La documentación interactiva está en <http://localhost:3000/docs>. Su contenedor monta solo `api-router/`, sus `node_modules` y la caché pnpm; el `.env` de la raíz no queda disponible dentro del servicio. Para pararlo, `Ctrl+C` o `docker compose stop api-router`.
+### Despliegue desde GitHub Actions
 
-Las comprobaciones se lanzan en Docker:
+`.github/workflows/deploy-production.yml` usa el tag de la release publicada o la rama, el tag o el commit que elijas en Actions → «Deploy: producción» → «Run workflow». El workflow guarda el SHA del checkout, ejecuta `node --test tests/deployment/*.test.mjs` y compila la web antes de conectarse a la VM. En la VM selecciona ese mismo commit y aplica el esquema de Neon. Si la migración pasa, reconstruye y levanta las cuatro imágenes y ejecuta `scripts/smoke-deploy.sh`. Después publica la web ya compilada en el Worker sin `--var` y comprueba `/api/health` a través de él.
 
-```sh
-docker compose run --rm api-router pnpm typecheck
-docker compose run --rm api-router pnpm lint
-docker compose run --rm api-router pnpm test
-```
+Antes del primer despliegue, añade en Settings → Secrets and variables → Actions:
 
-Más detalle en [api-router/README.md](api-router/README.md).
+- Secretos: `ATEMPO_SSH_KEY` (clave privada SSH de la VM), `ATEMPO_VM_HOST` (host o IP pública de la VM) y `CLOUDFLARE_API_TOKEN` (token con permiso de edición en Workers).
+- Variables: `CLOUDFLARE_ACCOUNT_ID` (account ID de Cloudflare). Opcionales: `ATEMPO_VM_USER` (por defecto `ubuntu`) y `ATEMPO_VM_DIR` (por defecto `/home/ubuntu/aTempo`).
+- Opcional: el secreto `ATEMPO_VM_KNOWN_HOSTS` fija la huella SSH de la VM. Si falta, el workflow obtiene la huella con `ssh-keyscan`.
 
-## API-postgresql
+Las plantillas de DNS, TLS y la aplicación de Auth0 están en `deploy/templates/`: `dns-tls.example.txt` y `auth0-application.example.json`. Son ejemplos con valores neutros; los valores reales se ponen al configurar las cuentas.
 
-Desde la raíz, inicia la API y el servicio PostgreSQL compartido:
+- DNS: un registro A de `ATEMPO_PUBLIC_HOST` a la IP pública de la VM, en un servicio de nombres gratuito. Caddy pide el certificado de Let's Encrypt para ese nombre, así que los puertos 80 y 443 tienen que estar abiertos en la VM.
+- Auth0: la aplicación usa los grants `password` y `refresh_token`. Sus URLs de callback, de cierre de sesión y de origen web son el origen HTTPS del Worker, el mismo que `ATEMPO_WEB_ORIGIN`.
 
-```sh
-docker compose up api-postgresql
-```
+Ejecuta `node --test tests/deployment/*.test.mjs` desde la raíz con Node 24.22.3 y pnpm. La suite funciona sin acceso a la VM ni a cuentas de despliegue. Cubre el orden del workflow, la imagen, el Compose, el origen de la web, la ausencia de estado en memoria y la detección de secretos en el repositorio.
 
-La API queda en <http://localhost:3001> y PostgreSQL en <http://localhost:5433> desde el ordenador; dentro de Compose, la API se conecta a `postgres:5432`. `GET /health` confirma la conexión y Swagger está en `/docs`. El volumen compartido `postgres-data` conserva la base operativa y la de la API. Ejecuta cada comprobación por separado, por ejemplo `docker compose run --rm api-postgresql pnpm test`. Más detalle en [api-postgresql/README.md](api-postgresql/README.md).
+## Proyectos
 
-## API-sqlite
+Cada proyecto tiene sus dependencias y no hay workspace en la raíz. Los paquetes JavaScript usan pnpm 10.33.0 y versiones fijas. `api-sqlite/`, `data-access/sqlite/` y `errors/python/` usan Python y fijan sus dependencias en su `pyproject.toml`; `data-access/sqlite/` y `errors/python/` se instalan con uv 0.12.15 y su `uv.lock`.
 
-`api-sqlite/` es el servicio de persistencia local previsto para la SDK. La SDK todavía está pendiente y no hay integración entre estos servicios. Su base SQLite es distinta de la base local de Electron.
+### Escritorio
 
-Para usar el servicio en Docker, primero ejecuta `docker compose run --rm setup` y después:
+| Proyecto | Qué es |
+| --- | --- |
+| [desktop/](desktop/README.md) | App de escritorio para profesor, alumno y administración, con Electron y React. |
 
-```sh
-docker compose up api-sqlite
-```
+Las recetas de prueba, las comprobaciones y las [pruebas visuales](desktop/README.md#visual-test), con su smoke obligatorio, están en su README.
 
-La API queda en <http://localhost:3002>; `/docs` y `/docs-json` documentan el health. Su entorno virtual Linux y la base SQLite persisten en volúmenes separados. Para ejecutar sus pruebas en el contenedor:
+### Web y guía visual
 
-```sh
-docker compose run --rm api-sqlite /work/api-sqlite/.venv/bin/python -m unittest discover -s tests -v
-```
+| Proyecto | Qué es |
+| --- | --- |
+| [web/](web/README.md) | Portal del alumno y administración, con Vite y React, en el puerto 5191. |
+| [docs/storybook/](docs/storybook/README.md) | Storybook, la fuente de verdad visual (Tailwind y daisyUI). |
+| [ui/](ui/README.md) | Paquete `atempo-ui`: componentes y hojas de estilo compartidos, que usan `desktop/`, `web/` y Storybook. |
 
-También puedes ejecutarla localmente desde `api-sqlite/`, creando un entorno virtual, instalando el paquete editable y arrancándolo:
+### SDK y APIs
 
-```powershell
-py -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -e .
-python -m api_sqlite
-```
+| Proyecto | Qué es |
+| --- | --- |
+| [sdk/](sdk/README.md) | Paquete `atempo-sdk` con las reglas de administración, sesión y asistencia. |
+| [api-router/](api-router/README.md) | API REST con NestJS entre los frontends y `atempo-sdk`. |
+| [api-postgresql/](api-postgresql/README.md) | API REST con NestJS entre la SDK y PostgreSQL. |
+| [api-sqlite/](api-sqlite/README.md) | Servicio Flask entre la SDK y SQLite, con una [API operativa interna](api-sqlite/README.md#api-operativa). |
+| [api-rustfs/](api-rustfs/README.md) | API REST interna con Express para subir y descargar justificantes. |
 
-En macOS/Linux usa `python3 -m venv .venv`, `source .venv/bin/activate` y después los mismos comandos `python -m pip` y `python -m api_sqlite`. El servicio escucha en `http://127.0.0.1:3002`; `PORT` cambia el puerto y `SQLITE_DATABASE_URL` cambia la URL SQLAlchemy de SQLite. Por defecto usa `sqlite:///./api-sqlite.sqlite`.
+### Acceso a datos y errores
 
-`GET /health` ejecuta `SELECT 1` y responde `{ "status": "ok" }` si SQLite está disponible. Swagger UI está en <http://localhost:3002/docs> y el documento JSON en <http://localhost:3002/docs-json>. No se anuncia cuerpo para el GET. Si se envía JSON, solo se acepta `{}`; campos extra producen `400` antes del acceso a SQLite.
+| Proyecto | Qué es |
+| --- | --- |
+| [data-access/](data-access/README.md) | Librerías entre las APIs y los almacenes. No es un servicio HTTP. |
+| [data-access/postgres/](data-access/postgres/README.md) | Acceso a PostgreSQL, en TypeScript. |
+| [data-access/sqlite/](data-access/sqlite/README.md) | Acceso al SQLite de fichaje, en Python. |
+| [data-access/rustfs/](data-access/rustfs/README.md) | Acceso a los justificantes en RustFS, en TypeScript. |
+| [errors/node/](errors/node/README.md) | Paquete local `@atempo/errors`: clases de error y fábrica. |
+| [errors/python/](errors/python/README.md) | Paquete local `atempo-errors`: clases de error y fábrica. |
 
-Más detalle en [api-sqlite/README.md](api-sqlite/README.md).
+### Almacenes
 
-## API-rustfs
-
-Desde la raíz, inicia Express y RustFS:
-
-```sh
-docker compose up api-rustfs
-```
-
-La API queda en <http://localhost:3003>; RustFS está disponible en los puertos S3 `9000` y consola `9001` desde el ordenador, y la API se conecta a `rustfs:9000` dentro de Compose. El volumen compartido `rustfs-data` conserva los objetos. `/health` sigue comprobando solo que responde la API HTTP; la conexión S3 se verifica por separado en el workflow `.github/workflows/workstation-test.yml`. Swagger está en `/docs/`. Las pruebas se ejecutan en Docker con `docker compose run --rm api-rustfs pnpm test`; typecheck, lint y build usan el mismo patrón. Más detalle en [api-rustfs/README.md](api-rustfs/README.md).
-
-Las cuatro APIs pueden iniciarse juntas con `docker compose up api-router api-postgresql api-sqlite api-rustfs`; Compose inicia PostgreSQL y RustFS como dependencias. El workflow `.github/workflows/workstation-test.yml` valida setup, pruebas, HTTP y persistencia en un runner Ubuntu al abrir o actualizar una pull request hacia `staging`, sin secretos y con permisos de solo lectura. También ejecuta el paso «Check blockend» (`docker compose run --rm blockend pnpm test`), entre «Check Node APIs» y «Check SQLite API». Esos tests usan la red interna de Hardhat, así que el workflow no arranca Anvil.
-
-## Avisos opcionales de PR en Discord
-
-El workflow `.github/workflows/discord-notify-pull-request.yml` activa los avisos desde `main` para las PR dirigidas a `staging` y los comentarios de asociación. Usa la acción compartida fijada a un commit y no ejecuta código de la PR. APM no instala este workflow ni lo incorpora a los pasos de los agentes.
-
-Al solicitar al menos dos revisores, el bot publica una línea separadora, el repositorio, el título de la PR, los revisores y el enlace. No incluye el cuerpo de la PR. Muestra los logins de GitHub aunque no encuentre sus cuentas de Discord, y menciona únicamente a quienes tengan una asociación verificada.
-
-Un administrador puede configurar una vez la variable opcional `DISCORD_USER_MAP` en el entorno protegido `Discord-PR-Notifications`, con un JSON como `{"login-github":"ID_DE_DISCORD"}` y un ID numérico real en lugar del marcador. Esta asociación fija tiene prioridad, no caduca y se comprueba contra los miembros del servidor antes de mencionar. Para el resto se conserva la caché cifrada de 48 horas; la búsqueda automática acepta diferencias de mayúsculas en el nombre de usuario de Discord.
-
-Para confirmar una asociación que falte, el autor de la PR o un miembro autorizado del repositorio puede dejar este comentario en la PR:
-
-```text
-/discord-map LOGIN_GITHUB ID_DISCORD
-```
-
-Reemplaza los valores por el login exacto del revisor solicitado y su ID numérico de Discord. Para copiar el ID, activa el modo desarrollador de Discord, abre el menú del usuario y selecciona **Copiar ID de usuario**. El workflow valida que la persona sea revisora y que el ID pertenezca al servidor antes de guardar la asociación y enviar una mención adicional. El comentario queda visible en la PR; no incluyas tokens ni claves.
+| Proyecto | Qué es |
+| --- | --- |
+| [postgres/](postgres/README.md) | Core PostgreSQL y Drizzle Studio para ver sus tablas. |
+| [sqlite/](sqlite/README.md) | Esquema operativo de fichaje y fichero de consulta de Datasette. Flask y el escritorio usan sus propios ficheros. |
+| [rustfs/](rustfs/README.md) | Bucket de justificantes y consola de RustFS. |
+| [blockend/](blockend/README.md) | Anvil, Hardhat, un contrato por curso y Otterscan. |
 
 ## Documentación
 
@@ -441,14 +258,14 @@ Reemplaza los valores por el login exacto del revisor solicitado y su ID numéri
 | --- | --- |
 | [principles.md](principles.md) | Visión, usuarios, pantallas y decisiones de producto. |
 | [docs/CONSTITUTION.md](docs/CONSTITUTION.md) | Lo que ya está decidido para construir. |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Las tres capas del escritorio y el entorno de instalación. |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Arquitectura de las APIs, la SDK, la persistencia, la web y el escritorio, mapa de capas y entorno de instalación. |
 | [docs/STYLE.md](docs/STYLE.md) | Temas y enlace a la guía visual. |
-| [docs/guia](docs/guia/README.md) | Markdown generado desde Storybook. No se versiona. |
-| [docs/TREE.md](docs/TREE.md) | Carpetas de `desktop/`, `api-router/`, las APIs de persistencia y los almacenes. |
+| [docs/guia](docs/guia/README.md) | Markdown generado desde Storybook para los agentes. No se versiona. |
+| [docs/TREE.md](docs/TREE.md) | Árbol de carpetas de `web/`, `desktop/`, la SDK, `ui/`, las APIs, el acceso a datos, los errores y los almacenes. |
 | [docs/POSTGRES.md](docs/POSTGRES.md) | Modelo del core PostgreSQL. |
 | [docs/SQLITE.md](docs/SQLITE.md) | Modelo del SQLite operativo. |
 | [docs/RUSTFS.md](docs/RUSTFS.md) | Modelo del bucket de justificantes. |
 | [docs/BLOCKEND.md](docs/BLOCKEND.md) | Modelo de Anvil, Hardhat y el contrato. |
-| [permanent-data.md](permanent-data.md) | Enlaces entre las cuatro bases. |
+| [permanent-data.md](permanent-data.md) | Enlaces entre las cuatro bases. No es un quinto almacén. |
 | [AGENTS.md](AGENTS.md) | Cómo se trabaja una spec. |
-| [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) | Cómo contribuir: issues, ramas, commits y pull requests. |
+| [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) | Cómo contribuir: issues, ramas, commits, pull requests, CI y avisos de Discord. |

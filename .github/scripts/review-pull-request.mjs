@@ -4,11 +4,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const TYPES = 'feat|fix|docs|refactor|test|chore|knowledge';
+// Un commit admite además los tipos que no nombran una tarea.
+const COMMIT_TYPES = `${TYPES}|build|ci|perf|style|revert`;
 const BRANCH_NAME = new RegExp(
   `^[1-9][0-9]*-(${TYPES})-[a-z0-9]+(?:-[a-z0-9]+)*$`,
 );
 const COMMIT_SUBJECT = new RegExp(
-  `^(${TYPES})(?:\\([A-Za-z0-9._/-]+\\))?(!)?: \\S(?:.*\\S)?$`,
+  `^(${COMMIT_TYPES})(?:\\([A-Za-z0-9._/-]+\\))?(!)?: \\S(?:.*\\S)?$`,
 );
 const TITLE_SCRIPT = fileURLToPath(new URL('./check-title.sh', import.meta.url));
 
@@ -91,16 +93,20 @@ function delay() {
   });
 }
 
-function git(args) {
-  const result = spawnSync('git', args, { encoding: 'utf8' });
+function git(args, cwd) {
+  const result = spawnSync('git', args, { cwd, encoding: 'utf8' });
   if (result.status !== 0) {
     throw new Error((result.stderr || `git ${args.join(' ')}`).trim());
   }
   return result.stdout;
 }
 
-function commitsBetween(baseSha, headSha) {
-  const raw = git(['log', '--reverse', '--format=%s%x1e%b%x1d', `${baseSha}..${headSha}`]);
+// Los commits de merge quedan fuera: su asunto lo escribe git.
+export function commitsBetween(baseSha, headSha, cwd) {
+  const raw = git(
+    ['log', '--reverse', '--no-merges', '--format=%s%x1e%b%x1d', `${baseSha}..${headSha}`],
+    cwd,
+  );
   return raw.split('\x1d').filter((record) => record.trim()).map((record) => {
     const [subject, body = ''] = record.split('\x1e');
     return { subject: subject.trim(), body: body.trim() };

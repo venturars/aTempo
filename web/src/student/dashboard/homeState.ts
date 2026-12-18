@@ -1,12 +1,15 @@
+import { formatTime } from '../../lang/format'
+import { text } from '../../lang/useText'
 import type { ClassEntry } from '../studentExample'
 import { todayClass } from '../studentExample'
-import { formatDay } from '../studentDate'
+import { dateKey } from '../studentDate'
 import type { StudentNotice } from '../notice/studentNotices'
 import { moodBeforeDeadline, secondsUntil, type TempitoMood } from '../mascot/tempitoMood'
 
 // Lo que pasa hoy, visto desde la pantalla de inicio. Cada caso trae lo que la pantalla necesita enseñar.
 export type HomeState =
   | { kind: 'no-class' }
+  | { kind: 'schedule-unavailable' }
   | { kind: 'registered'; arrival: string }
   | { kind: 'absent-notice' }
   | { kind: 'class-over' }
@@ -16,22 +19,33 @@ export type HomeState =
 // Antes del final, un aviso de ausencia gana a la hora.
 export function homeStateFor(
   now: Date,
-  history: ClassEntry[],
-  notices: StudentNotice[]
+  history: (ClassEntry & { sessionId: string })[],
+  notices: StudentNotice[],
+  confirmedArrival: string | null,
+  confirmedSessionId: string | null
 ): HomeState {
   if (!todayClass.weekdays.includes(now.getDay())) return { kind: 'no-class' }
 
-  const todayLabel = formatDay(now)
-  const entry = history.find((item) => item.label === todayLabel)
+  const today = dateKey(now)
+  if (confirmedArrival !== null) return { kind: 'registered', arrival: confirmedArrival }
+  const entry = history.find(
+    (item) =>
+      item.date === today &&
+      item.arrival !== null &&
+      (confirmedSessionId === null || item.sessionId === confirmedSessionId)
+  )
   if (entry?.arrival) return { kind: 'registered', arrival: entry.arrival }
 
   if (secondsUntil(now, todayClass.end) <= 0) return { kind: 'class-over' }
 
   // Los avisos llegan del más reciente al más antiguo: vale el último que mandó.
-  const notice = notices.find((item) => item.day === todayLabel)
-  if (notice?.kind === 'ausencia') return { kind: 'absent-notice' }
+  const notice = notices.find((item) => item.date === today)
+  if (notice?.kind === 'absence') return { kind: 'absent-notice' }
 
-  return { kind: 'upcoming', noticeArrival: notice?.kind === 'retraso' ? notice.arrival : null }
+  return {
+    kind: 'upcoming',
+    noticeArrival: notice?.kind === 'late' ? notice.arrivalTime : null
+  }
 }
 
 // Si avisó de un retraso, la hora que cuenta para Tempito es la que dijo, no la de la clase.
@@ -48,19 +62,31 @@ export function moodFor(state: HomeState, now: Date): TempitoMood {
 
 // La línea gris bajo el saludo.
 export function subtitleFor(state: HomeState): string {
+  const course = todayClass.name
   switch (state.kind) {
+    case 'schedule-unavailable':
+      return text('dashboard.subtitle.scheduleUnavailable')
     case 'no-class':
-      return 'Hoy no tienes clase'
+      return text('dashboard.subtitle.noClass')
     case 'registered':
-      return `${todayClass.name} · En clase desde las ${state.arrival}`
+      return text('dashboard.subtitle.inClassSince', {
+        course,
+        time: formatTime(state.arrival)
+      })
     case 'absent-notice':
-      return `${todayClass.name} · Avisaste que hoy no vienes`
+      return text('dashboard.subtitle.absentNotice', { course })
     case 'class-over':
-      return `${todayClass.name} · La clase de hoy ya terminó`
+      return text('dashboard.subtitle.classOver', { course })
     case 'upcoming':
       return state.noticeArrival === null
-        ? `${todayClass.name} · ${todayClass.start}`
-        : `${todayClass.name} · Avisaste que llegas a las ${state.noticeArrival}`
+        ? text('dashboard.subtitle.startsAt', {
+            course,
+            time: formatTime(todayClass.start)
+          })
+        : text('dashboard.subtitle.lateNotice', {
+            course,
+            time: formatTime(state.noticeArrival)
+          })
   }
 }
 

@@ -1,11 +1,14 @@
 import { Module } from '@nestjs/common'
-import { PostgresModule } from '../postgres/postgres.module'
+import { DataAccessCourseRepository } from '../postgres/course/data-access-course.repository'
 import { CourseController } from './course.controller'
+import { CourseRepository } from './course.repository'
 import { CourseService } from './course.service'
 
 @Module({
-  imports: [PostgresModule],
   controllers: [CourseController],
-  providers: [CourseService],
+  providers: [
+    CourseService,
+    { provide: CourseRepository, useClass: DataAccessCourseRepository },
+  ],
 })
 export class CourseModule {}

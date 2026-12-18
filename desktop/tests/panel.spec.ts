@@ -1,5 +1,8 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { pageSize } from '../src/renderer/src/navigation/pageSize'
+import { sessionTitle, sessionsListDemo } from '../src/renderer/src/panel/roster'
 import { launchHiddenElectron } from './helpers/electron'
+import { useSpanish } from './pagedLists'
 
 // Seis sesiones celebradas. Mié 4 nov está cancelada y no entra en el porcentaje.
 const shareWithoutCancelledSession: Record<string, string> = {
@@ -28,6 +31,16 @@ type BodyStyle = {
 }
 
 test.describe.configure({ timeout: 60_000 })
+
+// La prueba calcula textos, como el título de una sesión, con su propia copia del idioma.
+// Se fija en español, el idioma con el que arranca la app en las pruebas.
+test.beforeEach(useSpanish)
+
+// Filas de la tabla de sesiones. El calendario del filtro de fechas también es una tabla,
+// oculta en la página, pero con role="grid": getByRole('table') no lo encuentra.
+function sessionRows(window: Page): Locator {
+  return window.getByRole('table').locator('tbody tr')
+}
 
 async function withPanel(
   run: (window: Page) => Promise<void>,
@@ -66,6 +79,12 @@ async function openTab(window: Page, label: string, title: string): Promise<void
     .getByRole('button', { name: label })
     .click()
   await expect(window.getByRole('heading', { level: 1, name: title })).toBeVisible()
+}
+
+async function openSettings(window: Page): Promise<void> {
+  await window.locator('aside details.dropdown > summary').click()
+  await window.getByRole('button', { name: 'Ajustes', exact: true }).click()
+  await expect(window.getByRole('heading', { level: 1, name: 'Ajustes' })).toBeVisible()
 }
 
 // El ratón sale de la barra lateral para que ningún botón quede en hover en la captura.
@@ -161,6 +180,82 @@ function headerStaysInTheCard(scroll: AttendanceScroll): void {
   expect(scroll.headerBottom).toBeLessThanOrEqual(scroll.boxBottom)
 }
 
+test('lists sample sessions in Sesiones with pagination', async () => {
+  await withPanel(async (window) => {
+    await window.getByRole('button', { name: 'Sesiones' }).click()
+    await expect(window.getByRole('heading', { level: 1, name: 'Sesiones' })).toBeVisible()
+    await expect(sessionRows(window)).toHaveCount(Math.min(pageSize, sessionsListDemo.length))
+    await expect(window.getByRole('navigation', { name: 'Páginas de sesiones' })).toHaveCount(1)
+    await expect(
+      window.getByText(new RegExp(`de ${sessionsListDemo.length} sesiones`))
+    ).toBeVisible()
+  })
+})
+
+test('filters sessions by course in Sesiones', async () => {
+  await withPanel(async (window) => {
+    await window.getByRole('button', { name: 'Sesiones' }).click()
+    await window.getByLabel('Clase', { exact: true }).selectOption({ label: 'Product Design' })
+    const rows = sessionRows(window)
+    await expect(rows).not.toHaveCount(0)
+    await expect(rows).toHaveCount(
+      sessionsListDemo.filter((session) => session.courseName === 'Product Design').length
+    )
+  })
+})
+
+test('shows the course name in each session row', async () => {
+  await withPanel(async (window) => {
+    await window.getByRole('button', { name: 'Sesiones' }).click()
+    await expect(window.getByRole('columnheader', { name: 'Clase' })).toBeVisible()
+    await expect(
+      sessionRows(window).first().getByRole('cell', { name: 'AI Engineering' })
+    ).toBeVisible()
+  })
+})
+
+test('opens a Product Design session detail from Sesiones', async () => {
+  const designSessionId = '2026-10-28'
+  const title = sessionTitle(designSessionId)
+
+  await withPanel(async (window) => {
+    await window.getByRole('button', { name: 'Sesiones' }).click()
+    await window.getByLabel('Clase', { exact: true }).selectOption({ label: 'Product Design' })
+    await window.getByRole('button', { name: title, exact: true }).click()
+    await expect(window.getByRole('heading', { level: 1, name: title })).toBeVisible()
+    await expect(window.getByRole('heading', { level: 2, name: 'Product Design' })).toBeVisible()
+  })
+})
+
+test('keeps the date filter when changing the course filter', async () => {
+  await withPanel(async (window) => {
+    await window.getByRole('button', { name: 'Sesiones' }).click()
+    await window.locator('.date-filter .date-trigger').click()
+    await window
+      .getByRole('dialog', { name: 'Elegir fechas' })
+      .getByRole('button', { name: 'Últimas 3 sesiones' })
+      .click()
+    await window
+      .getByRole('dialog', { name: 'Elegir fechas' })
+      .getByRole('button', { name: 'Aplicar' })
+      .click()
+    const labelBefore = await window.locator('.date-filter .date-trigger span').textContent()
+    await window.getByLabel('Clase', { exact: true }).selectOption({ label: 'Product Design' })
+    await expect(await window.locator('.date-filter .date-trigger span').textContent()).toBe(
+      labelBefore
+    )
+  })
+})
+
+test('keeps the session rows while the date calendar is open', async () => {
+  await withPanel(async (window) => {
+    await window.getByRole('button', { name: 'Sesiones' }).click()
+    await window.locator('.date-filter .date-trigger').click()
+    await expect(window.getByRole('dialog', { name: 'Elegir fechas' })).toBeVisible()
+    await expect(sessionRows(window)).toHaveCount(Math.min(pageSize, sessionsListDemo.length))
+  })
+})
+
 test('shows the cancelled session in Sesiones without opening the roll call', async () => {
   await withPanel(async (window) => {
     await window.getByRole('button', { name: 'Sesiones' }).click()
@@ -181,6 +276,47 @@ test('shows the cancelled session in Sesiones without opening the roll call', as
     await expect(window.getByRole('heading', { level: 1, name: 'Sesiones' })).toBeVisible()
     await expect(window.getByRole('heading', { level: 1, name: 'Mié 4 nov 2026' })).toHaveCount(0)
     await expect(window.getByRole('columnheader', { name: 'Estado' })).toHaveCount(0)
+  })
+})
+
+test('groups the Sesiones counts under Alumnos and lines up the dates', async () => {
+  await withPanel(async (window) => {
+    await window.getByRole('button', { name: 'Sesiones' }).click()
+    await expect(window.getByRole('heading', { level: 1, name: 'Sesiones' })).toBeVisible()
+
+    const group = window.getByRole('columnheader', { name: 'Alumnos', exact: true })
+    await expect(group).toHaveAttribute('colspan', '6')
+    await expect(group).toHaveAttribute('scope', 'colgroup')
+    const groupBox = await group.boundingBox()
+    for (const name of ['Fecha', 'Clase', 'Asistencia', 'Presentes', 'Tarde', 'Ausentes']) {
+      const column = await window.getByRole('columnheader', { name, exact: true }).boundingBox()
+      expect(groupBox).not.toBeNull()
+      expect(column).not.toBeNull()
+      if (groupBox && column) {
+        expect(column.y).toBeGreaterThanOrEqual(groupBox.y + groupBox.height - 1)
+        expect(column.x).toBeGreaterThanOrEqual(groupBox.x - 1)
+        expect(column.x + column.width).toBeLessThanOrEqual(groupBox.x + groupBox.width + 1)
+      }
+    }
+
+    const days = sessionRows(window).locator('td:first-child button > span:nth-child(2)')
+    await expect(days).toHaveCount(Math.min(pageSize, sessionsListDemo.length))
+    const starts = await days.evaluateAll((spans) =>
+      spans.map((span) => Math.round(span.getBoundingClientRect().left))
+    )
+    expect(new Set(starts).size).toBe(1)
+    const overflowing = await days.first().evaluate((day) => {
+      const weekday = day.previousElementSibling as HTMLElement
+      const probe = weekday.cloneNode() as HTMLElement
+      weekday.parentElement?.append(probe)
+      const wide = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'].filter((name) => {
+        probe.textContent = name
+        return probe.scrollWidth > probe.clientWidth
+      })
+      probe.remove()
+      return wide
+    })
+    expect(overflowing).toEqual([])
   })
 })
 
@@ -238,6 +374,201 @@ test('keeps the risk hints from Mar 10, Lun 9, Vie 6 and Jue 5', async () => {
     await expect(
       window.getByText('Ha llegado tarde 3 veces en las últimas 4 clases.')
     ).toBeVisible()
+  })
+})
+
+test('opens the risk explanation with keyboard and pointer without opening the student', async () => {
+  await withPanel(async (window) => {
+    await window.mouse.move(0, 0)
+    const row = window.getByRole('row', { name: /Meghan Martin/ })
+    const student = row.getByRole('button', { name: 'Meghan Martin', exact: true })
+    const hint = row.getByRole('button', { name: 'Puede faltar', exact: true })
+    const tooltip = window.getByRole('tooltip')
+
+    await student.focus()
+    await window.keyboard.press('Tab')
+    await expect(hint).toBeFocused()
+    await expect(tooltip).toContainText('Ha faltado 2 veces en las últimas 4 clases.')
+    await expect(hint).toHaveAttribute('aria-describedby', (await tooltip.getAttribute('id'))!)
+    await window.keyboard.press('Enter')
+    await expect(tooltip).toBeVisible()
+    await expect(window.getByRole('heading', { level: 1, name: 'Hoy' })).toBeVisible()
+    await window.keyboard.press('Escape')
+    await expect(tooltip).toHaveCount(0)
+    await expect(hint).toBeFocused()
+    await window.keyboard.press('Space')
+    await expect(tooltip).toBeVisible()
+    await window.keyboard.press('Escape')
+    await expect(tooltip).toHaveCount(0)
+
+    await window.keyboard.press('Tab')
+    await expect(tooltip).toHaveCount(0)
+    await hint.hover()
+    await expect(tooltip).toBeVisible()
+    await hint.focus()
+    await window.mouse.move(0, 0)
+    await expect(tooltip).toBeVisible()
+    await student.focus()
+    await expect(tooltip).toHaveCount(0)
+    await hint.hover()
+    await expect(tooltip).toBeVisible()
+    await hint.click()
+    await expect(tooltip).toHaveCount(0)
+    await expect(window.getByRole('heading', { level: 1, name: 'Hoy' })).toBeVisible()
+  })
+})
+
+test('closes the focused risk explanation when the roster scrolls or resizes', async () => {
+  await withPanel(
+    async (window) => {
+      await window.mouse.move(0, 0)
+      const row = window.getByRole('row', { name: /Meghan Martin/ })
+      const student = row.getByRole('button', { name: 'Meghan Martin', exact: true })
+      const hint = row.getByRole('button', { name: 'Puede faltar', exact: true })
+      const tooltip = window.getByRole('tooltip')
+
+      await hint.scrollIntoViewIfNeeded()
+      await student.focus()
+      await window.keyboard.press('Tab')
+      await expect(hint).toBeFocused()
+      await expect(tooltip).toBeVisible()
+      const before = await hint.evaluate((element) => {
+        let scrollArea = element.parentElement
+        while (scrollArea !== null) {
+          if (
+            /auto|scroll/.test(getComputedStyle(scrollArea).overflowY) &&
+            scrollArea.scrollHeight > scrollArea.clientHeight
+          ) {
+            break
+          }
+          scrollArea = scrollArea.parentElement
+        }
+        const scroller = scrollArea ?? document.scrollingElement
+        if (scroller === null) throw new Error('Falta el contenedor del roster.')
+        const top = element.getBoundingClientRect().top
+        const max = scroller.scrollHeight - scroller.clientHeight
+        scroller.scrollTop += scroller.scrollTop < max - 48 ? 48 : -48
+        return top
+      })
+      await expect
+        .poll(() => hint.evaluate((element) => element.getBoundingClientRect().top))
+        .not.toBe(before)
+      await expect(tooltip).toHaveCount(0)
+      await expect(hint).toBeFocused()
+
+      await window.keyboard.press('Enter')
+      await expect(tooltip).toContainText('Ha faltado 2 veces en las últimas 4 clases.')
+      await window.setViewportSize({ width: 1300, height: 720 })
+      await expect(tooltip).toHaveCount(0)
+      await expect(hint).toBeFocused()
+      await expect(window.getByRole('heading', { level: 1, name: 'Hoy' })).toBeVisible()
+
+      await student.focus()
+      await hint.hover()
+      await expect(tooltip).toBeVisible()
+    },
+    { width: 1440, height: 700 }
+  )
+})
+
+test('closes the hovered risk explanation with Escape and removes its keyboard listener', async () => {
+  await withPanel(async (window) => {
+    await window.mouse.move(0, 0)
+    const row = window.getByRole('row', { name: /Meghan Martin/ })
+    const student = row.getByRole('button', { name: 'Meghan Martin', exact: true })
+    const hint = row.getByRole('button', { name: 'Puede faltar', exact: true })
+    const tooltip = window.getByRole('tooltip')
+
+    await window.evaluate(() => {
+      document.body.dataset.escaped = '0'
+      window.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') {
+          document.body.dataset.escaped = String(Number(document.body.dataset.escaped) + 1)
+        }
+      })
+    })
+
+    await student.focus()
+    await hint.hover()
+    await expect(student).toBeFocused()
+    await expect(tooltip).toBeVisible()
+    await window.keyboard.press('Escape')
+    await expect(tooltip).toHaveCount(0)
+    await expect(student).toBeFocused()
+    await expect(row).toBeVisible()
+    await expect(window.getByRole('heading', { level: 1, name: 'Hoy' })).toBeVisible()
+    expect(await window.evaluate(() => document.body.dataset.escaped)).toBe('0')
+
+    await window.keyboard.press('Escape')
+    expect(await window.evaluate(() => document.body.dataset.escaped)).toBe('1')
+    await window.mouse.move(0, 0)
+    await hint.focus()
+    await expect(tooltip).toBeVisible()
+    await window.keyboard.press('Escape')
+    await expect(tooltip).toHaveCount(0)
+    await expect(hint).toBeFocused()
+
+    await student.focus()
+    await hint.focus()
+    await expect(tooltip).toBeVisible()
+    await window
+      .getByRole('navigation', { name: 'Secciones' })
+      .getByRole('button', { name: 'Sesiones' })
+      .evaluate((button) => (button as HTMLElement).click())
+    await expect(window.getByRole('heading', { level: 1, name: 'Sesiones' })).toBeVisible()
+    await expect(tooltip).toHaveCount(0)
+    await window.keyboard.press('Escape')
+    expect(await window.evaluate(() => document.body.dataset.escaped)).toBe('2')
+  })
+})
+
+test('keeps the risk explanation open across the gap above and below the button', async () => {
+  await withPanel(async (window) => {
+    const row = window.getByRole('row', { name: /Meghan Martin/ })
+    const hint = row.getByRole('button', { name: 'Puede faltar', exact: true })
+    const anchor = hint.locator('..')
+    const tooltip = window.getByRole('tooltip')
+    const card = tooltip.locator('.tip')
+
+    for (const position of ['below', 'above'] as const) {
+      await window.mouse.move(0, 0)
+      await anchor.evaluate((element, placement) => {
+        element.style.position = 'fixed'
+        element.style.left = '400px'
+        element.style.top = placement === 'below' ? '100px' : `${window.innerHeight - 50}px`
+        element.style.zIndex = '51'
+      }, position)
+      await hint.hover()
+      await expect(hint).not.toBeFocused()
+      await expect(tooltip).toBeVisible()
+
+      const buttonBox = await hint.boundingBox()
+      const cardBox = await card.boundingBox()
+      if (buttonBox === null || cardBox === null) throw new Error('Falta el botón o el aviso.')
+      const x = buttonBox.x + buttonBox.width / 2
+      const buttonY = buttonBox.y + buttonBox.height / 2
+      const cardY = cardBox.y + cardBox.height / 2
+      const gap =
+        position === 'below'
+          ? cardBox.y - (buttonBox.y + buttonBox.height)
+          : buttonBox.y - (cardBox.y + cardBox.height)
+      expect(gap).toBeGreaterThan(0)
+      const gapY =
+        position === 'below' ? buttonBox.y + buttonBox.height + gap / 2 : buttonBox.y - gap / 2
+
+      await window.mouse.move(x, gapY, { steps: 4 })
+      await expect(tooltip).toBeVisible()
+      await window.mouse.move(x, cardY, { steps: 8 })
+      await expect(tooltip).toBeVisible()
+      await window.mouse.click(x, cardY)
+      await expect(window.getByRole('heading', { level: 1, name: 'Meghan Martin' })).toHaveCount(0)
+      await window.mouse.move(x, gapY, { steps: 8 })
+      await expect(tooltip).toBeVisible()
+      await window.mouse.move(x, buttonY, { steps: 4 })
+      await expect(tooltip).toBeVisible()
+      await window.mouse.move(0, 0)
+      await expect(tooltip).toHaveCount(0)
+    }
   })
 })
 
@@ -333,9 +664,7 @@ test('rejects an unknown account and still opens the panel through the shared ro
     await window.getByLabel('Contraseña').fill('secreta')
     await window.getByRole('button', { name: 'Entrar' }).click()
 
-    await expect(window.getByRole('alert')).toHaveText(
-      'El correo o la contraseña no coinciden con la cuenta de ejemplo.'
-    )
+    await expect(window.getByRole('alert')).toHaveText('El correo o la contraseña no coinciden.')
     await expect(window.getByRole('status')).toHaveCount(0)
     const text = await window.locator('body').innerText()
     expect(text).not.toContain('ana@clase.test')
@@ -377,7 +706,7 @@ test('matches the desktop panel screens with their snapshots', async () => {
     await expect(window.getByRole('status')).toContainText('Manuel Diaz')
     await expectScreen(window, 'panel-estadisticas.png')
 
-    await openTab(window, 'Ajustes', 'Ajustes')
+    await openSettings(window)
     await expectScreen(window, 'panel-ajustes.png')
   })
 })
@@ -424,12 +753,48 @@ test('matches a student file on desktop with its snapshot', async () => {
     await expect(window.getByRole('heading', { level: 1, name: 'Meghan Martin' })).toBeVisible()
     await expect(window.getByText('Asistencia', { exact: true })).toBeVisible()
     await expect(window.getByRole('heading', { name: 'Historial de asistencia' })).toBeVisible()
-    const breadcrumbs = window.getByRole('navigation', { name: 'Ruta' })
-    await expect(breadcrumbs).toContainText('Hoy')
-    await expect(breadcrumbs).toContainText('Meghan Martin')
-    const fits = await breadcrumbs.evaluate((element) => element.scrollWidth <= element.clientWidth)
+    await expect(window.getByRole('heading', { name: 'Justificantes', exact: true })).toBeVisible()
+    const back = window.getByRole('button', { name: 'Volver a Hoy', exact: true })
+    await expect(back).toBeVisible()
+    await expect(back).toHaveText('Hoy')
+    const fits = await back.evaluate((element) => element.scrollWidth <= element.clientWidth)
     expect(fits).toBe(true)
     await expectScreen(window, 'panel-ficha.png')
+    await back.click()
+    await expect(window.getByRole('heading', { level: 1, name: 'Hoy' })).toBeVisible()
+    await expect(window.getByRole('button', { name: /^Volver a/ })).toHaveCount(0)
+  })
+})
+
+test('goes back to Estadísticas from a student file', async () => {
+  await withPanel(async (window) => {
+    // Las secciones de la barra lateral no tienen botón de volver.
+    for (const [label, title] of [
+      ['Dashboard', 'Hoy'],
+      ['Sesiones', 'Sesiones'],
+      ['Estadísticas', 'Estadísticas']
+    ]) {
+      await openTab(window, label, title)
+      await expect(window.getByRole('button', { name: /^Volver a/ }), title).toHaveCount(0)
+    }
+    await openSettings(window)
+    await expect(window.getByRole('button', { name: /^Volver a/ })).toHaveCount(0)
+    await openTab(window, 'Estadísticas', 'Estadísticas')
+    await window
+      .getByRole('region', { name: /^Asistencia por fecha/ })
+      .getByRole('button', { name: 'Diego Torres', exact: true })
+      .click()
+    await expect(window.getByRole('heading', { level: 1, name: 'Diego Torres' })).toBeVisible()
+    const back = window.getByRole('button', { name: 'Volver a Estadísticas', exact: true })
+    await expect(back).toHaveText('Estadísticas')
+    await back.click()
+    await expect(window.getByRole('heading', { level: 1, name: 'Estadísticas' })).toBeVisible()
+    await expect(
+      window
+        .getByRole('navigation', { name: 'Secciones' })
+        .getByRole('button', { name: 'Estadísticas' })
+    ).toHaveAttribute('aria-current', 'page')
+    await expect(window.getByRole('button', { name: /^Volver a/ })).toHaveCount(0)
   })
 })
 
@@ -506,11 +871,11 @@ for (const theme of ['atempo-oscuro', 'atempo-claro']) {
       await expectInheritedType(risk, inherited.tracking, inherited.family)
       await risk.hover()
       const riskTip = window
-        .locator('body > .teacher-panel.tip')
+        .locator('body > .teacher-panel[role="tooltip"]')
         .filter({ hasText: 'Ha faltado 2 veces' })
       await expect(riskTip).toBeVisible()
       await expectInheritedType(
-        riskTip.locator(':scope, :scope > span'),
+        riskTip.locator(':scope, .tip, .tip > span'),
         inherited.tracking,
         inherited.family
       )
@@ -536,16 +901,21 @@ for (const theme of ['atempo-oscuro', 'atempo-claro']) {
         animations: 'disabled'
       })
       await menu.getByRole('button', { name: 'Ausente', exact: true }).click()
+      const reason = window.getByRole('dialog', { name: /^Cambiar / })
+      await reason.getByLabel('Motivo').fill('Corrección en clase')
+      await reason.getByRole('button', { name: 'Guardar', exact: true }).click()
+      await expect(reason).toHaveCount(0)
       const absent = window
         .getByRole('row', { name: /Diego Molero/ })
         .getByRole('button', { name: 'Ausente' })
       await absent.hover()
+      // La nota del estado va en un portal sin hueco con el estado: la tarjeta es su span interior.
       const absenceTip = window
-        .locator('body > .teacher-panel.tip')
+        .locator('body > .teacher-panel[role="tooltip"]')
         .filter({ hasText: 'Sin justificante' })
       await expect(absenceTip).toBeVisible()
       await expectInheritedType(
-        absenceTip.locator(':scope, :scope > span'),
+        absenceTip.locator(':scope, .tip, .tip > span'),
         inherited.tracking,
         inherited.family
       )
@@ -566,15 +936,15 @@ for (const theme of ['atempo-oscuro', 'atempo-claro']) {
         'letter-spacing',
         /^(normal|0px)$/
       )
-      await openTab(window, 'Ajustes', 'Ajustes')
+      await openSettings(window)
       await expectInheritedType(headings(), inherited.tracking, inherited.family)
       await expect(window.locator('html')).toHaveAttribute('data-theme', theme)
       await openTab(window, 'Dashboard', 'Hoy')
       await window.getByRole('button', { name: 'Meghan Martin', exact: true }).click()
       await expect(window.getByRole('heading', { level: 1, name: 'Meghan Martin' })).toBeVisible()
       await expectInheritedType(headings(), inherited.tracking, inherited.family)
-      const crumbs = window.getByRole('navigation', { name: 'Ruta' })
-      expect(await crumbs.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true)
+      const back = window.getByRole('button', { name: 'Volver a Hoy', exact: true })
+      expect(await back.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true)
       await window.screenshot({ path: info.outputPath('student-file.png'), animations: 'disabled' })
     })
   })

@@ -1,15 +1,45 @@
-import { FormEvent, useEffect, useRef, useState } from 'react'
+import { FormEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
+import type { TextKey } from '../../lang/messages'
+import { useText } from '../../lang/useText'
 import { RequireStudent } from '../../session/RequireStudent'
+import { useSessionStore } from '../../session/sessionStore'
+import { isScheduledSessionId } from '../classCode'
+import { useStudentSchedule } from '../dashboard/studentSchedule'
+import { usesStudentDemoPreview } from '../studentAccounts'
 import { flowTopBelowHeader } from '../flowLayout'
-import { registerReading, type CheckInResult } from '../studentAccounts'
+import { checkInWithCode, type CheckInProblem } from '../checkIn/checkInApi'
+import {
+  findScannerCheckIn,
+  finishCheckIn,
+  hasRejectedScannerCheckIn,
+  isActiveCheckIn,
+  keepCheckInForLogin,
+  startScannerCheckIn,
+  type CheckInAttempt,
+  type ScannerMode
+} from '../checkIn/pendingCheckIn'
+import { useStudentAttendancesStore } from '../history/studentAttendancesStore'
+import { messageText, type StudentMessage } from '../studentMessage'
+import { Alert, Button, buttonClassName } from 'atempo-ui'
 
 // La pantalla tiene dos modos:
 //   scan → la cámara lee el QR. Es lo principal.
 //   code → el alumno escribe las 6 cifras que hay debajo del QR. Es el plan B.
 // Se pasa a «code» con «Escribir el código», si la cámara no está disponible o si la lectura falla.
 // Desde «code» se vuelve a «scan» con «Escanear el QR».
-type Mode = 'scan' | 'code'
+
+const maxConsecutiveReadFailures = 3
+
+const scanProblemMessage: Record<Exclude<CheckInProblem, 'signed-out'>, TextKey> = {
+  'wrong-class': 'scan.errors.wrongClass',
+  expired: 'scan.errors.expired',
+  'not-enrolled': 'scan.errors.notEnrolled',
+  'session-changed': 'checkIn.errors.sessionChanged',
+  'already-marked': 'scan.errors.alreadyMarked',
+  unavailable: 'scan.errors.unavailable',
+  'fresh-code-required': 'checkIn.errors.freshCode'
+}
 
 // Safari no sabe leer QR desde una página web, y sin https no hay cámara.
 function browserCanScan(): boolean {
@@ -17,139 +47,241 @@ function browserCanScan(): boolean {
 }
 
 // Si la cámara falla, se dice qué ha pasado y qué puede hacer el alumno. El campo del código sigue ahí.
-const browserCannotScan =
-  'Este navegador no puede leer el QR. Puedes escanearlo con la cámara del móvil.'
+const browserCannotScan: TextKey = 'scan.camera.unsupported'
 
-function cameraProblemFor(caught: unknown): string {
+function cameraProblemFor(caught: unknown): TextKey {
   const name = caught instanceof DOMException ? caught.name : ''
-  if (name === 'NotAllowedError' || name === 'SecurityError') {
-    return 'No hay permiso para usar la cámara. Puedes activarlo en los ajustes del navegador.'
-  }
-  if (name === 'NotFoundError' || name === 'OverconstrainedError') {
-    return 'No encontramos ninguna cámara en este dispositivo.'
-  }
-  if (name === 'NotReadableError')
-    return 'Otra app está usando la cámara. Ciérrala y prueba otra vez.'
-  return 'No se pudo abrir la cámara.'
+  if (name === 'NotAllowedError' || name === 'SecurityError') return 'scan.camera.notAllowed'
+  if (name === 'NotFoundError' || name === 'OverconstrainedError') return 'scan.camera.notFound'
+  if (name === 'NotReadableError') return 'scan.camera.inUse'
+  return 'scan.camera.failed'
 }
 
 // Primero se comprueba la sesión: sin ella, se va al login sin pedir la cámara.
 export function ScanScreen({
-  startWithCode = false
+  startWithCode = false,
+  startFresh = false
 }: {
   startWithCode?: boolean
+  startFresh?: boolean
 }): React.JSX.Element {
+  const sessionVersion = useSessionStore((state) => state.sessionVersion)
   return (
     <RequireStudent>
-      <ScanView startWithCode={startWithCode} />
+      <ScanView key={sessionVersion} startWithCode={startWithCode} startFresh={startFresh} />
     </RequireStudent>
   )
 }
 
-function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Element {
+function ScanView({
+  startWithCode,
+  startFresh
+}: {
+  startWithCode: boolean
+  startFresh: boolean
+}): React.JSX.Element {
+  const t = useText()
   const navigate = useNavigate()
   const videoRef = useRef<HTMLVideoElement>(null)
+  const freshCodeRequested = useRef(startFresh)
   const streamRef = useRef<MediaStream | null>(null)
-  const readingRef = useRef(false)
+  const scanIdRef = useRef(0)
+  const [rejected] = useState(hasRejectedScannerCheckIn)
+  const [resumedAttempt] = useState(() => {
+    const { email, sessionVersion } = useSessionStore.getState()
+    return startFresh ? null : findScannerCheckIn(email, sessionVersion)
+  })
   const [canScan] = useState(browserCanScan)
-  const [mode, setMode] = useState<Mode>(startWithCode || !canScan ? 'code' : 'scan')
-  const [typedCode, setTypedCode] = useState('')
-  const [cameraProblem, setCameraProblem] = useState<string | null>(
+  const [mode, setMode] = useState<ScannerMode>(
+    resumedAttempt?.scannerMode ?? (rejected || startWithCode || !canScan ? 'code' : 'scan')
+  )
+  const [typedCode, setTypedCode] = useState(
+    resumedAttempt?.scannerMode === 'code' ? resumedAttempt.code : ''
+  )
+  const [cameraProblem, setCameraProblem] = useState<TextKey | null>(
     canScan ? null : browserCannotScan
   )
-  const [codeError, setCodeError] = useState<string | null>(null)
+  const [codeError, setCodeError] = useState<StudentMessage | null>(
+    rejected ? { key: 'checkIn.errors.sessionChanged' } : null
+  )
+  // Una lectura cada vez: mientras el servidor responde no se manda otra.
+  const [sending, setSending] = useState(resumedAttempt !== null)
+  const sendingRef = useRef(false)
   // El campo se enfoca solo cuando el alumno lo pide, para no abrir el teclado sin querer.
   const [focusCode, setFocusCode] = useState(startWithCode)
+  const [selectedSession, setSelectedSession] = useState('')
+  const demo = usesStudentDemoPreview()
+  const { schedule } = useStudentSchedule()
+  const legacyDemo = demo || (schedule.kind === 'ready' && !schedule.requiresSelection)
+  const selectedIsOpen = schedule.kind === 'ready' &&
+    schedule.openSessions.some((session) => session.session_id === selectedSession)
 
-  function stopCamera(): void {
-    readingRef.current = false
+  const stopCamera = useCallback((): void => {
+    scanIdRef.current += 1
     streamRef.current?.getTracks().forEach((track) => track.stop())
     streamRef.current = null
     if (videoRef.current) videoRef.current.srcObject = null
-  }
+  }, [])
 
-  function finish(result: CheckInResult): void {
-    if (!result.registered) {
-      setCodeError(result.message)
-      setMode('code')
-      return
-    }
-    stopCamera()
-    void navigate({ to: '/student/registered' })
-  }
-
-  async function watch(detector: BarcodeDetector): Promise<void> {
-    if (!readingRef.current || videoRef.current === null) return
-    if (videoRef.current.readyState >= 2) {
-      let value: string | undefined
-      try {
-        const codes = await detector.detect(videoRef.current)
-        value = codes[0]?.rawValue
-      } catch {
-        // Un fotograma que no se puede leer no para el escáner: se prueba con el siguiente.
+  // El servidor registra la llegada (POST /check-ins); aquí solo se enseña lo que ha pasado.
+  const sendAttempt = useCallback(
+    (attempt: CheckInAttempt, explicitRetry = false): void => {
+      if (sendingRef.current || !isActiveCheckIn(attempt)) return
+      sendingRef.current = true
+      const { sessionVersion } = useSessionStore.getState()
+      function showFailure(message: StudentMessage): void {
+        sendingRef.current = false
+        setSending(false)
+        setCodeError(message)
+        setMode('code')
       }
-      // Mientras se leía, el alumno pudo cambiar a escribir el código o salir.
-      if (!readingRef.current) return
-      if (value) {
-        stopCamera()
-        finish(registerReading(value))
-        return
-      }
-    }
-    requestAnimationFrame(() => void watch(detector))
-  }
 
-  // `isCancelled` dice si el alumno ya salió del modo «scan» mientras la cámara arrancaba
-  // (en desarrollo, React también monta, desmonta y vuelve a montar al empezar).
-  // Entonces se apaga la cámara que acaba de llegar y no se enseña ninguna nota.
-  async function startCamera(isCancelled: () => boolean): Promise<void> {
-    if (window.BarcodeDetector === undefined) return
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'environment' }
+      void checkInWithCode(attempt, explicitRetry).then((outcome) => {
+        if (
+          'discarded' in outcome ||
+          !isActiveCheckIn(attempt) ||
+          sessionVersion !== useSessionStore.getState().sessionVersion
+        )
+          return
+        if ('problem' in outcome) {
+          if (outcome.problem === 'signed-out') {
+            keepCheckInForLogin(attempt)
+            useSessionStore.getState().clearSession()
+            void navigate({ to: '/', replace: true })
+            return
+          }
+          if (outcome.problem === 'fresh-code-required') {
+            freshCodeRequested.current = true
+            setTypedCode('')
+          }
+          if (outcome.problem !== 'unavailable' && outcome.problem !== 'fresh-code-required')
+            finishCheckIn(attempt)
+          showFailure({ key: scanProblemMessage[outcome.problem] })
+        } else {
+          finishCheckIn(attempt)
+          if (outcome.result.registered) {
+            stopCamera()
+            const { sessionId } = outcome.result
+            const scheduled = isScheduledSessionId(sessionId)
+            if (sessionId !== null && !scheduled) {
+              useStudentAttendancesStore.getState().prepareLegacyConfirmation(sessionId)
+            }
+            void navigate({
+              to: '/student/registered',
+              search: { session_id: scheduled ? sessionId : undefined }
+            })
+          } else {
+            showFailure(outcome.result.message)
+          }
+        }
       })
-      if (isCancelled()) {
-        stream.getTracks().forEach((track) => track.stop())
-        return
-      }
-      streamRef.current = stream
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream
-        await videoRef.current.play()
-      }
-      if (isCancelled()) return
-      readingRef.current = true
-      const detector = new window.BarcodeDetector({ formats: ['qr_code'] })
-      void watch(detector)
-    } catch (caught) {
-      if (isCancelled()) return
-      stopCamera()
-      setCameraProblem(cameraProblemFor(caught))
-      setMode('code')
-    }
-  }
+    },
+    [navigate, stopCamera]
+  )
 
-  // La cámara solo está encendida en el modo «scan».
   useEffect(() => {
-    if (mode !== 'scan') return
-    let cancelled = false
-    void startCamera(() => cancelled)
-    return () => {
-      cancelled = true
-      stopCamera()
+    if (resumedAttempt !== null) sendAttempt(resumedAttempt)
+  }, [resumedAttempt, sendAttempt])
+
+  // La cámara solo lee en modo «scan» y se apaga mientras el servidor responde.
+  useEffect(() => {
+    if (mode !== 'scan' || sending) return
+    const scanId = scanIdRef.current
+    const isCancelled = (): boolean => scanIdRef.current !== scanId
+
+    async function watch(detector: BarcodeDetector, consecutiveFailures = 0): Promise<void> {
+      const video = videoRef.current
+      if (isCancelled() || video === null) return
+      if (video.readyState >= 2) {
+        let value: string | undefined
+        try {
+          const codes = await detector.detect(video)
+          consecutiveFailures = 0
+          value = codes[0]?.rawValue
+        } catch {
+          consecutiveFailures += 1
+        }
+        if (isCancelled() || videoRef.current !== video) return
+        if (consecutiveFailures >= maxConsecutiveReadFailures) {
+          stopCamera()
+          setCameraProblem('scan.camera.readerFailed')
+          setMode('code')
+          return
+        }
+        if (value) {
+          stopCamera()
+          if (!sendingRef.current) {
+            setSending(true)
+            const fresh = freshCodeRequested.current
+            freshCodeRequested.current = false
+            sendAttempt(
+              startScannerCheckIn(value, 'scan', useSessionStore.getState().email, undefined, fresh),
+              true
+            )
+          }
+          return
+        }
+      }
+      requestAnimationFrame(() => void watch(detector, consecutiveFailures))
     }
-  }, [mode])
+
+    async function startCamera(): Promise<void> {
+      if (window.BarcodeDetector === undefined) return
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'environment' }
+        })
+        // El alumno pudo salir mientras llegaba la cámara, incluso al remontar en desarrollo.
+        if (isCancelled()) {
+          stream.getTracks().forEach((track) => track.stop())
+          return
+        }
+        streamRef.current = stream
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream
+          await videoRef.current.play()
+        }
+        if (isCancelled()) return
+        const detector = new window.BarcodeDetector({ formats: ['qr_code'] })
+        void watch(detector)
+      } catch (caught) {
+        if (isCancelled()) return
+        stopCamera()
+        setCameraProblem(cameraProblemFor(caught))
+        setMode('code')
+      }
+    }
+
+    void startCamera()
+    return stopCamera
+  }, [mode, sendAttempt, sending, stopCamera])
 
   function onSubmitCode(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault()
-    if (typedCode.trim() === '') return
-    finish(registerReading(typedCode))
+    if (sending || sendingRef.current || typedCode.trim() === '' || (!legacyDemo && !selectedIsOpen)) return
+    setSending(true)
+    const fresh = freshCodeRequested.current
+    freshCodeRequested.current = false
+    sendAttempt(
+      startScannerCheckIn(
+        typedCode,
+        'code',
+        useSessionStore.getState().email,
+        legacyDemo ? undefined : selectedSession,
+        fresh
+      ),
+      true
+    )
   }
 
   return (
     <div className="flex min-h-screen flex-col">
       <header className="flex h-16 items-center px-4 sm:px-8">
-        <Link className="btn btn-ghost btn-circle" to="/student/dashboard" aria-label="Cerrar">
+        <Link
+          className={buttonClassName({ variant: 'ghost', shape: 'circle' })}
+          to="/student/dashboard"
+          aria-label={t('common.close')}
+        >
           <svg
             width="20"
             height="20"
@@ -170,34 +302,51 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
       >
         {mode === 'scan' ? (
           <>
-            <h1 className="text-2xl font-semibold tracking-tight">Escanea el QR</h1>
+            <h1 className="text-2xl font-semibold tracking-tight">{t('scan.scanTitle')}</h1>
             <div className="panel-card relative aspect-square w-full max-w-xs overflow-hidden rounded-box sm:aspect-[4/3] sm:max-w-md">
               <video ref={videoRef} className="h-full w-full object-cover" muted playsInline />
               <ScanFrame />
             </div>
-            <button
-              className="btn btn-ghost text-base font-medium text-primary"
+            <Button
+              variant="ghost"
+              className="text-base font-medium text-primary"
               type="button"
               onClick={() => {
+                stopCamera()
                 setFocusCode(true)
                 setMode('code')
               }}
             >
-              Escribir el código
-            </button>
+              {t('scan.typeCode')}
+            </Button>
           </>
         ) : (
           <>
             <div className="flex flex-col gap-2">
-              <h1 className="text-2xl font-semibold tracking-tight">Escribe el código</h1>
-              <p className="max-w-xs text-base text-base-content/60">
-                Son las 6 cifras que hay debajo del QR.
-              </p>
+              <h1 className="text-2xl font-semibold tracking-tight">{t('scan.codeTitle')}</h1>
+              <p className="max-w-xs text-base text-base-content/60">{t('scan.codeHint')}</p>
             </div>
-            {cameraProblem !== null ? <CameraProblem text={cameraProblem} /> : null}
+            {cameraProblem !== null ? <CameraProblem text={t(cameraProblem)} /> : null}
             <form className="field w-full max-w-xs text-left" noValidate onSubmit={onSubmitCode}>
+              {!legacyDemo ? (
+                <>
+                  <label htmlFor="manual-class">{t('scan.chooseClass')}</label>
+                  <select id="manual-class" className="select w-full" value={selectedSession} onChange={(event) => setSelectedSession(event.target.value)} disabled={schedule.kind !== 'ready'}>
+                    <option value="">{t('scan.chooseClassPlaceholder')}</option>
+                    {schedule.kind === 'ready' ? schedule.openSessions.map((session) => (
+                      <option key={session.session_id} value={session.session_id}>
+                        {session.course_name} — {session.date} {session.starts_at}
+                      </option>
+                    )) : null}
+                  </select>
+                  {schedule.kind === 'error' ? <p role="alert">{t('scan.classesUnavailable')}</p> : null}
+                  {schedule.kind === 'ready' && schedule.openSessions.length === 0 ? (
+                    <p role="status">{t('scan.noOpenClasses')}</p>
+                  ) : null}
+                </>
+              ) : null}
               <label className="sr-only" htmlFor="codigo-clase">
-                Código de la clase
+                {t('scan.codeLabel')}
               </label>
               <div className="field-row">
                 <input
@@ -215,19 +364,20 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
                     setCodeError(null)
                   }}
                 />
-                <button className="btn btn-primary" type="submit">
-                  Registrar
-                </button>
+                <Button tone="primary" type="submit" disabled={sending || (!legacyDemo && !selectedIsOpen)}>
+                  {t('scan.register')}
+                </Button>
               </div>
               {codeError !== null ? (
                 <p className="text-sm text-error" role="alert">
-                  {codeError}
+                  {messageText(codeError)}
                 </p>
               ) : null}
             </form>
             {canScan ? (
-              <button
-                className="btn btn-ghost text-base font-medium text-primary"
+              <Button
+                variant="ghost"
+                className="text-base font-medium text-primary"
                 type="button"
                 onClick={() => {
                   setCodeError(null)
@@ -235,8 +385,8 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
                   setMode('scan')
                 }}
               >
-                Escanear el QR
-              </button>
+                {t('scan.scanAgain')}
+              </Button>
             ) : null}
           </>
         )}
@@ -248,7 +398,7 @@ function ScanView({ startWithCode }: { startWithCode: boolean }): React.JSX.Elem
 // Aviso de la cámara: dice qué ha pasado. Con estilo suave de aviso, no de error del alumno.
 function CameraProblem({ text }: { text: string }): React.JSX.Element {
   return (
-    <div className="alert alert-soft alert-warning w-full max-w-xs text-left" role="alert">
+    <Alert variant="soft" tone="warning" className="w-full max-w-xs text-left" role="alert">
       <svg
         className="size-5 shrink-0"
         viewBox="0 0 24 24"
@@ -264,7 +414,7 @@ function CameraProblem({ text }: { text: string }): React.JSX.Element {
         <path d="M9.9 10.1a3.5 3.5 0 0 0 4.9 4.9" />
       </svg>
       <span className="text-sm">{text}</span>
-    </div>
+    </Alert>
   )
 }
 

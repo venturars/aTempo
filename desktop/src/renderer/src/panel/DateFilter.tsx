@@ -1,7 +1,9 @@
 import { useId, useRef, useState } from 'react'
 import { DayPicker, type DateRange } from 'react-day-picker'
-import { es } from 'react-day-picker/locale'
 import 'react-day-picker/style.css'
+import { Badge, Button } from 'atempo-ui'
+import { calendarLocale, formatDate } from '../lang/format'
+import { useText } from '../lang/useText'
 import { usePanelStore } from './panelStore'
 
 const parseDate = (date: string): Date => new Date(`${date}T12:00:00`)
@@ -20,15 +22,22 @@ function rangeDates(range: DateRange | undefined): string[] {
   return dates
 }
 
+function chronologicalIds(ids: readonly string[]): string[] {
+  return [...ids].sort()
+}
+
 export function DateFilter({
   dates,
   available,
-  onChange
+  onChange,
+  trackStats = true
 }: {
   dates: string[]
   available: string[]
   onChange: (dates: string[]) => void
+  trackStats?: boolean
 }): React.JSX.Element {
+  const t = useText()
   const id = useId()
   const popover = useRef<HTMLDivElement>(null)
   const setAppliedMode = usePanelStore((state) => state.setStatsDateMode)
@@ -36,10 +45,19 @@ export function DateFilter({
   const [range, setRange] = useState<DateRange | undefined>()
   const ordered = [...dates].sort()
   const format = (date: string): string =>
-    parseDate(date).toLocaleDateString('es', { day: 'numeric', month: 'short' })
+    formatDate(parseDate(date), { day: 'numeric', month: 'short' })
   const label =
-    dates.length === 1 ? format(ordered[0]) : `${format(ordered[0])} – ${format(ordered.at(-1)!)}`
-  const month = parseDate(available.at(-1)!)
+    dates.length === 1
+      ? format(ordered[0])
+      : t('dateFilter.range', { start: format(ordered[0]), end: format(ordered.at(-1)!) })
+  const bounds = chronologicalIds(available)
+  const fallback = ordered[0] ?? bounds[0] ?? dateKey(new Date())
+  const startMonth = parseDate(bounds[0] ?? fallback)
+  const endMonth = parseDate(bounds.at(-1) ?? fallback)
+  const defaultMonth = parseDate(ordered[0] ?? bounds.at(-1) ?? fallback)
+  const spansMonths =
+    startMonth.getFullYear() !== endMonth.getFullYear() ||
+    startMonth.getMonth() !== endMonth.getMonth()
 
   function preset(next: string[]): void {
     const nextRange = { from: parseDate(next[0]), to: parseDate(next.at(-1)!) }
@@ -49,12 +67,15 @@ export function DateFilter({
 
   return (
     <div className="date-filter">
-      <button
+      <Badge
+        as="button"
         type="button"
         popoverTarget={id}
         aria-haspopup="dialog"
-        aria-label={`${label}. Elegir fechas`}
-        className="badge badge-sm badge-soft date-trigger"
+        aria-label={t('dateFilter.triggerLabel', { dates: label })}
+        variant="soft"
+        size="sm"
+        className="date-trigger"
         style={{ anchorName: '--attendance-dates' }}
         onClick={() => preset(dates)}
       >
@@ -71,26 +92,26 @@ export function DateFilter({
           <path d="M7 2v6m10-6v6M3 11h18" />
         </svg>
         <span>{label}</span>
-      </button>
+      </Badge>
       <div
         id={id}
         ref={popover}
         popover="auto"
         role="dialog"
-        aria-label="Elegir fechas"
+        aria-label={t('dateFilter.chooseDates')}
         className="dropdown date-popover"
         style={{ positionAnchor: '--attendance-dates' }}
       >
         <div className="flex justify-center py-1">
           <DayPicker
             className="react-day-picker"
-            locale={es}
+            locale={calendarLocale()}
             mode="range"
-            hideNavigation
-            disableNavigation
-            startMonth={month}
-            endMonth={month}
-            defaultMonth={month}
+            hideNavigation={!spansMonths}
+            disableNavigation={!spansMonths}
+            startMonth={startMonth}
+            endMonth={endMonth}
+            defaultMonth={defaultMonth}
             selected={range}
             onSelect={(next, day) => {
               const selection = range?.from && range?.to ? { from: day } : next
@@ -100,30 +121,29 @@ export function DateFilter({
           />
         </div>
         <div className="date-presets px-3 py-2">
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => preset(available)}>
-            Todo el historial
-          </button>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={() => preset(available.slice(-3))}
-          >
-            Últimas 3 sesiones
-          </button>
+          <Button type="button" variant="ghost" size="sm" onClick={() => preset(bounds)}>
+            {t('dateFilter.allHistory')}
+          </Button>
+          <Button type="button" variant="ghost" size="sm" onClick={() => preset(bounds.slice(-3))}>
+            {t('dateFilter.lastThreeSessions')}
+          </Button>
         </div>
         <div className="flex items-center justify-end gap-3 px-3 py-3">
-          <button
+          <Button
             type="button"
-            className="btn btn-sm btn-primary"
+            size="sm"
+            tone="primary"
             disabled={!draft.length}
             onClick={() => {
               onChange([...draft].sort())
-              setAppliedMode('range')
+              if (trackStats) {
+                setAppliedMode('range')
+              }
               popover.current?.hidePopover()
             }}
           >
-            Aplicar
-          </button>
+            {t('dateFilter.apply')}
+          </Button>
         </div>
       </div>
     </div>

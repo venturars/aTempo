@@ -1,9 +1,14 @@
 import { Module } from '@nestjs/common'
-import { PostgresModule } from '../postgres/postgres.module'
+import { DataAccessDatabaseCheck } from '../postgres/health/data-access-database-check'
+import { DatabaseCheck } from './database-check'
 import { HealthController } from './health.controller'
+import { HealthService } from './health.service'
 
 @Module({
-  imports: [PostgresModule],
   controllers: [HealthController],
+  providers: [
+    HealthService,
+    { provide: DatabaseCheck, useClass: DataAccessDatabaseCheck },
+  ],
 })
 export class HealthModule {}

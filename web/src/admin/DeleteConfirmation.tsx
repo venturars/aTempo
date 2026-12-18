@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { MutationResult } from './adminStore'
+import { useAdminText, type AdminError } from './adminText'
 import { FormError } from './adminUi'
+import { Button } from 'atempo-ui'
 
 export function DeleteConfirmation({
   title,
@@ -11,14 +13,16 @@ export function DeleteConfirmation({
 }: {
   title: string
   description: string
-  onConfirm: () => MutationResult<null>
+  onConfirm: () => MutationResult<null> | Promise<MutationResult<null>>
   onCancel: () => void
   onDeleted: () => void
 }): React.JSX.Element {
   const dialog = useRef<HTMLDialogElement>(null)
   const headingId = useId()
   const descriptionId = useId()
-  const [error, setError] = useState('')
+  const [error, setError] = useState<AdminError | ''>('')
+  const [isDeleting, setIsDeleting] = useState(false)
+  const t = useAdminText()
 
   useEffect(() => {
     const element = dialog.current
@@ -26,8 +30,16 @@ export function DeleteConfirmation({
     return () => element?.close()
   }, [])
 
-  function confirm(): void {
-    const result = onConfirm()
+  async function confirm(): Promise<void> {
+    if (isDeleting) return
+    setError('')
+    setIsDeleting(true)
+    let result: MutationResult<null>
+    try {
+      result = await onConfirm()
+    } finally {
+      setIsDeleting(false)
+    }
     if (!result.ok) {
       setError(result.error)
       return
@@ -43,7 +55,7 @@ export function DeleteConfirmation({
       aria-describedby={descriptionId}
       onCancel={(event) => {
         event.preventDefault()
-        onCancel()
+        if (!isDeleting) onCancel()
       }}
     >
       <div className="modal-box flex flex-col gap-5">
@@ -53,12 +65,12 @@ export function DeleteConfirmation({
         <p id={descriptionId}>{description}</p>
         <FormError message={error} />
         <div className="flex justify-end gap-3">
-          <button autoFocus type="button" className="btn" onClick={onCancel}>
-            Cancelar
-          </button>
-          <button type="button" className="btn btn-error" onClick={confirm}>
-            Eliminar
-          </button>
+          <Button autoFocus type="button" onClick={onCancel} disabled={isDeleting}>
+            {t('common.cancel')}
+          </Button>
+          <Button tone="error" type="button" disabled={isDeleting} onClick={() => void confirm()}>
+            {isDeleting ? t('common.deleting') : t('common.delete')}
+          </Button>
         </div>
       </div>
     </dialog>

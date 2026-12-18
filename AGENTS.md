@@ -4,18 +4,20 @@ Vamos a desarrollar una app para registrar la asistencia (aTempo) de los alumnos
 
 Antes de construir una pantalla, lanza `docker compose run --rm storybook pnpm guide` desde la raíz y lee [docs/guia](docs/guia/README.md).
 
-Las dependencias de `desktop/`, `docs/storybook/`, `api-router/`, `api-postgresql/`, `api-rustfs/`, `blockend/` y `postgres/` se instalan en volúmenes Docker; `api-sqlite/` usa un entorno virtual Linux en su propio volumen. Ejecuta pnpm con `docker compose run --rm desktop …`, `storybook …`, `api-router …`, `api-postgresql …`, `api-rustfs …` o `blockend …`, como explica el [README](README.md#instalación). Ejecuta los tests Python con el entorno virtual de `api-sqlite` dentro del servicio Compose. La ventana de Electron y `pnpm run test:visual` van en el ordenador. `docker compose up api-router api-postgresql api-sqlite api-rustfs` sirve las APIs en los puertos 3000–3003 e inicia PostgreSQL y RustFS como dependencias. Compose también orquesta PostgreSQL operativo, SQLite operativo, RustFS de justificantes y blockend mediante perfiles opcionales descritos en el README. Los datos de desarrollo persisten en sus volúmenes y la SQLite del servicio está separada de la base de Electron. `docker compose up desktop-gui` abre Electron desde Docker, pero es opcional y experimental.
+Las dependencias de `desktop/`, `docs/storybook/`, `sdk/`, `ui/`, `api-router/`, `api-postgresql/`, `api-rustfs/`, `blockend/` y `postgres/` se instalan en volúmenes Docker; `api-sqlite/` usa un entorno virtual Linux en su propio volumen. Ejecuta pnpm con `docker compose run --rm desktop …`, `storybook …`, `sdk …`, `ui …`, `api-router …`, `api-postgresql …`, `api-rustfs …` o `blockend …`, como explica el [README](README.md#instalación). Ejecuta los tests Python de `api-sqlite/` con el entorno virtual de ese servicio Compose. `errors/python/` y `data-access/sqlite/` se instalan y prueban en el ordenador con uv (`uv sync --locked` y `uv run python -m unittest discover -s tests -v`). `errors/node/`, `data-access/postgres/` y `data-access/rustfs/` se instalan y prueban en el ordenador; `pnpm install` en `data-access/postgres/` y en `data-access/rustfs/` compila `errors/node/`. El servicio `api-postgresql` instala además `errors/node/` y `data-access/postgres/` en sus propios volúmenes, porque los enlaza; `api-rustfs` hace lo mismo con `errors/node/` y `data-access/rustfs/`. El entorno virtual de `api-sqlite` instala además `errors/python/` y `data-access/sqlite/` como editables, y el servicio monta sus carpetas. La ventana de Electron y `pnpm run test:visual` van en el ordenador. `docker compose up api-router api-postgresql api-sqlite api-rustfs` sirve las APIs en los puertos 3000–3003 e inicia PostgreSQL, RustFS y `create-bucket` como dependencias; `create-bucket` no va en un perfil. Compose también orquesta PostgreSQL operativo, SQLite operativo y blockend mediante perfiles opcionales descritos en el README. Los datos de desarrollo persisten en sus volúmenes y la SQLite del servicio está separada de la base de Electron. `docker compose up desktop-gui` abre Electron desde Docker, pero es opcional y experimental.
 ## Guía visual
 
 Storybook, en `docs/storybook`, es la fuente de verdad. El markdown de [docs/guia](docs/guia/README.md) sale de esa fuente y no se versiona. Los agentes leen el markdown.
 
-Si cambias cualquier cosa de `docs/storybook` (historias, reglas, tema o vista previa), es obligatorio volver a lanzar el generador:
+Si cambias cualquier cosa de `docs/storybook` (historias, reglas o vista previa) o de `ui/src/styles` (tokens, temas y reglas de los controles), es obligatorio volver a lanzar el generador:
 
 ```sh
 docker compose run --rm storybook pnpm guide
 ```
 
 `docker compose run --rm storybook pnpm guide:check` tiene que salir bien antes de dar el cambio por terminado. No edites `docs/guia/` a mano.
+
+La historia de un componente de `atempo-ui` declara `component` en su `meta` y exporta una historia por ejemplo, con `name` en español y `args`. La guía la escribe como uso en JSX, con la tabla de props debajo. Las demás historias salen como HTML. [docs/storybook/README.md](docs/storybook/README.md#historias-de-componente) tiene un ejemplo.
 
 ## 1. Principios Generales del Sistema
 
@@ -54,3 +56,93 @@ El humano solo lee la issue y la pull request.
 Cada herramienta se usa como dice su documentación original. No se inventa un estilo propio ni se copia el de otro proyecto.
 
 El código tiene que poder leerlo un junior sin experiencia: nombres que dicen qué hacen, una cosa por función y un flujo que se sigue sin adivinar.
+
+<!-- delivery-workflow:context7 -->
+## Context7
+
+Antes de escribir código o configuración con estas librerías, consulta su documentación actual con Context7 (use context7) y respeta la versión que usa el proyecto.
+
+- @atempo/data-access-postgres
+- @atempo/data-access-rustfs
+- @atempo/errors
+- @aws-sdk/client-s3
+- @cloudflare/workers-types
+- @electron-toolkit/eslint-config-prettier
+- @electron-toolkit/eslint-config-ts
+- @electron-toolkit/preload
+- @electron-toolkit/tsconfig
+- @electron-toolkit/utils
+- @eslint/js
+- @neon/config
+- @neon/env
+- @nestjs/cli
+- @nestjs/common
+- @nestjs/core
+- @nestjs/platform-express
+- @nestjs/schematics
+- @nestjs/swagger
+- @nestjs/testing
+- @nomicfoundation/hardhat-toolbox
+- @openzeppelin/contracts
+- @playwright/test
+- @storybook/addon-docs
+- @storybook/addon-themes
+- @storybook/react-vite
+- @tailwindcss/vite
+- @tanstack/react-router
+- @tanstack/router-plugin
+- @testing-library/dom
+- @testing-library/react
+- @vitejs/plugin-react
+- atempo-data-access-sqlite
+- atempo-errors
+- atempo-sdk
+- atempo-ui
+- canvas-confetti
+- class-transformer
+- class-validator
+- daisyui
+- dependency-cruiser
+- drizzle-kit
+- drizzle-orm
+- electron
+- electron-builder
+- electron-vite
+- eslint
+- eslint-config-prettier
+- eslint-plugin-react
+- eslint-plugin-react-hooks
+- eslint-plugin-react-refresh
+- express
+- flasgger
+- flask
+- globals
+- hardhat
+- jest
+- jsdom
+- pg
+- prettier
+- pydantic
+- react
+- react-day-picker
+- react-dom
+- reflect-metadata
+- rxjs
+- source-map-support
+- sqlalchemy
+- storybook
+- supertest
+- swagger-ui-express
+- tailwindcss
+- ts-jest
+- ts-node-dev
+- tsconfig-paths
+- typescript-eslint
+- uqr
+- vite
+- vitest
+- wrangler
+- zustand
+
+Context7 envía el nombre de la librería y la pregunta a un servicio de terceros. Evita incluir secretos, datos personales ni código privado en una consulta.
+<!-- /delivery-workflow:context7 -->

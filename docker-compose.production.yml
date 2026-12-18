@@ -1,0 +1,131 @@
+# Producción de las APIs de aTempo en la VM ARM64 de Oracle Always Free.
+# Uso: copiar .env.production.example a .env.production (ignorado por Git) y rellenarlo fuera del repositorio.
+# Antes de arrancar las APIs, aplica los esquemas de Neon y Turso siguiendo «Primer despliegue en la VM» en README.md.
+# Para las actualizaciones, usa los pasos de «Despliegues posteriores y backups» en README.md.
+# Caddy es la única puerta pública (80 y 443). Las APIs quedan en la red interna de Compose.
+# Los secretos llegan solo por env_file. Ningún valor de credencial va en este archivo.
+# El porqué de cada elección está en README.md (sección de despliegue).
+name: atempo-production
+
+x-api-defaults: &api-defaults
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+
+services:
+  neon-schema:
+    build:
+      context: .
+      target: neon-schema
+    image: atempo-neon-schema:production
+    profiles: ["migration"]
+    env_file: .env.production
+
+  # Termina TLS y reenvía a api-router. El nombre público sale de ATEMPO_PUBLIC_HOST.
+  caddy:
+    <<: *api-defaults
+    image: caddy:2.10.2-alpine
+    env_file: .env.production
+    # Caddy arranca como root para escuchar en 80 y 443; solo conserva esa capacidad.
+    cap_add:
+      - NET_BIND_SERVICE
+    depends_on:
+      api-router:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    healthcheck:
+      test: ["CMD", "caddy", "version"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  # Router NestJS: la única API a la que llama la web a través de Caddy.
+  api-router:
+    <<: *api-defaults
+    build:
+      context: .
+      target: api-router-runtime
+    image: atempo-api-router:production
+    env_file: .env.production
+    environment:
+      PORT: "3000"
+      ATEMPO_PERSISTENCE: production
+      API_POSTGRESQL_URL: http://api-postgresql:3001
+      API_SQLITE_URL: http://api-sqlite:3002
+    depends_on:
+      api-postgresql:
+        condition: service_healthy
+      api-sqlite:
+        condition: service_healthy
+      api-rustfs:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  # Persistencia de directorio y de la administración en Neon (DATABASE_URL en .env.production).
+  api-postgresql:
+    <<: *api-defaults
+    build:
+      context: .
+      target: api-postgresql-runtime
+    image: atempo-api-postgresql:production
+    env_file: .env.production
+    environment:
+      PORT: "3001"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3001/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  # Adaptador HTTP de sesiones y asistencias. Habla con Turso: SQLITE_DATABASE_URL (libsql://) y TURSO_AUTH_TOKEN llegan de .env.production.
+  api-sqlite:
+    <<: *api-defaults
+    build:
+      context: .
+      target: api-sqlite-runtime
+    image: atempo-api-sqlite:production
+    env_file: .env.production
+    environment:
+      PORT: "3002"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3002/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  # Justificantes en R2 mediante el cliente S3 (RUSTFS_* en .env.production).
+  api-rustfs:
+    <<: *api-defaults
+    build:
+      context: .
+      target: api-rustfs-runtime
+    image: atempo-api-rustfs:production
+    env_file: .env.production
+    environment:
+      PORT: "3003"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3003/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+volumes:
+  caddy-data:
+  caddy-config:

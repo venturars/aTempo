@@ -1,0 +1,5 @@
+services:
+  api-router:
+    environment:
+      API_MOCK: "false"
+      ATEMPO_ATTENDANCE_TIME_ZONE: Europe/Madrid

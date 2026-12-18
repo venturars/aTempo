@@ -1,21 +1,136 @@
 import { FormEvent, useEffect } from 'react'
-import { useNavigate } from '@tanstack/react-router'
+import { useNavigate, useSearch } from '@tanstack/react-router'
+import { Alert, Button, PasswordInput } from 'atempo-ui'
+import { explicitlyUsesMockTransport } from '../api/transportMode'
 import { dashboardPathForProfile, useSessionStore } from '../session/sessionStore'
+import { isInvitationUsed, useActivateStore } from './activateStore'
+import { findInvitation, type Invitation } from './invitations'
 import { useLoginStore } from './loginStore'
-import { markClass, markLabel, trimesterDays, type AttendanceMark } from './trimesterExample'
+import {
+  dayInitial,
+  dayName,
+  markClass,
+  markLabelKey,
+  trimesterDays,
+  type AttendanceMark,
+  type TrimesterDay
+} from './trimesterExample'
+import { weekDays, weekPresencePercent } from './weekExample'
+import { LanguagePicker } from '../lang/LanguagePicker'
+import { formatNumber } from '../lang/format'
+import type { TextKey } from '../lang/messages'
+import { useText } from '../lang/useText'
 
 const legendMarks: AttendanceMark[] = ['presente', 'retraso', 'ausencia']
 
+// El aviso del login normal cuando se llega con un enlace de invitación que no sirve.
+function linkNotice(
+  code: string | undefined,
+  invitation: Invitation | undefined,
+  pending: Invitation | null
+): TextKey | '' {
+  if (code === undefined) {
+    return ''
+  }
+  if (invitation === undefined) {
+    return 'login.notices.unknownLink'
+  }
+  if (pending === null) {
+    return 'login.notices.usedLink'
+  }
+  return ''
+}
+
 export function LoginScreen(): React.JSX.Element {
+  // Los códigos de ejemplo solo se usan en la demo aislada.
+  const { invitation: code } = useSearch({ strict: false })
+  const authConfigured = useSessionStore((state) => state.authConfigured)
+  const demo = authConfigured === false && explicitlyUsesMockTransport()
+  const invitation = demo && code !== undefined ? findInvitation(code) : undefined
+  const pending = invitation !== undefined && !isInvitationUsed(invitation) ? invitation : null
+  const notice = demo ? linkNotice(code, invitation, pending) : ''
+
+  if (pending !== null) {
+    return (
+      <main className="flex min-h-screen flex-col gap-8 p-4 md:flex-row md:p-8">
+        <InvitePanel />
+        <ActivateForm invitation={pending} />
+      </main>
+    )
+  }
+
   return (
     <main className="flex min-h-screen flex-col gap-8 p-4 md:flex-row md:p-8">
       <ClaimPanel />
-      <LoginForm />
+      <LoginForm notice={notice} />
     </main>
   )
 }
 
+// El panel de la invitación: qué hace aTempo y una semana marcada como ejemplo.
+export function InvitePanel(): React.JSX.Element {
+  const t = useText()
+  return (
+    <section
+      className="flex flex-1 flex-col gap-8 rounded-box bg-base-300 p-4 md:p-8"
+      aria-labelledby="invite-claim"
+    >
+      <div className="flex flex-col gap-2">
+        <p>aTempo</p>
+        <h2 id="invite-claim" className="text-2xl font-medium">
+          {t('login.claim')}
+        </h2>
+        <p className="text-base-content/70">{t('login.invite.qr')}</p>
+      </div>
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-1">
+          <h3 className="font-medium">{t('login.invite.exampleWeek')}</h3>
+          <p className="text-sm text-base-content/70">
+            {t('login.invite.weekPresence', { value: formatNumber(weekPresencePercent) })}
+          </p>
+        </div>
+        <MarkChart days={weekDays} />
+      </div>
+    </section>
+  )
+}
+
+// Una fila de puntos por día y la leyenda debajo.
+function MarkChart({ days }: { days: TrimesterDay[] }): React.JSX.Element {
+  const t = useText()
+  return (
+    <>
+      <ul className="flex flex-col gap-2">
+        {days.map((day) => (
+          <li key={day.date} className="flex items-center gap-3" aria-label={dayName(day)}>
+            <span className="w-6 shrink-0">{dayInitial(day)}</span>
+            <span className="flex flex-wrap items-center gap-1">
+              {day.marks.map((mark, index) => (
+                <span
+                  key={`${day.date}-${index}`}
+                  role="img"
+                  className={`${markClass(mark)} shrink-0`}
+                  aria-label={t(markLabelKey(mark))}
+                />
+              ))}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <ul className="flex flex-wrap gap-4">
+        {legendMarks.map((mark) => (
+          <li key={mark} className="flex items-center gap-2">
+            <span className={`${markClass(mark)} shrink-0`} aria-hidden="true" />
+            {t(markLabelKey(mark))}
+          </li>
+        ))}
+      </ul>
+    </>
+  )
+}
+
 function ClaimPanel(): React.JSX.Element {
+  const t = useText()
   return (
     <section
       className="flex flex-1 flex-col gap-8 rounded-box bg-base-300 p-4 md:p-8"
@@ -24,42 +139,19 @@ function ClaimPanel(): React.JSX.Element {
       <div className="flex flex-col gap-2">
         <p>aTempo</p>
         <h1 id="claim" className="text-2xl font-medium">
-          Pasar lista ya no es parte de la clase.
+          {t('login.claim')}
         </h1>
       </div>
       <div className="flex flex-col gap-4">
-        <h2 className="font-medium">Tu trimestre, sesión a sesión</h2>
-        <ul className="flex flex-col gap-2">
-          {trimesterDays.map((day) => (
-            <li key={day.name} className="flex items-center gap-3" aria-label={day.name}>
-              <span className="w-6 shrink-0">{day.label}</span>
-              <span className="flex flex-wrap items-center gap-1">
-                {day.marks.map((mark, index) => (
-                  <span
-                    key={`${day.name}-${index}`}
-                    role="img"
-                    className={`${markClass(mark)} shrink-0`}
-                    aria-label={markLabel(mark)}
-                  />
-                ))}
-              </span>
-            </li>
-          ))}
-        </ul>
-        <ul className="flex flex-wrap gap-4">
-          {legendMarks.map((mark) => (
-            <li key={mark} className="flex items-center gap-2">
-              <span className={`${markClass(mark)} shrink-0`} aria-hidden="true" />
-              {markLabel(mark)}
-            </li>
-          ))}
-        </ul>
+        <h2 className="font-medium">{t('login.exampleTrimester')}</h2>
+        <MarkChart days={trimesterDays} />
       </div>
     </section>
   )
 }
 
-function LoginForm(): React.JSX.Element {
+function LoginForm({ notice }: { notice: TextKey | '' }): React.JSX.Element {
+  const t = useText()
   const reset = useLoginStore((state) => state.reset)
   // Al salir de la pantalla se vacía el formulario: no queda nada escrito para la próxima vez.
   useEffect(() => reset, [reset])
@@ -82,7 +174,7 @@ function LoginForm(): React.JSX.Element {
     setSubmitting(true)
     let isValid: boolean
     try {
-      const isAuthConfigured = await window.api.auth.isConfigured()
+      const isAuthConfigured = !explicitlyUsesMockTransport()
       isValid = isAuthConfigured ? await submitWithAuth() : submit()
     } catch {
       showLoginError()
@@ -99,59 +191,169 @@ function LoginForm(): React.JSX.Element {
 
   return (
     <section className="flex w-full max-w-md flex-col gap-8 rounded-box bg-base-100 p-4 md:p-8">
-      <p>Entra con tu correo.</p>
+      <div className="flex justify-end">
+        <LanguagePicker size="xs" />
+      </div>
+      {notice !== '' ? (
+        <Alert role="status">
+          <span>{t(notice)}</span>
+        </Alert>
+      ) : null}
       <form className="flex flex-col gap-5" noValidate onSubmit={onSubmit}>
-        <div className="flex flex-col gap-2">
-          <label className="text-base-content" htmlFor="email">
-            Correo
-          </label>
-          <input
-            id="email"
-            className={emailError !== '' ? 'input input-error w-full' : 'input w-full'}
-            type="email"
-            name="email"
-            autoComplete="username"
-            value={email}
-            aria-invalid={emailError !== ''}
-            aria-describedby={emailError !== '' ? 'email-error' : undefined}
-            onChange={(event) => setEmail(event.target.value)}
-          />
-          {emailError !== '' ? (
-            <p id="email-error" className="text-sm text-base-content">
-              {emailError}
-            </p>
-          ) : null}
-        </div>
-        <div className="flex flex-col gap-2">
-          <label className="text-base-content" htmlFor="password">
-            Contraseña
-          </label>
-          <input
-            id="password"
-            className={passwordError !== '' ? 'input input-error w-full' : 'input w-full'}
-            type="password"
-            name="password"
-            autoComplete="current-password"
-            value={password}
-            aria-invalid={passwordError !== ''}
-            aria-describedby={passwordError !== '' ? 'password-error' : undefined}
-            onChange={(event) => setPassword(event.target.value)}
-          />
-          {passwordError !== '' ? (
-            <p id="password-error" className="text-sm text-base-content">
-              {passwordError}
-            </p>
-          ) : null}
-        </div>
-        <button className="btn btn-primary" type="submit" disabled={isSubmitting}>
-          {isSubmitting ? 'Entrando…' : 'Entrar'}
-        </button>
+        <Field
+          id="email"
+          label={t('login.form.email')}
+          type="email"
+          autoComplete="username"
+          value={email}
+          error={emailError}
+          onChange={setEmail}
+        />
+        <Field
+          id="password"
+          label={t('login.form.password')}
+          type="password"
+          autoComplete="current-password"
+          value={password}
+          error={passwordError}
+          onChange={setPassword}
+        />
+        <Button tone="primary" type="submit" disabled={isSubmitting}>
+          {isSubmitting ? t('login.form.submitting') : t('login.form.submit')}
+        </Button>
         {loginError !== '' ? (
-          <div className="alert alert-error" role="alert">
-            <span>{loginError}</span>
-          </div>
+          <Alert tone="error" role="alert">
+            <span>{t(loginError)}</span>
+          </Alert>
         ) : null}
       </form>
     </section>
+  )
+}
+
+// La tarjeta del login cuando se llega desde el enlace de una invitación pendiente.
+function ActivateForm({ invitation }: { invitation: Invitation }): React.JSX.Element {
+  const t = useText()
+  const reset = useActivateStore((state) => state.reset)
+  // Al salir de la pantalla se vacía el formulario, como en el login.
+  useEffect(() => reset, [reset])
+  const password = useActivateStore((state) => state.password)
+  const passwordError = useActivateStore((state) => state.passwordError)
+  const setPassword = useActivateStore((state) => state.setPassword)
+  const submit = useActivateStore((state) => state.submit)
+  const navigate = useNavigate()
+
+  function onSubmit(event: FormEvent<HTMLFormElement>): void {
+    event.preventDefault()
+    if (useSessionStore.getState().authConfigured !== false || !explicitlyUsesMockTransport())
+      return
+    const isValid = submit(invitation.code)
+    const profile = useSessionStore.getState().profile
+
+    if (isValid && profile !== null) {
+      navigate({ to: dashboardPathForProfile(profile) })
+    }
+  }
+
+  const firstName = invitation.name.split(' ')[0] ?? invitation.name
+
+  return (
+    <section className="flex w-full max-w-md flex-col gap-8 rounded-box bg-base-100 p-4 md:p-8">
+      <div className="flex justify-end">
+        <LanguagePicker size="xs" />
+      </div>
+      <div className="flex flex-col gap-2">
+        <h1 className="text-2xl font-medium">
+          {t('login.activate.greeting', { name: firstName })}
+        </h1>
+        <p className="text-base-content/70">
+          {t('login.activate.intro', { email: invitation.email })}
+        </p>
+      </div>
+      <form className="flex flex-col gap-5" noValidate onSubmit={onSubmit}>
+        <Field
+          id="password"
+          label={t('login.form.password')}
+          hint={t('login.activate.passwordHint')}
+          type="password"
+          autoComplete="new-password"
+          value={password}
+          error={passwordError}
+          onChange={setPassword}
+        />
+        <Button tone="primary" type="submit">
+          {t('login.form.submit')}
+        </Button>
+      </form>
+    </section>
+  )
+}
+
+export function Field({
+  id,
+  label,
+  hint = '',
+  type,
+  autoComplete,
+  value,
+  error,
+  disabled = false,
+  onChange
+}: {
+  id: string
+  label: string
+  // Una regla que se lee antes de escribir. Si hay error, el error la sustituye.
+  hint?: string
+  type: 'email' | 'password'
+  autoComplete: string
+  value: string
+  error: TextKey | ''
+  disabled?: boolean
+  onChange: (value: string) => void
+}): React.JSX.Element {
+  const t = useText()
+  const describedBy = error !== '' ? `${id}-error` : hint !== '' ? `${id}-hint` : undefined
+  return (
+    <div className="flex flex-col gap-2">
+      <label className="text-base-content" htmlFor={id}>
+        {label}
+      </label>
+      {type === 'password' ? (
+        <PasswordInput
+          id={id}
+          labels={{ show: t('common.showPassword'), hide: t('common.hidePassword') }}
+          className={error !== '' ? 'input input-error w-full' : 'input w-full'}
+          name={id}
+          autoComplete={autoComplete}
+          value={value}
+          disabled={disabled}
+          aria-invalid={error !== ''}
+          aria-describedby={describedBy}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      ) : (
+        <input
+          id={id}
+          className={error !== '' ? 'input input-error w-full' : 'input w-full'}
+          type={type}
+          name={id}
+          autoComplete={autoComplete}
+          value={value}
+          disabled={disabled}
+          aria-invalid={error !== ''}
+          aria-describedby={describedBy}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      )}
+      {error !== '' ? (
+        <p id={`${id}-error`} className="text-sm text-base-content">
+          {t(error)}
+        </p>
+      ) : hint !== '' ? (
+        <p id={`${id}-hint`} className="text-sm text-base-content/60">
+          {hint}
+        </p>
+      ) : null}
+    </div>
   )
 }

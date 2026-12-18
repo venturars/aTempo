@@ -1,5 +1,7 @@
 import { useId, useRef } from 'react'
 import { createPortal } from 'react-dom'
+import { useText } from '../../lang/useText'
+import { Button } from 'atempo-ui'
 
 const hours = Array.from({ length: 24 }, (_, index) => String(index).padStart(2, '0'))
 const minutes = Array.from({ length: 60 }, (_, index) => String(index).padStart(2, '0'))
@@ -31,13 +33,16 @@ export function TimeField({
   id,
   value,
   invalid,
-  onChange
+  onChange,
+  initialHour = firstVisibleHour
 }: {
   id: string
   value: string
   invalid: boolean
   onChange: (value: string) => void
+  initialHour?: string
 }): React.JSX.Element {
+  const t = useText()
   const popoverId = useId()
   const popover = useRef<HTMLDivElement>(null)
   const { hour, minute } = timeParts(value)
@@ -47,7 +52,7 @@ export function TimeField({
   }
 
   function chooseMinute(next: string): void {
-    onChange(`${hour === '' ? firstVisibleHour : hour}:${next}`)
+    onChange(`${hour === '' ? initialHour : hour}:${next}`)
     popover.current?.hidePopover()
   }
 
@@ -67,12 +72,15 @@ export function TimeField({
           aria-invalid={invalid}
           onChange={(event) => onChange(event.target.value)}
         />
-        <button
-          className="btn btn-ghost btn-square btn-xs -mr-1 text-base-content/45"
+        <Button
+          variant="ghost"
+          shape="square"
+          size="xs"
+          className="-mr-1 text-base-content/45"
           type="button"
           popoverTarget={popoverId}
           aria-haspopup="dialog"
-          aria-label="Elegir hora"
+          aria-label={t('notice.chooseTime')}
         >
           <svg
             aria-hidden="true"
@@ -86,7 +94,7 @@ export function TimeField({
             <circle cx="12" cy="12" r="9" />
             <path d="M12 7v5l3 2" />
           </svg>
-        </button>
+        </Button>
       </div>
       {createPortal(
         <div
@@ -94,7 +102,7 @@ export function TimeField({
           ref={popover}
           popover="auto"
           role="dialog"
-          aria-label="Elegir hora"
+          aria-label={t('notice.chooseTime')}
           className="picker-panel"
           onToggle={(event) => {
             if (event.newState === 'open') scrollToPressed(event.currentTarget)
@@ -111,13 +119,18 @@ export function TimeField({
         >
           <div className="time-columns">
             <TimeColumn
-              title="Hora"
+              title={t('notice.hourColumn')}
               options={hours}
               selected={hour}
-              start={firstVisibleHour}
+              start={initialHour}
               onChoose={chooseHour}
             />
-            <TimeColumn title="Min" options={minutes} selected={minute} onChoose={chooseMinute} />
+            <TimeColumn
+              title={t('notice.minuteColumn')}
+              options={minutes}
+              selected={minute}
+              onChoose={chooseMinute}
+            />
           </div>
         </div>,
         document.body

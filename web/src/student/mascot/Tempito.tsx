@@ -7,7 +7,7 @@
 // - «happy»: ya registró la entrada; salta con los brazos arriba y chispas.
 //
 // El movimiento se diseñó y se aprobó en Remotion. Es una función del fotograma, así que aquí
-// corre igual, en vivo, con useMotionFrame. Los colores salen de system.css (.mascot): siguen el tema.
+// corre igual, en vivo, con useMotionFrame. Los colores salen de components.css de atempo-ui (.mascot): siguen el tema.
 // Es un adorno, así que no se lee.
 import type { TempitoMood } from './tempitoMood'
 import { useMotionFrame } from './useMotionFrame'

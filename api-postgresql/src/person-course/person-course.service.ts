@@ -1,26 +1,22 @@
 import { Injectable } from '@nestjs/common'
-import { PostgresService } from '../postgres/postgres.service'
-import { PersonCourseResponseDto } from './person-course-response.dto'
+import {
+  PersonCourseRecord,
+  PersonCourseRepository,
+} from './person-course.repository'
 
 @Injectable()
 export class PersonCourseService {
-  constructor(private readonly postgres: PostgresService) {}
+  constructor(private readonly personCourses: PersonCourseRepository) {}
 
-  async list(): Promise<PersonCourseResponseDto[]> {
-    return this.postgres.listPersonCourses()
+  retrieveAllPersonCourses(): Promise<PersonCourseRecord[]> {
+    return this.personCourses.retrieveAllPersonCourses()
   }
 
-  async create(
-    personId: string,
-    courseId: string,
-  ): Promise<PersonCourseResponseDto> {
-    return this.postgres.createPersonCourse(personId, courseId)
+  enrollPerson(enrollment: PersonCourseRecord): Promise<PersonCourseRecord> {
+    return this.personCourses.enrollPerson(enrollment)
   }
 
-  async delete(
-    personId: string,
-    courseId: string,
-  ): Promise<PersonCourseResponseDto | null> {
-    return this.postgres.deletePersonCourse(personId, courseId)
+  unenrollPerson(enrollment: PersonCourseRecord): Promise<void> {
+    return this.personCourses.unenrollPerson(enrollment)
   }
 }

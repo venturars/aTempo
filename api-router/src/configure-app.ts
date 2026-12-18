@@ -1,14 +1,18 @@
-import { INestApplication, ValidationPipe } from '@nestjs/common'
+import { INestApplication } from '@nestjs/common'
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger'
+import { createContractValidationPipe } from './contract/contract-validation.pipe'
+import { ContractExceptionFilter } from './contract/contract-exception.filter'
+import { configuredWebOrigin } from './shared/cookies'
 
 export function configureApp(app: INestApplication): void {
-  app.enableCors()
-  app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true,
-      transform: true
-    })
-  )
+  // Solo el origen web configurado puede usar credenciales (cookies); el resto no recibe CORS.
+  app.enableCors({
+    origin: configuredWebOrigin(),
+    credentials: true,
+    exposedHeaders: ['X-Signup-Recovery-Proof'],
+  })
+  app.useGlobalPipes(createContractValidationPipe())
+  app.useGlobalFilters(new ContractExceptionFilter(app.getHttpAdapter()))
 
   const documentConfig = new DocumentBuilder()
     .setTitle('aTempo api-router')
@@ -16,6 +20,7 @@ export function configureApp(app: INestApplication): void {
       'REST entre los frontends y la SDK de lógica de negocio (futura carpeta sdk/).',
     )
     .setVersion('1.0.0')
+    .addBearerAuth()
     .build()
 
   const document = SwaggerModule.createDocument(app, documentConfig)

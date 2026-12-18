@@ -1,3 +1,5 @@
 # Mantiene en LF los scripts que ejecuta Bash dentro de Linux.
 *.sh text eol=lf
 .githooks/* text eol=lf
+# Rutas que lee Linux: con CRLF acabarían en un retorno de carro.
+docker/dependency-folders.txt text eol=lf

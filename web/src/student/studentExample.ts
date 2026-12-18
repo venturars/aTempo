@@ -1,7 +1,7 @@
 import type { AttendanceStatus } from './attendanceStatus'
 
 export type ClassEntry = {
-  label: string
+  date: string
   arrival: string | null
   status: AttendanceStatus
 }
@@ -9,8 +9,10 @@ export type ClassEntry = {
 export type StudentAccount = {
   name: string
   email: string
-  password: string
-  history: ClassEntry[]
+  // Campos de person en PostgreSQL. La cuenta de ejemplo no los tiene.
+  firstName?: string
+  lastName?: string
+  identificationDocument?: string
 }
 
 export type TodayClass = {
@@ -25,16 +27,7 @@ export type TodayClass = {
 
 export const exampleStudent: StudentAccount = {
   name: 'Ada López',
-  email: 'ada.lopez@clase.test',
-  password: 'clase-2026',
-  history: [
-    { label: 'Mar 10 nov', arrival: '08:57', status: 'presente' },
-    { label: 'Lun 9 nov', arrival: '09:16', status: 'tarde' },
-    { label: 'Vie 6 nov', arrival: null, status: 'ausente' },
-    { label: 'Jue 5 nov', arrival: '09:02', status: 'presente' },
-    { label: 'Mar 3 nov', arrival: '08:59', status: 'presente' },
-    { label: 'Lun 2 nov', arrival: '09:13', status: 'tarde' }
-  ]
+  email: 'ada.lopez@clase.test'
 }
 
 export const todayClass: TodayClass = {
@@ -45,6 +38,9 @@ export const todayClass: TodayClass = {
   weekdays: [1, 2, 3, 4, 5],
   id: 'ATEMPO-CLASE-1109'
 }
+
+// Horario de la clase en el servidor, para los avisos. El fichaje de la demo usa todayClass.end.
+export const noticeHours = { start: '09:00', end: '18:00' }
 
 export const lateMinutes = 10
 

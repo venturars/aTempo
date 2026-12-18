@@ -7,9 +7,35 @@ Esta carpeta no habla con el escritorio ni con el API-router. Se consulta con la
 Hay dos formas de tener RustFS:
 
 1. **En local (esta guía):** instalas RustFS en tu ordenador y abres la consola en `http://127.0.0.1:9001`.
-2. **Con Docker:** [Justificantes con RustFS](../README.md#justificantes-con-rustfs) en la raíz.
+2. **Con Docker:** [Con Docker](#con-docker), en esta guía.
 
 **macOS Intel (`x86_64`) queda fuera de esta guía.** Los releases actuales de RustFS no traen binario listo para Intel. Usa Docker, o un Mac Apple Silicon / Linux / Windows.
+
+## Con Docker
+
+Necesitas Docker Desktop en marcha, como en [Instalación](../README.md#instalación). Desde la raíz del repositorio:
+
+1. Arranca RustFS y el servicio que crea el bucket `justifications`:
+
+   ```sh
+   docker compose up -d rustfs create-bucket
+   ```
+
+   `create-bucket` espera a que RustFS esté sano, crea el bucket si no existe y sale. `docker compose up api-rustfs` también lo lanza antes de arrancar la API. Para ver su resultado: `docker compose logs create-bucket`.
+
+2. Comprueba que responde el servicio S3 de RustFS:
+
+   ```sh
+   curl http://127.0.0.1:9000/health
+   ```
+
+3. Abre la consola en <http://127.0.0.1:9001/rustfs/console/> con las [credenciales](#credenciales).
+
+Compose publica S3 y la consola solo en `127.0.0.1`. El bucket `justifications` es privado y guarda bytes y MIME bajo una clave UUID en minúsculas. La escritura condicional conserva el primer archivo para cada UUID. [Modelo del almacén](../docs/RUSTFS.md).
+
+Para parar, `docker compose stop rustfs` conserva los datos. Con `down` se quitan los contenedores, y los objetos siguen en el volumen `rustfs-data`. Para borrarlos, tras `down`, lanza `docker volume rm atempo_rustfs-data`.
+
+La [prueba HTTP con un archivo sintético](../api-rustfs/README.md#probar-la-persistencia-con-un-archivo-sintético) reutiliza el volumen de la instancia de pruebas al recrear los servicios.
 
 ## Qué camino elegir
 
@@ -65,7 +91,7 @@ brew uninstall rustfs
 rm -rf data
 ```
 
-Luego arranca con [Arrancar en local](#arrancar-en-local-después-de-instalar) (`./scripts/start.sh`).
+Luego arranca con [Usar RustFS en local](#usar-rustfs-en-local-después-de-instalar) (`./scripts/start.sh`).
 
 ### Opción B — ZIP
 
@@ -322,15 +348,17 @@ Ahí ves, subes y descargas justificantes. La clave de cada objeto es el `docume
 
 [`.env.example`](.env.example) documenta `RUSTFS_ACCESS_KEY`, `RUSTFS_SECRET_KEY`, puertos y rutas. Son solo para desarrollo: cámbialas antes de exponer el puerto 9000 a una red.
 
+Compose lee `RUSTFS_ACCESS_KEY` y `RUSTFS_SECRET_KEY` del `.env` de la raíz; si faltan, usa las de `.env.example`. Para cambiarlas, copia esas dos variables a tu `.env` de la raíz y pon tus valores.
+
 ## Pruebas
 
-Con RustFS en marcha en `http://127.0.0.1:9000` y AWS CLI en el PATH, desde esta carpeta:
+Con RustFS en marcha en `http://127.0.0.1:9000` y AWS CLI en el PATH, desde esta carpeta (en Windows, con Git Bash):
 
 ```sh
 sh test/run.sh
 ```
 
-Desde la raíz, contra un RustFS efímero en Docker (no usa `data/` ni el volumen `rustfs-data`):
+Desde la raíz, contra un RustFS efímero en Docker (`rustfs-test` va en el perfil `test` y no usa `data/` ni el volumen `rustfs-data`):
 
 ```sh
 docker compose run --rm rustfs-test

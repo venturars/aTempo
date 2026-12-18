@@ -1,5 +1,9 @@
 appId: com.electron.app
 productName: desktop
+protocols:
+  - name: aTempo
+    schemes:
+      - atempo
 directories:
   buildResources: build
 files:

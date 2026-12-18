@@ -1,0 +1,589 @@
+{
+  "language": {
+    "name": "Español",
+    "title": "Idioma"
+  },
+  "common": {
+    "back": "Volver",
+    "close": "Cerrar",
+    "logOut": "Cerrar sesión",
+    "cancel": "Cancelar",
+    "save": "Guardar",
+    "showPassword": "Mostrar contraseña",
+    "hidePassword": "Ocultar contraseña",
+    "pagination": {
+      "previous": "Página anterior",
+      "next": "Página siguiente",
+      "page": "Página {page}"
+    }
+  },
+  "app": {
+    "backTo": "Volver a {screen}",
+    "underConstruction": "En construcción"
+  },
+  "login": {
+    "claim": "Pasar lista ya no es parte de la clase.",
+    "exampleTrimester": "Trimestre de ejemplo",
+    "invite": {
+      "qr": "Los alumnos se registran con el QR.",
+      "exampleWeek": "Semana de ejemplo",
+      "weekPresence": "{value} % presentes"
+    },
+    "marks": {
+      "present": "Presente",
+      "late": "Tarde",
+      "absence": "Ausencia"
+    },
+    "notices": {
+      "unknownLink": "Este enlace de invitación no es válido.",
+      "usedLink": "Esta invitación ya está activada. Entra con tu contraseña."
+    },
+    "form": {
+      "email": "Correo",
+      "password": "Contraseña",
+      "submit": "Entrar",
+      "submitting": "Entrando…"
+    },
+    "activate": {
+      "greeting": "Hola, {name}",
+      "intro": "Te han invitado a aTempo. Elige una contraseña para entrar con {email}.",
+      "passwordHint": "Al menos 8 caracteres."
+    },
+    "authInvitation": {
+      "title": "Aceptar invitación",
+      "createTitle": "Crear cuenta para aceptar la invitación",
+      "create": "Crear cuenta",
+      "haveAccount": "Ya tengo cuenta",
+      "accept": "Entrar y aceptar",
+      "waiting": "Un momento…",
+      "verify": "La cuenta está creada. Verifica tu correo y vuelve para entrar y aceptar la invitación.",
+      "notConfigured": "Esta instalación no tiene acceso al servicio de invitaciones. Abre el enlace en la web.",
+      "passwordPolicy": "La contraseña no cumple los requisitos. Elige otra e inténtalo de nuevo.",
+      "existingAccount": "Ya hay una cuenta con ese correo. Entra con ella para aceptar la invitación.",
+      "forbidden": "Entra con el correo al que enviamos la invitación y comprueba que esté verificado.",
+      "expired": "La invitación ha caducado. Pide otra a tu organización.",
+      "unavailable": "No se pudo completar la invitación. Inténtalo otra vez.",
+      "return": "Volver a entrar"
+    },
+    "errors": {
+      "emailRequired": "El correo es obligatorio.",
+      "emailInvalid": "El correo no tiene una forma válida.",
+      "passwordRequired": "La contraseña es obligatoria.",
+      "passwordTooShort": "La contraseña tiene que tener al menos 8 caracteres.",
+      "noMatch": "El correo o la contraseña no coinciden.",
+      "invalid": "El correo o la contraseña no son válidos.",
+      "secureStorage": "Este dispositivo no puede proteger la sesión de forma segura.",
+      "serviceUnavailable": "No se ha podido iniciar sesión. Inténtalo de nuevo.",
+      "sessionExpired": "Tu sesión ha caducado. Vuelve a entrar."
+    },
+    "changePassword": {
+      "notTeacher": "Entra con tu cuenta de profesor para cambiar la contraseña.",
+      "currentMismatch": "La contraseña actual no coincide.",
+      "sameAsCurrent": "Elige una contraseña distinta de la actual.",
+      "confirmationMismatch": "Las contraseñas nuevas no coinciden."
+    }
+  },
+  "student": {
+    "status": {
+      "present": "Presente",
+      "late": "Tarde",
+      "absent": "Ausente"
+    },
+    "noSession": {
+      "title": "No hay una sesión de alumno",
+      "body": "Esta pantalla es para alumnos. Entra con una cuenta de alumno.",
+      "goToLogin": "Ir al login"
+    },
+    "dashboard": {
+      "title": "Dashboard alumno",
+      "welcome": "Bienvenido {name}",
+      "actions": {
+        "register": "Registrar asistencia",
+        "nextClass": "Próxima clase",
+        "reportLine1": "Avisar de retrasos",
+        "reportLine2": "o ausencias",
+        "summary": "Resumen de asistencia"
+      }
+    },
+    "nextClass": {
+      "empty": "No tienes próximas clases programadas.",
+      "loading": "Buscando tu próxima clase…",
+      "error": "No se pudo cargar tu próxima clase.",
+      "retry": "Reintentar"
+    },
+    "history": {
+      "title": "Historial",
+      "empty": "Todavía no tienes clases.",
+      "loading": "Cargando el historial…",
+      "error": "No se pudo cargar el historial de asistencia.",
+      "retry": "Reintentar"
+    },
+    "scan": {
+      "title": "Registrar asistencia",
+      "webInstructions": "Escanea el QR de la lista con la cámara del móvil o escribe el código de la lista en el portal web.",
+      "openWeb": "Abrir el portal web",
+      "todayClass": "Clase de hoy: {day}, {start}",
+      "scan": "Escanear",
+      "otherClass": "Este código no es de esta clase.",
+      "alreadyRegistered": "Ya registraste tu entrada a las {time}.",
+      "confirmed": "{status} · {time}",
+      "reader": {
+        "title": "Lector",
+        "arriveAt": "Llegar a las {time}",
+        "otherClass": "Código de otra clase"
+      }
+    },
+    "notice": {
+      "title": "Avisa a tu profesor",
+      "kindGroup": "Tipo de aviso",
+      "kind": {
+        "late": "Llego tarde",
+        "absence": "No puedo ir"
+      },
+      "day": "¿Qué día?",
+      "chooseDay": "Elegir día",
+      "arrival": "¿A qué hora llegas?",
+      "reason": "¿Quieres contar por qué?",
+      "optional": "· opcional",
+      "send": "Enviar",
+      "sent": "Gracias por avisar. Tu profesor ya lo sabe.",
+      "backToDashboard": "Volver al dashboard",
+      "errors": {
+        "noClassThatDay": "Ese día no tienes clase.",
+        "arrivalMissing": "¿A qué hora llegarás?",
+        "beforeStart": "La clase empieza a las {time}. Avisa solo si llegas después.",
+        "afterEnd": "A esa hora la clase ya terminó. Si no vas a llegar, elige «No puedo ir».",
+        "datePast": "Ese día ya pasó. Elige hoy o un día posterior.",
+        "notEnrolled": "No estás matriculado en esta clase.",
+        "sendFailed": "No se pudo enviar el aviso. Puedes volver a intentarlo."
+      }
+    }
+  },
+  "organization": {
+    "summary": "Resumen",
+    "prototypeBadge": "Prototipo · Datos ficticios",
+    "provisionalNotice": "Los resultados pueden cambiar: hay justificantes y correcciones pendientes.",
+    "footnote": "Vista informativa. Los avisos no aplican sanciones.",
+    "pendingConfirmation": "Datos pendientes de confirmar",
+    "navigation": {
+      "yourOrganization": "Tu organización",
+      "label": "Administración de la organización",
+      "comingSoon": "Próximamente",
+      "moreAreasSoon": "Las demás áreas estarán disponibles próximamente.",
+      "areas": {
+        "coursesAndCalendar": "Cursos y calendario",
+        "students": "Alumnos",
+        "teachers": "Profesores",
+        "games": "Juegos",
+        "settings": "Configuración"
+      }
+    },
+    "header": {
+      "pendingNotices": "Avisos pendientes"
+    },
+    "roles": {
+      "administration": "Administración"
+    },
+    "review": {
+      "heading": "Estudiantes a revisar",
+      "countedOnce": "Cada estudiante cuenta una sola vez.",
+      "patternsHeading": "Patrones que merecen atención",
+      "recurringAbsences": "Ausencias recurrentes",
+      "recurringAbsencesRule": "Al menos 3 no justificadas en las últimas 5 sesiones.",
+      "recurringDelays": "Retrasos recurrentes",
+      "recurringDelaysRule": "Al menos 4 en las últimas 6 sesiones.",
+      "excusedExcluded": "Los avisos de ausencia cuentan como ausencias del patrón. Todavía no hay justificantes que las excluyan."
+    },
+    "metric": {
+      "noData": "Sin datos",
+      "percentage": "{value} %",
+      "countOfBase": "{count} de {base}"
+    },
+    "courses": {
+      "heading": "Asistencia por curso",
+      "empty": "Sin datos de cursos en este periodo.",
+      "caption": "Ausencias y retrasos por curso en el periodo visible",
+      "columns": {
+        "course": "Curso",
+        "absences": "Ausencias",
+        "delays": "Retrasos"
+      },
+      "justified": {
+        "one": "{count} justificada",
+        "other": "{count} justificadas"
+      },
+      "absencesNote": "Ausencias sobre los registros alumno-sesión esperados de las sesiones cerradas del período. Un aviso de ausencia cuenta como ausencia sin justificar.",
+      "delaysNote": "Retrasos sobre los registros con entrada (presentes y tarde) de las sesiones cerradas del período.",
+      "range": "{from}–{to} de {total} cursos",
+      "pages": "Páginas de cursos"
+    },
+    "students": {
+      "heading": "Estudiantes a acompañar",
+      "empty": "No hay estudiantes a revisar en este periodo.",
+      "absencePattern": {
+        "one": "{count} ausencia en {sessions} sesiones",
+        "other": "{count} ausencias en {sessions} sesiones"
+      },
+      "delayPattern": {
+        "one": "{count} retraso en {sessions} sesiones",
+        "other": "{count} retrasos en {sessions} sesiones"
+      },
+      "range": "{from}–{to} de {total} alumnos",
+      "pages": "Páginas de alumnos"
+    },
+    "pending": {
+      "heading": "Pendientes de la organización",
+      "justifications": {
+        "label": "Justificantes",
+        "description": "Pendientes de revisión"
+      },
+      "corrections": {
+        "label": "Correcciones",
+        "description": "Registros por confirmar"
+      },
+      "openSessions": {
+        "label": "Sesiones sin cerrar",
+        "description": "Fuera de las métricas"
+      },
+      "notCounted": "Los justificantes y las correcciones todavía no se cuentan."
+    },
+    "quality": {
+      "heading": "Calidad de los datos",
+      "closedSessionsOnly": {
+        "one": "Solo se incluyen sesiones cerradas y no canceladas. La sesión abierta no entra en las métricas.",
+        "other": "Solo se incluyen sesiones cerradas y no canceladas. Las {count} sesiones abiertas no entran en las métricas."
+      },
+      "noClosedSessions": "Sin sesiones cerradas en este periodo. Todavía no hay datos de asistencia.",
+      "missingRecords": "Faltan registros para completar las métricas del curso.",
+      "unknownBase": "Una base desconocida o sin registros se muestra como Sin datos. Las sesiones abiertas no entran en las métricas."
+    },
+    "status": {
+      "loading": "Cargando el resumen de la organización…",
+      "error": "No se pudo cargar el resumen de la organización.",
+      "retry": "Reintentar"
+    },
+    "noAccess": {
+      "title": "No hay una sesión con acceso al Resumen",
+      "body": "Esta pantalla es para administradores de una organización. Entra con una cuenta de administrador.",
+      "goToLogin": "Ir al login"
+    },
+    "backToAdministration": "Volver a la administración"
+  },
+  "panel": {
+    "accountHome": {
+      "title": "Panel docente",
+      "attendanceUnavailable": "La asistencia de tu organización todavía no está disponible."
+    },
+    "nav": {
+      "sections": "Secciones",
+      "dashboard": "Dashboard",
+      "sessions": "Sesiones",
+      "stats": "Estadísticas",
+      "settings": "Ajustes"
+    },
+    "account": {
+      "role": "Profesor",
+      "administration": "Administración",
+      "backToToday": "Volver a Hoy",
+      "changePassword": "Cambiar contraseña"
+    },
+    "password": {
+      "title": "Cambiar contraseña",
+      "current": "Contraseña actual",
+      "next": "Nueva contraseña",
+      "hint": "Al menos 8 caracteres.",
+      "confirmation": "Repite la nueva contraseña",
+      "save": "Guardar contraseña",
+      "changed": "Contraseña actualizada."
+    },
+    "today": {
+      "loading": "Cargando la clase de hoy",
+      "selectSession": "Elegir una clase",
+      "selectedSession": "Seleccionada",
+      "retry": "Reintentar",
+      "noClasses": "No tienes clases hoy.",
+      "attendanceRefreshPending": "La actualización de las asistencias está pendiente.",
+      "openList": "Abrir lista",
+      "simulateArrival": "Simular llegada",
+      "closeList": "Cerrar lista",
+      "cancelled": "Clase cancelada",
+      "reopen": "Volver a abrir"
+    },
+    "close": {
+      "title": "Cerrar la lista",
+      "body": "Los pendientes pasarán a ausentes."
+    },
+    "counts": {
+      "present": "Presentes",
+      "late": "Tarde",
+      "absent": "Ausentes"
+    },
+    "table": {
+      "student": "Alumno",
+      "arrival": "Entrada",
+      "status": "Estado"
+    },
+    "sessions": {
+      "loading": "Cargando sesiones",
+      "noClasses": "No tienes sesiones asignadas.",
+      "noStudents": "No hay alumnos matriculados en esta clase.",
+      "date": "Fecha",
+      "course": "Clase",
+      "attendance": "Asistencia",
+      "students": "Alumnos",
+      "cancelled": "Cancelada",
+      "range": "{from}–{to} de {total} sesiones",
+      "pages": "Páginas de sesiones",
+      "filters": {
+        "course": "Clase",
+        "allCourses": "Todas las clases",
+        "dates": "Fechas",
+        "clear": "Quitar filtros",
+        "noMatch": "No hay sesiones con estos filtros."
+      }
+    },
+    "student": {
+      "attendance": "Asistencia",
+      "absences": "Ausencias"
+    },
+    "marks": {
+      "present": "Presente",
+      "late": "Tarde",
+      "absent": "Ausente",
+      "pending": "Pendiente",
+      "cancelled": "Cancelada",
+      "noRecord": "Sin registro",
+      "change": "De {from} a {to}",
+      "withNote": "Con justificante",
+      "toReview": "Por revisar",
+      "withoutNote": "Sin justificante",
+      "download": "Descargar",
+      "noDocument": "No hay documento.",
+      "sampleNoteTitle": "Justificante de muestra",
+      "sampleNoteWarning": "No es un documento real.",
+      "sampleNoteFile": "justificante-{slug}.txt"
+    },
+    "correction": {
+      "changeTo": "Cambiar a {mark}",
+      "changeArrival": "Cambiar la entrada a las {time}",
+      "reason": "Motivo",
+      "recommended": "recomendado",
+      "noSigner": "Entra con tu cuenta de profesor para guardar el cambio.",
+      "notSaved": "No se ha podido guardar el cambio.",
+      "sessionDay": "{weekday} {day} {month} {year}"
+    },
+    "qr": {
+      "label": "QR de la clase",
+      "requesting": "Pidiendo el código…",
+      "changesIn": {
+        "one": "Cambia en {count} segundo",
+        "other": "Cambia en {count} segundos"
+      }
+    },
+    "recognition": {
+      "nobody": "Nadie en estas fechas"
+    },
+    "errors": {
+      "network": "No se ha podido conectar con el servidor. Inténtalo de nuevo.",
+      "timeout": "El servidor tarda demasiado en responder. Inténtalo de nuevo.",
+      "forbidden": "No tienes acceso a esta clase.",
+      "sessionNotFound": "Esta clase ya no existe.",
+      "courseNotFound": "Este curso ya no existe.",
+      "studentNotEnrolled": "Este alumno ya no está en la clase.",
+      "sessionNotScheduled": "La lista ya se abrió desde otro sitio. Ya ves cómo está ahora.",
+      "sessionNotToday": "Esta lista solo se puede abrir el día de la clase.",
+      "sessionNotOpen": "La lista ya no está abierta. Ya ves cómo está ahora.",
+      "sessionNotEditable": "Esta lista no se puede corregir ahora.",
+      "validationFailed": "El cambio no es válido. Revisa la marca, la hora y el motivo.",
+      "tooManyRequests": "Demasiados intentos. Espera un momento y vuelve a probar.",
+      "generic": "No se ha podido completar. Inténtalo de nuevo."
+    },
+    "notices": {
+      "title": "Avisos de la clase",
+      "loading": "Cargando los avisos…",
+      "empty": "No hay avisos.",
+      "error": "No se pudieron cargar los avisos.",
+      "retry": "Reintentar",
+      "kind": {
+        "late": "Retraso",
+        "absence": "Ausencia"
+      },
+      "arrival": "Llega a las {time}",
+      "received": "Recibido: {date}",
+      "range": "{from}–{to} de {total} avisos",
+      "pages": "Páginas de avisos"
+    }
+  },
+  "roster": {
+    "sessionTitle": "{weekday} {date}",
+    "today": "Hoy",
+    "nextClass": "Próxima clase",
+    "percent": "{value} %",
+    "risk": {
+      "absenceLabel": "Puede faltar",
+      "absenceHeader": "Puede faltar hoy",
+      "absenceExplanation": {
+        "one": "Ha faltado {count} vez en las últimas 4 clases.",
+        "other": "Ha faltado {count} veces en las últimas 4 clases."
+      },
+      "lateLabel": "Puede llegar tarde",
+      "lateHeader": "Puede llegar tarde",
+      "lateExplanation": {
+        "one": "Ha llegado tarde {count} vez en las últimas 4 clases.",
+        "other": "Ha llegado tarde {count} veces en las últimas 4 clases."
+      }
+    }
+  },
+  "stats": {
+    "cancelled": "Cancelada",
+    "noRecord": "Sin registro",
+    "noEntry": "Sin entrada",
+    "entry": "Entrada {time}",
+    "noSessions": "No hay clases celebradas en estas fechas. Elige otro intervalo.",
+    "grid": {
+      "label": "Asistencia por fecha. Desplázate en vertical para ver más alumnos y en horizontal para ver más sesiones.",
+      "caption": "Asistencia de todos los alumnos por sesión. Los retrasos cuentan como asistencia; las sesiones canceladas no cuentan. Usa las flechas para recorrer los estados y Enter para ver el detalle.",
+      "student": "Alumno",
+      "attendance": "Asistencia",
+      "cellLabel": "{name} · {date} · {status}",
+      "cellLabelWithTime": "{name} · {date} · {status} · {time}",
+      "previousSessions": "Ver sesiones anteriores",
+      "nextSessions": "Ver sesiones siguientes"
+    },
+    "awards": {
+      "title": "Reconocimientos",
+      "neverAbsent": {
+        "title": "Nunca falta",
+        "description": "Asistencia completa"
+      },
+      "alwaysOnTime": {
+        "title": "Siempre a tiempo",
+        "description": "Siempre puntual"
+      }
+    }
+  },
+  "dateFilter": {
+    "range": "{start} – {end}",
+    "triggerLabel": "{dates}. Elegir fechas",
+    "chooseDates": "Elegir fechas",
+    "allHistory": "Todo el historial",
+    "lastThreeSessions": "Últimas 3 sesiones",
+    "apply": "Aplicar"
+  },
+  "history": {
+    "title": "Historial de asistencia",
+    "justificationApproved": "Justificante aprobado",
+    "justificationPending": "Justificante pendiente",
+    "noJustification": "Sin justificante",
+    "documentTitle": "Justificante de {name}",
+    "approved": "Aprobado",
+    "pendingReview": "Pendiente de revisión",
+    "sampleNotice": "Vista de ejemplo. El prototipo no incluye un archivo adjunto.",
+    "justifications": {
+      "title": "Justificantes",
+      "buttonWithPending": "Justificantes · {pending}",
+      "pending": "Pendiente",
+      "approved": "Aprobado",
+      "empty": "No hay justificantes.",
+      "range": "{from}–{to} de {total} justificantes",
+      "pages": "Páginas de justificantes",
+      "student": {
+        "title": "Justificantes",
+        "empty": "Este alumno no tiene justificantes.",
+        "range": "{from}–{to} de {total} justificantes",
+        "pages": "Páginas de justificantes del alumno",
+        "reasonFallback": "Motivo no especificado",
+        "download": "Descargar: {reason}, {date}"
+      }
+    },
+    "mobile": {
+      "attendanceByStudent": "Asistencia por alumno",
+      "noAbsences": "Sin ausencias",
+      "absences": {
+        "one": "{count} ausencia",
+        "other": "{count} ausencias"
+      },
+      "lates": {
+        "one": "{count} retraso",
+        "other": "{count} retrasos"
+      },
+      "sessionsOf": "Sesiones de {name}",
+      "viewProfile": "Ver ficha"
+    },
+    "range": "{from}–{to} de {total} sesiones",
+    "pages": "Páginas del historial"
+  },
+  "settings": {
+    "attendance": {
+      "title": "Registro de asistencia",
+      "lateMargin": "Margen de retraso",
+      "decreaseMargin": "Reducir margen de retraso",
+      "increaseMargin": "Aumentar margen de retraso",
+      "minutes": "min",
+      "lateHelp": "Cada sesión fija su margen de retraso. Este ajuste no se aplica todavía."
+    },
+    "notifications": {
+      "title": "Notificaciones",
+      "test": "Probar notificación",
+      "arrival": {
+        "label": "Llegada de alumnos",
+        "description": "Cuando un alumno registra su asistencia."
+      },
+      "beforeStart": {
+        "label": "Antes de empezar la clase",
+        "description": "Recibe un recordatorio 5 minutos antes del inicio."
+      },
+      "beforeLate": {
+        "label": "Alumnos que faltan por llegar",
+        "description": "Recibe la lista 1 minuto antes de que empiecen a contar los retrasos."
+      },
+      "lateSummary": {
+        "label": "Resumen de retrasos",
+        "description": "Recibe el resumen de retrasos y ausencias al terminar el margen."
+      },
+      "beforeEnd": {
+        "label": "Alumnos que no han asistido",
+        "description": "Recibe sus nombres 1 minuto antes del final de la clase."
+      }
+    },
+    "theme": {
+      "title": "Tema",
+      "appearance": "Apariencia",
+      "dark": "Oscuro",
+      "light": "Claro"
+    },
+    "language": {
+      "title": "Idioma",
+      "label": "Idioma de la aplicación"
+    },
+    "notice": {
+      "title": "La clase termina en un minuto",
+      "missing": {
+        "one": "{count} alumno no ha asistido: {names}.",
+        "other": "{count} alumnos no han asistido: {names}."
+      },
+      "close": "Cerrar notificación"
+    }
+  },
+  "trends": {
+    "title": "Tendencias",
+    "sections": {
+      "label": "Secciones de estadísticas",
+      "table": "Tabla",
+      "trends": "Tendencias"
+    },
+    "scope": {
+      "label": "Vista",
+      "class": "Clase",
+      "student": "Alumno"
+    },
+    "student": "Alumno",
+    "loading": "Analizando la asistencia…",
+    "insufficient": "No hay suficiente información para detectar tendencias. Hacen falta al menos {min} registros.",
+    "insufficientClass": "No hay suficiente información para detectar tendencias. Hacen falta al menos {min} sesiones celebradas.",
+    "error": "No se han podido detectar las tendencias.",
+    "retry": "Reintentar",
+    "period": "Periodo analizado: {from} – {to}",
+    "noPatterns": "No se han detectado patrones."
+  }
+}

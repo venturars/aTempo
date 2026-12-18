@@ -1,0 +1,15 @@
+Plantilla de DNS y TLS para la VM de Oracle. Ejemplo neutro: los valores reales no se escriben aquí.
+
+Registro DNS (servicio gratuito de nombres, sin dominio de pago):
+  Tipo:    A
+  Nombre:  ATEMPO_PUBLIC_HOST (valor de .env.production, sin esquema ni puerto)
+  Valor:   IP_PUBLICA_DE_LA_VM   (ejemplo: 203.0.113.10)
+  TTL:     el mínimo que ofrezca el servicio
+
+TLS:
+  - Caddy pide y renueva el certificado de Let's Encrypt para ATEMPO_PUBLIC_HOST.
+  - Hacen falta abiertos los puertos 80 (desafío HTTP) y 443 en la VM y en la lista de seguridad de Oracle.
+  - La cabecera X-Forwarded-Proto: https la añade el Caddyfile; no se configura en el Worker.
+
+Comprobación tras el despliegue (sin credenciales):
+  curl -fsS https://ATEMPO_PUBLIC_HOST/health

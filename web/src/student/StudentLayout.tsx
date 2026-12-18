@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
+import { LanguagePicker } from '../lang/LanguagePicker'
+import { useText } from '../lang/useText'
 import { RequireStudent } from '../session/RequireStudent'
 import { ThemeToggle } from '../shared/ThemeToggle'
 import { applyTheme, readTheme, useSessionStore, type ThemeName } from '../session/sessionStore'
 import { useFlashStore } from './flashStore'
 import { flowTopBelowHeader } from './flowLayout'
 import { useCurrentStudent } from './studentAccounts'
+import { messageText } from './studentMessage'
+import { Alert, Button } from 'atempo-ui'
 
 function initials(name: string): string {
   const parts = name
@@ -27,8 +31,11 @@ export function StudentLayout({
   children: React.ReactNode
   place?: 'center' | 'start'
 }): React.JSX.Element {
+  const t = useText()
   const student = useCurrentStudent()
   const endStudentSession = useSessionStore((state) => state.endStudentSession)
+  const isLoggingOut = useSessionStore((state) => state.isLoggingOut)
+  const logoutError = useSessionStore((state) => state.logoutError)
   const navigate = useNavigate()
   const [theme, setTheme] = useState<ThemeName>(readTheme)
   const accountMenu = useRef<HTMLDetailsElement>(null)
@@ -40,9 +47,9 @@ export function StudentLayout({
     setTheme(next)
   }
 
-  function onSignOut(): void {
+  async function onSignOut(): Promise<void> {
     accountMenu.current?.removeAttribute('open')
-    endStudentSession()
+    if (!(await endStudentSession())) return
     void navigate({ to: '/' })
   }
 
@@ -57,36 +64,51 @@ export function StudentLayout({
             >
               aTempo
             </Link>
-            <nav className="flex items-stretch sm:-mx-3.5" aria-label="Principal">
+            <nav className="flex items-stretch sm:-mx-3.5" aria-label={t('account.mainNav')}>
               <Link className="nav-link" to="/student/notice">
-                Avisar
+                {t('account.notice')}
               </Link>
               <Link className="nav-link" to="/student/history">
-                Resumen
+                {t('account.history')}
               </Link>
             </nav>
             <div className="ml-auto flex items-center sm:pr-2">
-              <ThemeToggle dark={theme === 'atempo-oscuro'} onToggle={onTheme} />
+              <ThemeToggle
+                dark={theme === 'atempo-oscuro'}
+                label={t('app.darkTheme')}
+                onToggle={onTheme}
+              />
             </div>
             <details ref={accountMenu} className="dropdown dropdown-end flex items-center">
               <summary
                 className="avatar avatar-placeholder cursor-pointer rounded-full transition-shadow hover:ring-4 hover:ring-base-content/8"
-                aria-label="Cuenta"
+                aria-label={t('account.menu')}
               >
                 <div className={`w-9 rounded-full sm:w-10 ${avatarToneFor(student.name)}`}>
                   <span className="text-sm font-semibold">{initials(student.name)}</span>
                 </div>
               </summary>
-              <ul className="dropdown-content menu rounded-box top-full z-10 mt-1 w-52 bg-base-100 p-2 shadow-lg">
+              <ul className="dropdown-content menu rounded-box top-full z-10 mt-1 w-72 bg-base-100 p-2 shadow-lg">
+                <li className="menu-title">{t('language.title')}</li>
+                <li className="mb-1 px-2 pb-2">
+                  <LanguagePicker size="xs" />
+                </li>
                 <li>
-                  <button type="button" onClick={onSignOut}>
-                    Cerrar sesión
+                  <button type="button" disabled={isLoggingOut} onClick={() => void onSignOut()}>
+                    {isLoggingOut ? t('common.signingOut') : t('common.signOut')}
                   </button>
                 </li>
               </ul>
             </details>
           </div>
         </header>
+        {logoutError !== '' ? (
+          <div className={`${pageWidth} mt-4`}>
+            <Alert as="p" variant="soft" tone="error" role="alert">
+              {t(logoutError)}
+            </Alert>
+          </div>
+        ) : null}
         <main
           className={
             place === 'center'
@@ -144,6 +166,7 @@ function avatarToneFor(name: string): string {
 const flashSeconds = 4
 
 function FlashToast(): React.JSX.Element | null {
+  const t = useText()
   const message = useFlashStore((state) => state.message)
   const clearFlash = useFlashStore((state) => state.clearFlash)
 
@@ -157,7 +180,7 @@ function FlashToast(): React.JSX.Element | null {
 
   return (
     <div className="toast toast-center toast-bottom z-30">
-      <div key={message} className="toast-message" role="status">
+      <div key={`${message.key} ${message.time ?? ''}`} className="toast-message" role="status">
         <span className="toast-message-icon" aria-hidden="true">
           <svg
             width="12"
@@ -172,11 +195,13 @@ function FlashToast(): React.JSX.Element | null {
             <path d="M5 12.5l4.5 4.5L19 7.5" />
           </svg>
         </span>
-        <span className="toast-message-text">{message}</span>
-        <button
-          className="btn btn-ghost btn-xs btn-square"
+        <span className="toast-message-text">{messageText(message)}</span>
+        <Button
+          variant="ghost"
+          size="xs"
+          shape="square"
           type="button"
-          aria-label="Cerrar"
+          aria-label={t('common.close')}
           onClick={clearFlash}
         >
           <svg
@@ -191,7 +216,7 @@ function FlashToast(): React.JSX.Element | null {
           >
             <path d="M6 6l12 12M18 6L6 18" />
           </svg>
-        </button>
+        </Button>
       </div>
     </div>
   )

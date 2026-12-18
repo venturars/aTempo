@@ -126,7 +126,7 @@ async function expectTeacherRoute(page: Page): Promise<void> {
   await expect(page.locator('main h1')).toHaveCount(1)
   await expect(page.locator('main h1')).toBeVisible()
   await expect(page.locator('main h1')).toHaveText(/\S/)
-  await expect(page.getByRole('button', { name: /^(Entrar|Crear mi cuenta)$/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Entrar', exact: true })).toHaveCount(0)
   await expect(page.getByLabel('Correo', { exact: true })).toHaveCount(0)
   await expect(page.locator('input[type="password"]')).toHaveCount(0)
   const panels = page.locator('.teacher-panel')
@@ -177,6 +177,13 @@ async function expectFocus(control: Locator): Promise<void> {
   await expect(control).toHaveCSS('outline-style', 'solid')
   await expect(control).toHaveCSS('outline-width', '2px')
   await expect(control).not.toHaveCSS('outline-color', 'rgba(0, 0, 0, 0)')
+}
+// Los campos marcan el foco con el anillo compartido de components.css de atempo-ui, no con outline.
+async function expectFieldFocus(control: Locator): Promise<void> {
+  await control.focus()
+  await expect(control).toBeFocused()
+  await expect(control).toHaveCSS('outline-style', 'none')
+  await expect(control).toHaveCSS('box-shadow', / 0px 0px 0px 1px inset, .+ 0px 0px 0px 3px$/)
 }
 for (const theme of themes) {
   test(`fundamentos coinciden en ambos consumidores: ${theme}`, async ({ page }) => {
@@ -231,15 +238,15 @@ for (const theme of themes) {
   }) => {
     // Inventory of shared daisyUI components present in the five current screens.
     for (const [id, selector] of [
-      ['acciones-button', '.btn'],
-      ['entrada-input', '.input'],
-      ['aviso-alert', '.alert'],
-      ['datos-card', '.card'],
-      ['datos-badge', '.badge'],
-      ['datos-stat', '.stat'],
-      ['datos-table', '.table']
+      ['acciones-button--primary', '.btn'],
+      ['entrada-input--gallery', '.input'],
+      ['aviso-alert--error-notice', '.alert'],
+      ['datos-card--gallery', '.card'],
+      ['datos-badge--present', '.badge'],
+      ['datos-stat--gallery', '.stat'],
+      ['datos-table--gallery', '.table']
     ]) {
-      await story(page, `${id}--gallery`, theme)
+      await story(page, id, theme)
       await expect(page.locator(`#storybook-root ${selector}`).first()).toBeVisible()
       await expect(page.locator(`#storybook-root ${selector}`).first()).toHaveCSS(
         'letter-spacing',
@@ -248,22 +255,25 @@ for (const theme of themes) {
     }
     await expect.soft(page.locator('#storybook-root th').first()).toHaveCSS('font-size', '11px')
     await expect.soft(page.locator('#storybook-root td').first()).toHaveCSS('height', '56px')
-    await story(page, 'acciones-button--gallery', theme)
+    await story(page, 'acciones-button--disabled', theme)
     await expect(page.getByRole('button', { name: 'Desactivado', exact: true })).toBeDisabled()
+    await story(page, 'acciones-button--primary', theme)
     await expectFocus(page.getByRole('button', { name: 'Guardar', exact: true }))
     await story(page, 'entrada-input--gallery', theme)
     await expect(page.getByLabel('Correo', { exact: true })).toHaveAttribute('aria-invalid', 'true')
-    await expectFocus(page.getByLabel('Neutro', { exact: true }))
+    await expectFieldFocus(page.getByLabel('Neutro', { exact: true }))
     const context = await browser.newContext({ hasTouch: true, isMobile: true })
     try {
       const touch = await context.newPage()
       expect(await touch.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true)
       for (const [id, selector] of [
-        ['acciones-button', '.btn:not(.btn-xs,.btn-lg,.btn-xl)'],
-        ['entrada-input', '.input:not(.input-xs,.input-lg,.input-xl)'],
-        ['entrada-select', '.select:not(.select-xs,.select-lg,.select-xl)']
+        ['acciones-button--primary', '.btn:not(.btn-xs,.btn-lg,.btn-xl)'],
+        ['acciones-button--ghost', '.btn-sm'],
+        ['entrada-input--gallery', '.input:not(.input-xs,.input-lg,.input-xl)'],
+        ['entrada-select--gallery', '.select:not(.select-xs,.select-lg,.select-xl)'],
+        ['entrada-passwordinput--with-value', '.input:not(.input-xs,.input-lg,.input-xl)']
       ]) {
-        await story(touch, `${id}--gallery`, theme)
+        await story(touch, id, theme)
         const heights = await touch
           .locator(selector)
           .evaluateAll((controls) =>
@@ -296,10 +306,10 @@ for (const preference of ['light', 'dark'] as const) {
     })
   })
 }
-const routes = ['', 'sign-up', 'student/dashboard', 'organization/dashboard', 'teacher/panel']
+const routes = ['', 'student/dashboard', 'organization/dashboard', 'teacher/panel']
 for (const theme of themes) {
   for (const width of [390, 1280]) {
-    test(`cinco rutas conservan sistema y ancho: ${theme} ${width}`, async ({
+    test(`cuatro rutas conservan sistema y ancho: ${theme} ${width}`, async ({
       browserName
     }, info) => {
       test.skip(browserName !== 'chromium', 'Electron uses Chromium')
@@ -310,13 +320,8 @@ for (const theme of themes) {
           await page.evaluate((route) => {
             location.hash = `#/${route}`
           }, route)
-          if (route === '' || route === 'sign-up') {
-            await expect(
-              page.getByRole('button', {
-                name: route === '' ? 'Entrar' : 'Crear mi cuenta',
-                exact: true
-              })
-            ).toBeVisible()
+          if (route === '') {
+            await expect(page.getByRole('button', { name: 'Entrar', exact: true })).toBeVisible()
           } else if (route === 'teacher/panel') {
             await expectTeacherRoute(page)
           } else {

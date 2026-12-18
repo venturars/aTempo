@@ -1,6 +1,7 @@
 # Entorno de instalación de aTempo. El porqué está en docs/ARCHITECTURE.md.
 #   docker compose run --rm setup               instala APM y las dependencias
 #   docker compose up storybook                 sirve Storybook en http://localhost:6006
+#   docker compose run --rm sdk pnpm test       comprueba atempo-sdk en el volumen Linux
 #   docker compose run --rm desktop pnpm lint   comprueba desktop/ con las versiones del equipo
 #   docker compose up api-router api-postgresql api-sqlite api-rustfs  APIs en http://localhost:3000–3003
 #   docker compose up desktop-gui               abre la ventana de Electron (opcional, ver el README)
@@ -15,22 +16,50 @@ services:
   setup:
     <<: *base
     command: bash docker/setup.sh
+    environment:
+      ATEMPO_INSTALL_STATE_DIR: &atempo-install-state /pnpm-store/.atempo-install
     volumes:
       - .:/work
       - desktop-node-modules:/work/desktop/node_modules
       - storybook-node-modules:/work/docs/storybook/node_modules
       - api-router-node-modules:/work/api-router/node_modules
+      - sdk-node-modules:/work/sdk/node_modules
+      - ui-node-modules:/work/ui/node_modules
       - api-postgresql-node-modules:/work/api-postgresql/node_modules
+      - data-access-postgres-node-modules:/work/data-access/postgres/node_modules
+      - errors-node-node-modules:/work/errors/node/node_modules
       - api-rustfs-node-modules:/work/api-rustfs/node_modules
+      - data-access-rustfs-node-modules:/work/data-access/rustfs/node_modules
       - api-sqlite-venv:/work/api-sqlite/.venv
       - blockend-node-modules:/work/blockend/node_modules
       - postgres-node-modules:/work/postgres/node_modules
       - pnpm-store:/pnpm-store
 
+  sdk:
+    <<: *base
+    working_dir: /work/sdk
+    volumes:
+      - .:/work
+      - sdk-node-modules:/work/sdk/node_modules
+      - pnpm-store:/pnpm-store
+
+  ui:
+    <<: *base
+    working_dir: /work/ui
+    volumes:
+      - .:/work
+      - ui-node-modules:/work/ui/node_modules
+      - pnpm-store:/pnpm-store
+
   storybook:
     <<: *base
     working_dir: /work/docs/storybook
-    command: pnpm storybook --host 0.0.0.0 --ci
+    command:
+      - sh
+      - -ec
+      - node /work/scripts/start-atempo.mjs --prepare-dependencies storybook && exec pnpm storybook --host 0.0.0.0 --ci
+    environment:
+      ATEMPO_INSTALL_STATE_DIR: *atempo-install-state
     ports:
       - "6006:6006"
     volumes:
@@ -42,18 +71,41 @@ services:
     <<: *base
     working_dir: /work/api-router
     command: pnpm dev
+    depends_on:
+      - api-sqlite
     ports:
-      - "${ATEMPO_API_ROUTER_PORT:-3000}:3000"
+      - "127.0.0.1:${ATEMPO_API_ROUTER_PORT:-3000}:3000"
     environment:
       PORT: "3000"
+      API_MOCK: ${API_MOCK:-false}
+      ATEMPO_ATTENDANCE_TIME_ZONE: ${ATEMPO_ATTENDANCE_TIME_ZONE:-UTC}
+      ATEMPO_ATTENDANCE_CODE_KEY: ${ATEMPO_ATTENDANCE_CODE_KEY:-}
       CHOKIDAR_USEPOLLING: "true"
       AUTH0_DOMAIN: ${AUTH0_DOMAIN:-}
       AUTH0_CLIENT_ID: ${AUTH0_CLIENT_ID:-}
       AUTH0_CLIENT_SECRET: ${AUTH0_CLIENT_SECRET:-}
       AUTH0_AUDIENCE: ${AUTH0_AUDIENCE:-}
+      ATEMPO_WEB_ORIGIN: ${ATEMPO_WEB_ORIGIN:-http://localhost:5191}
+      API_POSTGRESQL_URL: http://api-postgresql:3001
+      API_SQLITE_URL: http://api-sqlite:3002
+      ATEMPO_ADMIN_STATE_TOKEN: ${ATEMPO_ADMIN_STATE_TOKEN:-}
+      ATEMPO_SQLITE_SERVICE_TOKEN: ${ATEMPO_SQLITE_SERVICE_TOKEN:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_MODEL: ${GROQ_MODEL:-}
+    # Las APIs se comprueban cada 5 s al arrancar y cada 30 s después.
+    # start_interval exige Docker Engine 25 o posterior.
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:3000/health >/dev/null"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 5s
     volumes:
       - ./api-router:/work/api-router
+      - ./sdk:/work/sdk
       - api-router-node-modules:/work/api-router/node_modules
+      - sdk-node-modules:/work/sdk/node_modules
       - pnpm-store:/pnpm-store
 
   desktop:
@@ -83,8 +135,12 @@ services:
     image: atempo-dev-gui
     working_dir: /work/desktop
     # pnpm start es electron-vite preview: construye la app y la abre en Electron. Los flags van a Electron.
-    command: pnpm run start -- --no-sandbox --disable-gpu
+    command:
+      - sh
+      - -ec
+      - node /work/scripts/start-atempo.mjs --prepare-dependencies desktop && exec pnpm run start -- --no-sandbox --disable-gpu
     environment:
+      ATEMPO_INSTALL_STATE_DIR: *atempo-install-state
       DISPLAY: ${ATEMPO_DISPLAY:-host.docker.internal:0}
     # Chromium necesita más memoria compartida que los 64 MB de Docker para pintar la ventana.
     shm_size: 1gb
@@ -103,16 +159,32 @@ services:
       POSTGRES_PASSWORD: ${ATEMPO_POSTGRES_PASSWORD:-${POSTGRES_PASSWORD:?Define ATEMPO_POSTGRES_PASSWORD or POSTGRES_PASSWORD before starting Compose}}
       POSTGRES_DB: ${POSTGRES_DB:-atempo}
     ports:
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
       - ./postgres/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 5s
       retries: 10
       start_period: 10s
+
+  postgres-admin-migration:
+    image: postgres:17.12-trixie
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:-atempo}
+      PGPASSWORD: ${ATEMPO_POSTGRES_PASSWORD:-${POSTGRES_PASSWORD:?Define ATEMPO_POSTGRES_PASSWORD or POSTGRES_PASSWORD before starting Compose}}
+      PGDATABASE: ${POSTGRES_DB:-atempo}
+    volumes:
+      - ./postgres/init/03_admin_directory_state.sql:/legacy-directory.sql:ro
+      - ./postgres/init/04_admin_directory_records.sql:/directory-records.sql:ro
+      - ./postgres/init/05_signup_attempts.sql:/signup-attempts.sql:ro
+    command: ["psql", "--set=ON_ERROR_STOP=1", "--single-transaction", "--file=/legacy-directory.sql", "--file=/directory-records.sql", "--file=/signup-attempts.sql"]
 
   # API REST de persistencia PostgreSQL para la SDK.
   api-postgresql:
@@ -122,31 +194,80 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      postgres-admin-migration:
+        condition: service_completed_successfully
     ports:
-      - "3001:3001"
+      # Sin autorización todavía: solo se publica en este ordenador.
+      - "127.0.0.1:3001:3001"
     environment:
       PORT: "3001"
       DATABASE_URL: postgres://${POSTGRES_USER:-atempo}:${ATEMPO_POSTGRES_PASSWORD:-${POSTGRES_PASSWORD:?Define ATEMPO_POSTGRES_PASSWORD or POSTGRES_PASSWORD before starting Compose}}@postgres:5432/${POSTGRES_DB:-atempo}
       CHOKIDAR_USEPOLLING: "true"
+      ATEMPO_ADMIN_STATE_TOKEN: ${ATEMPO_ADMIN_STATE_TOKEN:-}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:3001/health >/dev/null"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 5s
     volumes:
       - ./api-postgresql:/work/api-postgresql
+      # La prueba de integración usa la SDK real contra PostgreSQL.
+      - ./sdk:/work/sdk
       - api-postgresql-node-modules:/work/api-postgresql/node_modules
+      # Paquetes enlazados con link: desde api-postgresql/package.json.
+      - ./data-access/postgres:/work/data-access/postgres
+      - data-access-postgres-node-modules:/work/data-access/postgres/node_modules
+      - ./errors/node:/work/errors/node
+      - errors-node-node-modules:/work/errors/node/node_modules
       - pnpm-store:/pnpm-store
+
+  # Prepara el volumen de la API con el esquema compartido antes de arrancar Flask.
+  api-sqlite-init:
+    <<: *base
+    working_dir: /work/api-sqlite
+    command: /work/api-sqlite/.venv/bin/python -m data_access_sqlite.sqlite.bootstrap /work/sqlite/schema.sql
+    environment:
+      SQLITE_DATABASE_URL: &api-sqlite-database-url sqlite:////var/lib/atempo/api-sqlite.sqlite
+    volumes:
+      - ./api-sqlite:/work/api-sqlite
+      - api-sqlite-venv:/work/api-sqlite/.venv
+      - api-sqlite-data:/var/lib/atempo
+      - ./data-access/sqlite:/work/data-access/sqlite
+      - ./errors/python:/work/errors/python
+      - ./sqlite/schema.sql:/work/sqlite/schema.sql:ro
 
   # API SQLite conserva sus datos en un volumen separado de Electron y sqlite/data.
   api-sqlite:
     <<: *base
     working_dir: /work/api-sqlite
     command: /work/api-sqlite/.venv/bin/python -m flask --app api_sqlite.app:create_app run --host 0.0.0.0 --port 3002
+    depends_on:
+      api-sqlite-init:
+        condition: service_completed_successfully
     ports:
-      - "3002:3002"
+      - "127.0.0.1:3002:3002"
     environment:
       PORT: "3002"
-      SQLITE_DATABASE_URL: sqlite:////var/lib/atempo/api-sqlite.sqlite
+      SQLITE_DATABASE_URL: *api-sqlite-database-url
+      ATEMPO_SQLITE_SERVICE_TOKEN:
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:3002/health >/dev/null"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 5s
     volumes:
       - ./api-sqlite:/work/api-sqlite
       - api-sqlite-venv:/work/api-sqlite/.venv
       - api-sqlite-data:/var/lib/atempo
+      # Paquetes que setup instala como editables en el venv de api-sqlite.
+      - ./data-access/sqlite:/work/data-access/sqlite
+      - ./errors/python:/work/errors/python
+      # Las pruebas HTTP inicializan un fichero temporal con el esquema operativo.
+      - ./sqlite/schema.sql:/work/sqlite/schema.sql:ro
 
   # Drizzle Studio: visor de las tablas de postgres/. Va detrás del perfil db.
   # Se abre desde https://local.drizzle.studio y habla con http://localhost:4983.
@@ -216,9 +337,9 @@ services:
     depends_on:
       - anvil
 
-  # RustFS conserva los objetos de justificantes; la API lo usa y el perfil permite crear el bucket.
+  # RustFS conserva los objetos de justificantes. api-rustfs arranca después de create-bucket.
   # Consola: http://localhost:9001/rustfs/console/
-  # docker compose --profile rustfs up -d rustfs create-bucket
+  # docker compose up -d rustfs create-bucket
   rustfs:
     image: rustfs/rustfs:1.0.3
     command: ["/data"]
@@ -230,8 +351,8 @@ services:
       RUSTFS_CONSOLE_ENABLE: "true"
       RUSTFS_OBS_LOGGER_LEVEL: error
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
     volumes:
       - rustfs-data:/data
     healthcheck:
@@ -241,7 +362,7 @@ services:
       retries: 12
       start_period: 20s
 
-  # La API conserva /health HTTP; el cliente S3 comprueba el almacén aparte.
+  # /health comprueba RustFS y el bucket con check() de data-access/rustfs.
   api-rustfs:
     <<: *base
     working_dir: /work/api-rustfs
@@ -249,24 +370,40 @@ services:
     depends_on:
       rustfs:
         condition: service_healthy
+      create-bucket:
+        condition: service_completed_successfully
     ports:
-      - "3003:3003"
+      - "127.0.0.1:3003:3003"
     environment:
+      HOST: "0.0.0.0"
       PORT: "3003"
+      ATEMPO_RUSTFS_SERVICE_TOKEN: ${ATEMPO_RUSTFS_SERVICE_TOKEN:-}
       RUSTFS_ENDPOINT: rustfs
       RUSTFS_PORT: "9000"
       RUSTFS_USE_SSL: "false"
       RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:-atempo}
       RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:-atempoatempo}
       CHOKIDAR_USEPOLLING: "true"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:3003/health >/dev/null"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 5s
     volumes:
       - ./api-rustfs:/work/api-rustfs
       - api-rustfs-node-modules:/work/api-rustfs/node_modules
+      # Paquetes enlazados con link: desde api-rustfs/package.json.
+      - ./data-access/rustfs:/work/data-access/rustfs
+      - data-access-rustfs-node-modules:/work/data-access/rustfs/node_modules
+      - ./errors/node:/work/errors/node
+      - errors-node-node-modules:/work/errors/node/node_modules
       - pnpm-store:/pnpm-store
 
-# Espera a que la API S3 responda y crea el bucket si no existe. Usa la CLI de Amazon.
+  # Crea el bucket justifications si no existe y termina. Usa la CLI de Amazon.
+  # Sin perfil: Compose no arranca el perfil de una dependencia, y api-rustfs lo necesita.
   create-bucket:
-    profiles: [rustfs]
     image: amazon/aws-cli:2.40.4
     environment:
       AWS_ACCESS_KEY_ID: ${RUSTFS_ACCESS_KEY:-atempo}
@@ -274,7 +411,8 @@ services:
       AWS_DEFAULT_REGION: us-east-1
       ENDPOINT: http://rustfs:9000
     depends_on:
-      - rustfs
+      rustfs:
+        condition: service_healthy
     volumes:
       - ./rustfs/create-bucket.sh:/create-bucket.sh:ro
     entrypoint: ["/bin/sh", "/create-bucket.sh"]
@@ -286,7 +424,7 @@ services:
   # docker compose run --rm blockend pnpm test
   postgres-test-db:
     profiles: [test]
-    image: postgres:16.16-alpine
+    image: postgres:17.12-trixie
     environment:
       POSTGRES_USER: atempo
       POSTGRES_PASSWORD: atempo
@@ -303,7 +441,7 @@ services:
 
   postgres-test:
     profiles: [test]
-    image: postgres:16.16-alpine
+    image: postgres:17.12-trixie
     depends_on:
       postgres-test-db:
         condition: service_healthy
@@ -355,15 +493,20 @@ services:
       - ./rustfs/test:/tests:ro
     entrypoint: ["/bin/sh", "/tests/run.sh"]
 
-# Cada proyecto tiene sus node_modules: desktop/, docs/storybook/, api-router/, blockend/ y postgres/ tienen cada uno su lockfile.
+# Cada proyecto tiene sus node_modules: desktop/, docs/storybook/, sdk/, ui/, api-router/, blockend/ y postgres/ tienen cada uno su lockfile.
 # pnpm-store es la caché de pnpm y sí se comparte.
 # Docker les pone delante el nombre de la carpeta: cada copia del repositorio tiene los suyos.
 volumes:
   desktop-node-modules:
   storybook-node-modules:
   api-router-node-modules:
+  sdk-node-modules:
+  ui-node-modules:
   api-postgresql-node-modules:
+  data-access-postgres-node-modules:
+  errors-node-node-modules:
   api-rustfs-node-modules:
+  data-access-rustfs-node-modules:
   api-sqlite-venv:
   api-sqlite-data:
   blockend-node-modules:

@@ -4,21 +4,19 @@ import {
   ApiServiceUnavailableResponse,
   ApiTags,
 } from '@nestjs/swagger'
-import { PostgresService } from '../postgres/postgres.service'
 import { HealthResponseDto } from './health-response.dto'
+import { HealthService } from './health.service'
 
 @ApiTags('health')
 @Controller('health')
 export class HealthController {
-  constructor(private readonly postgres: PostgresService) {}
+  constructor(private readonly healthService: HealthService) {}
 
   @Get()
   @ApiOkResponse({ type: HealthResponseDto })
   @ApiServiceUnavailableResponse({ description: 'PostgreSQL no responde' })
   async getHealth(): Promise<HealthResponseDto> {
-    try {
-      await this.postgres.check()
-    } catch {
+    if (!(await this.healthService.databaseResponds())) {
       throw new ServiceUnavailableException({
         status: 'error',
         postgres: 'error',

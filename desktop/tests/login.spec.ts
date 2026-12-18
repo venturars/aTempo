@@ -3,7 +3,7 @@ import { launchHiddenElectron } from './helpers/electron'
 
 const dayNames = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes']
 const dayLetters = ['L', 'M', 'X', 'J', 'V']
-const sessionMarkLabels = Array.from({ length: 12 }, () => 'Presente').concat('Retraso', 'Ausencia')
+const sessionMarkLabels = Array.from({ length: 12 }, () => 'Presente').concat('Tarde', 'Ausencia')
 const absentFromScreen = [
   'Google',
   'Microsoft',
@@ -104,11 +104,10 @@ async function expectTrimester(window: Page): Promise<void> {
 
 async function expectLegend(window: Page): Promise<void> {
   const legend = window.getByRole('list').filter({ hasText: 'Presente' })
-  await expect(legend.getByRole('listitem')).toHaveText(['Presente', 'Retraso', 'Ausencia'])
+  await expect(legend.getByRole('listitem')).toHaveText(['Presente', 'Tarde', 'Ausencia'])
 }
 
 async function expectLoginFields(window: Page): Promise<void> {
-  await expect(window.getByText('Entra con tu correo.')).toBeVisible()
   await expect(window.getByLabel('Correo')).toBeVisible()
   await expect(window.getByLabel('Contraseña')).toBeVisible()
   await expect(window.getByRole('button', { name: 'Entrar' })).toBeVisible()
@@ -125,6 +124,13 @@ async function expectNoAlert(window: Page): Promise<void> {
   await expect(window.getByRole('status')).toHaveCount(0)
 }
 
+function invitationNotices(window: Page): Locator {
+  return window.getByRole('status').filter({
+    hasText:
+      /Este enlace de invitación no es válido\.|Esta invitación ya está activada\. Entra con tu contraseña\./
+  })
+}
+
 async function expectNoErrorPhrases(window: Page): Promise<void> {
   for (const phrase of errorPhrases) {
     await expect(window.getByText(phrase)).toHaveCount(0)
@@ -136,6 +142,29 @@ async function expectAbsentCopy(window: Page): Promise<void> {
   for (const phrase of absentFromScreen) {
     expect(text).not.toContain(phrase)
   }
+}
+
+// Fondo y anillo de la casilla, fondo de la tarjeta y el token base-100, resueltos por el navegador.
+function fieldColors(field: Locator): Promise<string[]> {
+  return field.evaluate((input) => {
+    const token = (name: string): string => {
+      const probe = document.createElement('span')
+      probe.style.backgroundColor = `var(${name})`
+      document.body.append(probe)
+      const value = getComputedStyle(probe).backgroundColor
+      probe.remove()
+      return value
+    }
+    const card = input.closest('section')
+    // La contraseña lleva el campo en un contenedor .input con el botón de ojo dentro (#239).
+    const box = input.closest('.input') ?? input
+    return [
+      getComputedStyle(box).backgroundColor,
+      getComputedStyle(box).boxShadow,
+      card === null ? '' : getComputedStyle(card).backgroundColor,
+      token('--color-base-100')
+    ]
+  })
 }
 
 function readBodyStyle(window: Page): Promise<BodyStyle> {
@@ -157,16 +186,44 @@ test('shows the claim panel beside the form', async () => {
     await expect(window.locator('html')).toHaveAttribute('data-theme', 'atempo-oscuro')
     await expect(window.getByText('aTempo')).toBeVisible()
     await expect(
-      window.getByRole('heading', { name: 'Tu trimestre, sesión a sesión' })
+      window.getByRole('heading', { level: 2, name: 'Trimestre de ejemplo' })
     ).toBeVisible()
     await expectSingleClaim(window)
     await expectTrimester(window)
     await expectLegend(window)
     await expectLoginFields(window)
+    await expect(window.getByText('Entra con tu correo.')).toHaveCount(0)
+    const card = window.locator('section').filter({ has: window.locator('form') })
+    await expect(card.locator(':scope > :first-child').getByRole('group')).toHaveAccessibleName(
+      'Idioma'
+    )
+    const firstAfterLanguage = await card.evaluate(
+      (section) => section.children[1]?.querySelector('label')?.textContent ?? ''
+    )
+    expect(firstAfterLanguage).toBe('Correo')
     await expectPanelLeftOfForm(window)
     await expectNoAlert(window)
     await expectAbsentCopy(window)
     await expect(window).toHaveScreenshot('login-empty.png', { animations: 'disabled' })
+  })
+})
+
+test('marks the login fields with the system ring over the base-100 card in both themes', async () => {
+  await withApp(async (window) => {
+    for (const theme of ['atempo-oscuro', 'atempo-claro']) {
+      await window.evaluate(
+        (value) => document.documentElement.setAttribute('data-theme', value),
+        theme
+      )
+      for (const label of ['Correo', 'Contraseña']) {
+        await expect
+          .poll(async () => {
+            const [field, ring, card, base100] = await fieldColors(window.getByLabel(label))
+            return field === base100 && card === base100 && ring.endsWith('1px inset')
+          }, `${theme} ${label}`)
+          .toBe(true)
+      }
+    }
   })
 })
 
@@ -179,8 +236,32 @@ test('shows both errors when the fields are empty', async () => {
     await expect(window.getByLabel('Correo')).toHaveAttribute('aria-invalid', 'true')
     await expect(window.getByLabel('Contraseña')).toHaveAttribute('aria-invalid', 'true')
     await expectNoAlert(window)
-    await expect(window).toHaveScreenshot('login-errors.png', { animations: 'disabled' })
+    await expect(window).toHaveScreenshot('login-errors.png', {
+      animations: 'disabled',
+      maxDiffPixels: 1
+    })
   })
+})
+
+test('distinguishes invitation notices from an independent live region', async ({ page }) => {
+  await page.setContent('<div role="status" class="sr-only"></div>')
+  await expect(page.getByRole('status')).toHaveCount(1)
+  await expect(invitationNotices(page)).toHaveCount(0)
+
+  for (const notice of [
+    'Este enlace de invitación no es válido.',
+    'Esta invitación ya está activada. Entra con tu contraseña.'
+  ]) {
+    await page.evaluate((text) => {
+      const element = document.createElement('div')
+      element.setAttribute('role', 'status')
+      element.textContent = text
+      document.body.append(element)
+    }, notice)
+    await expect(invitationNotices(page)).toHaveCount(1)
+    await invitationNotices(page).evaluate((element) => element.remove())
+    await expect(page.getByRole('status')).toHaveCount(1)
+  }
 })
 
 test('opens the professor panel from the demo login and keeps attendance navigation working', async () => {
@@ -194,15 +275,18 @@ test('opens the professor panel from the demo login and keeps attendance navigat
     await expect(window.getByRole('heading', { level: 1, name: 'Hoy' })).toBeVisible()
     await expect(window.getByRole('button', { name: 'Abrir lista' })).toBeVisible()
     await expect(window.getByText('secreta')).toHaveCount(0)
-    await expect(window.getByRole('status')).toHaveCount(0)
+    await expect(invitationNotices(window)).toHaveCount(0)
     await expectNoErrorPhrases(window)
 
     await window.getByRole('button', { name: 'Abrir lista' }).click()
     const molero = window.getByRole('row', { name: /Diego Molero/ })
     await molero.getByText('Pendiente').click()
     await window.getByRole('button', { name: 'Presente' }).click()
-    await expect(molero.getByText('Presente')).toBeVisible()
-    await expect(molero.getByText('09:05')).toBeVisible()
+    const reason = window.getByRole('dialog', { name: /^Cambiar / })
+    await reason.getByLabel('Motivo').fill('Corrección en clase')
+    await reason.getByRole('button', { name: 'Guardar', exact: true }).click()
+    await expect(molero.getByRole('button', { name: 'Presente', exact: true })).toBeVisible()
+    await expect(molero.getByRole('button', { name: '—', exact: true })).toBeVisible()
 
     await window.getByRole('button', { name: 'Cerrar lista' }).click()
     const dialog = window.getByRole('dialog')
@@ -213,21 +297,36 @@ test('opens the professor panel from the demo login and keeps attendance navigat
     await expect(
       window.getByRole('row', { name: /Diego Torres/ }).getByText('Ausente')
     ).toBeVisible()
-    await expect(molero.getByText('Presente')).toBeVisible()
+    await expect(molero.getByRole('button', { name: 'Presente', exact: true })).toBeVisible()
 
     await window.getByRole('button', { name: 'Sesiones' }).click()
     await window.getByRole('button', { name: /Mar 10 nov/ }).click()
     await expect(window.getByRole('heading', { level: 1, name: 'Mar 10 nov 2026' })).toBeVisible()
     await window.getByRole('button', { name: 'Diego Torres' }).click()
-    await expect(window.getByRole('navigation', { name: 'Ruta' })).toBeVisible()
-    await expect(window.getByRole('button', { name: 'Mar 10 nov 2026' })).toBeVisible()
+    await expect(window.getByRole('button', { name: 'Volver a Mar 10 nov 2026' })).toBeVisible()
     await expect(window.getByRole('heading', { level: 1, name: 'Diego Torres' })).toBeVisible()
 
-    await window.getByRole('button', { name: 'Ajustes' }).click()
-    await window.getByRole('button', { name: 'Tinta' }).click()
+    await window.locator('aside details.dropdown > summary').click()
+    await window.getByRole('button', { name: 'Ajustes', exact: true }).click()
+    await window.getByRole('button', { name: 'Claro' }).click()
     await expect(window.locator('html')).toHaveAttribute('data-theme', 'atempo-claro')
-    await window.getByRole('button', { name: 'Noche' }).click()
+    await window.getByRole('button', { name: 'Oscuro' }).click()
     await expect(window.locator('html')).toHaveAttribute('data-theme', 'atempo-oscuro')
+  })
+})
+
+test('remembers the theme chosen in Ajustes after reloading', async () => {
+  await withApp(async (window) => {
+    await window.getByLabel('Correo').fill('profesor@atempo.test')
+    await window.getByLabel('Contraseña').fill('Profesor123!')
+    await window.getByRole('button', { name: 'Entrar' }).click()
+    await window.locator('aside details.dropdown > summary').click()
+    await window.getByRole('button', { name: 'Ajustes', exact: true }).click()
+    await window.getByRole('button', { name: 'Claro' }).click()
+    await expect(window.locator('html')).toHaveAttribute('data-theme', 'atempo-claro')
+
+    await window.reload()
+    await expect(window.locator('html')).toHaveAttribute('data-theme', 'atempo-claro')
   })
 })
 

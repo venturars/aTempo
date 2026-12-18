@@ -1,17 +1,19 @@
 import { create } from 'zustand'
-import { useSessionStore } from '../session/sessionStore'
-import { useStudentAccountsStore } from '../student/studentAccounts'
+import { invalidLoginErrorCode, loginWebSession, webSessionRevision } from '../auth/webSession'
+import type { TextKey } from '../lang/messages'
+import { rehydrateWebSession, useSessionStore } from '../session/sessionStore'
 import { validateLogin } from './validateLogin'
 
 type LoginState = {
   email: string
   password: string
-  emailError: string
-  passwordError: string
-  loginError: string
+  emailError: TextKey | ''
+  passwordError: TextKey | ''
+  loginError: TextKey | ''
+  isSubmitting: boolean
   setEmail: (email: string) => void
   setPassword: (password: string) => void
-  submit: () => boolean
+  submitWithAuth: () => Promise<boolean>
 }
 
 export const useLoginStore = create<LoginState>((set, get) => ({
@@ -20,30 +22,67 @@ export const useLoginStore = create<LoginState>((set, get) => ({
   emailError: '',
   passwordError: '',
   loginError: '',
+  isSubmitting: false,
   setEmail: (email) => set({ email, loginError: '' }),
   setPassword: (password) => set({ password, loginError: '' }),
-  submit: () => {
+  submitWithAuth: async () => {
     const { email, password } = get()
     const errors = validateLogin(email, password)
     if (errors.email !== '' || errors.password !== '') {
-      set({ emailError: errors.email, passwordError: errors.password, loginError: '' })
-      return false
-    }
-
-    // El mismo aviso para un correo sin cuenta y una contraseña equivocada:
-    // así no se puede averiguar qué correos tienen cuenta.
-    const account = useStudentAccountsStore.getState().findByEmail(email)
-    if (account === undefined || account.password !== password) {
       set({
-        emailError: '',
-        passwordError: '',
-        loginError: 'El correo o la contraseña no son correctos. Revísalos y prueba otra vez.'
+        emailError: errors.email,
+        passwordError: errors.password,
+        loginError: ''
       })
       return false
     }
 
-    set({ emailError: '', passwordError: '', loginError: '' })
-    useSessionStore.getState().startStudentSession(account.email)
-    return true
+    set({ isSubmitting: true, loginError: '' })
+    const started = useSessionStore.getState().sessionVersion
+    try {
+      let acceptedRevision: string | null = null
+      const session = await loginWebSession(email, password, (revision) => {
+        acceptedRevision = revision
+      })
+      const sessionStore = useSessionStore.getState()
+      const generationChanged =
+        started !== sessionStore.sessionVersion || acceptedRevision !== webSessionRevision()
+      const normalizedEmail = email.trim().toLowerCase()
+      if (generationChanged || session?.email.trim().toLowerCase() !== normalizedEmail) {
+        await rehydrateWebSession()
+        const current = useSessionStore.getState()
+        if (generationChanged || current.email !== normalizedEmail || current.profile === null) {
+          set({
+            password: '',
+            loginError:
+              !generationChanged && current.profile === null ? 'login.errors.unavailable' : '',
+            isSubmitting: false
+          })
+          return false
+        }
+      } else {
+        sessionStore.setSession(session)
+      }
+      set({
+        email: '',
+        password: '',
+        emailError: '',
+        passwordError: '',
+        loginError: '',
+        isSubmitting: false
+      })
+      return true
+    } catch (error) {
+      const invalidCredentials = error instanceof Error && error.message === invalidLoginErrorCode
+      set({
+        emailError: '',
+        passwordError: '',
+        loginError: invalidCredentials
+          ? 'login.errors.wrongCredentials'
+          : 'login.errors.unavailable',
+        isSubmitting: false
+      })
+      return false
+    }
   }
 }))

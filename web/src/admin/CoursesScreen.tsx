@@ -1,78 +1,111 @@
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
-import { useAdminStore, type Course } from './adminStore'
-import { PageHeading } from './adminUi'
+import { Button, textLinkClassName, usePagination } from 'atempo-ui'
+import { pageSize } from '../shared/pageSize'
+import {
+  courseTeacherIds,
+  courseTeachers,
+  useAdminStore,
+  type Course,
+  type Person
+} from './adminStore'
+import { useAdminText } from './adminText'
+import { AdminListPages, PageHeading } from './adminUi'
 import { CourseForm } from './CourseForm'
 
 export function CoursesScreen({ mine = false }: { mine?: boolean }): React.JSX.Element {
   const { courses, people, currentPersonId, organization } = useAdminStore()
   const [creating, setCreating] = useState(false)
+  const t = useAdminText()
   const shown = courses.filter(
     (course) =>
-      course.organizationId === organization.id && (!mine || course.teacherId === currentPersonId)
+      course.organizationId === organization.id &&
+      (!mine || (currentPersonId !== null && courseTeacherIds(course).includes(currentPersonId)))
   )
 
   return (
     <>
       <PageHeading
-        title={mine ? 'Mis clases' : 'Cursos'}
-        description={
-          mine ? 'Tus cursos y sesiones como profesor.' : 'Asigna el grupo y prepara sus sesiones.'
-        }
+        title={mine ? t('courses.myClasses') : t('courses.title')}
+        description={mine ? t('courses.myDescription') : t('courses.description')}
       >
         {!mine && !creating ? (
-          <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>
-            Crear curso
-          </button>
+          <Button tone="primary" type="button" onClick={() => setCreating(true)}>
+            {t('courses.create')}
+          </Button>
         ) : null}
       </PageHeading>
       {mine ? (
-        <Link className="link w-fit text-sm" to="/admin">
-          Volver a administración
+        <Link className={textLinkClassName({}, 'w-fit text-sm')} to="/admin">
+          {t('courses.backToAdmin')}
         </Link>
       ) : null}
       {creating && !mine ? <CourseForm onCancel={() => setCreating(false)} /> : null}
       {shown.length === 0 ? (
-        <p className="text-base-content/60">
-          {mine
-            ? 'Todavía no tienes cursos asignados.'
-            : 'Todavía no hay cursos. Crea el primero para preparar una clase.'}
-        </p>
+        <p className="text-base-content/60">{mine ? t('courses.myEmpty') : t('courses.empty')}</p>
       ) : (
-        <div className="panel-card min-w-0 overflow-x-auto rounded-box">
-          <table className="table panel-table">
-            <caption className="sr-only">
-              {mine ? 'Mis cursos' : 'Cursos de la organización'}
-            </caption>
-            <thead>
-              <tr>
-                <th>Curso</th>
-                <th>Profesor</th>
-                <th>Alumnos</th>
-              </tr>
-            </thead>
-            <tbody>
-              {shown.map((course) => (
-                <tr key={course.id}>
-                  <td className="font-medium">
-                    <CourseLink course={course} mine={mine} />
-                  </td>
-                  <td>{people.find((person) => person.id === course.teacherId)?.name}</td>
-                  <td>{course.studentIds.length}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <CoursesTable courses={shown} people={people} mine={mine} />
       )}
     </>
+  )
+}
+
+export function CoursesTable({
+  courses,
+  people,
+  mine
+}: {
+  courses: Course[]
+  people: Person[]
+  mine: boolean
+}): React.JSX.Element {
+  const t = useAdminText()
+  const pages = usePagination(courses, pageSize)
+  return (
+    <div className="panel-card min-w-0 overflow-hidden rounded-box">
+      <div className="overflow-x-auto">
+        <table className="table panel-table">
+          <caption className="sr-only">
+            {mine ? t('courses.myCaption') : t('courses.caption')}
+          </caption>
+          <thead>
+            <tr>
+              <th>{t('courses.course')}</th>
+              <th>{t('common.teachers')}</th>
+              <th>{t('common.students')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {pages.items.map((course) => (
+              <tr key={course.id}>
+                <td className="font-medium">
+                  <CourseLink course={course} mine={mine} />
+                </td>
+                <td>
+                  {courseTeachers(course, people)
+                    .map((person) => person.name)
+                    .join(', ')}
+                </td>
+                <td>{course.studentIds.length}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <AdminListPages
+        pages={pages}
+        range="courses.range"
+        navigation={mine ? 'courses.myPages' : 'courses.pages'}
+        className="border-t border-base-content/4 px-5 py-3"
+      />
+    </div>
   )
 }
 
 function CourseLink({ course, mine }: { course: Course; mine: boolean }): React.JSX.Element {
   return mine ? (
     <Link
-      className="link link-hover"
+      className={textLinkClassName({ hover: true })}
       to="/admin/my-classes/$courseId"
       params={{ courseId: course.id }}
     >
@@ -80,7 +113,7 @@ function CourseLink({ course, mine }: { course: Course; mine: boolean }): React.
     </Link>
   ) : (
     <Link
-      className="link link-hover"
+      className={textLinkClassName({ hover: true })}
       to="/admin/courses/$courseId"
       params={{ courseId: course.id }}
     >

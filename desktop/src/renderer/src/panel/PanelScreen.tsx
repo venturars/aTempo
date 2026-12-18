@@ -1,47 +1,149 @@
-import { useEffect, useRef, useState } from 'react'
-import { nextDemoArrival, usePanelStore, type PanelTab } from './panelStore'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useNavigate } from '@tanstack/react-router'
+import { Alert, Badge, Button, Spinner } from 'atempo-ui'
+import { checkedInByStudent } from '../api/attendanceRules'
+import { getDemoControls } from '../api/client'
+import { clockTime, dayOf } from '../api/isoTime'
+import { explicitlyUsesMockTransport, usesHttpTransport } from '../api/transportMode'
+import { formatCivilDate, formatTime } from '../lang/format'
+import type { TextKey } from '../lang/messages'
+import { text, useText } from '../lang/useText'
+import { useLoginStore } from '../login/loginStore'
+import { teacherDemoAccount } from '../login/teacherDemoAccount'
+import { BackButton } from '../navigation/BackButton'
+import { useSessionStore } from '../session/sessionStore'
+import { isEditablePhase } from './apiValues'
+import {
+  todayArrival,
+  todayMark,
+  todayPhase,
+  usePanelStore,
+  type MarkChange,
+  type PanelTab,
+  type TodayStudent
+} from './panelStore'
+import { AccountMenu } from './AccountMenu'
+import { ChangePasswordDialog } from './ChangePasswordDialog'
 import { Avatar } from './avatar'
+import { AttendanceRefreshNotice, CorrectionReasonDialog } from './CorrectionReasonDialog'
 import { JustificationAccess } from './JustificationAccess'
 import { MarkControl } from './markControl'
+import { CorrectionDialog, type CorrectionDraft } from './markCorrection'
+import { CourseNotices } from './CourseNotices'
+import { demoNoticesCourseId } from './courseNoticesApi'
 import { SettingsView } from './SettingsView'
 import { SessionQr } from './sessionQr'
+import { PlannedSessionPicker, SessionsListView } from './SessionsListView'
 import { StatsView } from './StatsView'
 import { StudentHistory } from './StudentHistory'
+import { StudentJustifications } from './StudentJustifications'
 import { RiskHint } from './riskHint'
 import {
-  classSessions,
   compareByName,
   course,
   dashboardDate,
   dashboardHeading,
-  rollStatus,
-  rollTime,
-  rosterNames,
+  rowsWithMarks,
   sessionCounts,
+  sessionsListDemo,
+  sessionTitle,
   studentHistory,
+  studentJustifications,
   studentSummary,
+  timeRangeLabel,
   type Attendance,
   type ClassSession,
   type Phase,
   type RosterRow
 } from './roster'
 
-const tabs: { id: PanelTab; label: string }[] = [
-  { id: 0, label: 'Dashboard' },
-  { id: 1, label: 'Sesiones' },
-  { id: 2, label: 'Estadísticas' },
-  { id: 3, label: 'Ajustes' }
+const tabs: { id: PanelTab; label: TextKey }[] = [
+  { id: 0, label: 'panel.nav.dashboard' },
+  { id: 1, label: 'panel.nav.sessions' },
+  { id: 2, label: 'panel.nav.stats' },
+  { id: 3, label: 'panel.nav.settings' }
 ]
+const sections = tabs.filter((item) => item.id !== 3)
 
-export function PanelScreen(): React.JSX.Element {
+// Nombre de la barra lateral. Si se abre la ruta del panel sin entrar, el de la cuenta de ejemplo.
+function useTeacherName(): string {
+  return (
+    useSessionStore((state) => state.name) ?? (usesHttpTransport() ? '' : teacherDemoAccount.name)
+  )
+}
+
+// Quién firma una corrección: solo un profesor con la sesión abierta. Sin sesión no se guarda.
+function useSigner(): string | null {
+  return useSessionStore((state) => (state.profile === 'teacher' ? state.name : null))
+}
+
+const noSignerText: TextKey = 'panel.correction.noSigner'
+const notSavedText: TextKey = 'panel.correction.notSaved'
+
+function shownTime(time: string): string {
+  return time === '—' ? time : formatTime(time)
+}
+
+export function PanelScreen({ demoMode = true }: { demoMode?: boolean }): React.JSX.Element {
+  const t = useText()
+  const connected = usesHttpTransport()
   const tab = usePanelStore((state) => state.tab)
   const classId = usePanelStore((state) => state.classId)
-  const studentName = usePanelStore((state) => state.studentName)
+  const studentName = usePanelStore((state) => (connected ? null : state.studentName))
+  const todayLoad = usePanelStore((state) => state.todayLoad)
+  const courseId = usePanelStore((state) => state.session?.courseId ?? null)
+  const noticesCourseId = demoMode ? demoNoticesCourseId : todayLoad === 'ready' ? courseId : null
+  const sessionVersion = useSessionStore((state) => state.sessionVersion)
   const setTab = usePanelStore((state) => state.setTab)
   const goBack = usePanelStore((state) => state.goBack)
-  const selected = classSessions.find((session) => session.id === classId) ?? null
-  const title = pageTitle(tab, selected, studentName)
-  const crumbs = crumbTrail(tab, selected, studentName, title)
+  const selected = connected
+    ? null
+    : (sessionsListDemo.find((session) => session.id === classId) ?? null)
+  const title = connected && tab === 0 ? t('roster.today') : pageTitle(tab, selected)
+  const back = backLabel(tab, selected, studentName)
+  const teacherName = useTeacherName()
+  const signedIn = useSessionStore((state) => state.profile === 'teacher')
+  const canOpenAdministration = useSessionStore(
+    (state) => state.profile === 'teacher' && state.canOpenAdministration
+  )
+  // Con Auth0 la contraseña vive en Auth0: la de la demo no sirve para entrar.
+  const [authConfigured, setAuthConfigured] = useState(() => !explicitlyUsesMockTransport())
+  useEffect(() => {
+    if (explicitlyUsesMockTransport()) return
+    void window.api.auth.isConfigured().then(setAuthConfigured, () => setAuthConfigured(true))
+  }, [])
+  const [changingPassword, setChangingPassword] = useState(false)
+  const [passwordChanged, setPasswordChanged] = useState(false)
+  const navigate = useNavigate()
+  // El reinicio de Hoy puede llegar a la vista antes de que el router la desmonte.
+  const leavingPanelRef = useRef(false)
+
+  const leaveSignedOutPanel = useCallback(() => {
+    if (leavingPanelRef.current) return
+    leavingPanelRef.current = true
+    usePanelStore.getState().resetToday()
+    useSessionStore.getState().clearSession()
+    useLoginStore.getState().showSessionExpired()
+    setTab(0)
+    void navigate({ to: '/' })
+  }, [navigate, setTab])
+
+  useEffect(() => {
+    if (todayLoad === 'signedOut') leaveSignedOutPanel()
+  }, [todayLoad, leaveSignedOutPanel])
+
+  function logOut(): void {
+    leavingPanelRef.current = true
+    usePanelStore.getState().resetToday()
+    useSessionStore.getState().endSession()
+    setTab(0)
+    void navigate({ to: '/', replace: true })
+  }
+
+  function openAdministration(): void {
+    setTab(0)
+    void navigate({ to: '/admin' })
+  }
 
   return (
     <div className="teacher-panel grid min-h-screen grid-cols-1 bg-base-200 md:grid-cols-[15rem_minmax(0,1fr)]">
@@ -53,33 +155,42 @@ export function PanelScreen(): React.JSX.Element {
         >
           aTempo
         </button>
-        <nav aria-label="Secciones">
+        <nav aria-label={t('panel.nav.sections')}>
           <ul className="menu w-full px-2">
-            {tabs.map((item) => (
-              <li key={item.id}>
-                <button
-                  type="button"
-                  className={
-                    tab === item.id
-                      ? 'cursor-pointer bg-primary/10 font-medium text-primary'
-                      : 'cursor-pointer font-normal text-base-content/70'
-                  }
-                  aria-current={tab === item.id ? 'page' : undefined}
-                  onClick={() => setTab(item.id)}
-                >
-                  {item.label}
-                </button>
-              </li>
-            ))}
+            {sections
+              .filter((item) => !connected || item.id !== 2)
+              .map((item) => (
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    className={
+                      tab === item.id
+                        ? 'cursor-pointer bg-primary/10 font-medium text-primary'
+                        : 'cursor-pointer font-normal text-base-content/70'
+                    }
+                    aria-current={tab === item.id ? 'page' : undefined}
+                    onClick={() => setTab(item.id)}
+                  >
+                    {t(item.label)}
+                  </button>
+                </li>
+              ))}
           </ul>
         </nav>
-        <div className="mt-auto flex items-stretch gap-3 border-t border-base-content/4 px-5 py-4">
-          <Avatar name="Ventura Rodriguez" tall />
-          <span className="flex flex-col">
-            <span className="text-sm font-medium">Ventura Rodriguez</span>
-            <span className="text-meta text-base-content/60">Profesor</span>
-          </span>
-        </div>
+        <AccountMenu
+          name={teacherName}
+          onOpenSettings={demoMode ? () => setTab(3) : undefined}
+          onOpenAdministration={canOpenAdministration ? openAdministration : undefined}
+          onChangePassword={
+            signedIn && !authConfigured
+              ? () => {
+                  setPasswordChanged(false)
+                  setChangingPassword(true)
+                }
+              : undefined
+          }
+          onLogOut={logOut}
+        />
       </aside>
       <main
         className={`mx-auto flex w-full min-w-0 justify-self-center flex-col gap-5 px-8 py-8 ${
@@ -87,28 +198,7 @@ export function PanelScreen(): React.JSX.Element {
         }`}
       >
         <header className="flex flex-col gap-3">
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              {studentName !== null ? (
-                <Breadcrumb
-                  crumbs={crumbs}
-                  onBack={goBack}
-                  onRoot={() => setTab(tab)}
-                  plainCurrent
-                />
-              ) : (
-                <div className={tab === 0 ? 'flex items-baseline gap-3' : undefined}>
-                  <Breadcrumb crumbs={crumbs} onBack={goBack} onRoot={() => setTab(tab)} />
-                  {tab === 0 ? (
-                    <p className="text-sm text-base-content/60">{dashboardDate}</p>
-                  ) : null}
-                </div>
-              )}
-            </div>
-            {tab === 1 && selected !== null && studentName === null ? (
-              <JustificationAccess />
-            ) : null}
-          </div>
+          {back !== null ? <BackButton to={back} onClick={goBack} /> : null}
           {studentName !== null ? (
             <div className="flex items-center gap-3">
               <Avatar name={studentName} tall />
@@ -117,227 +207,334 @@ export function PanelScreen(): React.JSX.Element {
                 <p className="text-sm text-base-content/60">{course.name}</p>
               </div>
             </div>
-          ) : null}
+          ) : (
+            <div className="flex items-start justify-between gap-3">
+              <div className={tab === 0 ? 'flex min-w-0 items-baseline gap-3' : 'min-w-0'}>
+                <h1 className="text-xl font-medium">{title}</h1>
+                {tab === 0 && !connected ? (
+                  <p className="text-sm text-base-content/60">{dashboardDate()}</p>
+                ) : null}
+              </div>
+              {tab === 1 && selected !== null ? <JustificationAccess /> : null}
+            </div>
+          )}
         </header>
-        {studentName !== null ? (
+        {passwordChanged ? (
+          <p className="text-sm text-success" role="status">
+            {t('panel.password.changed')}
+          </p>
+        ) : null}
+        {connected && (tab === 0 || tab === 1) ? (
+          <>
+            <TodayView leavingPanelRef={leavingPanelRef} connected />
+            {tab === 0 && noticesCourseId !== null ? (
+              <CourseNotices
+                key={`${sessionVersion}:${demoMode}:${noticesCourseId}`}
+                courseId={noticesCourseId}
+                demoMode={demoMode}
+                onSignedOut={leaveSignedOutPanel}
+              />
+            ) : null}
+          </>
+        ) : studentName !== null ? (
           <StudentFile name={studentName} />
         ) : tab === 0 ? (
-          <TodayView />
+          <TodayView leavingPanelRef={leavingPanelRef} />
         ) : tab === 1 ? (
           <ClassesView selected={selected} />
-        ) : tab === 2 ? (
+        ) : tab === 2 && !connected ? (
           <StatsView />
         ) : (
           <SettingsView />
         )}
       </main>
+      {changingPassword && signedIn ? (
+        <ChangePasswordDialog
+          onClose={() => setChangingPassword(false)}
+          onSaved={() => setPasswordChanged(true)}
+        />
+      ) : null}
       <CloseDialog />
+      <CorrectionReasonDialog />
     </div>
   )
 }
 
-function pageTitle(
-  tab: PanelTab,
-  selected: ClassSession | null,
-  studentName: string | null
-): string {
-  if (studentName !== null) {
-    return studentName
-  }
+function pageTitle(tab: PanelTab, selected: ClassSession | null): string {
   if (tab === 1 && selected !== null) {
-    return `${selected.id} 2026`
+    return sessionTitle(selected.id)
   }
   if (tab === 0) {
     return dashboardHeading()
   }
-  return tabs[tab]?.label ?? 'Dashboard'
+  return text(tabs[tab]?.label ?? 'panel.nav.dashboard')
 }
 
-type Crumb = {
-  label: string
-  action: 'root' | 'back' | 'current'
-}
-
-function crumbTrail(
+// La pantalla a la que vuelve el botón de arriba. Las secciones de la barra lateral no tienen.
+function backLabel(
   tab: PanelTab,
   selected: ClassSession | null,
-  studentName: string | null,
-  title: string
-): Crumb[] {
-  if (studentName !== null && tab === 1 && selected !== null) {
-    return [
-      { label: 'Sesiones', action: 'root' },
-      { label: `${selected.id} 2026`, action: 'back' },
-      { label: studentName, action: 'current' }
-    ]
-  }
+  studentName: string | null
+): string | null {
   if (studentName !== null) {
-    return [
-      { label: tab === 0 ? dashboardHeading() : (tabs[tab]?.label ?? 'Dashboard'), action: 'root' },
-      { label: studentName, action: 'current' }
-    ]
+    if (tab === 1 && selected !== null) {
+      return sessionTitle(selected.id)
+    }
+    return pageTitle(tab, null)
   }
   if (tab === 1 && selected !== null) {
-    return [
-      { label: 'Sesiones', action: 'root' },
-      { label: title, action: 'current' }
-    ]
+    return text('panel.nav.sessions')
   }
-  return [{ label: title, action: 'current' }]
+  return null
 }
 
-function Breadcrumb({
-  crumbs,
-  onBack,
-  onRoot,
-  plainCurrent = false
+function TodayView({
+  leavingPanelRef,
+  connected = false
 }: {
-  crumbs: Crumb[]
-  onBack: () => void
-  onRoot: () => void
-  plainCurrent?: boolean
+  leavingPanelRef: React.RefObject<boolean>
+  connected?: boolean
 }): React.JSX.Element {
-  const trail = crumbs.some((crumb) => crumb.action !== 'current')
-  if (!trail) {
-    return <h1 className="text-xl font-medium">{crumbs[0]?.label}</h1>
-  }
+  const t = useText()
+  const todayLoad = usePanelStore((state) => state.todayLoad)
+  const todayResets = usePanelStore((state) => state.todayResets)
+  const todayError = usePanelStore((state) => state.todayError)
+  const correctionOpen = usePanelStore((state) => state.pendingCorrection !== null)
+  const loadToday = usePanelStore((state) => state.loadToday)
 
+  useEffect(() => {
+    if (todayLoad === 'loading' && !leavingPanelRef.current) {
+      void loadToday()
+    }
+  }, [leavingPanelRef, todayLoad, todayResets, loadToday])
+
+  const alert =
+    todayError === null ? null : (
+      <Alert role="alert" tone="error" variant="soft">
+        <span>{t(todayError)}</span>
+      </Alert>
+    )
+
+  const picker = connected ? <PlannedSessionPicker /> : null
+
+  if (todayLoad === 'loading' || todayLoad === 'signedOut') {
+    return (
+      <>
+        {picker}
+        <section className="card bg-base-100 shadow-sm">
+          <div className="card-body items-center">
+            <Spinner label={t(connected ? 'panel.sessions.loading' : 'panel.today.loading')} />
+          </div>
+        </section>
+      </>
+    )
+  }
+  if (todayLoad === 'denied') {
+    return (
+      <>
+        {picker}
+        {alert}
+      </>
+    )
+  }
+  if (todayLoad === 'failed') {
+    return (
+      <>
+        {picker}
+        {alert}
+        <Button type="button" className="w-fit" onClick={() => void loadToday()}>
+          {t('panel.today.retry')}
+        </Button>
+      </>
+    )
+  }
+  if (todayLoad === 'empty') {
+    return (
+      <section className="card bg-base-100 shadow-sm">
+        <div className="card-body">
+          <p className="text-sm text-base-content/60">
+            {t(connected ? 'panel.sessions.noClasses' : 'panel.today.noClasses')}
+          </p>
+        </div>
+      </section>
+    )
+  }
   return (
-    <nav className="breadcrumbs text-sm" aria-label="Ruta">
-      <ul>
-        {crumbs.map((crumb) => (
-          <li
-            key={crumb.label}
-            className={crumb.action === 'current' ? '[&>*]:cursor-default' : ''}
-          >
-            {crumb.action === 'current' ? (
-              plainCurrent ? (
-                <span className="text-sm font-medium">{crumb.label}</span>
-              ) : (
-                <h1 className="text-sm font-medium hover:no-underline">{crumb.label}</h1>
-              )
-            ) : (
-              <button
-                type="button"
-                className="cursor-pointer text-sm text-base-content/55 hover:text-base-content"
-                onClick={crumb.action === 'root' ? onRoot : onBack}
-              >
-                {crumb.label}
-              </button>
-            )}
-          </li>
-        ))}
-      </ul>
-    </nav>
+    <>
+      {picker}
+      {alert}
+      {correctionOpen ? null : <AttendanceRefreshNotice />}
+      <TodayClass connected={connected} />
+    </>
   )
 }
 
-function TodayView(): React.JSX.Element {
-  const openedAt = usePanelStore((state) => state.openedAt)
-  const demoArrivals = usePanelStore((state) => state.demoArrivals)
+const attendanceRefreshMilliseconds = 5000
+
+function TodayClass({ connected }: { connected: boolean }): React.JSX.Element {
+  const t = useText()
+  const session = usePanelStore((state) => state.session)
+  const students = usePanelStore((state) => state.students)
+  const records = usePanelStore((state) => state.records)
+  const checkInCode = usePanelStore((state) => state.checkInCode)
+  const busy = usePanelStore((state) => state.busy)
+  const canSimulateArrival = usePanelStore((state) => state.canSimulateArrival)
   const simulateArrival = usePanelStore((state) => state.simulateArrival)
-  const phase = usePanelStore((state) => state.phase)
-  const marks = usePanelStore((state) => state.marks)
   const openSession = usePanelStore((state) => state.openSession)
   const askClose = usePanelStore((state) => state.askClose)
   const reopenSession = usePanelStore((state) => state.reopenSession)
+  const canReopen = !connected && getDemoControls() !== null
+  const refreshCheckInCode = usePanelStore((state) => state.refreshCheckInCode)
+  const refreshAttendances = usePanelStore((state) => state.refreshAttendances)
+  const sessionRefreshPending = usePanelStore(
+    (state) => state.attendanceRefreshPending === 'session'
+  )
+  const listOpen = session?.state === 'open'
+  const shouldRefreshAttendances = listOpen || sessionRefreshPending
+
+  // La misma cadencia permite recuperar una sesión pendiente aunque no esté abierta.
+  useEffect(() => {
+    if (!shouldRefreshAttendances) return
+    const interval = window.setInterval(
+      () => void refreshAttendances(),
+      attendanceRefreshMilliseconds
+    )
+    return () => window.clearInterval(interval)
+  }, [shouldRefreshAttendances, refreshAttendances])
   const openStudent = usePanelStore((state) => state.openStudent)
-  const setMark = usePanelStore((state) => state.setMark)
-  const setTime = usePanelStore((state) => state.setTime)
-  const times = usePanelStore((state) => state.times)
-  const nextArrival = nextDemoArrival(marks, times)
-  const statuses = rosterNames.map((_, index) => rollStatus(phase, marks, index))
-  const present = statuses.filter((status) => status === 'presente').length
-  const late = statuses.filter((status) => status === 'retraso').length
-  const absent = statuses.filter((status) => status === 'ausente').length
-  const roster = rosterNames
-    .map((name, index) => ({ name, index, mark: statuses[index] ?? 'none' }))
+  const requestMark = usePanelStore((state) => state.requestMark)
+  const requestTime = usePanelStore((state) => state.requestTime)
+  const changes = usePanelStore((state) => state.changes)
+  const phase = todayPhase({ session })
+  const roster = students
+    .map((student) => ({
+      ...student,
+      mark: todayMark({ session, records }, student.studentId),
+      time: todayArrival({ records, session }, student.studentId),
+      checkedIn:
+        records[student.studentId] !== undefined && checkedInByStudent(records[student.studentId])
+    }))
     .sort((a, b) => compareByName(a.name, b.name))
+  const present = roster.filter((row) => row.mark === 'presente').length
+  const late = roster.filter((row) => row.mark === 'retraso').length
+  const absent = roster.filter((row) => row.mark === 'ausente').length
+  const courseName = session?.courseName ?? ''
+  const sessionDate = session === null ? '' : formatCivilDate(dayOf(session.startsAt))
+  const courseTime =
+    session === null
+      ? ''
+      : `${formatTime(clockTime(session.startsAt))}–${formatTime(clockTime(session.endsAt))}`
 
   return (
     <section className="card overflow-hidden bg-base-100 shadow-sm">
-      {phase === 'abierta' ? (
-        <div className="card-body flex-row flex-wrap items-center gap-6">
-          {openedAt !== null ? <SessionQr openedAt={openedAt} /> : null}
-          <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <h2 className="text-lg font-medium">{course.name}</h2>
-            <p className="text-sm text-base-content/60">{course.time}</p>
-            <button
-              type="button"
-              className="btn mt-2 w-fit"
-              disabled={nextArrival === -1}
-              onClick={() => simulateArrival(nextArrival)}
-            >
-              Simular llegada
-            </button>
-          </div>
-          <button type="button" className="btn btn-primary" onClick={askClose}>
-            Cerrar lista
-          </button>
-        </div>
-      ) : (
-        <div className="card-body gap-5">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="flex flex-col gap-1">
-              <h2 className="text-lg font-medium">{course.name}</h2>
-              <p className="text-sm text-base-content/60">{course.time}</p>
-            </div>
-            {phase === 'programada' ? (
-              <button type="button" className="btn btn-primary" onClick={openSession}>
-                Abrir lista
-              </button>
-            ) : null}
-            {phase === 'cerrada' ? (
-              <button type="button" className="btn" onClick={reopenSession}>
-                Volver a abrir
-              </button>
+      <div className="card-body gap-5">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-col gap-1">
+            <h2 className="text-lg font-medium">{courseName}</h2>
+            <p className="text-sm text-base-content/60">{courseTime}</p>
+            {connected && session !== null ? (
+              <p className="text-sm text-base-content/60">
+                {sessionDate} · {session.room}
+              </p>
             ) : null}
           </div>
-          {phase === 'cerrada' ? (
-            <div className="grid grid-cols-3 gap-3">
-              <StatWell value={String(present)} label="Presentes" />
-              <StatWell value={String(late)} label="Tarde" />
-              <StatWell value={String(absent)} label="Ausentes" />
+          {phase === 'programada' ? (
+            <Button type="button" tone="primary" disabled={busy} onClick={() => void openSession()}>
+              {t('panel.today.openList')}
+            </Button>
+          ) : null}
+          {phase === 'abierta' ? (
+            <div className="flex flex-wrap gap-2">
+              {connected ? null : (
+                <Button
+                  type="button"
+                  disabled={busy || !canSimulateArrival}
+                  onClick={() => void simulateArrival()}
+                >
+                  {t('panel.today.simulateArrival')}
+                </Button>
+              )}
+              <Button type="button" tone="primary" disabled={busy} onClick={askClose}>
+                {t('panel.today.closeList')}
+              </Button>
             </div>
           ) : null}
+          {phase === 'cancelada' ? (
+            <Badge variant="ghost">{t('panel.today.cancelled')}</Badge>
+          ) : null}
+          {phase === 'cerrada' && !connected ? (
+            <Button
+              type="button"
+              disabled={busy || !canReopen}
+              onClick={() => void reopenSession()}
+            >
+              {t('panel.today.reopen')}
+            </Button>
+          ) : null}
         </div>
+        {phase === 'abierta' ? (
+          <div className="flex justify-center py-2">
+            <SessionQr
+              key={session?.id}
+              sessionId={connected ? session?.id : undefined}
+              code={checkInCode?.code ?? null}
+              expiresAt={checkInCode?.expiresAt ?? null}
+              onExpire={refreshCheckInCode}
+            />
+          </div>
+        ) : null}
+        {phase === 'cerrada' ? (
+          <div className="grid grid-cols-3 gap-3">
+            <StatWell value={String(present)} label={t('panel.counts.present')} />
+            <StatWell value={String(late)} label={t('panel.counts.late')} />
+            <StatWell value={String(absent)} label={t('panel.counts.absent')} />
+          </div>
+        ) : null}
+      </div>
+      {connected && roster.length === 0 ? (
+        <p className="border-t border-base-content/4 px-5 py-4 text-sm">
+          {t('panel.sessions.noStudents')}
+        </p>
+      ) : (
+        <RosterTable
+          roster={roster}
+          phase={phase}
+          openStudent={connected ? undefined : openStudent}
+          when={connected ? sessionDate : dashboardDate()}
+          requestMark={requestMark}
+          requestTime={requestTime}
+          changes={changes.filter((change) => change.sessionId === session?.id)}
+          embedded
+        />
       )}
-      <RosterTable
-        roster={roster}
-        demoArrivals={demoArrivals}
-        phase={phase}
-        times={times}
-        openStudent={openStudent}
-        setMark={setMark}
-        setTime={setTime}
-        embedded
-      />
     </section>
   )
 }
 
 function RosterTable({
   roster,
-  demoArrivals = {},
   phase,
-  times,
   openStudent,
-  setMark,
-  setTime,
+  when,
+  requestMark,
+  requestTime,
+  changes,
   compact = false,
   embedded = false
 }: {
-  demoArrivals?: Record<number, true>
-  roster: { name: string; index: number; mark: Attendance | 'none' }[]
+  roster: (TodayStudent & { mark: Attendance | 'none'; time: string; checkedIn: boolean })[]
   phase: Phase
-  times: Record<number, string>
-  openStudent: (name: string) => void
-  setMark: (index: number, mark: Attendance) => void
-  setTime: (index: number, time: string) => void
+  openStudent?: (name: string) => void
+  when: string
+  requestMark: (studentId: string, mark: Attendance) => void
+  requestTime: (studentId: string, time: string) => void
+  changes: MarkChange[]
   compact?: boolean
   embedded?: boolean
 }): React.JSX.Element {
-  const started = phase !== 'programada'
+  const t = useText()
+  const editable = isEditablePhase(phase)
+  const started = editable
   return (
     <div
       className={
@@ -358,35 +555,46 @@ function RosterTable({
         {started ? (
           <thead>
             <tr>
-              <th>Alumno</th>
-              <th>Entrada</th>
-              <th>Estado</th>
+              <th>{t('panel.table.student')}</th>
+              <th>{t('panel.table.arrival')}</th>
+              <th>{t('panel.table.status')}</th>
             </tr>
           </thead>
         ) : null}
         <tbody>
-          {roster.map(({ name, index, mark: status }) => (
-            <tr key={name}>
+          {roster.map(({ studentId, name, mark: status, time, checkedIn }) => (
+            <tr key={studentId}>
               <td>
                 <div className="flex w-full items-center gap-3">
-                  <button
-                    type="button"
-                    aria-label={name}
-                    className="flex cursor-pointer items-center gap-3 border-0 bg-transparent p-0 text-left font-medium text-inherit"
-                    onClick={() => openStudent(name)}
-                  >
-                    <Avatar name={name} compact={compact} />
-                    <span className="whitespace-nowrap">{name}</span>
-                  </button>
-                  {status === 'none' || status === 'pendiente' ? <RiskHint name={name} /> : null}
+                  {openStudent === undefined ? (
+                    <>
+                      <Avatar name={name} compact={compact} />
+                      <span className="whitespace-nowrap">{name}</span>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        aria-label={name}
+                        className="flex cursor-pointer items-center gap-3 border-0 bg-transparent p-0 text-left font-medium text-inherit"
+                        onClick={() => openStudent(name)}
+                      >
+                        <Avatar name={name} compact={compact} />
+                        <span className="whitespace-nowrap">{name}</span>
+                      </button>
+                      {status === 'none' || status === 'pendiente' ? (
+                        <RiskHint name={name} />
+                      ) : null}
+                    </>
+                  )}
                 </div>
               </td>
               {started ? (
                 <td>
                   <TimeField
-                    time={rollTime(status, index, times)}
-                    enabled={phase === 'abierta' && status !== 'ausente'}
-                    onCommit={(value) => setTime(index, value)}
+                    time={time}
+                    enabled={editable && (status === 'presente' || status === 'retraso')}
+                    onCommit={(value) => requestTime(studentId, value)}
                   />
                 </td>
               ) : null}
@@ -394,11 +602,11 @@ function RosterTable({
                 <td>
                   <MarkControl
                     status={status}
-                    arrivalAccepted={demoArrivals[index] === true}
-                    enabled={phase === 'abierta'}
+                    arrivalAccepted={checkedIn}
                     person={name}
-                    when={dashboardDate}
-                    onPick={(mark) => setMark(index, mark)}
+                    when={when}
+                    changes={changes.filter((change) => change.student === name)}
+                    onPick={(mark) => requestMark(studentId, mark)}
                   />
                 </td>
               ) : null}
@@ -411,95 +619,61 @@ function RosterTable({
 }
 
 function ClassesView({ selected }: { selected: ClassSession | null }): React.JSX.Element {
-  const openClass = usePanelStore((state) => state.openClass)
   const openStudent = usePanelStore((state) => state.openStudent)
   const sessionMarks = usePanelStore((state) => state.sessionMarks)
-  const setSessionMark = usePanelStore((state) => state.setSessionMark)
+  const correctSessionMark = usePanelStore((state) => state.correctSessionMark)
+  const changes = usePanelStore((state) => state.changes)
+  const signer = useSigner()
+  const [draft, setDraft] = useState<CorrectionDraft | null>(null)
+  const t = useText()
 
   if (selected === null) {
-    return (
-      <section className="card w-full overflow-hidden bg-base-100 shadow-sm">
-        <table className="table table-spread">
-          <thead>
-            <tr>
-              <th>Fecha</th>
-              <th>Asistencia</th>
-              <th>Presentes</th>
-              <th>Tarde</th>
-              <th>Ausentes</th>
-            </tr>
-          </thead>
-          <tbody>
-            {classSessions.map((session) => {
-              const rows = rowsWithMarks(session.rows, sessionMarks[session.id])
-              const counts = session.rows === null ? null : sessionCounts(rows)
-              const linked = !session.cancel && counts !== null
-              const attendance = session.cancel
-                ? 'Cancelada'
-                : counts === null
-                  ? '—'
-                  : attendanceShare(counts)
-              return (
-                <tr
-                  key={session.id}
-                  className={linked ? 'cursor-pointer hover-grey [&_*]:cursor-pointer' : undefined}
-                  onClick={linked ? () => openClass(session.id) : undefined}
-                >
-                  <td className="whitespace-nowrap">
-                    <button
-                      type="button"
-                      className="cursor-pointer text-left disabled:cursor-default disabled:opacity-50"
-                      disabled={!linked}
-                      onClick={() => openClass(session.id)}
-                    >
-                      <SessionDate label={`${session.id} 2026`} strong />
-                    </button>
-                  </td>
-                  <td className="tabular-nums text-base-content/50">{attendance}</td>
-                  <td>
-                    {counts === null ? (
-                      <span className="text-base-content/50">—</span>
-                    ) : (
-                      <SessionCount value={counts.p} tone="muted" />
-                    )}
-                  </td>
-                  <td>
-                    {counts === null ? '—' : <SessionCount value={counts.r} tone="warning" />}
-                  </td>
-                  <td>{counts === null ? '—' : <SessionCount value={counts.a} tone="error" />}</td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
-      </section>
-    )
+    return <SessionsListView />
   }
 
   const rows = rowsWithMarks(selected.rows, sessionMarks[selected.id]).sort((a, b) =>
     compareByName(a.name, b.name)
   )
   const counts = sessionCounts(rows)
+  const sessionId = selected.id
+  const when = sessionTitle(sessionId)
+
+  // Una sesión pasada está cerrada: cambiar un estado abre el diálogo, con el motivo opcional.
+  function pick(name: string, mark: Attendance): void {
+    if (rows.find((row) => row.name === name)?.mark === mark) {
+      return
+    }
+    setDraft({
+      person: name,
+      when,
+      to: mark,
+      save: (reason) =>
+        signer !== null && correctSessionMark(sessionId, name, mark, reason, signer),
+      failText: signer === null ? noSignerText : notSavedText
+    })
+  }
 
   return (
     <section className="card overflow-hidden bg-base-100 shadow-sm">
       <div className="card-body gap-4">
         <div className="flex flex-col gap-1">
-          <h2 className="text-lg font-medium">{course.name}</h2>
-          <p className="text-sm text-base-content/60">{selected.time}</p>
+          <h2 className="text-lg font-medium">{selected.courseName}</h2>
+          <p className="text-sm text-base-content/60">{timeRangeLabel(selected.time)}</p>
         </div>
         <div className="grid grid-cols-3 gap-3">
-          <StatWell value={String(counts.p)} label="Presentes" />
-          <StatWell value={String(counts.r)} label="Tarde" />
-          <StatWell value={String(counts.a)} label="Ausentes" />
+          <StatWell value={String(counts.p)} label={t('panel.counts.present')} />
+          <StatWell value={String(counts.r)} label={t('panel.counts.late')} />
+          <StatWell value={String(counts.a)} label={t('panel.counts.absent')} />
         </div>
       </div>
       <AttendanceTable
         rows={rows}
-        when={`${selected.id} 2026`}
+        when={when}
+        changes={changes.filter((change) => change.sessionId === sessionId)}
         onOpen={openStudent}
-        onMark={(name, mark) => setSessionMark(selected.id, name, mark)}
+        onMark={pick}
       />
+      <CorrectionDialog draft={draft} onDone={() => setDraft(null)} />
     </section>
   )
 }
@@ -567,21 +741,30 @@ function SortHeader({
 }
 
 function StudentFile({ name }: { name: string }): React.JSX.Element {
+  const t = useText()
   const sessionMarks = usePanelStore((state) => state.sessionMarks)
   const summary = studentSummary(name, sessionMarks)
   const history = studentHistory(name, sessionMarks)
+  const justifications = studentJustifications(name, sessionMarks)
 
   return (
     <section className="card overflow-hidden bg-base-100 shadow-sm">
       <div className="card-body">
         <div className="grid grid-cols-3 gap-3">
-          <StatWell value={summary.pct} label="Asistencia" />
-          <StatWell value={String(summary.late)} label="Tarde" muteZero={false} />
-          <StatWell value={String(summary.abs)} label="Ausencias" muteZero={false} />
+          <StatWell value={summary.pct} label={t('panel.student.attendance')} />
+          <StatWell value={String(summary.late)} label={t('panel.counts.late')} muteZero={false} />
+          <StatWell
+            value={String(summary.abs)}
+            label={t('panel.student.absences')}
+            muteZero={false}
+          />
         </div>
       </div>
       <div className="border-t border-base-content/4 px-5 py-2">
         <StudentHistory entries={history} />
+      </div>
+      <div className="border-t border-base-content/4 px-5 py-2">
+        <StudentJustifications entries={justifications} />
       </div>
     </section>
   )
@@ -590,14 +773,17 @@ function StudentFile({ name }: { name: string }): React.JSX.Element {
 function AttendanceTable({
   rows,
   when,
+  changes,
   onOpen,
   onMark
 }: {
   rows: RosterRow[]
   when: string
+  changes: MarkChange[]
   onOpen: (name: string) => void
   onMark: (name: string, mark: Attendance) => void
 }): React.JSX.Element {
+  const t = useText()
   const [sort, setSort] = useState<Sort>({ key: 'name', dir: 1 })
   const ordered = [...rows].sort((a, b) => compareRows(a, b, sort))
 
@@ -612,9 +798,24 @@ function AttendanceTable({
       <table className="table table-roster table-spread">
         <thead>
           <tr>
-            <SortHeader label="Alumno" column="name" sort={sort} onChoose={choose} />
-            <SortHeader label="Entrada" column="time" sort={sort} onChoose={choose} />
-            <SortHeader label="Estado" column="mark" sort={sort} onChoose={choose} />
+            <SortHeader
+              label={t('panel.table.student')}
+              column="name"
+              sort={sort}
+              onChoose={choose}
+            />
+            <SortHeader
+              label={t('panel.table.arrival')}
+              column="time"
+              sort={sort}
+              onChoose={choose}
+            />
+            <SortHeader
+              label={t('panel.table.status')}
+              column="mark"
+              sort={sort}
+              onChoose={choose}
+            />
           </tr>
         </thead>
         <tbody>
@@ -633,14 +834,14 @@ function AttendanceTable({
                   </button>
                 </div>
               </td>
-              <td className="tabular-nums text-base-content/50">{row.time}</td>
+              <td className="tabular-nums text-base-content/50">{shownTime(row.time)}</td>
               <td>
                 <MarkControl
                   status={row.mark}
-                  enabled
                   person={row.name}
                   when={when}
                   excuse={row.just}
+                  changes={changes.filter((change) => change.student === row.name)}
                   onPick={(mark) => onMark(row.name, mark)}
                 />
               </td>
@@ -653,6 +854,7 @@ function AttendanceTable({
 }
 
 function CloseDialog(): React.JSX.Element | null {
+  const t = useText()
   const open = usePanelStore((state) => state.confirmClose)
   const cancelClose = usePanelStore((state) => state.cancelClose)
   const closeSession = usePanelStore((state) => state.closeSession)
@@ -690,16 +892,16 @@ function CloseDialog(): React.JSX.Element | null {
     >
       <div className="modal-box popover-in">
         <h2 id="close-title" className="text-lg font-medium">
-          Cerrar la lista
+          {t('panel.close.title')}
         </h2>
-        <p className="py-3">Los pendientes pasarán a ausentes.</p>
+        <p className="py-3">{t('panel.close.body')}</p>
         <div className="modal-action">
-          <button ref={backRef} type="button" className="btn" onClick={cancelClose}>
-            Volver
-          </button>
-          <button type="button" className="btn btn-error" onClick={closeSession}>
-            Cerrar lista
-          </button>
+          <Button ref={backRef} type="button" onClick={cancelClose}>
+            {t('common.back')}
+          </Button>
+          <Button type="button" tone="error" onClick={() => void closeSession()}>
+            {t('panel.today.closeList')}
+          </Button>
         </div>
       </div>
     </div>
@@ -741,50 +943,6 @@ function StatWell({
   )
 }
 
-function SessionDate({
-  label,
-  strong = false
-}: {
-  label: string
-  strong?: boolean
-}): React.JSX.Element {
-  const [weekday, ...rest] = label.split(' ')
-  return (
-    <>
-      <span className="text-base-content/60">{weekday}</span>{' '}
-      <span className={strong ? 'font-medium' : undefined}>{rest.join(' ')}</span>
-    </>
-  )
-}
-
-function attendanceShare(counts: { p: number; r: number; a: number }): string {
-  const total = counts.p + counts.r + counts.a
-  if (total === 0) {
-    return '—'
-  }
-  return `${Math.round(((counts.p + counts.r) / total) * 100)} %`
-}
-
-function SessionCount({
-  value,
-  tone
-}: {
-  value: number
-  tone: 'plain' | 'muted' | 'warning' | 'error'
-}): React.JSX.Element {
-  const color =
-    value === 0
-      ? 'text-base-content/30'
-      : tone === 'warning'
-        ? 'text-warning'
-        : tone === 'error'
-          ? 'font-semibold text-error'
-          : tone === 'muted'
-            ? 'text-base-content/50'
-            : 'text-base-content'
-  return <span className={`tabular-nums ${color}`}>{value}</span>
-}
-
 function TimeField({
   time,
   enabled,
@@ -800,7 +958,7 @@ function TimeField({
   const opened = useRef('')
 
   if (!enabled) {
-    return <span className="tabular-nums text-base-content/50">{time}</span>
+    return <span className="tabular-nums text-base-content/50">{shownTime(time)}</span>
   }
   if (draft === null) {
     return (
@@ -815,7 +973,7 @@ function TimeField({
           setDraft(opened.current)
         }}
       >
-        {time}
+        {shownTime(time)}
       </button>
     )
   }
@@ -850,14 +1008,4 @@ function TimeField({
       }}
     />
   )
-}
-
-function rowsWithMarks(
-  rows: RosterRow[] | null,
-  saved: Record<string, Attendance> | undefined
-): RosterRow[] {
-  return (rows ?? []).map((row) => {
-    const mark = saved?.[row.name]
-    return mark === undefined ? row : { ...row, mark }
-  })
 }

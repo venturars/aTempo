@@ -4,7 +4,6 @@ import request from 'supertest'
 import { App } from 'supertest/types'
 import { AppModule } from '../src/app.module'
 import { configureApp } from '../src/configure-app'
-import { PostgresService } from '../src/postgres/postgres.service'
 
 describe('Swagger (e2e)', () => {
   let app: INestApplication<App>
@@ -12,20 +11,7 @@ describe('Swagger (e2e)', () => {
   beforeEach(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
-    })
-      .overrideProvider(PostgresService)
-      .useValue({
-        check: async () => undefined,
-        listPersons: async () => [],
-        listCourses: async () => [],
-        listOrganizations: async () => [],
-        listPersonRoles: async () => [],
-        listPersonCourses: async () => [],
-        deletePersonCourse: async () => null,
-        findPersonById: async () => null,
-        usesMock: () => true,
-      })
-      .compile()
+    }).compile()
 
     app = moduleFixture.createNestApplication()
     configureApp(app)
@@ -76,7 +62,9 @@ describe('Swagger (e2e)', () => {
     const organizationRoute = response.body.paths['/organization'].get
 
     expect(organizationRoute.tags).toContain('organization')
-    expect(organizationRoute.responses['200'].content['application/json'].schema).toEqual({
+    expect(
+      organizationRoute.responses['200'].content['application/json'].schema,
+    ).toEqual({
       type: 'array',
       items: { $ref: '#/components/schemas/OrganizationResponseDto' },
     })
@@ -102,5 +90,64 @@ describe('Swagger (e2e)', () => {
 
     expect(route).toHaveProperty('delete')
     expect(route.delete.tags).toContain('person-course')
+  })
+
+  it('GET /docs-json exposes POST /person-role', async () => {
+    const response = await request(app.getHttpServer())
+      .get('/docs-json')
+      .expect(200)
+
+    expect(response.body.paths['/person-role']).toHaveProperty('post')
+    expect(response.body.paths['/person-role'].post.tags).toContain(
+      'person-role',
+    )
+  })
+
+  it('GET /docs-json documents POST, PATCH and DELETE of /person with their codes', async () => {
+    const response = await request(app.getHttpServer())
+      .get('/docs-json')
+      .expect(200)
+
+    const collection = response.body.paths['/person']
+    const item = response.body.paths['/person/{id}']
+
+    expect(collection.post.tags).toContain('person')
+    expect(Object.keys(collection.post.responses)).toEqual(
+      expect.arrayContaining(['201', '400', '409', '503']),
+    )
+    expect(item.patch.tags).toContain('person')
+    expect(Object.keys(item.patch.responses)).toEqual(
+      expect.arrayContaining(['200', '400', '404', '409', '503']),
+    )
+    expect(item.delete.tags).toContain('person')
+    expect(Object.keys(item.delete.responses)).toEqual(
+      expect.arrayContaining(['204', '400', '404', '409', '503']),
+    )
+  })
+
+  it('GET /docs-json documents GET, POST, PATCH and DELETE of /organization with their codes', async () => {
+    const response = await request(app.getHttpServer())
+      .get('/docs-json')
+      .expect(200)
+
+    const collection = response.body.paths['/organization']
+    const item = response.body.paths['/organization/{id}']
+
+    expect(collection.post.tags).toContain('organization')
+    expect(Object.keys(collection.post.responses)).toEqual(
+      expect.arrayContaining(['201', '400', '409', '503']),
+    )
+    expect(item.get.tags).toContain('organization')
+    expect(Object.keys(item.get.responses)).toEqual(
+      expect.arrayContaining(['200', '400', '404', '503']),
+    )
+    expect(item.patch.tags).toContain('organization')
+    expect(Object.keys(item.patch.responses)).toEqual(
+      expect.arrayContaining(['200', '400', '404', '409', '503']),
+    )
+    expect(item.delete.tags).toContain('organization')
+    expect(Object.keys(item.delete.responses)).toEqual(
+      expect.arrayContaining(['204', '400', '404', '503']),
+    )
   })
 })

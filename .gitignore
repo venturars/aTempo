@@ -1,11 +1,22 @@
 # Dependencias
 node_modules/
 .pnpm-store/
-api-sqlite/.venv/
-api-sqlite/__pycache__/
-api-sqlite/**/__pycache__/
-api-sqlite/*.egg-info/
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+*.egg
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Compilación de los paquetes Python. No es un build/ general: desktop/build/ se versiona
 api-sqlite/build/
+data-access/sqlite/build/
+errors/python/build/
 
 # Compilación de Electron y Vite
 out/
@@ -25,7 +36,10 @@ debug-storybook.log
 # Secretos
 .env
 .env.*
+# Copias de seguridad de producción: contienen .env.production y datos reales
+backups/
 !.env.example
+!.env.production.example
 *.pem
 *.p12
 
@@ -33,6 +47,7 @@ debug-storybook.log
 .eslintcache
 .cache/
 .vite/
+.tanstack/
 *.log*
 npm-debug.log*
 pnpm-debug.log*
@@ -40,6 +55,7 @@ builder-debug.yml
 builder-effective-config.yaml
 
 # Pruebas
+desktop/tests/screenshots/
 test-results/
 playwright-report/
 blob-report/
@@ -62,8 +78,6 @@ Desktop.ini
 *.swo
 .codex/
 
-.codex/
-
 *storybook.log
 storybook-static
 
@@ -74,3 +88,6 @@ apm_modules/
 .cursor/
 .claude/skills/
 .claude/agents/
+.opencode/
+opencode.json
+.neon

@@ -1,6 +1,8 @@
 # Comprueba cada pull request a staging. Cada carpeta con un pnpm-lock.yaml es un paquete:
 # se comprueban los que la pull request cambia (todos si cambia algo compartido) con lint,
-# typecheck y build-storybook, si el paquete tiene el script.
+# typecheck, build-storybook y test:ci, si el paquete tiene el script. test:ci son los tests
+# que el paquete puede pasar sin Docker.
+# sdk, api-rustfs y api-sqlite también comprueban las fronteras entre capas.
 # Además, si cambia desktop/ o web/ (o algo compartido), corren los tests de administración
 # de desktop en un navegador sin cabeza (Playwright, sin abrir Electron).
 # La comprobación que resume el resultado es «Code: check / ci»: falla si algún paquete o esos tests fallan.
@@ -29,6 +31,7 @@ jobs:
     outputs:
       packages: ${{ steps.packages.outputs.packages }}
       admin: ${{ steps.packages.outputs.admin }}
+      sqlite: ${{ steps.packages.outputs.sqlite }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -42,8 +45,10 @@ jobs:
           changed=$(git diff --name-only "$BASE_SHA" HEAD)
 
           # Lo compartido (workflows, imagen de Docker) puede romper cualquier paquete
+          sqlite=false
           if grep -qE '^(\.github/|Dockerfile$|docker-compose\.yml$)' <<<"$changed"; then
             selected=("${all[@]}")
+            sqlite=true
           else
             selected=()
             for package in "${all[@]}"; do
@@ -54,10 +59,31 @@ jobs:
                 fi
               done <<<"$changed"
             done
+            if grep -qE '^api-sqlite/' <<<"$changed"; then
+              sqlite=true
+            fi
           fi
+
+          # api-postgresql enlaza estos dos paquetes: un cambio en ellos puede romperlo
+          if grep -qE '^(data-access/postgres|errors/node)/' <<<"$changed" &&
+            [[ " ${selected[*]} " != *" api-postgresql "* ]]; then
+            selected+=(api-postgresql)
+          fi
+
+          # Un paquete que instala otro con «file:» (web/ y desktop/ usan ui/) se comprueba también cuando cambia ese otro
+          for package in "${all[@]}"; do
+            while IFS= read -r target; do
+              dependency=$(realpath -m --relative-to=. "$package/$target")
+              if printf '%s\n' "${selected[@]}" | grep -qx "$dependency"; then
+                selected+=("$package")
+              fi
+            done < <(grep -so '"file:[^"]*"' "$package/package.json" | sed 's/^"file://; s/"$//')
+          done
+          mapfile -t selected < <(printf '%s\n' "${selected[@]}" | sed '/^$/d' | sort -u)
 
           packages=$(printf '%s\n' "${selected[@]}" | jq -Rc 'select(length > 0)' | jq -sc .)
           echo "packages=$packages" >> "$GITHUB_OUTPUT"
+          echo "sqlite=$sqlite" >> "$GITHUB_OUTPUT"
 
           # Los tests de administración dependen de desktop/ y de web/: se reutiliza la selección de arriba
           admin=false
@@ -66,6 +92,9 @@ jobs:
               admin=true
             fi
           done
+          if grep -qE '^(scripts/(start-atempo[.-]|deploy\.sh$)|tests/deployment/manual-deploy\.test\.mjs$)' <<<"$changed"; then
+            admin=true
+          fi
           echo "admin=$admin" >> "$GITHUB_OUTPUT"
           echo "Paquetes: ${all[*]}. Se comprueban: $packages" >> "$GITHUB_STEP_SUMMARY"
 
@@ -98,10 +127,56 @@ jobs:
           cache-dependency-path: ${{ matrix.package }}/pnpm-lock.yaml
 
       - run: pnpm install --frozen-lockfile
+      - if: matrix.package == 'sdk'
+        run: pnpm exec depcruise --config .dependency-cruiser.cjs src
       # --if-present: si el paquete no tiene el script, el paso no hace nada
       - run: pnpm run --if-present lint
       - run: pnpm run --if-present typecheck
+      - if: matrix.package == 'api-rustfs'
+        run: pnpm exec depcruise --config .dependency-cruiser.cjs src
       - run: pnpm run --if-present build-storybook
+      # test:ci: los tests que un paquete puede pasar sin Docker. Cada paquete lo
+      # activa con ese script; uno nuevo entra solo, sin tocar este workflow.
+      - run: pnpm run --if-present test:ci
+
+  # Paquetes Python con uv: «uv sync --locked» instala lo que dice uv.lock, también
+  # atempo-errors como editable desde ../../errors/python, y falla si el lock no está al día
+  python:
+    needs: select-packages
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [data-access/sqlite, errors/python]
+    defaults:
+      run:
+        working-directory: ${{ matrix.package }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.12.15"
+          python-version: "3.11"
+      - run: uv sync --locked
+      - run: uv run python -m unittest discover -s tests -v
+
+  sqlite-boundaries:
+    needs: select-packages
+    if: needs.select-packages.outputs.sqlite == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: api-sqlite
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.12.15"
+          python-version: "3.13"
+      - run: uv venv
+      - run: uv pip install -e ../errors/python -e ../data-access/sqlite '.[dev]'
+      - run: .venv/bin/lint-imports --no-cache
 
   # Tests de administración de desktop (Playwright, sin Electron). Necesitan desktop/ y web/ a la vez,
   # por eso no caben en la matriz «check». Si «select-packages» dice admin=false, el job se salta y «ci» lo da por bueno.
@@ -111,6 +186,24 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Isolate Docker client configuration
+        run: |
+          runner_docker_config=${DOCKER_CONFIG:-$HOME/.docker}
+          if [[ -f "$runner_docker_config/config.json" ]]; then
+            echo "Runner Docker client configuration exists."
+          else
+            echo "Runner Docker client configuration is absent."
+          fi
+          # This job only pulls public images; do not inherit runner registry credentials.
+          docker_config=$(mktemp -d "$RUNNER_TEMP/atempo-docker.XXXXXX")
+          if [[ -x "$runner_docker_config/cli-plugins/docker-compose" ]]; then
+            ln -s "$runner_docker_config/cli-plugins" "$docker_config/cli-plugins"
+          elif [[ -x "$HOME/.docker/cli-plugins/docker-compose" ]]; then
+            ln -s "$HOME/.docker/cli-plugins" "$docker_config/cli-plugins"
+          fi
+          printf 'DOCKER_CONFIG=%s\n' "$docker_config" >> "$GITHUB_ENV"
+          DOCKER_CONFIG="$docker_config" docker compose version
 
       # pnpm sale de packageManager en el package.json de desktop
       - uses: pnpm/action-setup@v4
@@ -131,6 +224,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
         working-directory: web
 
+      - name: Check startup and manual deployment
+        run: node --test scripts/start-atempo.test.mjs scripts/start-atempo.integration.test.mjs tests/deployment/manual-deploy.test.mjs
+
       # --with-deps instala también las librerías del sistema que Chromium necesita en Linux
       - run: pnpm exec playwright install --with-deps chromium
         working-directory: desktop
@@ -150,7 +246,7 @@ jobs:
 
   # El resumen del resultado: falla si algún job falló o se canceló. Pasa si no había paquetes que comprobar.
   ci:
-    needs: [select-packages, check, admin-tests]
+    needs: [select-packages, check, admin-tests, python, sqlite-boundaries]
     if: always()
     runs-on: ubuntu-latest
     steps:

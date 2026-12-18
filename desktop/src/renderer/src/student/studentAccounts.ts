@@ -34,21 +34,23 @@ export const useStudentAccountsStore = create<StudentAccountsState>((set, get) =
     set((state) => ({
       accounts: state.accounts.map((account) => {
         if (normalizeEmail(account.email) !== wanted) return account
-        if (account.history.some((item) => item.label === entry.label)) return account
+        if (account.history.some((item) => item.date === entry.date)) return account
         return { ...account, history: [entry, ...account.history] }
       })
     }))
   }
 }))
 
-// Sin sesión se muestra la alumna de ejemplo (así abre `--dashboard`).
+// En modo aislado, `--dashboard` abre con la alumna de ejemplo sin iniciar sesión.
 // Con una sesión que no es de alumno, o sin cuenta para ese correo, devuelve null:
 // nunca se enseñan ni se escriben los datos de otra persona.
 export function useCurrentStudent(): StudentAccount | null {
   const profile = useSessionStore((state) => state.profile)
   const email = useSessionStore((state) => state.email)
+  const authConfigured = useSessionStore((state) => state.authConfigured)
   const accounts = useStudentAccountsStore((state) => state.accounts)
   if (profile === null) {
+    if (authConfigured !== false) return null
     const wanted = normalizeEmail(exampleStudent.email)
     return accounts.find((account) => normalizeEmail(account.email) === wanted) ?? null
   }

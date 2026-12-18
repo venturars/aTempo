@@ -1,0 +1,97 @@
+# Disposable databases: PostgreSQL uses tmpfs and SQLite uses a test-only volume.
+# Set ATEMPO_RESERVATION_NETWORK to a dedicated existing Docker network and
+# ATEMPO_RESERVATION_{PG,SDK}_DEPS to Compose project names with installed dependencies.
+# Create .integration-tmp, then use a unique Compose project name to start the
+# three services and run `pnpm test --runInBand reservation-persistence.integration.spec.ts`
+# in it-sdk. Stop the isolated project after the run.
+services:
+  it-postgres:
+    image: postgres:17.12-trixie
+    environment:
+      POSTGRES_USER: atempo
+      POSTGRES_PASSWORD: integration-only
+      POSTGRES_DB: atempo
+    tmpfs:
+      - /var/lib/postgresql/data
+    volumes:
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U atempo -d atempo"]
+      interval: 2s
+      retries: 30
+  it-pg-api:
+    image: atempo-dev
+    entrypoint: []
+    working_dir: /work/api-postgresql
+    command: pnpm exec ts-node --transpile-only src/main.ts
+    depends_on:
+      it-postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://atempo:integration-only@it-postgres:5432/atempo
+      ATEMPO_ADMIN_STATE_TOKEN: integration-token
+      PORT: "3001"
+    volumes:
+      - .:/work
+      - pg-modules:/work/api-postgresql/node_modules:ro
+      - data-modules:/work/data-access/postgres/node_modules:ro
+      - errors-modules:/work/errors/node/node_modules:ro
+      - pnpm-store:/pnpm-store:ro
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:3001/health >/dev/null"]
+      interval: 2s
+      retries: 45
+  it-sqlite:
+    image: atempo-dev
+    entrypoint: []
+    working_dir: /work/api-sqlite
+    command: /work/api-sqlite/.venv/bin/python -m flask --app api_sqlite.app:create_app run --host 0.0.0.0 --port 3002
+    environment:
+      SQLITE_DATABASE_URL: sqlite:////var/lib/atempo/test.sqlite
+      ATEMPO_SQLITE_SERVICE_TOKEN: integration-sqlite-token
+    volumes:
+      - .:/work
+      - sqlite-venv:/work/api-sqlite/.venv:ro
+      - reservation-sqlite:/var/lib/atempo
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:3002/health >/dev/null"]
+      interval: 2s
+      retries: 45
+  it-sdk:
+    image: atempo-dev
+    entrypoint: []
+    working_dir: /work/sdk
+    environment:
+      ATEMPO_INTEGRATION_POSTGRES_URL: http://it-pg-api:3001
+      ATEMPO_INTEGRATION_SQLITE_URL: http://it-sqlite:3002
+      ATEMPO_RESERVATION_RESTART_PATH: ${ATEMPO_RESERVATION_RESTART_PATH:-}
+      TMPDIR: /work/.integration-tmp
+    volumes:
+      - .:/work
+      - sdk-modules:/work/sdk/node_modules:ro
+      - pnpm-store:/pnpm-store:ro
+volumes:
+  reservation-sqlite:
+  pg-modules:
+    external: true
+    name: ${ATEMPO_RESERVATION_PG_DEPS:?Set ATEMPO_RESERVATION_PG_DEPS to the project containing installed PostgreSQL dependencies}_api-postgresql-node-modules
+  data-modules:
+    external: true
+    name: ${ATEMPO_RESERVATION_PG_DEPS:?Set ATEMPO_RESERVATION_PG_DEPS to the project containing installed PostgreSQL dependencies}_data-access-postgres-node-modules
+  errors-modules:
+    external: true
+    name: ${ATEMPO_RESERVATION_PG_DEPS:?Set ATEMPO_RESERVATION_PG_DEPS to the project containing installed PostgreSQL dependencies}_errors-node-node-modules
+  pnpm-store:
+    external: true
+    name: ${ATEMPO_RESERVATION_PG_DEPS:?Set ATEMPO_RESERVATION_PG_DEPS to the project containing installed PostgreSQL dependencies}_pnpm-store
+  sqlite-venv:
+    external: true
+    name: ${ATEMPO_RESERVATION_SDK_DEPS:?Set ATEMPO_RESERVATION_SDK_DEPS to the project containing installed SDK and SQLite dependencies}_api-sqlite-venv
+  sdk-modules:
+    external: true
+    name: ${ATEMPO_RESERVATION_SDK_DEPS:?Set ATEMPO_RESERVATION_SDK_DEPS to the project containing installed SDK and SQLite dependencies}_sdk-node-modules
+
+networks:
+  default:
+    external: true
+    name: ${ATEMPO_RESERVATION_NETWORK:?Set ATEMPO_RESERVATION_NETWORK to an existing Docker network}
