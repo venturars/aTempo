@@ -122,10 +122,12 @@ export const useLoginStore = create<LoginState>((set, get) => ({
       const user = await window.api.auth.login({ email: normalizedEmail, password })
       if (startAuthenticatedSession(user) === null) {
         useSessionStore.getState().endSession()
+        // Sin ficha visible, la sesión de Auth0 pide verificar el correo antes de volver a entrar.
+        const needsVerification = user.person == null && user.demoAccount !== true
         set({
           emailError: '',
           passwordError: '',
-          loginError: authLoginErrorKey,
+          loginError: needsVerification ? 'login.errors.verifyEmail' : authLoginErrorKey,
           isSubmitting: false
         })
         return false

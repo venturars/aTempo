@@ -1,3 +1,10 @@
+export { createActivateVerifiedPerson } from './application/activate-verified-person'
+export type {
+  ActivateVerifiedPersonDeps,
+  ActivateVerifiedPersonInput,
+  ActivateVerifiedPersonValue,
+} from './application/activate-verified-person'
+export { activatePendingPerson } from './domain/pending-person-activation'
 export { createAfterAuth } from './application/after-auth'
 export type {
   AfterAuthDeps,

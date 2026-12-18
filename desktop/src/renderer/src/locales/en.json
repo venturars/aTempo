@@ -73,6 +73,7 @@
       "noMatch": "The email or password doesn't match.",
       "invalid": "The email or password isn't valid.",
       "secureStorage": "This device can't keep your session secure.",
+      "verifyEmail": "Verify your email in Auth0, then sign in again. Check that it is the email on your record.",
       "serviceUnavailable": "Could not sign in. Try again.",
       "sessionExpired": "Your session has expired. Sign in again."
     },
