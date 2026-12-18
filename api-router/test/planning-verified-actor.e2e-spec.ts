@@ -121,10 +121,15 @@ describe.each([false, true])(
       async ({ email }: { email: string }): Promise<Result<AfterAuthValue>> =>
         ok({ email, person: directoryPerson(email) }),
     )
+    const activateVerifiedPerson = jest.fn(
+      async ({ email }: { email: string }): Promise<Result<AfterAuthValue>> =>
+        ok({ email, person: directoryPerson(email) }),
+    )
     const sdk = {
       ...createSdk(),
       usesPersistentDirectory: persistent,
       afterAuth,
+      activateVerifiedPerson,
       listPlanningCourses: jest.fn(
         async (input: { organizationId: string; actorEmail: string }) => {
           expect(input.organizationId).toBe(org)
@@ -174,7 +179,8 @@ describe.each([false, true])(
               ? [expect.objectContaining({ id: courseId })]
               : expect.objectContaining({ id: courseId }),
           )
-        if (persistent) expect(afterAuth).toHaveBeenCalledWith({ email: admin })
+        if (persistent)
+          expect(activateVerifiedPerson).toHaveBeenCalledWith({ email: admin })
       },
     )
     it('uses the cookie and keeps identities isolated across requests', async () => {
@@ -292,7 +298,7 @@ describe.each([false, true])(
     )
     if (persistent) {
       it('preserves directory unavailability', async () => {
-        afterAuth.mockResolvedValueOnce(
+        activateVerifiedPerson.mockResolvedValueOnce(
           err(new AppError('PERSISTENCE', 'unavailable')),
         )
         await request(app.getHttpServer())

@@ -73,6 +73,7 @@
       "noMatch": "El correo o la contraseña no coinciden.",
       "invalid": "El correo o la contraseña no son válidos.",
       "secureStorage": "Este dispositivo no puede proteger la sesión de forma segura.",
+      "verifyEmail": "Verifica tu correo en Auth0 y vuelve a entrar. Comprueba que es el correo de tu ficha.",
       "serviceUnavailable": "No se ha podido iniciar sesión. Inténtalo de nuevo.",
       "sessionExpired": "Tu sesión ha caducado. Vuelve a entrar."
     },

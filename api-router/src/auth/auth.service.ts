@@ -181,7 +181,7 @@ export class AuthService {
       throw new ForbiddenException({ code: 'FORBIDDEN' })
     }
     if (!identity.emailVerified && unverifiedEmail === 'allow') {
-      const person = await this.findPersonAfterAuth(identity.email)
+      const person = await this.findPersonAfterAuth(identity.email, false)
       return { email: identity.email, person: person === null ? null : toPersonJson(person) }
     }
     return this.resolveAuthenticatedUser(identity)
@@ -252,8 +252,15 @@ export class AuthService {
     return email
   }
 
-  private async findPersonAfterAuth(email: string): Promise<Person | null> {
-    const result = await this.sdk.afterAuth({ email })
+  // Solo con correo verificado por el servidor se activa la ficha pendiente.
+  private async findPersonAfterAuth(
+    email: string,
+    emailVerified = true,
+  ): Promise<Person | null> {
+    const activates = emailVerified && this.sdk.usesPersistentDirectory === true
+    const result = activates
+      ? await this.sdk.activateVerifiedPerson({ email })
+      : await this.sdk.afterAuth({ email })
     return readAfterAuthResult(result, this.logger)
   }
 }

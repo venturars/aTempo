@@ -1,4 +1,8 @@
 import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test'
+import { resolve } from 'node:path'
+import type { AddressInfo } from 'node:net'
+import { createServer, type InlineConfig, type ViteDevServer } from 'vite'
+import electronConfig from '../electron.vite.config'
 import { launchHiddenElectron } from './helpers/electron'
 
 const dayNames = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes']
@@ -376,5 +380,56 @@ test('shows an error when the email has no email shape', async () => {
 
     await expect(window.getByText('El correo no tiene una forma válida.')).toBeVisible()
     await expectNoAlert(window)
+  })
+})
+
+test.describe('Auth0 login with an unverified email', () => {
+  let vite: ViteDevServer
+  let url: string
+
+  test.use({ locale: 'es-ES' })
+
+  test.beforeAll(async () => {
+    const renderer = (electronConfig as { renderer: InlineConfig }).renderer
+    vite = await createServer({
+      ...renderer,
+      configFile: false,
+      root: resolve('src/renderer'),
+      server: { ...renderer.server, host: '127.0.0.1', port: 0 }
+    })
+    await vite.listen()
+    url = `http://127.0.0.1:${(vite.httpServer?.address() as AddressInfo).port}/`
+  })
+
+  test.afterAll(async () => {
+    await vite?.close()
+  })
+
+  test('unverified email asks to verify in Auth0', async ({ page }) => {
+    const unverifiedEmail = 'alumna@atempo.test'
+    await page.addInitScript(() => {
+      const bridge = window as unknown as Record<string, unknown>
+      bridge.api = {
+        auth: {
+          isConfigured: async () => true,
+          // El servidor no concede ficha a un correo sin verificar.
+          login: async ({ email }: { email: string }) => ({ email, person: null }),
+          me: async () => null,
+          logout: async () => undefined
+        },
+        router: { request: async () => ({ kind: 'response', status: 401, body: null }) }
+      }
+    })
+    await page.goto(`${url}?apiTransport=http`)
+
+    await page.getByLabel('Correo', { exact: true }).fill(unverifiedEmail)
+    await page.getByLabel('Contraseña', { exact: true }).fill('test-password')
+    await page.getByRole('button', { name: 'Entrar', exact: true }).click()
+
+    await expect(
+      page.getByText('Verifica tu correo en Auth0 y vuelve a entrar.', { exact: false })
+    ).toBeVisible()
+    await expect(page.getByRole('navigation', { name: 'Secciones' })).toHaveCount(0)
+    await expectLoginFields(page)
   })
 })

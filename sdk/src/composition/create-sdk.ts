@@ -142,19 +142,17 @@ export function createSdk(input: CreateSdkInput = {}) {
         { ...input, operationalSessions, teacherSessionRepository },
         input.adminState,
       )
-    : createSerializedDirectory(
-        {
-          ...createDirectory({
-            ...input,
-            operationalSessions,
-            teacherSessionRepository,
-            persons,
-            courses: input.courses ?? new InMemoryCourseRepository(),
-            planning: new InMemoryPlanningRepository(),
-          }),
-          ...unavailableInvitations,
-        },
-      )
+    : createSerializedDirectory({
+        ...createDirectory({
+          ...input,
+          operationalSessions,
+          teacherSessionRepository,
+          persons,
+          courses: input.courses ?? new InMemoryCourseRepository(),
+          planning: new InMemoryPlanningRepository(),
+        }),
+        ...unavailableInvitations,
+      })
   const detectAttendanceTrends = createDetectAttendanceTrends({
     detector: createGroqTrendsClient({
       fetch: input.groqFetch ?? globalThis.fetch.bind(globalThis),
@@ -231,9 +229,9 @@ export function createSdk(input: CreateSdkInput = {}) {
 
 export type Sdk = ReturnType<typeof createSdk>
 
-export function createSerializedDirectory<T extends ReturnType<typeof createDirectory>>(
-  directory: T,
-) {
+export function createSerializedDirectory<
+  T extends ReturnType<typeof createDirectory>,
+>(directory: T) {
   let tail = Promise.resolve()
 
   function serialize<I, O>(
@@ -310,6 +308,9 @@ function createPersistentDirectory(
   const { read, mutate } = createAdminDirectoryRunner({ store, open })
   return {
     afterAuth: read((directory) => directory.afterAuth),
+    activateVerifiedPerson: mutate(
+      (directory) => directory.activateVerifiedPerson,
+    ),
     hasDirectoryPerson: read((directory) => directory.hasDirectoryPerson),
     getAttendanceScope: read((directory) => directory.getAttendanceScope),
     freezeScheduledSession: mutate(

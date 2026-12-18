@@ -64,6 +64,8 @@ En `teacherSessions.checkIn`, el campo opcional `attemptId` asocia el intento al
 
 ## Invitaciones del directorio
 
+Las invitaciones quedan diferidas a una versión posterior y no son necesarias para el primer acceso: `activateVerifiedPerson` activa la ficha pendiente sin enlace.
+
 Las operaciones de invitación requieren el directorio persistente. Reciben `actorEmail`, el correo que verifica el router en la sesión autenticada.
 
 - `issuePersonInvitation({ ...InvitePersonInput, actorEmail })` exige un administrador activo de la organización indicada. Guarda una ficha pendiente de alumno o profesor junto con el enlace. El correo normalizado es único en el directorio, aunque se invite desde otra organización.
@@ -72,7 +74,11 @@ Las operaciones de invitación requieren el directorio persistente. Reciben `act
 
 La emisión y la reemisión devuelven `{ person, token, expiresAt }` al servicio emisor. El token dura 48 horas y el directorio guarda su huella SHA‑256 en los metadatos internos. El canje devuelve la ficha activa. `invitePerson` prepara fichas solo en el modo demo; en el directorio persistente devuelve `CONFIGURATION` sin escribir. Para invitar con persistencia, usa `issuePersonInvitation`.
 
-`afterAuth({ email })` devuelve la ficha del correo autenticado cuando está activa. Para una ficha pendiente, devuelve `person: null`. La consulta de próxima clase y el acceso del alumno a su propia asistencia exigen fichas activas. Administración conserva las fichas pendientes; las listas de asistencia persistentes del profesor solo incluyen alumnos activos asignados al curso.
+`afterAuth({ email })` devuelve la ficha del correo autenticado cuando está activa. Para una ficha pendiente, devuelve `person: null` y no escribe.
+
+`activateVerifiedPerson({ email })` devuelve la misma forma que `afterAuth`, pero activa la ficha pendiente del correo cuando tiene exactamente un rol de profesor o alumno: la guarda con `invitationStatus: 'active'` y la devuelve. Una ficha ya activa se devuelve sin escribir; sin ficha, o con una ficha que no se puede activar, devuelve `person: null`. Es una escritura, así que el servicio que la llama debe haber verificado el correo con el proveedor de identidad. En el directorio persistente se ejecuta con `mutate`. La invitación emitida deja de poder canjearse una vez activada la ficha.
+
+La consulta de próxima clase y el acceso del alumno a su propia asistencia exigen fichas activas. Administración conserva las fichas pendientes; las listas de asistencia persistentes del profesor solo incluyen alumnos activos asignados al curso.
 
 ## Avisos de retraso y ausencia
 

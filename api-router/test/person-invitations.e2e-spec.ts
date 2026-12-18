@@ -221,6 +221,12 @@ describe('Invitaciones de personas (HTTP)', () => {
     return api().get('/auth/me').set('Authorization', authorization(email))
   }
 
+  function unverifiedSession(email: string) {
+    return api()
+      .get('/auth/me')
+      .set('Authorization', authorization(email, false))
+  }
+
   function studentSchedule() {
     return api()
       .get('/students/me/next-scheduled-session?time_zone=UTC')
@@ -404,7 +410,7 @@ describe('Invitaciones de personas (HTTP)', () => {
         roles: [input.role],
         invitation_status: 'pending',
       })
-      await session(input.email).expect(200, {
+      await unverifiedSession(input.email).expect(200, {
         email: input.email,
         person: null,
       })
@@ -691,7 +697,7 @@ describe('Invitaciones de personas (HTTP)', () => {
         .expect(({ body }) => expect(body.code).toBe(code))
     }
     expect(directory.revision()).toBe(1)
-    await session(student.email).expect(200, {
+    await unverifiedSession(student.email).expect(200, {
       email: student.email,
       person: null,
     })
@@ -702,13 +708,13 @@ describe('Invitaciones de personas (HTTP)', () => {
     await issue().expect(201)
     const token = accessToken(student.email)
     await api()
-      .get('/auth/me')
-      .set('Authorization', `bEaReR ${token}`)
-      .expect(200)
-    await api()
       .post(redeemPath)
       .set('Authorization', `bEaReR ${token}`)
       .send({ token: invitationToken(1) })
+      .expect(200)
+    await api()
+      .get('/auth/me')
+      .set('Authorization', `bEaReR ${token}`)
       .expect(200)
   })
 
@@ -735,22 +741,16 @@ describe('Invitaciones de personas (HTTP)', () => {
       .expect(({ body }) => expect(body.profile).toBe('admin'))
   })
 
-  it('does not grant a persistent demo-address student a profile before redemption', async () => {
+  it('activates a persistent demo-address student on verified login and invalidates the link', async () => {
     const email = 'ada.lopez@clase.test'
     await issue({ ...student, email }).expect(201)
     const cookie = `atempo_access=${accessToken(email)}`
-    await api().get('/auth/me').set('Cookie', cookie).expect(401)
-    await api()
-      .post('/auth/check-in-session')
-      .set('Cookie', cookie)
-      .set('Origin', configuredWebOrigin())
-      .expect(403)
-    await redeem(email).expect(200)
     await api()
       .get('/auth/me')
       .set('Cookie', cookie)
       .expect(200)
       .expect(({ body }) => expect(body.profile).toBe('student'))
+    await redeem(email).expect(404)
     await api()
       .post('/auth/check-in-session')
       .set('Cookie', cookie)
@@ -758,7 +758,7 @@ describe('Invitaciones de personas (HTTP)', () => {
       .expect(200)
   })
 
-  it('rejects refresh for a pending demo address and restores it after redemption', async () => {
+  it('activates a pending demo address on refresh and rejects the unused link', async () => {
     const email = 'ada.lopez@clase.test'
     const renewedAccess = accessToken(email)
     fetchMock.mockImplementation(async (input) => {
@@ -782,12 +782,8 @@ describe('Invitaciones de personas (HTTP)', () => {
         .set('Cookie', 'atempo_refresh=valid-refresh')
         .send({})
 
-    const pending = await refresh().expect(401)
-    expect(String(pending.headers['set-cookie'])).not.toContain(
-      'profile%22%3A%22student',
-    )
-    await redeem(email).expect(200)
     const active = await refresh().expect(200)
+    await redeem(email).expect(404)
     const identityCookie = (
       active.headers['set-cookie'] as unknown as string[]
     ).find((cookie) => cookie.startsWith('atempo_identity='))
@@ -896,7 +892,7 @@ describe('Invitaciones de personas (HTTP)', () => {
       .expect(409)
       .expect(({ body }) => expect(body.code).toBe('INVITATION_EXPIRED'))
     expect(directory.revision()).toBe(1)
-    await session(student.email).expect(200, {
+    await unverifiedSession(student.email).expect(200, {
       email: student.email,
       person: null,
     })
@@ -924,9 +920,22 @@ describe('Invitaciones de personas (HTTP)', () => {
       .expect(503)
       .expect(({ body }) => expect(body.code).toBe('POSTGRES_API_UNAVAILABLE'))
     expect(directory.revision()).toBe(1)
+    await session(student.email)
+      .expect(503)
+      .expect(({ body }) => expect(body.code).toBe('POSTGRES_API_UNAVAILABLE'))
+    expect(directory.revision()).toBe(1)
+  })
+
+  it('activa la ficha con invitación sin canjear al entrar con correo verificado y anula el enlace', async () => {
+    const { body: pending } = await issue().expect(201)
     await session(student.email).expect(200, {
       email: student.email,
-      person: null,
+      person: { ...pending, invitation_status: 'active' },
+    })
+    await redeem().expect(404)
+    await session(student.email).expect(200, {
+      email: student.email,
+      person: { ...pending, invitation_status: 'active' },
     })
   })
 
@@ -938,7 +947,7 @@ describe('Invitaciones de personas (HTTP)', () => {
       .send({ first_name: 'Adela', invitation_status: 'active' })
       .expect(200)
     expect(edited).toEqual({ ...person, first_name: 'Adela' })
-    await session(student.email).expect(200, {
+    await unverifiedSession(student.email).expect(200, {
       email: student.email,
       person: null,
     })

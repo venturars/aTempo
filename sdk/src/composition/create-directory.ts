@@ -1,4 +1,5 @@
 import { createAttendanceDirectory } from '../application/attendance-directory'
+import { createActivateVerifiedPerson } from '../application/activate-verified-person'
 import { createAfterAuth } from '../application/after-auth'
 import { createCreateCourse } from '../application/create-course'
 import { createCreateOrganization } from '../application/create-organization'
@@ -91,6 +92,12 @@ export function createDirectory(input: DirectoryInput) {
     timeoutMs: input.healthTimeoutMs,
   })
   const afterAuth = createAfterAuth({
+    readPostgresApiUrl:
+      input.readPostgresApiUrl ?? (() => process.env.API_POSTGRESQL_URL),
+    checkHealth,
+    persons,
+  })
+  const activateVerifiedPerson = createActivateVerifiedPerson({
     readPostgresApiUrl:
       input.readPostgresApiUrl ?? (() => process.env.API_POSTGRESQL_URL),
     checkHealth,
@@ -194,6 +201,7 @@ export function createDirectory(input: DirectoryInput) {
 
   return {
     afterAuth,
+    activateVerifiedPerson,
     hasDirectoryPerson: async ({ email }: { email: string }) =>
       ok((await persons.findByEmail(normalizeEmail(email))) !== null),
     getAttendanceScope,

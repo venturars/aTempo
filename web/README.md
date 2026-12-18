@@ -89,6 +89,8 @@ Si una comprobación necesaria para abrir las rutas privadas falla, esas rutas q
 
 ## Aceptar una invitación
 
+Las invitaciones quedan diferidas a una versión posterior y no son necesarias para el primer acceso: si el correo de Auth0 está verificado y coincide con el de una ficha pendiente de profesor o alumno, el router la activa al iniciar sesión. Los pasos siguientes siguen disponibles para quien use el enlace.
+
 1. Abre el enlace de aTempo con la forma `<ATEMPO_WEB_ORIGIN>/#invite=<token>`. El navegador pasa el fragmento a la pantalla de invitación, que lo retira de la barra de direcciones. También puedes abrir la invitación en [aTempo instalado](../desktop/README.md#aceptar-una-invitación-en-electron).
 2. Si ya tienes una cuenta Auth0 con el correo de la invitación, entra con ella. Si necesitas crearla, elige el alta en la pantalla de invitación, verifica el correo en Auth0 y vuelve a abrir el enlace para entrar. El alta desde el enlace deja la ficha pendiente hasta aceptar. [Verificación de correo en Auth0](https://auth0.com/docs/manage-users/user-accounts/verify-emails)
 3. Tras confirmar el canje, el alumno entra en su portal y el profesor puede abrir el panel de aTempo instalado. Ambos pueden volver a entrar con su cuenta. Si abandonas antes de aceptar, vuelve a abrir el enlace vigente. Si ya lo usaste, entra desde el login. Si caducó, pide otro a tu organización.
