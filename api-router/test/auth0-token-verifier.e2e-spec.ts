@@ -58,6 +58,218 @@ describe('Auth0TokenVerifier (unit)', () => {
     jest.restoreAllMocks()
   })
 
+  it('deduplicates concurrent and consecutive requests for the same token', async () => {
+    userInfoFetch.mockImplementation(async () =>
+      userInfoResponse({
+        sub: subject,
+        email: canonicalEmail,
+        email_verified: true,
+      }),
+    )
+    const token = tokenWithoutEmailClaims()
+    const results = await Promise.all([
+      verifier.verify(token, config, userInfoFetch),
+      verifier.verify(token, config, userInfoFetch),
+    ])
+    await verifier.verify(token, config, userInfoFetch)
+    expect(results).toEqual([
+      { email: canonicalEmail, emailVerified: true },
+      { email: canonicalEmail, emailVerified: true },
+    ])
+    expect(userInfoFetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('removes expired identity data without another request', async () => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] })
+    userInfoFetch.mockResolvedValue(
+      userInfoResponse({ sub: subject, email: canonicalEmail }),
+    )
+    await verifier.verify(tokenWithoutEmailClaims(), config, userInfoFetch)
+    const cache = (
+      verifier as unknown as { userInfoCache: Map<string, unknown> }
+    ).userInfoCache
+    expect(cache.size).toBe(1)
+    jest.advanceTimersByTime(5000)
+    expect(cache.size).toBe(0)
+    jest.useRealTimers()
+  })
+
+  it('rejects concurrent unadmitted requests when pending operations are full', async () => {
+    const pending = (
+      verifier as unknown as { pendingUserInfo: Map<string, unknown> }
+    ).pendingUserInfo
+    for (let index = 0; index < 1000; index++) {
+      pending.set(String(index), new Promise(() => {}))
+    }
+    const token = tokenWithoutEmailClaims()
+    const results = await Promise.allSettled([
+      verifier.verify(token, config, userInfoFetch),
+      verifier.verify(token, config, userInfoFetch),
+    ])
+    expect(
+      results.every(
+        (result) =>
+          result.status === 'rejected' &&
+          result.reason instanceof ServiceUnavailableException,
+      ),
+    ).toBe(true)
+    expect(userInfoFetch).not.toHaveBeenCalled()
+    expect(pending.size).toBe(1000)
+  })
+
+  it('does not share cached identities between different tokens', async () => {
+    userInfoFetch.mockImplementation(async () =>
+      userInfoResponse({
+        sub: subject,
+        email: canonicalEmail,
+        email_verified: true,
+      }),
+    )
+    await verifier.verify(tokenWithoutEmailClaims(), config, userInfoFetch)
+    await verifier.verify(
+      auth0AccessToken('key', {
+        sub: subject,
+        exp: Math.floor(Date.now() / 1000) + 3500,
+      }),
+      config,
+      userInfoFetch,
+    )
+    expect(userInfoFetch).toHaveBeenCalledTimes(2)
+  })
+
+  it('retries after a provider failure', async () => {
+    userInfoFetch.mockResolvedValueOnce(userInfoResponse({}, 429))
+    userInfoFetch.mockResolvedValueOnce(
+      userInfoResponse({
+        sub: subject,
+        email: canonicalEmail,
+        email_verified: true,
+      }),
+    )
+    const token = tokenWithoutEmailClaims()
+    await expect(
+      verifier.verify(token, config, userInfoFetch),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException)
+    await expect(
+      verifier.verify(token, config, userInfoFetch),
+    ).resolves.toEqual({ email: canonicalEmail, emailVerified: true })
+    expect(userInfoFetch).toHaveBeenCalledTimes(2)
+  })
+
+  it('evicts the oldest identity when the cache reaches its capacity', async () => {
+    userInfoFetch.mockImplementation(async () =>
+      userInfoResponse({ sub: subject, email: canonicalEmail }),
+    )
+    const first = auth0AccessToken('key', {
+      sub: subject,
+      exp: Math.floor(Date.now() / 1000) + 3600,
+    })
+    await verifier.verify(first, config, userInfoFetch)
+    for (let index = 1; index <= 1000; index++) {
+      const token = auth0AccessToken('key', {
+        sub: subject,
+        exp: Math.floor(Date.now() / 1000) + 3600 + index,
+      })
+      await verifier.verify(token, config, userInfoFetch)
+    }
+    await verifier.verify(first, config, userInfoFetch)
+    expect(userInfoFetch).toHaveBeenCalledTimes(1002)
+  }, 30000)
+
+  it('keeps a valid identity when concurrent requests share a new token on a full cache', async () => {
+    userInfoFetch.mockImplementation(async () =>
+      userInfoResponse({ sub: subject, email: canonicalEmail }),
+    )
+    const tokenWithExpiration = (index: number): string =>
+      auth0AccessToken('key', {
+        sub: subject,
+        exp: Math.floor(Date.now() / 1000) + 3600 + index,
+      })
+    const oldest = tokenWithExpiration(0)
+    await verifier.verify(oldest, config, userInfoFetch)
+    for (let index = 1; index < 999; index++) {
+      await verifier.verify(tokenWithExpiration(index), config, userInfoFetch)
+    }
+    const newToken = tokenWithExpiration(999)
+    await Promise.all([
+      verifier.verify(newToken, config, userInfoFetch),
+      verifier.verify(newToken, config, userInfoFetch),
+    ])
+    expect(userInfoFetch).toHaveBeenCalledTimes(1000)
+    await verifier.verify(oldest, config, userInfoFetch)
+    expect(userInfoFetch).toHaveBeenCalledTimes(1000)
+  }, 30000)
+
+  it('retries after a conflicting subject instead of caching it', async () => {
+    userInfoFetch
+      .mockResolvedValueOnce(
+        userInfoResponse({ sub: 'other', email: canonicalEmail }),
+      )
+      .mockResolvedValueOnce(
+        userInfoResponse({ sub: subject, email: canonicalEmail }),
+      )
+    const token = tokenWithoutEmailClaims()
+    await expect(
+      verifier.verify(token, config, userInfoFetch),
+    ).rejects.toBeInstanceOf(UnauthorizedException)
+    await expect(
+      verifier.verify(token, config, userInfoFetch),
+    ).resolves.toEqual({ email: canonicalEmail, emailVerified: false })
+    expect(userInfoFetch).toHaveBeenCalledTimes(2)
+  })
+
+  it('rejects a token that expires while userinfo is pending', async () => {
+    const now = Date.now()
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(now)
+    let release!: (response: Response) => void
+    userInfoFetch.mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          release = resolve
+        }),
+    )
+    const token = auth0AccessToken('key', {
+      sub: subject,
+      exp: Math.floor(now / 1000) + 1,
+    })
+    const result = verifier.verify(token, config, userInfoFetch)
+    while (!release) await new Promise((resolve) => setImmediate(resolve))
+    clock.mockReturnValue(now + 2000)
+    release(userInfoResponse({ sub: subject, email: canonicalEmail }))
+    await expect(result).rejects.toBeInstanceOf(UnauthorizedException)
+    await expect(
+      verifier.verify(token, config, userInfoFetch),
+    ).rejects.toBeInstanceOf(UnauthorizedException)
+    expect(userInfoFetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('refreshes identity after five seconds', async () => {
+    const now = Date.now()
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(now)
+    userInfoFetch
+      .mockResolvedValueOnce(
+        userInfoResponse({
+          sub: subject,
+          email: canonicalEmail,
+          email_verified: true,
+        }),
+      )
+      .mockResolvedValueOnce(
+        userInfoResponse({
+          sub: subject,
+          email: 'otra@atempo.test',
+          email_verified: false,
+        }),
+      )
+    const token = tokenWithoutEmailClaims()
+    await verifier.verify(token, config, userInfoFetch)
+    clock.mockReturnValue(now + 5001)
+    await expect(
+      verifier.verify(token, config, userInfoFetch),
+    ).resolves.toEqual({ email: 'otra@atempo.test', emailVerified: false })
+    expect(userInfoFetch).toHaveBeenCalledTimes(2)
+  })
+
   it.each([true, false])(
     'uses the complete claims of the token without /userinfo when verification is %s',
     async (emailVerified) => {

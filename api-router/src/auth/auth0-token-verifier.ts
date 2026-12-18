@@ -1,4 +1,4 @@
-import { createPublicKey, verify } from 'node:crypto'
+import { createHash, createPublicKey, verify } from 'node:crypto'
 import {
   Inject,
   Injectable,
@@ -30,6 +30,14 @@ type DecodedToken = {
 // Comprueba que un access token es de Auth0 y sigue vigente.
 @Injectable()
 export class Auth0TokenVerifier {
+  private readonly userInfoCache = new Map<
+    string,
+    { info: Auth0UserInfo; expires: number; timer: NodeJS.Timeout }
+  >()
+  private readonly pendingUserInfo = new Map<
+    string,
+    Promise<{ info: Auth0UserInfo; receivedAt: number }>
+  >()
   constructor(
     private readonly signingKeys: Auth0SigningKeys,
     @Inject(ATEMPO_SDK) private readonly sdk: Sdk,
@@ -52,7 +60,42 @@ export class Auth0TokenVerifier {
       }
     }
 
-    const userInfo = await this.requestUserInfo(accessToken, config, fetchImpl)
+    const key = createHash('sha256')
+      .update(config.issuer)
+      .update('\0')
+      .update(accessToken)
+      .digest('hex')
+    const now = Date.now()
+    for (const [cacheKey, entry] of this.userInfoCache) {
+      if (entry.expires <= now) this.removeCachedUserInfo(cacheKey)
+    }
+    const cached = this.userInfoCache.get(key)
+    let pending = this.pendingUserInfo.get(key)
+    if (!cached && !pending) {
+      if (this.pendingUserInfo.size >= 1000) {
+        throw new ServiceUnavailableException({
+          code: 'AUTH_PROVIDER_UNAVAILABLE',
+        })
+      }
+      pending = this.requestUserInfo(accessToken, config, fetchImpl).then(
+        (info) => ({
+          info,
+          receivedAt: Date.now(),
+        }),
+      )
+      this.pendingUserInfo.set(key, pending)
+    }
+    let result: { info: Auth0UserInfo; receivedAt: number }
+    try {
+      result = cached
+        ? { info: cached.info, receivedAt: cached.expires - 5000 }
+        : await pending!
+    } finally {
+      if (pending && this.pendingUserInfo.get(key) === pending)
+        this.pendingUserInfo.delete(key)
+    }
+    if (!this.hasValidClaims(payload, config)) throw this.invalidToken()
+    const userInfo = result.info
     const userInfoEmail = this.sdk.normalizeEmail(userInfo.email)
     const emailConflicts =
       claimedEmail !== undefined &&
@@ -69,10 +112,42 @@ export class Auth0TokenVerifier {
       throw this.invalidToken()
     }
 
+    // Si otra petición con el mismo token ya guardó la respuesta compartida,
+    // no se guarda de nuevo ni se expulsa nada.
+    if (!cached && !this.userInfoCache.has(key)) {
+      const expires = Math.min(result.receivedAt + 5000, payload.exp * 1000)
+      if (expires > Date.now()) {
+        if (this.userInfoCache.size >= 1000) {
+          const oldest = this.userInfoCache.keys().next().value
+          if (oldest !== undefined) this.removeCachedUserInfo(oldest)
+        }
+        const timer = setTimeout(
+          () => this.removeCachedUserInfo(key),
+          expires - Date.now(),
+        )
+        timer.unref()
+        this.userInfoCache.set(key, {
+          info: {
+            sub: userInfo.sub,
+            email: userInfo.email,
+            email_verified: userInfo.email_verified,
+          },
+          expires,
+          timer,
+        })
+      }
+    }
+
     return {
       email: userInfoEmail,
       emailVerified: userInfo.email_verified === true,
     }
+  }
+
+  private removeCachedUserInfo(key: string): void {
+    const entry = this.userInfoCache.get(key)
+    if (entry) clearTimeout(entry.timer)
+    this.userInfoCache.delete(key)
   }
 
   async verifySubject(

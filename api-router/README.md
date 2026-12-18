@@ -245,6 +245,12 @@ Después de validar el JWT, el router usa sus campos `email` y `email_verified` 
 
 El correo solo queda verificado si la fuente utilizada confirma `email_verified: true`. Una identidad válida con correo sin verificar recibe `403 FORBIDDEN` en las operaciones que exigen titularidad.
 
+Cada instancia del router reutiliza en memoria la respuesta válida de `/userinfo` hasta cinco segundos desde que la recibe, y nunca más allá de la caducidad del token. Las consultas simultáneas para el mismo emisor y token comparten una sola solicitud. Un cambio en Auth0 puede tardar hasta cinco segundos en reflejarse.
+
+La caché y las solicitudes pendientes admiten cada una 1.000 entradas. Con 1.000 solicitudes pendientes, la consulta de otro token recibe un `503 AUTH_PROVIDER_UNAVAILABLE` sin llamar al proveedor; las que ya comparten una solicitud siguen. El router no guarda errores ni respuestas inválidas: la siguiente petición vuelve a consultar al proveedor.
+
+Cada verificación comprueba la firma y la vigencia del JWT y la coincidencia del sujeto y de los datos comunes, también cuando reutiliza la respuesta. La caché no guarda permisos, roles ni datos del directorio; el router los comprueba en cada operación.
+
 ### Dar de alta una organización con una cuenta existente
 
 Envía a `POST /auth/login` el correo y la contraseña de esa cuenta sin cabecera `Origin` para recibir el `accessToken` en JSON. Usa ese token en la petición de alta. El campo `email` debe coincidir con el correo verificado en Auth0. Este ejemplo usa datos ficticios para la cuenta demo.
