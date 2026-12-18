@@ -832,7 +832,9 @@ test('real student invalid or failed manual code never confirms attendance', asy
   const register = page.getByRole('button', { name: 'Registrar', exact: true })
   await code.fill('123')
   await register.click()
-  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(
+    page.getByRole('alert').filter({ hasText: 'Ese código no es de esta clase.' })
+  ).toBeVisible()
   expect(requests).toBe(0)
   await code.fill('123456')
   await register.click()
