@@ -243,11 +243,13 @@ Durante el desarrollo, Vite envía `/api/*` al router y quita el prefijo `/api`.
 
 Después de validar el JWT, el router usa sus campos `email` y `email_verified` si incluye el correo y un booleano. Si falta una de esas partes, consulta `/userinfo` con el mismo access token y toma ambos datos de esa respuesta. El sujeto `sub` debe coincidir con el del JWT firmado. Los datos presentes en ambas fuentes deben coincidir, con el correo normalizado. Una respuesta de respaldo sin sujeto o correo, o con datos contradictorios, devuelve `401 INVALID_TOKEN`.
 
-Para reducir consultas repetidas, cada instancia del router reutiliza en memoria la respuesta válida de `/userinfo` durante un máximo de cinco segundos desde su recepción, sin superar la caducidad del token. Un temporizador retira la entrada al caducar, aunque no lleguen más peticiones. Las consultas simultáneas para el mismo emisor y token comparten la solicitud pendiente. La clave es una huella del emisor y el token; un token renovado usa otra entrada. La caché y el seguimiento de solicitudes pendientes se limitan cada uno a 1.000 entradas. Si hay 1.000 solicitudes pendientes, una consulta para otro token recibe un error temporal 503 `AUTH_PROVIDER_UNAVAILABLE` sin iniciar otra llamada; las consultas que ya comparten una solicitud pendiente pueden continuar. No se guardan errores ni respuestas inválidas: una solicitud posterior puede volver a consultar al proveedor. Los cambios en Auth0 pueden tardar hasta cinco segundos en reflejarse en los datos reutilizados.
-
-Cada verificación comprueba la firma y vigencia del JWT, así como la coincidencia del sujeto y los datos comunes, incluso al reutilizar la respuesta. Los permisos, roles y datos del directorio no se guardan en esta caché y se comprueban en cada operación.
-
 El correo solo queda verificado si la fuente utilizada confirma `email_verified: true`. Una identidad válida con correo sin verificar recibe `403 FORBIDDEN` en las operaciones que exigen titularidad.
+
+Cada instancia del router reutiliza en memoria la respuesta válida de `/userinfo` hasta cinco segundos desde que la recibe, y nunca más allá de la caducidad del token. Las consultas simultáneas para el mismo emisor y token comparten una sola solicitud. Un cambio en Auth0 puede tardar hasta cinco segundos en reflejarse.
+
+La caché y las solicitudes pendientes admiten cada una 1.000 entradas. Con 1.000 solicitudes pendientes, la consulta de otro token recibe un `503 AUTH_PROVIDER_UNAVAILABLE` sin llamar al proveedor; las que ya comparten una solicitud siguen. El router no guarda errores ni respuestas inválidas: la siguiente petición vuelve a consultar al proveedor.
+
+Cada verificación comprueba la firma y la vigencia del JWT y la coincidencia del sujeto y de los datos comunes, también cuando reutiliza la respuesta. La caché no guarda permisos, roles ni datos del directorio; el router los comprueba en cada operación.
 
 ### Dar de alta una organización con una cuenta existente
 
