@@ -112,14 +112,15 @@ export class Auth0TokenVerifier {
       throw this.invalidToken()
     }
 
-    if (!cached) {
+    // Si otra petición con el mismo token ya guardó la respuesta compartida,
+    // no se guarda de nuevo ni se expulsa nada.
+    if (!cached && !this.userInfoCache.has(key)) {
       const expires = Math.min(result.receivedAt + 5000, payload.exp * 1000)
-      if (this.userInfoCache.size >= 1000) {
-        const oldest = this.userInfoCache.keys().next().value
-        if (oldest !== undefined) this.removeCachedUserInfo(oldest)
-      }
       if (expires > Date.now()) {
-        this.removeCachedUserInfo(key)
+        if (this.userInfoCache.size >= 1000) {
+          const oldest = this.userInfoCache.keys().next().value
+          if (oldest !== undefined) this.removeCachedUserInfo(oldest)
+        }
         const timer = setTimeout(
           () => this.removeCachedUserInfo(key),
           expires - Date.now(),

@@ -176,6 +176,30 @@ describe('Auth0TokenVerifier (unit)', () => {
     expect(userInfoFetch).toHaveBeenCalledTimes(1002)
   }, 30000)
 
+  it('keeps a valid identity when concurrent requests share a new token on a full cache', async () => {
+    userInfoFetch.mockImplementation(async () =>
+      userInfoResponse({ sub: subject, email: canonicalEmail }),
+    )
+    const tokenWithExpiration = (index: number): string =>
+      auth0AccessToken('key', {
+        sub: subject,
+        exp: Math.floor(Date.now() / 1000) + 3600 + index,
+      })
+    const oldest = tokenWithExpiration(0)
+    await verifier.verify(oldest, config, userInfoFetch)
+    for (let index = 1; index < 999; index++) {
+      await verifier.verify(tokenWithExpiration(index), config, userInfoFetch)
+    }
+    const newToken = tokenWithExpiration(999)
+    await Promise.all([
+      verifier.verify(newToken, config, userInfoFetch),
+      verifier.verify(newToken, config, userInfoFetch),
+    ])
+    expect(userInfoFetch).toHaveBeenCalledTimes(1000)
+    await verifier.verify(oldest, config, userInfoFetch)
+    expect(userInfoFetch).toHaveBeenCalledTimes(1000)
+  }, 30000)
+
   it('retries after a conflicting subject instead of caching it', async () => {
     userInfoFetch
       .mockResolvedValueOnce(
