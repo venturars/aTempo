@@ -565,6 +565,9 @@
       "close": "Close notification"
     }
   },
+  "theme": {
+    "dark": "Dark theme"
+  },
   "trends": {
     "title": "Trends",
     "sections": {
