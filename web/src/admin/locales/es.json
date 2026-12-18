@@ -25,7 +25,7 @@
   },
   "signUp": {
     "title": "Crear cuenta",
-    "intro": "Registra tu organización en aTempo. Entrarás como su administrador.",
+    "intro": "Registra tu organización en aTempo. Si te lo pedimos, verifica tu correo y vuelve a este formulario con el mismo correo y contraseña para terminar.",
     "organizationName": "Nombre de la organización",
     "document": "Documento de identidad (CIF, NIF, NIE o pasaporte)",
     "firstName": "Nombre",
@@ -55,7 +55,9 @@
       "rejected": "No se ha podido completar el alta. Revisa los datos del formulario e inténtalo de nuevo.",
       "connection": "Hay un problema temporal de conexión o de servicio. Vuelve a intentarlo más tarde.",
       "registrationUnresolved": "Todavía no se ha podido completar el alta. Pide ayuda a la persona o al equipo que te facilitó el acceso por el canal habitual.",
-      "unresolved": "Todavía no sabemos si se creó la organización. Vuelve a intentarlo con los mismos datos o pide ayuda."
+      "unresolved": "Todavía no sabemos si se creó la organización. Vuelve a intentarlo con los mismos datos o pide ayuda.",
+      "verifyEmail": "Verifica tu correo con el mensaje de Auth0 y vuelve a enviar este formulario. Comprueba que el correo coincide con tu cuenta.",
+      "invalidCredentials": "El correo o la contraseña no son correctos. Compruébalos e inténtalo de nuevo."
     }
   },
   "common": {

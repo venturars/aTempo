@@ -3,7 +3,9 @@ import {
   Controller,
   ForbiddenException,
   Get,
+  Header,
   Headers,
+  Inject,
   HttpCode,
   HttpStatus,
   Post,
@@ -12,9 +14,11 @@ import {
   UnauthorizedException,
 } from '@nestjs/common'
 import type { Request, Response } from 'express'
+import type { Sdk } from 'atempo-sdk'
 import {
   ApiBody,
   ApiCreatedResponse,
+  ApiConflictResponse,
   ApiForbiddenResponse,
   ApiHeader,
   ApiOkResponse,
@@ -25,7 +29,7 @@ import {
 } from '@nestjs/swagger'
 import * as apiDocs from './auth-api-docs'
 import { AuthService } from './auth.service'
-import { LoginRequestDto } from './login-request.dto'
+import { InvitationLoginRequestDto, LoginRequestDto } from './login-request.dto'
 import { LoginResponseDto } from './login-response.dto'
 import { LogoutRequestDto } from './logout-request.dto'
 import { LogoutResponseDto } from './logout-response.dto'
@@ -38,6 +42,7 @@ import { CheckInSessionDto, WebSessionDto } from './web-session.dto'
 import { WebSessionService } from './web-session.service'
 import {
   accessCookieName,
+  authCookieOptions,
   clearAuthCookies,
   refreshCookieName,
   signupRecoveryCookieName,
@@ -45,6 +50,9 @@ import {
   setAuthCookies,
 } from '../shared/cookies'
 import { isWebOrigin, rejectForeignOrigin } from './web-origin'
+import { ATEMPO_SDK } from '../shared/atempo-sdk.token'
+import { unwrapSdk } from '../contract/map-app-error'
+import { PersonResponseDto, toPersonJson } from '../person/person-response.dto'
 
 @ApiTags('auth')
 @Controller('auth')
@@ -52,6 +60,7 @@ export class AuthController {
   constructor(
     private readonly authService: AuthService,
     private readonly webSessionService: WebSessionService,
+    @Inject(ATEMPO_SDK) private readonly sdk: Sdk,
   ) {}
 
   @Get('signup-capabilities')
@@ -92,6 +101,59 @@ export class AuthController {
       return result.user
     }
     return this.authService.register(body.email, body.password)
+  }
+
+  @Post('invitations/register')
+  @HttpCode(HttpStatus.CREATED)
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'Crea la cuenta Auth0 del invitado' })
+  @ApiBody({ type: RegisterRequestDto })
+  @ApiCreatedResponse({
+    description: 'Cuenta creada. Requiere verificar el correo en Auth0.',
+  })
+  @ApiConflictResponse({ description: 'El email ya existe' })
+  @ApiResponse(apiDocs.auth0UnavailableResponse)
+  async registerInvitationAccount(
+    @Body() body: RegisterRequestDto,
+    @Headers('origin') origin: string | undefined,
+  ): Promise<void> {
+    rejectForeignOrigin(origin)
+    await this.authService.registerInvitationAccount(body.email, body.password)
+  }
+
+  @Post('invitations/login')
+  @HttpCode(HttpStatus.OK)
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'Canjea una invitación y abre la sesión web' })
+  @ApiBody({ type: InvitationLoginRequestDto })
+  @ApiOkResponse({ type: PersonResponseDto })
+  @ApiForbiddenResponse({ description: 'Origen web no permitido' })
+  @ApiUnauthorizedResponse({ description: 'Credenciales no válidas' })
+  @ApiResponse(apiDocs.auth0UnavailableResponse)
+  async loginForInvitation(
+    @Body() body: InvitationLoginRequestDto,
+    @Headers('origin') origin: string | undefined,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<PersonResponseDto> {
+    if (!isWebOrigin(origin)) {
+      throw new ForbiddenException({ code: 'WEB_ORIGIN_NOT_ALLOWED' })
+    }
+    const cookies = await this.webSessionService.loginForInvitation(
+      body.email,
+      body.password,
+    )
+    const email = await this.authService.requireEmailOwnership(
+      `Bearer ${cookies.accessToken}`,
+    )
+    const person = unwrapSdk(
+      await this.sdk.redeemPersonInvitation({
+        token: body.token,
+        actorEmail: email,
+      }),
+    )
+    setAuthCookies(response, request, cookies)
+    return toPersonJson(person)
   }
 
   @Post('signup-recovery')
@@ -167,6 +229,13 @@ export class AuthController {
       try {
         const cookies = await this.webSessionService.refresh(
           refreshToken,
+          (token) => {
+            response.cookie(
+              refreshCookieName,
+              token,
+              authCookieOptions(request),
+            )
+          },
           readCookie(cookieHeader, signupRecoveryCookieName),
         )
         setAuthCookies(response, request, cookies)
@@ -256,7 +325,14 @@ export class AuthController {
     const email = await this.authService.getCheckInStudentEmail(
       `Bearer ${accessToken}`,
     )
-    return { email, profile: 'student', person: null }
+    return {
+      email,
+      profile: 'student',
+      person: null,
+      ...((await this.webSessionService.isDemoStudent(email))
+        ? { demoStudent: true }
+        : {}),
+    }
   }
 
   private readBodyRefreshToken(body?: { refreshToken?: string }): string {

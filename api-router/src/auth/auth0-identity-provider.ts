@@ -41,8 +41,9 @@ export class Auth0IdentityProvider extends IdentityProvider {
     proof: string | undefined,
     email: string,
     key: string | undefined,
+    allowExpired?: boolean,
   ): string {
-    return readSignupRecoveryProof(proof, email, key)
+    return readSignupRecoveryProof(proof, email, key, allowExpired)
   }
 
   async signUp({ email, password }: Credentials): Promise<{ userId: string }> {

@@ -9,6 +9,7 @@ import { moodBeforeDeadline, secondsUntil, type TempitoMood } from '../mascot/te
 // Lo que pasa hoy, visto desde la pantalla de inicio. Cada caso trae lo que la pantalla necesita enseñar.
 export type HomeState =
   | { kind: 'no-class' }
+  | { kind: 'schedule-unavailable' }
   | { kind: 'registered'; arrival: string }
   | { kind: 'absent-notice' }
   | { kind: 'class-over' }
@@ -63,6 +64,8 @@ export function moodFor(state: HomeState, now: Date): TempitoMood {
 export function subtitleFor(state: HomeState): string {
   const course = todayClass.name
   switch (state.kind) {
+    case 'schedule-unavailable':
+      return text('dashboard.subtitle.scheduleUnavailable')
     case 'no-class':
       return text('dashboard.subtitle.noClass')
     case 'registered':

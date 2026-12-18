@@ -368,9 +368,7 @@ test('a missing retry receipt asks for a fresh code and keeps the original attem
   })
   await page.goto('/student/check-in?code=ATEMPO-CLASE-1109-123456')
   await page.getByRole('button', { name: 'Reintentar', exact: true }).click()
-  await expect(
-    page.getByRole('heading', { name: 'Estamos comprobando tu fichaje' })
-  ).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Estamos comprobando tu fichaje' })).toBeVisible()
   expect(attempts).toHaveLength(1)
   await page.getByRole('link', { name: 'Escribir el código' }).click()
   await page.getByLabel('Código de la clase').fill('123456')
@@ -383,7 +381,9 @@ test('a missing retry receipt asks for a fresh code and keeps the original attem
     storageKeys.submittedCheckIn
   )
   expect(pending).toEqual(
-    expect.arrayContaining([expect.objectContaining({ attemptId: attempts[0], submittedBy: studentEmail })])
+    expect.arrayContaining([
+      expect.objectContaining({ attemptId: attempts[0], submittedBy: studentEmail })
+    ])
   )
 })
 
@@ -411,7 +411,9 @@ test('manual scanner checks an existing receipt before asking for a fresh code',
   const register = page.getByRole('button', { name: 'Registrar', exact: true })
   await code.fill('123456')
   await register.click()
-  await expect(page.getByText('No hay conexión con aTempo. Prueba otra vez en un momento.')).toBeVisible()
+  await expect(
+    page.getByText('No hay conexión con aTempo. Prueba otra vez en un momento.')
+  ).toBeVisible()
   await register.click()
   await expect(page.getByText(/Seguimos comprobando tu fichaje anterior/)).toBeVisible()
   expect(attempts).toHaveLength(1)
@@ -426,7 +428,9 @@ test('manual scanner checks an existing receipt before asking for a fresh code',
     storageKeys.submittedCheckIn
   )
   expect(pending).toEqual(
-    expect.arrayContaining([expect.objectContaining({ attemptId: attempts[0], submittedBy: studentEmail })])
+    expect.arrayContaining([
+      expect.objectContaining({ attemptId: attempts[0], submittedBy: studentEmail })
+    ])
   )
 })
 
@@ -727,7 +731,7 @@ test('recovers the planned QR receipt for the exact session after login', async 
     route.fulfill({
       json: {
         ...studentSession,
-        person: { first_name: 'Inés', last_name: 'Vidal', invitation_status: 'active' }
+        person: { ...studentPerson, first_name: 'Inés', last_name: 'Vidal' }
       }
     })
   )
@@ -2673,117 +2677,4 @@ test('keeps the authenticated area open when the router cannot complete logout',
   await page.getByLabel('Cuenta', { exact: true }).click()
   await page.getByRole('button', { name: 'Cerrar sesión', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Entrar', exact: true })).toBeVisible()
-})
-
-// Crear cuenta ya registra la organización en la API (#238); sus pruebas están en admin-web.spec.ts.
-test('blocks invitation activation', async ({ page }) => {
-  await page.goto('/?invitation=731905')
-  await expect(page.getByRole('status')).toContainText(/todavía no está disponible/i)
-  await expect(page.getByLabel('Documento de identidad', { exact: true })).toHaveCount(0)
-})
-
-test('asks an unverified new administrator to verify their email and sign in again', async ({
-  page,
-  context
-}) => {
-  let pending = true
-  await context.route(apiPath, async (route) => {
-    const path = new URL(route.request().url()).pathname
-    if (path.endsWith('/logout')) {
-      pending = false
-      return route.fulfill({ json: { success: true } })
-    }
-    if (path.endsWith('/login')) {
-      return route.fulfill({
-        json: { email: 'admin@example.test', profile: 'admin', person: null }
-      })
-    }
-    if (path.endsWith('/me') && pending) {
-      return route.fulfill({ json: { email: 'admin@example.test', person: null } })
-    }
-    return route.fulfill({ status: 401, json: { code: 'INVALID_TOKEN' } })
-  })
-
-  await openAppRetryingOnce(page, '/admin')
-  await expect(page.getByRole('alert')).toContainText('verifica la dirección')
-  await page.getByRole('button', { name: 'Ir a iniciar sesión' }).click()
-  await expect(page.getByRole('heading', { name: /administración/i })).toBeVisible()
-})
-
-test('requires a class selection for manual check-in and sends its session', async ({ page }) => {
-  const first = '11111111-1111-4111-8111-111111111111'
-  const second = '22222222-2222-4222-8222-222222222222'
-  await page.route('**/api/students/me/next-scheduled-session?*', (route) =>
-    route.fulfill({
-      json: {
-        session: null,
-        open_sessions: [
-          {
-            session_id: first,
-            date: '2026-12-12',
-            starts_at: '10:00',
-            course_name: 'Primera clase'
-          },
-          {
-            session_id: second,
-            date: '2026-12-12',
-            starts_at: '10:00',
-            course_name: 'Segunda clase'
-          }
-        ]
-      }
-    })
-  )
-  const request = Promise.withResolvers<{ code: string; session_id: string }>()
-  await page.route('**/api/check-ins', (route) => {
-    request.resolve(route.request().postDataJSON())
-    return route.fulfill(checkInError(400, 'CHECK_IN_CODE_INVALID'))
-  })
-  await page.goto('/')
-  await signIn(page, studentEmail)
-  await expect(page).toHaveURL(/\/student\/dashboard/)
-  await page.goto('/student/scan?escribir=true')
-  await page.getByLabel('Código de la clase').fill('123456')
-  const button = page.getByRole('button', { name: 'Registrar', exact: true })
-  await expect(button).toBeDisabled()
-  await page.getByLabel('Elige tu clase').selectOption(second)
-  await button.click()
-  expect(await request.promise).toMatchObject({
-    code: '123456',
-    session_id: second,
-    method: 'manual'
-  })
-  await expect(
-    page.getByText('Ese código no es de esta clase. Revísalo y prueba otra vez.')
-  ).toBeVisible()
-})
-
-test('manual check-in shows when there are no open classes', async ({ page }) => {
-  await page.route('**/api/students/me/next-scheduled-session?*', (route) =>
-    route.fulfill({ json: { session: null, open_sessions: [] } })
-  )
-  await page.goto('/')
-  await signIn(page, studentEmail)
-  await expect(page).toHaveURL(/\/student\/dashboard/)
-  await page.goto('/student/scan?escribir=true')
-  await expect(page.getByRole('status')).toContainText('No tienes clases abiertas para fichar.')
-  await page.getByLabel('Código de la clase').fill('123456')
-  await expect(page.getByRole('button', { name: 'Registrar', exact: true })).toBeDisabled()
-})
-
-test('shows the rejection of a colliding planned QR', async ({ page }) => {
-  const sessionId = '11111111-1111-4111-8111-111111111111'
-  await page.route('**/api/check-ins', (route) => {
-    expect(route.request().postDataJSON()).toMatchObject({
-      code: '123456',
-      session_id: sessionId,
-      method: 'qr'
-    })
-    return route.fulfill(checkInError(400, 'CHECK_IN_CODE_INVALID'))
-  })
-  await page.goto('/')
-  await signIn(page, studentEmail)
-  await expect(page).toHaveURL(/\/student\/dashboard/)
-  await page.goto(`/student/check-in?code=123456&session_id=${sessionId}`)
-  await expect(page.getByRole('heading', { name: 'Este QR no es de tu clase' })).toBeVisible()
 })

@@ -38,10 +38,32 @@ const notices = [
 ]
 
 // Hoy sin sesión abierta: solo importan los avisos de la clase.
-type ReadMode = 'ok' | 'fail-first' | 'forbidden'
+type ReadMode = 'ok' | 'fail-first' | 'forbidden' | 'demo-session'
 
 function answer(request: RouterRequest, reads: number, mode: ReadMode): RouterReply {
-  if (request.path === '/sessions') return { status: 200, body: [] }
+  if (request.path === '/sessions')
+    return {
+      status: 200,
+      body:
+        mode === 'demo-session'
+          ? [
+              {
+                id: 'demo-session',
+                courseId: 'course-ai-engineering',
+                courseName: 'Ingeniería de IA',
+                startsAt: new Date().toISOString(),
+                endsAt: new Date(Date.now() + 3600000).toISOString(),
+                room: 'Aula',
+                state: 'scheduled',
+                lateMinutes: 10
+              }
+            ]
+          : []
+    }
+  if (mode === 'demo-session' && request.path === '/courses/course-ai-engineering/students')
+    return { status: 200, body: [] }
+  if (mode === 'demo-session' && request.path === '/sessions/demo-session/attendances')
+    return { status: 200, body: [] }
   if (request.path !== noticesPath) return { status: 404, body: {} }
   if (mode === 'forbidden') return { status: 403, body: { code: 'FORBIDDEN' } }
   if (mode === 'fail-first' && reads === 1)
@@ -101,6 +123,14 @@ test('lists the class notices after reload', async () => {
     await expectNoticeRows(window)
     const reads = requests.filter((request) => request.path === noticesPath)
     expect(reads.length).toBeGreaterThanOrEqual(2)
+  })
+})
+
+test('lists demo notices when Today has a session', async () => {
+  await withTeacherPanel('demo-session', async (window, requests) => {
+    await expect(window.getByRole('button', { name: 'Abrir lista' })).toBeVisible()
+    await expectNoticeRows(window)
+    expect(requests.some((request) => request.path === noticesPath)).toBe(true)
   })
 })
 

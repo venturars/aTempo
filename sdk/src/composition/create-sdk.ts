@@ -201,7 +201,10 @@ export function createSdk(input: CreateSdkInput = {}) {
     detectAttendanceTrends,
     teacherSessions: createTeacherSessions(teacherSessionRepository),
     plannedAttendance,
-    submitNotice: createSubmitNotice({ notices }),
+    submitNotice: createSubmitNotice({
+      notices,
+      allowWeekendClasses: input.adminState !== undefined,
+    }),
     listCourseNotices: createListCourseNotices({ notices }),
     listStudentNotices: createListStudentNotices({ notices }),
     persons,
@@ -307,6 +310,7 @@ function createPersistentDirectory(
   const { read, mutate } = createAdminDirectoryRunner({ store, open })
   return {
     afterAuth: read((directory) => directory.afterAuth),
+    hasDirectoryPerson: read((directory) => directory.hasDirectoryPerson),
     getAttendanceScope: read((directory) => directory.getAttendanceScope),
     freezeScheduledSession: mutate(
       (directory) => directory.freezeScheduledSession,
@@ -343,6 +347,7 @@ function createPersistentDirectory(
     listCoursePeople: read((directory) => directory.listCoursePeople),
     listCourseStudents: read((directory) => directory.listCourseStudents),
     listRosterStudents: read((directory) => directory.listRosterStudents),
+    listStudentCourses: read((directory) => directory.listStudentCourses),
     listStudentPlannedSessions: read(
       (directory) => directory.listStudentPlannedSessions,
     ),

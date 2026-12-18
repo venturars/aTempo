@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useState } from 'react'
+import { FormEvent, useEffect } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { Alert, Button, PasswordInput } from 'atempo-ui'
 import { explicitlyUsesMockTransport } from '../api/transportMode'
@@ -42,13 +42,13 @@ function linkNotice(
 }
 
 export function LoginScreen(): React.JSX.Element {
-  // El enlace del correo de invitación abre este mismo login con ?invitation=<código>.
-  // Con una invitación pendiente, la tarjeta pide la contraseña y el panel explica qué es aTempo
-  // con una semana de ejemplo: quien todavía no tiene cuenta no tiene datos propios.
+  // Los códigos de ejemplo solo se usan en la demo aislada.
   const { invitation: code } = useSearch({ strict: false })
-  const invitation = code === undefined ? undefined : findInvitation(code)
+  const authConfigured = useSessionStore((state) => state.authConfigured)
+  const demo = authConfigured === false && explicitlyUsesMockTransport()
+  const invitation = demo && code !== undefined ? findInvitation(code) : undefined
   const pending = invitation !== undefined && !isInvitationUsed(invitation) ? invitation : null
-  const notice = linkNotice(code, invitation, pending)
+  const notice = demo ? linkNotice(code, invitation, pending) : ''
 
   if (pending !== null) {
     return (
@@ -68,7 +68,7 @@ export function LoginScreen(): React.JSX.Element {
 }
 
 // El panel de la invitación: qué hace aTempo y una semana marcada como ejemplo.
-function InvitePanel(): React.JSX.Element {
+export function InvitePanel(): React.JSX.Element {
   const t = useText()
   return (
     <section
@@ -242,15 +242,11 @@ function ActivateForm({ invitation }: { invitation: Invitation }): React.JSX.Ele
   const setPassword = useActivateStore((state) => state.setPassword)
   const submit = useActivateStore((state) => state.submit)
   const navigate = useNavigate()
-  const [authOnly, setAuthOnly] = useState(false)
 
-  async function onSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
+  function onSubmit(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault()
-    // La activación local solo está disponible en la demostración explícita.
-    if (!explicitlyUsesMockTransport()) {
-      setAuthOnly(true)
+    if (useSessionStore.getState().authConfigured !== false || !explicitlyUsesMockTransport())
       return
-    }
     const isValid = submit(invitation.code)
     const profile = useSessionStore.getState().profile
 
@@ -288,17 +284,12 @@ function ActivateForm({ invitation }: { invitation: Invitation }): React.JSX.Ele
         <Button tone="primary" type="submit">
           {t('login.form.submit')}
         </Button>
-        {authOnly ? (
-          <Alert tone="info" role="alert">
-            <span>{t('login.activate.authOnly')}</span>
-          </Alert>
-        ) : null}
       </form>
     </section>
   )
 }
 
-function Field({
+export function Field({
   id,
   label,
   hint = '',
@@ -306,6 +297,7 @@ function Field({
   autoComplete,
   value,
   error,
+  disabled = false,
   onChange
 }: {
   id: string
@@ -316,6 +308,7 @@ function Field({
   autoComplete: string
   value: string
   error: TextKey | ''
+  disabled?: boolean
   onChange: (value: string) => void
 }): React.JSX.Element {
   const t = useText()
@@ -333,6 +326,7 @@ function Field({
           name={id}
           autoComplete={autoComplete}
           value={value}
+          disabled={disabled}
           aria-invalid={error !== ''}
           aria-describedby={describedBy}
           onChange={(event) => onChange(event.target.value)}
@@ -345,6 +339,7 @@ function Field({
           name={id}
           autoComplete={autoComplete}
           value={value}
+          disabled={disabled}
           aria-invalid={error !== ''}
           aria-describedby={describedBy}
           onChange={(event) => onChange(event.target.value)}

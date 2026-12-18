@@ -1,4 +1,7 @@
 import { INestApplication } from '@nestjs/common'
+import { execFile } from 'node:child_process'
+import { join } from 'node:path'
+import { promisify } from 'node:util'
 import { Pool } from 'pg'
 import request from 'supertest'
 import { App } from 'supertest/types'
@@ -336,6 +339,44 @@ describe('Directorio admin contra PostgreSQL', () => {
       revision: 2,
       state: winner,
     })
+  })
+
+  it('creates only one organization when separate processes race through PostgreSQL', async () => {
+    await app!.listen(0, '127.0.0.1')
+    const url = await app!.getUrl()
+    const execute = promisify(execFile)
+    const createFromProcess = async () => {
+      const { stdout } = await execute(
+        process.execPath,
+        [
+          '-r',
+          'ts-node/register/transpile-only',
+          join(__dirname, 'signup-process.ts'),
+          url,
+        ],
+        {
+          env: {
+            ...process.env,
+            TS_NODE_COMPILER_OPTIONS:
+              '{"module":"CommonJS","moduleResolution":"node"}',
+          },
+          timeout: 15000,
+        },
+      )
+      return JSON.parse(stdout) as { ok: boolean }
+    }
+    const [first, second] = await Promise.all([
+      createFromProcess(),
+      createFromProcess(),
+    ])
+    expect(first.ok).toBe(true)
+    expect(second).toEqual(first)
+    const stored = await request(app!.getHttpServer())
+      .get(statePath)
+      .set(serviceHeaders)
+      .expect(200)
+    expect(stored.body.state.organizations).toHaveLength(1)
+    expect(stored.body.state.people).toHaveLength(1)
   })
 
   it('solo confirma un PATCH por revisión y no aplica un delta obsoleto', async () => {

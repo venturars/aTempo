@@ -7,6 +7,7 @@ import { pageSize } from '../navigation/pageSize'
 import { useSessionStore } from '../session/sessionStore'
 import { classDayLabel } from '../student/classDate'
 import { listCourseNotices, type CourseNotice } from './courseNoticesApi'
+import { usePanelStore } from './panelStore'
 
 type CourseNoticesState =
   | { kind: 'loading' }
@@ -15,7 +16,15 @@ type CourseNoticesState =
   | { kind: 'error' }
 
 // Los avisos viven solo en este componente: al salir de Hoy o de la sesión se descartan.
-export function CourseNotices({ onSignedOut }: { onSignedOut: () => void }): React.JSX.Element {
+export function CourseNotices({
+  courseId,
+  demoMode,
+  onSignedOut
+}: {
+  courseId: string
+  demoMode: boolean
+  onSignedOut: () => void
+}): React.JSX.Element {
   const t = useText()
   const request = useRef<AbortController | null>(null)
   const [state, setState] = useState<CourseNoticesState>({ kind: 'loading' })
@@ -25,8 +34,12 @@ export function CourseNotices({ onSignedOut }: { onSignedOut: () => void }): Rea
     const pending = new AbortController()
     request.current = pending
     const sentSession = useSessionStore.getState().sessionVersion
-    void listCourseNotices().then((result) => {
-      if (useSessionStore.getState().sessionVersion !== sentSession) return
+    void listCourseNotices(courseId).then((result) => {
+      if (
+        useSessionStore.getState().sessionVersion !== sentSession ||
+        (!demoMode && usePanelStore.getState().session?.courseId !== courseId)
+      )
+        return
       // Main avisa del 401 a una sola petición: vale aunque otra más nueva la haya sustituido.
       if (result.kind === 'signed-out') {
         onSignedOut()
@@ -35,7 +48,7 @@ export function CourseNotices({ onSignedOut }: { onSignedOut: () => void }): Rea
       if (pending.signal.aborted) return
       setState(result)
     })
-  }, [onSignedOut])
+  }, [courseId, demoMode, onSignedOut])
 
   useEffect(() => {
     load()

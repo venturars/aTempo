@@ -103,3 +103,53 @@ it('uses the Madrid calendar day for persistent attendance just after summer mid
     clock.mockRestore()
   }
 })
+
+it('delegates historical attendance and receipt authorization to planned attendance', async () => {
+  const listStudentAttendances = jest
+    .fn()
+    .mockResolvedValue({ ok: true, value: [] })
+  const getCheckInReceipt = jest
+    .fn()
+    .mockResolvedValue({ ok: true, value: null })
+  const sdk = {
+    usesPersistentDirectory: true,
+    plannedAttendance: { listStudentAttendances, getCheckInReceipt },
+  } as unknown as Sdk
+  const service = new AttendanceService(sdk)
+  await expect(service.listStudentAttendances(student.email)).resolves.toEqual(
+    [],
+  )
+  expect(listStudentAttendances).toHaveBeenCalledWith({
+    actorEmail: student.email,
+  })
+  await expect(
+    service.getCheckInReceipt(student.email, 'attempt'),
+  ).rejects.toMatchObject({ status: 404 })
+  expect(getCheckInReceipt).toHaveBeenCalledWith({
+    actorEmail: student.email,
+    attemptId: 'attempt',
+    sessionId: undefined,
+  })
+})
+
+it('filters personal notices to courses the student can still access', async () => {
+  const listStudentCourses = jest.fn().mockResolvedValue({
+    ok: true,
+    value: { courses: [candidate.course], student },
+  })
+  const listStudentNotices = jest.fn().mockResolvedValue({
+    ok: true,
+    value: [
+      { courseId: 'course', reason: 'Own course' },
+      { courseId: 'foreign-course', reason: 'Foreign history' },
+    ],
+  })
+  const sdk = {
+    usesPersistentDirectory: true,
+    listStudentCourses,
+    listStudentNotices,
+  } as unknown as Sdk
+  const service = new AttendanceService(sdk)
+  const notices = await service.listStudentNotices(student.email)
+  expect(notices).toEqual([{ courseId: 'course', reason: 'Own course' }])
+})

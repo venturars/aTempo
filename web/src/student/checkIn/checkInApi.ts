@@ -291,6 +291,7 @@ async function submitCheckIn(
   forgetSubmittedCheckIn(attempt)
   // Un fichaje confirmado actualiza el historial aunque el lector ya se haya cerrado.
   const receipt = {
+    classId: useSessionStore.getState().demoStudent ? todayClass.id : null,
     sessionId: answer.sessionId,
     date: answer.sessionDate ?? answer.checkedInAt.slice(0, 10),
     arrival: attendanceClockTime(answer.checkedInAt, answer.sessionId),

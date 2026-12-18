@@ -9,4 +9,24 @@ export type AuthPerson = {
   invitation_status: 'pending' | 'active'
 }
 
-export type AuthUser = { email: string; person?: AuthPerson }
+export type AuthUser = { email: string; person?: AuthPerson; demoAccount?: boolean }
+
+export type AuthCredentials = { email: string; password: string }
+
+export type InvitationPrompt = { id: number; state: 'ready' | 'invalid' | 'unconfigured' }
+
+export type InvitationFailure =
+  | 'credentials'
+  | 'secure-storage'
+  | 'password-policy'
+  | 'existing-account'
+  | 'forbidden'
+  | 'invalid-link'
+  | 'expired'
+  | 'used'
+  | 'unavailable'
+
+export type InvitationResult =
+  | { kind: 'accepted'; user: AuthUser }
+  | { kind: 'registered' }
+  | { kind: 'failed'; reason: InvitationFailure }

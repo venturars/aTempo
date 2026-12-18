@@ -16,15 +16,15 @@ import {
 } from './support/auth0-token'
 
 const subject = 'auth0|Person'
-const canonicalEmail = 'profesor@atempo.test'
+const canonicalEmail = 'persona@escuela.test'
 const identityClaims = {
   sub: subject,
-  email: '  Profesor@aTempo.test  ',
+  email: '  Persona@Escuela.test  ',
   email_verified: true,
 }
 const userInfoBody = {
   sub: subject,
-  email: '  Profesor@aTempo.test  ',
+  email: '  Persona@Escuela.test  ',
   email_verified: false,
 }
 

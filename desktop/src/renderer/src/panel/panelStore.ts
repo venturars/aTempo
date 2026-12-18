@@ -552,8 +552,12 @@ export const usePanelStore = create<PanelState>((set, get) => {
     },
     loadToday: () => todayRequest ?? loadSessionRequest(),
     selectSession: (sessionId) => {
-      const { selectedSessionId, sessions, todayLoad } = get()
+      const { selectedSessionId, sessions, todayLoad, busy, pendingCorrection, confirmClose } =
+        get()
       if (
+        busy ||
+        pendingCorrection !== null ||
+        confirmClose ||
         (sessionId === selectedSessionId && todayLoad !== 'failed' && todayLoad !== 'denied') ||
         !sessions.some(({ id }) => id === sessionId)
       ) {

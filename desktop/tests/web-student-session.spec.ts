@@ -8,6 +8,7 @@ import {
 } from '@playwright/test'
 import { activeStudentPerson, studentHistoryHeaders } from './studentHistoryTestData'
 import { createNoticeServer, mockStudentNotices } from './studentNoticeTestData'
+import { openStudentClass } from './studentSession'
 
 const adaPerson = activeStudentPerson('ada.lopez@clase.test', 'Ada', 'López')
 const diegoPerson = activeStudentPerson('diego.molero@clase.test', 'Diego', 'Molero')
@@ -145,6 +146,80 @@ async function openAdaInTwoTabs(page: Page, context: BrowserContext): Promise<Pa
   await expect(rowAt(secondTab, '08:42')).toBeVisible()
   return secondTab
 }
+
+for (const [label, body] of [
+  ['missing email', { person: null }],
+  ['unknown profile', { email: ada.email, person: null, profile: 'unknown' }],
+  ['malformed profile', { email: ada.email, profile: 42, person: null }],
+  ['numeric person', { email: ada.email, profile: 'student', person: 42 }],
+  ['missing person', { email: ada.email, profile: 'student' }],
+  ['incomplete person', { email: ada.email, profile: 'student', person: { roles: [] } }],
+  ['empty email without profile', { email: '', person: null }],
+  ['blank email without profile', { email: '  ', person: null }],
+  ['invalid demo marker', { ...ada, demoStudent: false }]
+] as const) {
+  test(`rejects a successful session response with ${label} and recovers on retry`, async ({
+    context,
+    page
+  }) => {
+    await mockSession(context)
+    await context.addCookies([
+      { name: accessCookie, value: 'ada-initial', url: 'http://127.0.0.1:5193' }
+    ])
+    let valid = false
+    await page.route(/\/api\/auth\/me$/, (route) => route.fulfill({ json: valid ? ada : body }))
+    await page.goto('/')
+    await expect(page.getByRole('alert')).toContainText(/comprobar la sesión/i)
+    await expect(page.getByRole('button', { name: 'Entrar', exact: true })).toHaveCount(0)
+    await expect(page.getByRole('link', { name: 'Avisar', exact: true })).toHaveCount(0)
+    valid = true
+    await page.getByRole('button', { name: 'Reintentar', exact: true }).click()
+    await expect(page).toHaveURL('/student/dashboard')
+    await expect(account(page)).toBeVisible()
+  })
+}
+
+test('reads valid sessions and the neutral identity without changing their meaning', async ({
+  context,
+  page
+}) => {
+  await mockSession(context)
+  await page.goto('/')
+  const person = {
+    id: '84dbec52-b580-4790-9bb0-2235b9294a06',
+    organization_id: '497f515e-7359-423a-bacb-d06037b8c2bd',
+    email: ada.email,
+    first_name: 'Ada',
+    last_name: 'López',
+    identification_document: '11223344C',
+    birth_date: null,
+    phone: null,
+    roles: ['student'],
+    invitation_status: 'active'
+  }
+  let body: object = { email: ada.email, person: null }
+  await page.route(/\/api\/auth\/me$/, (route) => route.fulfill({ json: body }))
+  const read = (): Promise<unknown> =>
+    page.evaluate(async () => {
+      const modulePath = '/src/auth/webSession.ts'
+      const { readWebSession } = await import(modulePath)
+      try {
+        return await readWebSession({ refresh: false })
+      } catch (error) {
+        return { error: error instanceof Error ? error.message : String(error) }
+      }
+    })
+  expect(await read()).toEqual({ error: 'EMAIL_VERIFICATION_PENDING' })
+  for (const session of [
+    { email: ada.email, profile: 'admin', person: null },
+    { email: ada.email, profile: 'teacher', person: null },
+    ada,
+    { email: ada.email, profile: 'student', person }
+  ]) {
+    body = session
+    expect(await read()).toEqual(session)
+  }
+})
 
 test('logout waits for active refresh across tabs', async ({ context, page }) => {
   const refreshStarted = Promise.withResolvers<void>()
@@ -620,4 +695,276 @@ test('focus verification keeps the general warning when it shares a history requ
   await expect(page.getByRole('button', { name: 'Reintentar', exact: true })).toBeVisible()
   await expect(account(page)).toHaveCount(0)
   expect(sessionReads).toBe(1)
+})
+
+const realStudent = {
+  email: 'real.student@example.test',
+  profile: 'student',
+  person: {
+    id: '84dbec52-b580-4790-9bb0-2235b9294a06',
+    organization_id: '497f515e-7359-423a-bacb-d06037b8c2bd',
+    email: 'real.student@example.test',
+    first_name: 'Real',
+    last_name: 'Student',
+    identification_document: '11223344C',
+    birth_date: null,
+    phone: null,
+    roles: ['student'],
+    invitation_status: 'active'
+  }
+}
+
+async function mockRealStudent(
+  context: BrowserContext,
+  openSessions: (typeof openStudentClass)[] = []
+): Promise<void> {
+  await mockStudentNotices(context, createNoticeServer(), () => realStudent.email)
+  await context.route('**/api/students/me/next-scheduled-session?*', (route) =>
+    route.fulfill({ json: { session: null, open_sessions: openSessions } })
+  )
+  await context.route(/\/api\/students\/me\/attendances$/, (route) =>
+    route.fulfill({ json: [], headers: studentHistoryHeaders(realStudent.email) })
+  )
+  let signedIn = false
+  await context.route(/\/api\/auth\/(login|me|check-in-session|refresh|logout)$/, (route) => {
+    const path = new URL(route.request().url()).pathname
+    if (path.endsWith('/login')) signedIn = true
+    if (path.endsWith('/logout')) signedIn = false
+    const json = path.endsWith('/check-in-session') ? { ...realStudent, person: null } : realStudent
+    return route.fulfill(signedIn ? { json } : signedOut)
+  })
+}
+
+test('real student uses API history and manual check-in without demo class', async ({
+  context,
+  page
+}) => {
+  await mockRealStudent(context, [openStudentClass])
+  const sessionId = openStudentClass.session_id
+  const mark = {
+    sessionId,
+    date: openStudentClass.date,
+    checkedInAt: '2026-11-11T08:42:00+01:00',
+    status: 'present'
+  }
+  const postedCheckIns: unknown[] = []
+  await context.route(/\/api\/students\/me\/attendances$/, (route) =>
+    route.fulfill({ json: [mark], headers: studentHistoryHeaders(realStudent.email) })
+  )
+  await context.route(/\/api\/check-ins$/, (route) => {
+    postedCheckIns.push(route.request().postDataJSON())
+    return route.fulfill({
+      status: 201,
+      json: mark,
+      headers: { 'X-Atempo-CheckIn-Session': sessionId, 'X-Atempo-CheckIn-Date': mark.date }
+    })
+  })
+  await page.goto('/')
+  await signIn(page, realStudent.email)
+  await expect(page.getByRole('heading', { name: 'Listas abiertas' })).toBeVisible()
+  await expect(page.getByText(openStudentClass.course_name, { exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Registrar asistencia' })).toBeVisible()
+  await expect(page.getByText('AI Engineering')).toHaveCount(0)
+  await page.getByRole('link', { name: 'Resumen', exact: true }).click()
+  await expect(rowAt(page, '08:42')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Avisar' })).toBeVisible()
+
+  await page.goto('/student/scan?escribir=true')
+  await page.getByRole('combobox', { name: 'Elige tu clase' }).selectOption(sessionId)
+  await page.getByLabel('Código de la clase').fill('123456')
+  await page.getByRole('button', { name: 'Registrar', exact: true }).click()
+  await expect(page).toHaveURL(new RegExp('/student/registered\\?session_id=' + sessionId + '$'))
+  await expect(page.getByText('08:42', { exact: true })).toBeVisible()
+  await expect(page.getByText('AI Engineering')).toHaveCount(0)
+  await page.getByRole('link', { name: 'Volver al inicio' }).click()
+  const openClass = page.getByRole('listitem').filter({ hasText: openStudentClass.course_name })
+  await expect(openClass.getByText('Presente', { exact: true })).toBeVisible()
+  expect(postedCheckIns).toEqual([
+    expect.objectContaining({ code: '123456', session_id: sessionId, method: 'manual' })
+  ])
+})
+
+test('real student history retries an error and shows empty API history', async ({
+  context,
+  page
+}) => {
+  await mockRealStudent(context)
+  let requests = 0
+  let available = false
+  await context.route(/\/api\/students\/me\/attendances$/, (route) => {
+    requests += 1
+    return available
+      ? route.fulfill({ json: [], headers: studentHistoryHeaders(realStudent.email) })
+      : route.fulfill({ status: 503, json: {} })
+  })
+  await page.goto('/')
+  await signIn(page, realStudent.email)
+  await page.getByRole('link', { name: 'Resumen', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('No hemos podido cargar tu asistencia.')
+  const requestsBeforeRetry = requests
+  available = true
+  await page.getByRole('button', { name: 'Reintentar', exact: true }).click()
+  await expect(page.getByText('Aún no tienes clases. Nos vemos en la primera.')).toBeVisible()
+  expect(requests).toBe(requestsBeforeRetry + 1)
+})
+
+test('real student invalid or failed manual code never confirms attendance', async ({
+  context,
+  page
+}) => {
+  await mockRealStudent(context, [openStudentClass])
+  let requests = 0
+  await context.route(/\/api\/check-ins$/, (route) => {
+    requests += 1
+    return route.fulfill({ status: 503, json: {} })
+  })
+  await context.route('**/api/check-ins/receipt', (route) =>
+    route.fulfill({ status: 503, json: {} })
+  )
+  await page.goto('/')
+  await signIn(page, realStudent.email)
+  await expect(page.getByRole('link', { name: 'Registrar asistencia' })).toBeVisible()
+  await page.goto('/student/scan?escribir=true')
+  await page
+    .getByRole('combobox', { name: 'Elige tu clase' })
+    .selectOption(openStudentClass.session_id)
+  const code = page.getByLabel('Código de la clase')
+  const register = page.getByRole('button', { name: 'Registrar', exact: true })
+  await code.fill('123')
+  await register.click()
+  await expect(
+    page.getByRole('alert').filter({ hasText: 'Ese código no es de esta clase.' })
+  ).toBeVisible()
+  expect(requests).toBe(0)
+  await code.fill('123456')
+  await register.click()
+  await expect(
+    page.getByText('No hay conexión con aTempo. Prueba otra vez en un momento.')
+  ).toBeVisible()
+  await expect(page).toHaveURL(/\/student\/scan\?escribir=true$/)
+  expect(requests).toBe(1)
+})
+
+test('real student sends absence and late notices and sees only their API history', async ({
+  context,
+  page
+}) => {
+  await mockRealStudent(context)
+  const server = await mockStudentNotices(context, createNoticeServer(), () => realStudent.email)
+  await context.route(/\/api\/students\/me\/attendances$/, (route) =>
+    route.fulfill({ json: [], headers: studentHistoryHeaders(realStudent.email) })
+  )
+  await page.goto('/')
+  await signIn(page, realStudent.email)
+  await page.getByRole('link', { name: 'Avisar' }).click()
+  await page.locator('#hora-llegada').fill('09:00')
+  await page.locator('#motivo').fill('Llegada real')
+  await page.getByRole('button', { name: 'Enviar', exact: true }).click()
+  await expect(page).toHaveURL(/\/student\/dashboard$/)
+  await page.getByRole('link', { name: 'Avisar' }).click()
+  await page.getByRole('button', { name: 'No puedo ir' }).click()
+  await page.locator('#motivo').fill('Ausencia real')
+  await page.getByRole('button', { name: 'Enviar', exact: true }).click()
+  await expect(page).toHaveURL(/\/student\/dashboard$/)
+  expect(
+    server.sent.map(({ kind, arrivalTime, expected_email }) => ({
+      kind,
+      arrivalTime,
+      expected_email
+    }))
+  ).toEqual([
+    { kind: 'late', arrivalTime: '09:00', expected_email: realStudent.email },
+    { kind: 'absence', arrivalTime: undefined, expected_email: realStudent.email }
+  ])
+  await page.getByRole('link', { name: 'Resumen', exact: true }).click()
+  await expect(page.getByRole('cell', { name: 'Llegada real' })).toBeVisible()
+  await expect(page.getByRole('cell', { name: 'Ausencia real' })).toBeVisible()
+  await expect(page.getByText('AI Engineering')).toHaveCount(0)
+})
+
+test('real student can submit a weekend notice', async ({ context, page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-05T09:00:00'))
+  await mockRealStudent(context)
+  const server = await mockStudentNotices(context, createNoticeServer(), () => realStudent.email)
+  await page.goto('/')
+  await signIn(page, realStudent.email)
+  await page.getByRole('link', { name: 'Avisar' }).click()
+  await page.getByRole('button', { name: 'No puedo ir' }).click()
+  await page.getByRole('button', { name: 'Enviar', exact: true }).click()
+  await expect(page).toHaveURL(/\/student\/dashboard$/)
+  expect(server.sent).toEqual([expect.objectContaining({ kind: 'absence', date: '2026-12-05' })])
+})
+
+test('real student notice errors stay on the form and do not confirm', async ({
+  context,
+  page
+}) => {
+  await mockRealStudent(context)
+  await context.route(/\/api\/students\/me\/notices$/, (route) =>
+    route.request().method() === 'POST'
+      ? route.fulfill({ status: 503, json: {} })
+      : route.fulfill({ json: [], headers: studentHistoryHeaders(realStudent.email) })
+  )
+  await page.goto('/')
+  await signIn(page, realStudent.email)
+  await page.getByRole('link', { name: 'Avisar' }).click()
+  await page.getByRole('button', { name: 'No puedo ir' }).click()
+  await page.locator('#motivo').fill('Cita médica')
+  await page.getByRole('button', { name: 'Enviar', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('No se pudo enviar el aviso')
+  await expect(page.locator('#motivo')).toHaveValue('Cita médica')
+  await expect(page).toHaveURL(/\/student\/notice$/)
+})
+
+test('real student cannot see another account notice response', async ({ context, page }) => {
+  await mockRealStudent(context)
+  await context.route(/\/api\/students\/me\/attendances$/, (route) =>
+    route.fulfill({ json: [], headers: studentHistoryHeaders(realStudent.email) })
+  )
+  await context.route(/\/api\/students\/me\/notices$/, (route) =>
+    route.fulfill({
+      json: [
+        {
+          id: 'foreign',
+          kind: 'absence',
+          date: '2026-11-11',
+          arrivalTime: null,
+          reason: 'Aviso ajeno',
+          createdAt: '2026-11-10T12:00:00Z'
+        }
+      ],
+      headers: studentHistoryHeaders('other@example.test')
+    })
+  )
+  await page.goto('/')
+  await signIn(page, realStudent.email)
+  await page.getByRole('link', { name: 'Resumen', exact: true }).click()
+  await expect(page.getByText('Aviso ajeno')).toHaveCount(0)
+  await expect(page.getByRole('alert')).toContainText('No se pudo comprobar la sesión')
+})
+
+test('real student sees server error when the selected date has no scheduled class', async ({
+  context,
+  page
+}) => {
+  await mockRealStudent(context)
+  let posts = 0
+  await context.route(/\/api\/students\/me\/notices$/, (route) => {
+    if (route.request().method() === 'POST') {
+      posts += 1
+      return route.fulfill({ status: 403, json: { code: 'STUDENT_NOT_ENROLLED' } })
+    }
+    return route.fulfill({ json: [], headers: studentHistoryHeaders(realStudent.email) })
+  })
+  await page.goto('/')
+  await signIn(page, realStudent.email)
+  await page.getByRole('link', { name: 'Avisar' }).click()
+  await page.getByRole('button', { name: 'No puedo ir' }).click()
+  await page.locator('#motivo').fill('Fecha sin clase')
+  await page.getByRole('button', { name: 'Enviar', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('No estás matriculado')
+  await expect(page.locator('#motivo')).toHaveValue('Fecha sin clase')
+  await expect(page.getByText('Gracias por avisar')).toHaveCount(0)
+  await expect(page).toHaveURL(/\/student\/notice$/)
+  expect(posts).toBe(1)
 })

@@ -1,6 +1,7 @@
 import { UnauthorizedException } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
 import { createSdk } from '../../../sdk/src'
+import { sampleTeacherEmail } from '../../src/attendance/class-template'
 import { AuthService } from '../../src/auth/auth.service'
 import { configureApp } from '../../src/configure-app'
 import { MockApiModule } from '../../src/mock-api/mock-api.module'
@@ -10,6 +11,11 @@ import { createTestTeacherSessionRepository } from './teacher-session-repository
 function testStudentEmail(bearer: string): string {
   if (bearer !== 'Bearer test-access') throw new UnauthorizedException()
   return 'ada.lopez@clase.test'
+}
+
+function testActorEmail(bearer: string): string {
+  if (bearer === 'Bearer teacher') return sampleTeacherEmail
+  return testStudentEmail(bearer)
 }
 
 // Servidor aislado de Playwright. Cada prueba tiene su propio reloj y repositorio.
@@ -25,18 +31,17 @@ async function start() {
     )
     .overrideProvider(AuthService)
     .useValue({
-      async getDirectoryEmail(bearer: string) {
-        if (bearer === 'Bearer teacher') return 'profesor@atempo.test'
-        return testStudentEmail(bearer)
-      },
       async getCheckInStudentEmail(bearer: string) {
         return testStudentEmail(bearer)
       },
       async verifyAccessToken(bearer: string) {
-        return { email: testStudentEmail(bearer), emailVerified: true }
+        return { email: testActorEmail(bearer), emailVerified: true }
       },
       async requireEmailOwnership(bearer: string) {
-        return testStudentEmail(bearer)
+        return testActorEmail(bearer)
+      },
+      async getDirectoryEmail(bearer: string) {
+        return testActorEmail(bearer)
       },
     })
     .compile()

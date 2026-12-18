@@ -78,3 +78,39 @@ it('returns only sessions of courses where the active student is enrolled in the
     ],
   })
 })
+
+it('lists enrolled courses independently of sessions and rejects ineligible identities', async () => {
+  const { createListStudentCourses } = await import('./list-student-courses')
+  const planning = new InMemoryPlanningRepository([
+    course,
+    { ...course, id: '00000000-0000-4000-8000-000000000006', studentIds: [] },
+    {
+      ...course,
+      id: '00000000-0000-4000-8000-000000000007',
+      organizationId: '00000000-0000-4000-8000-000000000008',
+    },
+  ])
+  const lookup = createListStudentCourses({
+    persons: new InMemoryPersonRepository([student]),
+    planning,
+  })
+  expect(await lookup({ actorEmail: student.email })).toMatchObject({
+    ok: true,
+    value: { courses: [{ id: course.id }], student: { studentId: student.id } },
+  })
+  planning.saveCourse({ ...course, studentIds: [] })
+  expect(await lookup({ actorEmail: student.email })).toMatchObject({
+    ok: true,
+    value: { courses: [] },
+  })
+  for (const person of [
+    { ...student, invitationStatus: 'pending' as const },
+    { ...student, roles: ['teacher'] as OrganizationPerson['roles'] },
+  ]) {
+    const denied = createListStudentCourses({
+      persons: new InMemoryPersonRepository([person]),
+      planning,
+    })
+    expect((await denied({ actorEmail: student.email })).ok).toBe(false)
+  }
+})

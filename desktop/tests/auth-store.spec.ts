@@ -16,6 +16,7 @@ type TestWindow = { api: { auth: AuthBridge } }
 const originalWindowDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'window')
 let loginRequest: { email: string; password: string } | null = null
 let loginFailure: Error | null = null
+let loginUser: AuthUser | undefined
 
 const people: Record<string, AuthPerson> = {
   'profesor@atempo.test': {
@@ -39,7 +40,7 @@ function installAuthBridge(): void {
       loginRequest = credentials
       if (loginFailure !== null) throw loginFailure
       const email = credentials.email.trim().toLowerCase()
-      return { email, person: people[email] }
+      return loginUser ?? { email, person: people[email] }
     },
     me: async () => null,
     logout: async () => {}
@@ -59,6 +60,7 @@ test.describe('Auth0 login store', () => {
   test.beforeEach(() => {
     loginRequest = null
     loginFailure = null
+    loginUser = undefined
     useLoginStore.setState(useLoginStore.getInitialState(), true)
     useSessionStore.setState(useSessionStore.getInitialState(), true)
     installAuthBridge()
@@ -149,6 +151,44 @@ test.describe('Auth0 login store', () => {
     expect(useSessionStore.getState()).toMatchObject({
       profile: 'student',
       email: 'ada.lopez@clase.test'
+    })
+  })
+
+  test('rejects a demo address without a profile or the demo marker', async () => {
+    const email = teacherDemoAccount.email
+    loginUser = { email }
+    useLoginStore.getState().setEmail(email)
+    useLoginStore.getState().setPassword('auth0-test-password')
+
+    await expect(useLoginStore.getState().submitWithAuth()).resolves.toBe(false)
+
+    expect(useSessionStore.getState()).toMatchObject({ profile: null, email: null })
+    expect(useLoginStore.getState().loginError).not.toBe('')
+  })
+
+  test('chooses the active role for a demo address in the real directory', async () => {
+    const email = 'ada.lopez@clase.test'
+    loginUser = {
+      email,
+      person: {
+        id: 'real-teacher',
+        organization_id: 'real-organization',
+        first_name: 'Docente',
+        last_name: 'Real',
+        roles: ['teacher'],
+        invitation_status: 'active'
+      }
+    }
+    useLoginStore.getState().setEmail(email)
+    useLoginStore.getState().setPassword('auth0-test-password')
+
+    await expect(useLoginStore.getState().submitWithAuth()).resolves.toBe(true)
+
+    expect(useSessionStore.getState()).toMatchObject({
+      email,
+      profile: 'teacher',
+      name: 'Docente Real',
+      demoTeacher: false
     })
   })
 

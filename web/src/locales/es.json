@@ -27,12 +27,10 @@
   "login": {
     "title": "Hola de nuevo",
     "fromClassQr": "Entra para registrar tu asistencia.",
-    "invitationUnavailable": "La activación de invitaciones todavía no está disponible.",
     "email": "Correo",
     "password": "Contraseña",
     "submit": "Entrar",
     "submitting": "Entrando…",
-    "newAccountsUnavailable": "Las cuentas nuevas y las invitaciones todavía no están disponibles.",
     "errors": {
       "emailRequired": "El correo es obligatorio.",
       "emailInvalid": "El correo no tiene una forma válida.",
@@ -40,6 +38,30 @@
       "wrongCredentials": "El correo o la contraseña no son correctos. Revísalos y prueba otra vez.",
       "unavailable": "No se pudo iniciar sesión. Inténtalo otra vez en un momento."
     }
+  },
+  "invitation": {
+    "title": "Acepta tu invitación",
+    "signIn": "Entrar y aceptar",
+    "working": "Un momento…",
+    "createAccount": "Crear cuenta",
+    "haveAccount": "Ya tengo cuenta",
+    "needAccount": "Necesito crear una cuenta",
+    "useSession": "Aceptar con {email}",
+    "openDesktop": "Abrir en aTempo",
+    "cancel": "Cancelar",
+    "backToLogin": "Volver al inicio de sesión",
+    "verifyEmail": "Abre el mensaje de Auth0 y verifica tu correo. Después, entra para aceptar la invitación.",
+    "invalid": "El enlace no es válido. Pide otra invitación.",
+    "expired": "La invitación ha caducado. Pide otra invitación.",
+    "used": "La invitación ya se ha usado. Entra con tu cuenta.",
+    "refused": "Entra con el correo verificado al que se envió la invitación.",
+    "unavailable": "No se pudo completar la invitación. Inténtalo otra vez.",
+    "accountExists": "Ya existe una cuenta con ese correo. Entra con ella.",
+    "invalidSignup": "Revisa el correo y elige una contraseña que cumpla los requisitos de Auth0.",
+    "signInRequired": "Entra con tu cuenta para aceptar la invitación.",
+    "teacherTitle": "Panel docente",
+    "teacherDesktop": "Abre el panel en aTempo para escritorio y entra con {email}.",
+    "openEmailLink": "Abre el enlace de tu invitación para crear una cuenta."
   },
   "account": {
     "mainNav": "Principal",
@@ -79,6 +101,7 @@
     },
     "subtitle": {
       "noClass": "Hoy no tienes clase",
+      "scheduleUnavailable": "La información de tu clase aún no está disponible aquí.",
       "inClassSince": "{course} · En clase desde las {time}",
       "absentNotice": "{course} · Avisaste que hoy no vienes",
       "classOver": "{course} · La clase de hoy ya terminó",

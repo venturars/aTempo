@@ -30,6 +30,7 @@ import { JustificationAccess } from './JustificationAccess'
 import { MarkControl } from './markControl'
 import { CorrectionDialog, type CorrectionDraft } from './markCorrection'
 import { CourseNotices } from './CourseNotices'
+import { demoNoticesCourseId } from './courseNoticesApi'
 import { SettingsView } from './SettingsView'
 import { SessionQr } from './sessionQr'
 import { PlannedSessionPicker, SessionsListView } from './SessionsListView'
@@ -83,13 +84,16 @@ function shownTime(time: string): string {
   return time === '—' ? time : formatTime(time)
 }
 
-export function PanelScreen(): React.JSX.Element {
+export function PanelScreen({ demoMode = true }: { demoMode?: boolean }): React.JSX.Element {
   const t = useText()
   const connected = usesHttpTransport()
   const tab = usePanelStore((state) => state.tab)
   const classId = usePanelStore((state) => state.classId)
   const studentName = usePanelStore((state) => (connected ? null : state.studentName))
   const todayLoad = usePanelStore((state) => state.todayLoad)
+  const courseId = usePanelStore((state) => state.session?.courseId ?? null)
+  const noticesCourseId = demoMode ? demoNoticesCourseId : todayLoad === 'ready' ? courseId : null
+  const sessionVersion = useSessionStore((state) => state.sessionVersion)
   const setTab = usePanelStore((state) => state.setTab)
   const goBack = usePanelStore((state) => state.goBack)
   const selected = connected
@@ -175,7 +179,7 @@ export function PanelScreen(): React.JSX.Element {
         </nav>
         <AccountMenu
           name={teacherName}
-          onOpenSettings={() => setTab(3)}
+          onOpenSettings={demoMode ? () => setTab(3) : undefined}
           onOpenAdministration={canOpenAdministration ? openAdministration : undefined}
           onChangePassword={
             signedIn && !authConfigured
@@ -223,7 +227,14 @@ export function PanelScreen(): React.JSX.Element {
         {connected && (tab === 0 || tab === 1) ? (
           <>
             <TodayView leavingPanelRef={leavingPanelRef} connected />
-            {tab === 0 ? <CourseNotices onSignedOut={leaveSignedOutPanel} /> : null}
+            {tab === 0 && noticesCourseId !== null ? (
+              <CourseNotices
+                key={`${sessionVersion}:${demoMode}:${noticesCourseId}`}
+                courseId={noticesCourseId}
+                demoMode={demoMode}
+                onSignedOut={leaveSignedOutPanel}
+              />
+            ) : null}
           </>
         ) : studentName !== null ? (
           <StudentFile name={studentName} />

@@ -1,5 +1,13 @@
-import { Inject, Injectable, UnauthorizedException } from '@nestjs/common'
+import {
+  ConflictException,
+  Inject,
+  Injectable,
+  ForbiddenException,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common'
 import type { Sdk } from 'atempo-sdk'
+import { isUUID } from 'class-validator'
 import { ATEMPO_SDK } from '../shared/atempo-sdk.token'
 import { AuthService } from './auth.service'
 import type { MeResponseDto } from './me-response.dto'
@@ -35,12 +43,14 @@ export class WebSessionService {
 
     const user = await this.getWebSession(tokens.accessToken)
     if (user === null) throw this.invalidCredentials()
-    const cookies = {
-      accessToken: tokens.accessToken,
-      refreshToken: tokens.refreshToken,
-      identity: this.serializeIdentity(user),
+    return {
+      cookies: {
+        accessToken: tokens.accessToken,
+        refreshToken: tokens.refreshToken,
+        identity: this.serializeIdentity(user),
+      },
+      user,
     }
-    return { cookies, user }
   }
 
   // Recover an interrupted organization signup with the account credentials.
@@ -51,21 +61,30 @@ export class WebSessionService {
     key: string | undefined,
   ): Promise<OpenedWebSession> {
     const email = this.sdk.normalizeEmail(emailInput)
-    const originalSubject = this.authService.readSignupRecoveryProof(
-      proof,
-      email,
-      key,
-    )
+    if (!key || !isUUID(key, '4')) throw this.invalidCredentials()
     const tokens = await this.authService.login(email, password)
     const authorization = `Bearer ${tokens.accessToken}`
     const verified = await this.authService.verifyAccessToken(authorization)
     const subject = await this.authService.verifyAccountId(authorization)
+    const originalSubject = proof
+      ? this.authService.readSignupRecoveryProof(proof, email, key, true)
+      : subject
     if (
       subject !== originalSubject ||
+      !verified.emailVerified ||
       this.sdk.normalizeEmail(verified.email) !== email ||
-      tokens.refreshToken === undefined
-    )
+      !tokens.refreshToken?.trim()
+    ) {
       throw this.invalidCredentials()
+    }
+    const { person } = await this.authService.resolveAuthenticatedUser(verified)
+    if (person !== null)
+      throw new ConflictException({ code: 'SIGNUP_ALREADY_LINKED' })
+    const recoveryProof = this.authService.createSignupRecoveryProof({
+      email,
+      key,
+      subject,
+    })
     const user: WebSessionDto = {
       email,
       profile: this.sdk.getNewAccountWebProfile(),
@@ -76,51 +95,99 @@ export class WebSessionService {
         accessToken: tokens.accessToken,
         refreshToken: tokens.refreshToken,
         identity: this.serializeIdentity(user),
-        signupRecovery: JSON.stringify({ proof, key }),
+        signupRecovery: JSON.stringify({ proof: recoveryProof, key }),
       },
       user,
     }
   }
 
-  async getWebSession(accessToken: string): Promise<WebSessionDto | null> {
-    if (this.sdk.usesPersistentDirectory) {
-      await this.authService.requireEmailOwnership(`Bearer ${accessToken}`)
+  async loginForInvitation(
+    emailInput: string,
+    password: string,
+  ): Promise<WebCookies> {
+    const email = this.sdk.normalizeEmail(emailInput)
+    const { accessToken, refreshToken } =
+      await this.authService.exchangeInvitationCredentials(email, password)
+    const verified = await this.authService.verifyAccessToken(`Bearer ${accessToken}`)
+    if (!verified.emailVerified || this.sdk.normalizeEmail(verified.email) !== email)
+      throw this.invalidCredentials()
+
+    return {
+      accessToken,
+      refreshToken,
+      identity: JSON.stringify({ email, profile: null }),
     }
-    const verified = await this.authService.getAuthenticatedUser(
+  }
+
+  async getWebSession(accessToken: string): Promise<WebSessionDto | null> {
+    const verifiedIdentity = await this.authService.verifyAccessToken(
       `Bearer ${accessToken}`,
-      'reject',
     )
-    const session = this.sessionFromVerifiedEmail(
-      verified.email,
-      verified.person,
-    )
-    return session === undefined
-      ? null
-      : { ...session, person: verified.person }
+    if (!verifiedIdentity.emailVerified) {
+      if (this.sdk.usesPersistentDirectory === true) {
+        throw new ForbiddenException({ code: 'FORBIDDEN' })
+      }
+      return null
+    }
+    const { email, person } =
+      await this.authService.resolveAuthenticatedUser(verifiedIdentity)
+    if (
+      person === null &&
+      (this.sdk.usesPersistentDirectory !== false ||
+        this.sdk.findDemoWebProfile(email) === undefined ||
+        (await this.hasDirectoryPerson(email)))
+    ) {
+      return null
+    }
+    const identity = this.sessionFromVerifiedEmail(email, person)
+    if (identity === undefined) return null
+    return {
+      ...identity,
+      person,
+      ...(person === null && identity.profile === 'student'
+        ? { demoStudent: true }
+        : {}),
+    }
   }
 
   async getWebIdentity(
     accessToken: string,
   ): Promise<WebSessionDto | MeResponseDto | null> {
-    const { email, emailVerified } = await this.authService.verifyAccessToken(
+    const identity = await this.authService.verifyAccessToken(
       `Bearer ${accessToken}`,
     )
-    if (!emailVerified) {
-      return this.sdk.usesPersistentDirectory ? { email, person: null } : null
+    if (!identity.emailVerified) {
+      return this.sdk.usesPersistentDirectory === true
+        ? { email: identity.email, person: null }
+        : null
     }
     return this.getWebSession(accessToken)
+  }
+
+  async isDemoStudent(email: string): Promise<boolean> {
+    return (
+      this.sdk.usesPersistentDirectory === false &&
+      this.sdk.findDemoWebProfile(email) === 'student' &&
+      !(await this.hasDirectoryPerson(email))
+    )
   }
 
   // Renueva los tokens y vuelve a decidir el perfil de la cuenta.
   async refresh(
     refreshToken: string,
+    preserveRotatedRefresh: (token: string) => void,
     signupRecovery?: string,
   ): Promise<WebCookies> {
     const renewed = await this.authService.refreshToken(refreshToken)
-    const session = await this.sessionFromAccessToken(
-      renewed.token,
-      signupRecovery,
-    )
+    let session: WebIdentity
+    try {
+      session = await this.sessionFromAccessToken(renewed.token, signupRecovery)
+    } catch (error) {
+      if (error instanceof ServiceUnavailableException) {
+        preserveRotatedRefresh(renewed.refreshToken)
+      }
+      throw error
+    }
     return {
       accessToken: renewed.token,
       refreshToken: renewed.refreshToken,
@@ -136,56 +203,48 @@ export class WebSessionService {
     const normalized = this.sdk.normalizeEmail(email)
     const profile = this.sdk.findWebProfile({
       email: normalized,
-      person:
-        person === null
-          ? null
-          : {
-              roles: person.roles,
-              invitationStatus: person.invitation_status,
-            },
-      allowDemo: this.authService.usesMockIdentity,
+      person: person === null ? null : {
+        roles: person.roles,
+        invitationStatus: person.invitation_status,
+      },
+      allowDemo: this.authService.usesMockIdentity && this.sdk.usesPersistentDirectory === false,
     })
     return profile === undefined ? undefined : { email: normalized, profile }
   }
 
+  // Al renovar, el perfil de una cuenta real se resuelve con su ficha activa.
   private async sessionFromAccessToken(
     accessToken: string,
     signupRecovery?: string,
   ): Promise<WebIdentity> {
     const authorization = `Bearer ${accessToken}`
-    if (this.sdk.usesPersistentDirectory) {
-      const identity = await this.authService.verifyAccessToken(authorization)
-      if (!identity.emailVerified) {
-        return this.sessionFromSignupProof(
-          authorization,
-          identity.email,
-          signupRecovery,
-        )
-      }
-      await this.authService.requireEmailOwnership(authorization)
-    }
-    if (this.authService.usesMockIdentity) {
-      const email = await this.authService.requireEmailOwnership(authorization)
-      const demo = this.sessionFromVerifiedEmail(email, null)
-      if (demo !== undefined) return demo
-    }
-    const verified = await this.authService.getAuthenticatedUser(
-      authorization,
-      'reject',
-    )
-    if (verified.person === null && signupRecovery) {
+    const identity = await this.authService.verifyAccessToken(authorization)
+    if (!identity.emailVerified && this.sdk.usesPersistentDirectory) {
       return this.sessionFromSignupProof(
         authorization,
-        verified.email,
+        identity.email,
         signupRecovery,
       )
     }
-    const session = this.sessionFromVerifiedEmail(
-      verified.email,
-      verified.person,
-    )
-    if (session === undefined) throw this.invalidCredentials()
-    return session
+    const session = await this.getWebSession(accessToken)
+    if (session !== null) return session
+    if (signupRecovery) {
+      return this.sessionFromSignupProof(
+        authorization,
+        identity.email,
+        signupRecovery,
+      )
+    }
+    throw this.invalidCredentials()
+  }
+
+  private async hasDirectoryPerson(email: string): Promise<boolean> {
+    const result = await this.sdk.hasDirectoryPerson({ email })
+    if (!result.ok)
+      throw new ServiceUnavailableException({
+        code: 'POSTGRES_API_UNAVAILABLE',
+      })
+    return result.value
   }
 
   private async sessionFromSignupProof(

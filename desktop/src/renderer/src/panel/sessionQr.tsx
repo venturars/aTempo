@@ -15,12 +15,14 @@ export function SessionQr({
   code,
   sessionId,
   expiresAt,
-  onExpire
+  onExpire,
+  showQr = true
 }: {
   code: string | null
   sessionId?: string
   expiresAt: string | null
   onExpire: () => Promise<boolean>
+  showQr?: boolean
 }): React.JSX.Element {
   const t = useText()
   const [now, setNow] = useState(() => Date.now())
@@ -59,27 +61,28 @@ export function SessionQr({
   const visibleCode = sessionId !== undefined && expired ? null : code
   const qr = useMemo(
     () =>
-      visibleCode === null
+      !showQr || visibleCode === null
         ? null
         : encode(checkInUrlFor(studentSiteUrl, visibleCode, sessionId), { ecc: 'M', border: 2 }),
-    [sessionId, visibleCode]
+    [sessionId, showQr, visibleCode]
   )
 
   return (
     <div className="flex w-72 max-w-full flex-col items-center gap-3">
-      {qr === null ? (
-        <div className="aspect-square w-full rounded-box bg-base-200" />
-      ) : (
-        <svg
-          viewBox={`0 0 ${qr.size} ${qr.size}`}
-          className="class-qr aspect-square w-full rounded-box"
-          shapeRendering="crispEdges"
-          role="img"
-          aria-label={t('panel.qr.label')}
-        >
-          <path d={modulesPath(qr.data)} fill="currentColor" />
-        </svg>
-      )}
+      {showQr &&
+        (qr === null ? (
+          <div className="aspect-square w-full rounded-box bg-base-200" />
+        ) : (
+          <svg
+            viewBox={`0 0 ${qr.size} ${qr.size}`}
+            className="class-qr aspect-square w-full rounded-box"
+            shapeRendering="crispEdges"
+            role="img"
+            aria-label={t('panel.qr.label')}
+          >
+            <path d={modulesPath(qr.data)} fill="currentColor" />
+          </svg>
+        ))}
       {visibleCode === null ? (
         <p className="text-sm">{t('panel.qr.requesting')}</p>
       ) : (

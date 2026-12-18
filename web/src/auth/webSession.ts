@@ -2,13 +2,14 @@ import type { ApiPerson } from "../shared/apiPerson";
 import { apiUrl } from "../shared/apiUrl";
 import { withSessionCookieLock } from "./sessionCookieLock";
 
-export type WebProfile = "admin" | "student";
+export type WebProfile = 'admin' | 'student' | 'teacher'
 
 export type WebSession = {
-  email: string;
-  profile: WebProfile;
-  person: ApiPerson | null;
-};
+  email: string
+  profile: WebProfile
+  person: ApiPerson | null
+  demoStudent?: true
+}
 
 export const invalidLoginErrorCode = "WEB_LOGIN_INVALID_CREDENTIALS";
 const registrationFields = ["email", "password"] as const;
@@ -109,8 +110,9 @@ function jsonRequest(
 ): Promise<Response> {
   return fetch(apiUrl(path), {
     method,
-    credentials: "include",
-    cache: "no-store",
+    credentials: 'include',
+    cache: 'no-store',
+    redirect: path.startsWith('/auth/invitations/') ? 'error' : 'follow',
     keepalive: false,
     signal,
     headers:
@@ -204,14 +206,11 @@ export async function loginWebSession(
           response.status === 401 ? invalidLoginErrorCode : "WEB_LOGIN_FAILED",
         );
       }
-      cookiesConfirmed = true;
-      onCookieChange(publishWebSessionChange());
-      const session = (await response.json()) as WebSession | null;
-      if (typeof session?.email !== "string") return null;
-      return session.profile === "admin" || session.profile === "student"
-        ? session
-        : null;
-    });
+      cookiesConfirmed = true
+      onCookieChange(publishWebSessionChange())
+      const session = (await response.json()) as WebSession | null
+      return isWebSession(session) ? session : null
+    })
   } catch (error) {
     // Las cookies ya cambiaron aunque se pierda el cuerpo. El llamador comprueba la identidad vigente.
     if (cookiesConfirmed) return null;
@@ -289,40 +288,33 @@ export async function registerWebSession(
   email: string,
   password: string,
   idempotencyKey: string,
+  expectedRevision: string
 ): Promise<WebRegistrationResult> {
   await pendingLogout?.catch(() => undefined);
   try {
-    return await withSessionCookieLock<WebRegistrationResult>(
-      async (signal) => {
-        const capabilities = await jsonRequest(
-          "/auth/signup-capabilities",
-          "GET",
-          undefined,
-          signal,
-        );
-        const support = (await capabilities.json().catch(() => null)) as {
-          recoveryProof?: unknown;
-        } | null;
-        if (!capabilities.ok || support?.recoveryProof !== true) {
-          return { ok: false, error: { kind: "unavailable" } };
-        }
-        const response = await jsonRequest(
-          "/auth/register",
-          "POST",
-          { email: email.trim().toLowerCase(), password },
-          signal,
-          { "Idempotency-Key": idempotencyKey },
-        );
-        if (!response.ok)
-          return { ok: false, error: await readRegistrationFailure(response) };
-        const revision = publishWebSessionChange();
-        const recoveryProof = response.headers.get("X-Signup-Recovery-Proof");
-        await response.body?.cancel().catch(() => undefined);
-        if (!recoveryProof)
-          return { ok: false, error: { kind: "unavailable" } };
-        return { ok: true, revision, recoveryProof };
-      },
-    );
+    return await withSessionCookieLock<WebRegistrationResult>(async (signal) => {
+      await assertCanRefresh(expectedRevision)
+      const capabilities = await jsonRequest('/auth/signup-capabilities', 'GET', undefined, signal)
+      const support = (await capabilities.json().catch(() => null)) as { recoveryProof?: unknown } | null
+      if (!capabilities.ok || support?.recoveryProof !== true) {
+        return { ok: false, error: { kind: 'unavailable' } }
+      }
+      await assertCanRefresh(expectedRevision)
+      const response = await jsonRequest(
+        '/auth/register',
+        'POST',
+        { email: email.trim().toLowerCase(), password },
+        signal,
+        { 'Idempotency-Key': idempotencyKey }
+      )
+      if (!response.ok) return { ok: false, error: await readRegistrationFailure(response) }
+      const stale = webSessionRevision() !== expectedRevision || pendingLogout !== null
+      const revision = publishWebSessionChange()
+      const recoveryProof = response.headers.get('X-Signup-Recovery-Proof')
+      await response.body?.cancel().catch(() => undefined)
+      if (stale || !recoveryProof) return { ok: false, error: { kind: 'unavailable' } }
+      return { ok: true, revision, recoveryProof }
+    })
   } catch {
     return { ok: false, error: { kind: "unavailable" } };
   }
@@ -333,35 +325,151 @@ export async function recoverSignupSession(
   password: string,
   expectedRevision: string,
   key: string,
-  proof: string,
+  proof?: string
 ): Promise<WebRegistrationResult> {
   await pendingLogout?.catch(() => undefined);
   try {
-    return await withSessionCookieLock<WebRegistrationResult>(
-      async (signal) => {
-        await assertCanRefresh(expectedRevision);
-        const response = await jsonRequest(
-          "/auth/signup-recovery",
-          "POST",
-          { email, password },
-          signal,
-          {
-            "Idempotency-Key": key,
-            "X-Signup-Recovery-Proof": proof,
-          },
-        );
-        if (!response.ok) {
-          await response.body?.cancel().catch(() => undefined);
-          return { ok: false, error: { kind: "unavailable" } };
-        }
-        const revision = publishWebSessionChange();
-        await response.body?.cancel().catch(() => undefined);
-        return { ok: true, revision };
-      },
-    );
+    return await withSessionCookieLock<WebRegistrationResult>(async (signal) => {
+      await assertCanRefresh(expectedRevision)
+      const response = await jsonRequest('/auth/signup-recovery', 'POST', { email, password }, signal, {
+        'Idempotency-Key': key,
+        ...(proof ? { 'X-Signup-Recovery-Proof': proof } : {})
+      })
+      if (!response.ok) {
+        const body = await response.json().catch(() => null) as { code?: unknown } | null
+        if (response.status === 409 && body?.code === 'SIGNUP_ALREADY_LINKED')
+          return { ok: false, error: { kind: 'existingAccount' } }
+        return { ok: false, error: { kind: 'unavailable' } }
+      }
+      const stale = webSessionRevision() !== expectedRevision || pendingLogout !== null
+      const revision = publishWebSessionChange()
+      await response.body?.cancel().catch(() => undefined)
+      if (stale) return { ok: false, error: { kind: 'unavailable' } }
+      return { ok: true, revision }
+    })
   } catch {
     return { ok: false, error: { kind: "unavailable" } };
   }
+}
+
+function isPerson(value: unknown): value is ApiPerson {
+  if (value === null || typeof value !== 'object') return false
+  const person = value as Record<string, unknown>
+  return (
+    typeof person.id === 'string' &&
+    typeof person.organization_id === 'string' &&
+    typeof person.first_name === 'string' &&
+    typeof person.last_name === 'string' &&
+    typeof person.identification_document === 'string' &&
+    typeof person.email === 'string' &&
+    (person.birth_date === null || typeof person.birth_date === 'string') &&
+    (person.phone === null || typeof person.phone === 'string') &&
+    Array.isArray(person.roles) &&
+    person.roles.every(
+      (role: unknown) => role === 'organization_admin' || role === 'teacher' || role === 'student'
+    ) &&
+    (person.invitation_status === 'pending' || person.invitation_status === 'active')
+  )
+}
+
+function hasEmail(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0
+}
+
+function isWebSession(value: unknown): value is WebSession {
+  if (value === null || typeof value !== 'object') return false
+  const session = value as Record<string, unknown>
+  return (
+    hasEmail(session.email) &&
+    (session.profile === 'admin' ||
+      session.profile === 'student' ||
+      session.profile === 'teacher') &&
+    (session.person === null || isPerson(session.person)) &&
+    (session.demoStudent === undefined || session.demoStudent === true)
+  )
+}
+
+type InvitationCredentials = { email: string; password: string }
+
+export class WebInvitationError extends Error {
+  constructor(readonly code: string) {
+    super(code)
+  }
+}
+
+export async function registerInvitedWebAccount(credentials: InvitationCredentials): Promise<void> {
+  const response = await jsonRequest('/auth/invitations/register', 'POST', {
+    ...credentials,
+    email: credentials.email.trim().toLowerCase()
+  })
+  if (response.status === 409) throw new WebInvitationError('INVITATION_ACCOUNT_EXISTS')
+  if (response.status === 400) throw new WebInvitationError('INVITATION_SIGNUP_INVALID')
+  if (!response.ok) throw new WebInvitationError('INVITATION_UNAVAILABLE')
+}
+
+export async function acceptWebInvitation(
+  token: string,
+  confirmedEmail: string,
+  credentials: InvitationCredentials | undefined,
+  onCookieChange: () => void,
+  isInvitationCurrent: () => boolean
+): Promise<WebSession> {
+  await pendingLogout?.catch(() => undefined)
+  return withSessionCookieLock(async (signal) => {
+    if (!isInvitationCurrent()) throw sessionCheckError()
+    const expectedEmail = confirmedEmail.trim().toLowerCase()
+    let redeem: Response
+    if (credentials !== undefined) {
+      redeem = await jsonRequest(
+        '/auth/invitations/login',
+        'POST',
+        { ...credentials, email: credentials.email.trim().toLowerCase(), token },
+        signal
+      )
+      if (redeem.status === 401) throw new WebInvitationError('INVALID_CREDENTIALS')
+    } else {
+      if (!isInvitationCurrent()) throw sessionCheckError()
+      const identity = await jsonRequest('/auth/invitations/identity', 'GET', undefined, signal)
+      if (!identity.ok) await throwInvitationResponseError(identity)
+      const { email } = (await identity.json()) as { email?: unknown }
+      if (email !== expectedEmail) throw new WebInvitationError('WEB_SESSION_CHANGED')
+      if (!isInvitationCurrent()) throw sessionCheckError()
+      redeem = await jsonRequest(
+        '/auth/invitations/redeem',
+        'POST',
+        { token, expected_email: expectedEmail },
+        signal
+      )
+    }
+    if (!redeem.ok) await throwInvitationResponseError(redeem)
+
+    // Las otras pestañas vuelven a verificar su sesión cuando se confirma el canje.
+    const revision = publishWebSessionChange()
+    if (credentials !== undefined) onCookieChange()
+    const person = (await redeem.json()) as ApiPerson | null
+    const response = await jsonRequest('/auth/me', 'GET', undefined, signal)
+    if (!response.ok) throw sessionCheckError()
+    const session = (await response.json()) as WebSession | null
+    assertCurrentRevision(revision)
+    if (
+      !isWebSession(session) ||
+      session.email !== expectedEmail ||
+      (session.profile !== 'student' && session.profile !== 'teacher') ||
+      person?.invitation_status !== 'active' ||
+      session.person?.invitation_status !== 'active' ||
+      session.person.id !== person.id ||
+      session.person.organization_id !== person.organization_id ||
+      !session.person.roles.includes(session.profile)
+    ) {
+      throw sessionCheckError()
+    }
+    return session
+  })
+}
+
+async function throwInvitationResponseError(response: Response): Promise<never> {
+  const code = await errorCode(response)
+  throw new WebInvitationError(typeof code === 'string' ? code : 'INVITATION_UNAVAILABLE')
 }
 
 function sessionCheckError(): Error {
@@ -382,9 +490,9 @@ export class WebSessionRenewalError extends Error {
 
 async function errorCode(response: Response): Promise<unknown> {
   const error = (await response.json().catch(() => null)) as {
-    code?: unknown;
-  } | null;
-  return error?.code;
+    code?: unknown
+  } | null
+  return error?.code
 }
 
 async function requestSession(
@@ -494,27 +602,21 @@ export async function readWebSession({
     if (checkIn) await allowsSessionRefresh(response, true);
     return null;
   }
-  if (!response.ok) throw sessionCheckError();
-  const session = (await response.json()) as {
-    email?: unknown;
-    profile?: unknown;
-    person?: unknown;
-  } | null;
-  assertCurrentRevision(revision);
+  if (!response.ok) throw sessionCheckError()
+  const session: unknown = await response.json()
+  assertCurrentRevision(revision)
   if (
-    typeof session?.email === "string" &&
-    !("profile" in session) &&
-    session.person === null
-  ) {
-    throw new EmailVerificationPendingError();
-  }
-  if (
-    typeof session?.email !== "string" ||
-    (session.profile !== "admin" && session.profile !== "student")
-  ) {
-    throw sessionCheckError();
-  }
-  return session as WebSession;
+    session !== null &&
+    typeof session === 'object' &&
+    'email' in session &&
+    hasEmail(session.email) &&
+    'person' in session &&
+    session.person === null &&
+    !('profile' in session)
+  )
+    throw new EmailVerificationPendingError()
+  if (!isWebSession(session)) throw sessionCheckError()
+  return session
 }
 
 function assertCurrentRevision(revision: string): void {

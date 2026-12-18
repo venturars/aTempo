@@ -24,7 +24,7 @@ PostgreSQL guarda la organización, las personas, los cursos, las asignaciones, 
 
 El lanzador usa `ATEMPO_ADMIN_STATE_TOKEN` para conectar el router con `api-postgresql` y `ATEMPO_SQLITE_SERVICE_TOKEN` para conectar con `api-sqlite`. Toma ambas credenciales del entorno o del `.env`. Si faltan, genera credenciales locales y las reutiliza desde `.env.admin-state` y `.env.sqlite-service`, junto al `.env` y fuera de Git.
 
-Los avisos de retraso y ausencia que envían los alumnos desde la [web](web/README.md#avisar-de-un-retraso-o-una-ausencia) o desde [Electron](desktop/README.md#probar-los-avisos) se guardan en la SQLite del servicio, y el profesor de la clase los consulta en **Hoy**. El router llega a las rutas de avisos de `api-sqlite` con la credencial de servicio `ATEMPO_SQLITE_SERVICE_TOKEN`. El lanzador la toma del entorno o del `.env`. Si falta, genera una local, la reutiliza desde `.env.sqlite-service`, junto al `.env` y fuera de Git, y la pasa a `api-router` y `api-sqlite`.
+Los avisos de retraso y ausencia de la clase de ejemplo, enviados desde la [web](web/README.md#avisar-de-un-retraso-o-una-ausencia) y consultados por el profesor en [Electron](desktop/README.md#probar-los-avisos), también se guardan en memoria aislada y se pierden al reiniciar el router. Con directorio persistente, las rutas del router usan los cursos y matrículas reales. El alumno puede enviar avisos y consultarlos en Resumen, consultar sus marcas y registrar la asistencia con el código de seis cifras de una sesión abierta en la que esté matriculado. Inicio mantiene el estado sin curso de ejemplo para fichas reales.
 
 Para arrancar Electron o la web por separado, mira [desktop/README.md](desktop/README.md#arrancar) y [web/README.md](web/README.md#solo-la-web).
 
@@ -132,7 +132,7 @@ La web y las APIs se despliegan por separado:
 
 - La web es un Worker de Cloudflare bajo `*.workers.dev`. Su código está en `web/deploy/`: sirve el estático de `web/dist` y reenvía `/api` al router. Así la web y la API comparten sitio y las cookies llegan en todas las peticiones.
 - Las APIs (`api-router`, `api-postgresql`, `api-sqlite` y `api-rustfs`) corren en una VM ARM64 de Oracle Always Free con `docker-compose.production.yml`. Caddy (`Caddyfile`) termina HTTPS en los puertos 80 y 443 y reenvía a `api-router`. Las demás APIs quedan en la red interna de Compose y no publican puerto.
-- PostgreSQL está en Neon. Las sesiones y las asistencias están en Turso: `api-sqlite` habla con Turso por HTTP. Los justificantes están en R2, con las variables `RUSTFS_*`. La identidad la da Auth0 en su plan Free.
+- PostgreSQL está en Neon. La API operativa de sesiones y asistencias usa Turso: `api-sqlite` habla con Turso por HTTP. El router aplica la autorización por organización, curso y rol a las rutas de asistencia persistentes. Los justificantes están en R2, con las variables `RUSTFS_*`. La identidad la da Auth0 en su plan Free.
 
 `pnpm run atempo` es el arranque local con Docker y Vite, no el despliegue de producción. Producción se lanza solo con el Compose de producción.
 

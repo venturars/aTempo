@@ -111,7 +111,9 @@ describe('Example course roster isolation (HTTP)', () => {
 
     for (const route of requests) {
       const response = await route().set(teacher).expect(403)
-      expect(response.body).toMatchObject({ code: 'FORBIDDEN' })
+      expect(response.body).toMatchObject({
+        code: 'FORBIDDEN',
+      })
       for (const student of state.people) {
         expect(response.text).not.toContain(student.email)
         expect(response.text).not.toContain(student.id)
@@ -248,6 +250,15 @@ describe('Example course roster isolation (HTTP)', () => {
   })
 })
 
+it('fails closed without isolated demo storage', async () => {
+  const service = new AttendanceService(createSdk())
+  await expect(
+    service.listStudentAttendances('student@example.test'),
+  ).rejects.toMatchObject({
+    status: 403,
+  })
+})
+
 it('does not expose a pending student through the mock roster when the directory is persistent', async () => {
   const pending = {
     id: 'student-id',
@@ -256,35 +267,45 @@ it('does not expose a pending student through the mock roster when the directory
     lastName: 'López',
     invitationStatus: 'pending',
   }
-  const listStudentAttendances = jest
-    .fn()
-    .mockResolvedValue({ ok: true, value: [] })
+  const listStudentAttendances = jest.fn(
+    async ({ actorEmail }: { actorEmail: string }) => ({
+      ok: true as const,
+      value:
+        actorEmail === pending.email && pending.invitationStatus === 'active'
+          ? [
+              {
+                sessionId: 'real-session',
+                date: '2026-12-01',
+                checkedInAt: null,
+                status: 'absent' as const,
+              },
+            ]
+          : [],
+    }),
+  )
   const sdk = {
     usesPersistentDirectory: true,
-    normalizeEmail: (email: string) => email.trim().toLowerCase(),
-    listRosterStudents: async () => ({ ok: true, value: [pending] }),
-    teacherSessions: { listStudentAttendances },
+    plannedAttendance: { listStudentAttendances },
   } as unknown as Sdk
   const service = new AttendanceService(sdk, [
     { studentId: 'demo-id', email: pending.email, name: 'Ada López' },
   ])
 
-  await service.listStudentAttendances(pending.email)
-
-  expect(listStudentAttendances).toHaveBeenCalledWith(
-    expect.objectContaining({ students: [] }),
-  )
+  await expect(service.listStudentAttendances(pending.email)).resolves.toEqual([])
+  expect(listStudentAttendances).toHaveBeenLastCalledWith({
+    actorEmail: pending.email,
+  })
 
   pending.invitationStatus = 'active'
-  await service.listStudentAttendances(pending.email)
-  expect(listStudentAttendances).toHaveBeenLastCalledWith(
-    expect.objectContaining({
-      students: [
-        expect.objectContaining({
-          email: pending.email,
-          studentId: pending.id,
-        }),
-      ],
-    }),
-  )
+  await expect(service.listStudentAttendances(pending.email)).resolves.toEqual([
+    {
+      sessionId: 'real-session',
+      date: '2026-12-01',
+      checkedInAt: null,
+      status: 'absent',
+    },
+  ])
+  expect(listStudentAttendances).toHaveBeenLastCalledWith({
+    actorEmail: pending.email,
+  })
 })

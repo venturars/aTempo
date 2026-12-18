@@ -28,10 +28,10 @@ export function DashboardScreen(): React.JSX.Element {
   const t = useText()
   const navigate = useNavigate()
   const student = useCurrentStudent()
-  const connectedName = useSessionStore((state) =>
-    state.routerStudentSession === null ? null : state.name
+  const routerStudentName = useSessionStore((state) =>
+    state.routerStudentSession === null ? null : (state.name ?? state.email)
   )
-  const name = connectedName ?? student?.name
+  const name = routerStudentName ?? student?.name
 
   function onDashboardAction(actionId: DashboardActionId): void {
     if (actionId === 'registrar-asistencia') void navigate({ to: '/student/scan' })

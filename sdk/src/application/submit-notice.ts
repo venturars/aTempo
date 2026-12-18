@@ -29,9 +29,13 @@ export type SubmitNoticeValue = {
 
 export type SubmitNoticeDeps = {
   readonly notices: Pick<ClassNoticeRepository, 'add'>
+  readonly allowWeekendClasses?: boolean
 }
 
-export function createSubmitNotice({ notices }: SubmitNoticeDeps) {
+export function createSubmitNotice({
+  notices,
+  allowWeekendClasses = false,
+}: SubmitNoticeDeps) {
   return async function submitNotice(
     input: SubmitNoticeInput,
   ): Promise<Result<SubmitNoticeValue>> {
@@ -45,6 +49,7 @@ export function createSubmitNotice({ notices }: SubmitNoticeDeps) {
       studentId: student.studentId,
       today: input.today,
       createdAt: input.createdAt,
+      allowWeekendClasses,
     })
     if (!notice.ok) {
       return notice

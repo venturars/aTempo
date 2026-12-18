@@ -328,7 +328,7 @@ test('HTTP login checks identity and refresh failures preserve the admin form un
     }
     if (url === '/auth/me') {
       if (authorization === 'Bearer unsupported') {
-        return { status: 200, body: { email: unsupportedEmail, person: null } }
+        return { status: 200, body: { email: unsupportedEmail, person: null, demoAccount: 'true' } }
       }
       if (authorization === 'Bearer admin' || authorization === 'Bearer renewed') {
         return {

@@ -1,4 +1,6 @@
-import { Inject, Injectable } from '@nestjs/common'
+import { createHash } from 'node:crypto'
+import { BadRequestException, Inject, Injectable } from '@nestjs/common'
+import { isUUID } from 'class-validator'
 import type { Sdk } from 'atempo-sdk'
 import { unwrapSdk } from '../contract/map-app-error'
 import { ATEMPO_SDK } from '../shared/atempo-sdk.token'
@@ -21,6 +23,9 @@ export class OrganizationService {
     actorEmail?: string,
     actorId?: string,
   ): Promise<CreateOrganizationResponseDto> {
+    if (key !== undefined && !isUUID(key, '4')) {
+      throw new BadRequestException({ code: 'VALIDATION' })
+    }
     const value = unwrapSdk(
       await this.sdk.createOrganization({
         name: body.name,
@@ -34,7 +39,12 @@ export class OrganizationService {
         idempotency:
           key === undefined
             ? undefined
-            : { key, actorEmail: actorEmail ?? '', actorId: actorId ?? '' },
+            : {
+                key: signupKey(actorId ?? ''),
+                previousKey: key,
+                actorEmail: actorEmail ?? '',
+                actorId: actorId ?? '',
+              },
       }),
     )
     return {
@@ -63,4 +73,13 @@ export class OrganizationService {
       ),
     )
   }
+}
+
+// An authenticated account has one initial organization attempt, even after a reload.
+function signupKey(actorId: string): string {
+  const hash = createHash('sha256')
+    .update('atempo/initial-organization/v1')
+    .update(actorId)
+    .digest('hex')
+  return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`
 }

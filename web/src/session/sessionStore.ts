@@ -13,9 +13,9 @@ import {
   logoutWebSession,
   readWebSession,
   WebSessionRenewalError,
-  type WebSession,
   type WebProfile,
-} from "../auth/webSession";
+  type WebSession
+} from '../auth/webSession'
 
 const themeKey = storageKeys.theme;
 const legacySessionKey = storageKeys.session;
@@ -34,24 +34,21 @@ type RequiredVerification = {
 };
 
 type SessionState = {
-  email: string | null;
-  profile: WebProfile | null;
-  studentName: string | null;
-  sessionVersion: number;
-  isReady: boolean;
-  needsVerification: boolean;
-  requiredVerification: RequiredVerification | null;
-  checkInUnavailable: boolean;
-  isLoggingOut: boolean;
-  logoutError: TextKey | "";
-  setSession: (
-    email: string,
-    profile: WebProfile,
-    person?: WebSession["person"],
-  ) => void;
-  clearSession: () => void;
-  endStudentSession: () => Promise<boolean>;
-};
+  email: string | null
+  profile: WebProfile | null
+  demoStudent: boolean
+  studentName: string | null
+  sessionVersion: number
+  isReady: boolean
+  needsVerification: boolean
+  requiredVerification: RequiredVerification | null
+  checkInUnavailable: boolean
+  isLoggingOut: boolean
+  logoutError: TextKey | ''
+  setSession: (session: WebSession) => void
+  clearSession: () => void
+  endStudentSession: () => Promise<boolean>
+}
 
 export function readTheme(): ThemeName {
   try {
@@ -75,6 +72,7 @@ export function toggleTheme(): void {
 export const useSessionStore = create<SessionState>((set, get) => ({
   email: null,
   profile: null,
+  demoStudent: false,
   studentName: null,
   sessionVersion: 0,
   isReady: false,
@@ -82,17 +80,17 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   requiredVerification: null,
   checkInUnavailable: false,
   isLoggingOut: false,
-  logoutError: "",
-  setSession: (email, profile, person) => {
-    resetAccountState();
-    const normalizedEmail = normalizeEmail(email);
-    discardCheckInsForOtherStudent(
-      profile === "student" ? normalizedEmail : null,
-    );
+  logoutError: '',
+  setSession: (session) => {
+    const { email, profile } = session
+    resetAccountState()
+    const normalizedEmail = normalizeEmail(email)
+    discardCheckInsForOtherStudent(profile === 'student' ? normalizedEmail : null)
     set((state) => ({
       email: normalizedEmail,
       profile,
-      studentName: profile === "student" ? nameOfPerson(person) : null,
+      demoStudent: isDemoStudentSession(session),
+      studentName: profile === 'student' ? nameOfPerson(session.person) : null,
       sessionVersion: state.sessionVersion + 1,
       isReady: true,
       needsVerification: false,
@@ -107,6 +105,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     set((state) => ({
       email: null,
       profile: null,
+      demoStudent: false,
       studentName: null,
       sessionVersion: state.sessionVersion + 1,
       isReady: true,
@@ -254,13 +253,16 @@ async function verifyWebSession(
   const { sessionVersion, controller } = request;
   const { signal } = controller;
   try {
-    const session = await readWebSession({ signal, refresh, checkIn });
-    const state = useSessionStore.getState();
-    if (state.sessionVersion !== sessionVersion || state.isLoggingOut)
-      return "stale";
-    const email = session === null ? null : normalizeEmail(session.email);
-    if (state.email === email && state.profile === (session?.profile ?? null)) {
-      if (state.requiredVerification?.reason === "identity-mismatch") {
+    const session = await readWebSession({ signal, refresh, checkIn })
+    const state = useSessionStore.getState()
+    if (state.sessionVersion !== sessionVersion || state.isLoggingOut) return 'stale'
+    const email = session === null ? null : normalizeEmail(session.email)
+    if (
+      state.email === email &&
+      state.profile === (session?.profile ?? null) &&
+      state.demoStudent === isDemoStudentSession(session)
+    ) {
+      if (state.requiredVerification?.reason === 'identity-mismatch') {
         useSessionStore.setState({
           requiredVerification: { reason: "identity-mismatch", failed: true },
         });
@@ -279,10 +281,10 @@ async function verifyWebSession(
       return "current";
     }
     if (session === null) {
-      if (checkIn || state.profile === "student") keepCheckInForLogin();
-      state.clearSession();
-    } else state.setSession(session.email, session.profile, session.person);
-    return "changed";
+      if (checkIn || state.profile === 'student') keepCheckInForLogin()
+      state.clearSession()
+    } else state.setSession(session)
+    return 'changed'
   } catch (error) {
     const state = useSessionStore.getState();
     if (
@@ -319,11 +321,15 @@ async function verifyWebSession(
   }
 }
 
-function nameOfPerson(person: WebSession["person"] | undefined): string | null {
-  if (!person || person.invitation_status !== "active") return null;
+function isDemoStudentSession(session: WebSession | null): boolean {
+  return session?.profile === 'student' && session.person === null && session.demoStudent === true
+}
+
+function nameOfPerson(person: WebSession['person'] | undefined): string | null {
+  if (!person || person.invitation_status !== 'active') return null
   const names = [person.first_name, person.last_name]
-    .filter((name) => typeof name === "string")
+    .filter((name): name is string => typeof name === 'string')
     .map((name) => name.trim())
-    .filter(Boolean);
-  return names.length > 0 ? names.join(" ") : null;
+    .filter(Boolean)
+  return names.length > 0 ? names.join(' ') : null
 }

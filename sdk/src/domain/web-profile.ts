@@ -1,10 +1,9 @@
 import { normalizeEmail } from './email'
 import type { InvitationStatus } from './invitation-status'
 import type { PersonRole } from './person-role'
-import { isOrganizationAdmin, isStudent } from './roles'
+import { isOrganizationAdmin, isStudent, isTeacher } from './roles'
 
-/** Web a la que entra una cuenta: administración o alumnado. */
-export type WebProfile = 'admin' | 'student'
+export type WebProfile = 'admin' | 'student' | 'teacher'
 
 const DEMO_WEB_PROFILES: Readonly<Record<string, WebProfile>> = {
   'profesor@atempo.test': 'admin',
@@ -25,15 +24,14 @@ export function findWebProfile(input: {
   } | null
   allowDemo?: boolean
 }): WebProfile | undefined {
-  if (input.allowDemo === true) {
-    const demoProfile = findDemoWebProfile(input.email)
-    if (demoProfile !== undefined) return demoProfile
-  }
-  if (input.person === null || input.person.invitationStatus === 'pending')
+  if (input.person !== null) {
+    if (input.person.invitationStatus === 'pending') return undefined
+    if (isOrganizationAdmin(input.person.roles)) return 'admin'
+    if (isStudent(input.person.roles)) return 'student'
+    if (isTeacher(input.person.roles)) return 'teacher'
     return undefined
-  if (isOrganizationAdmin(input.person.roles)) return 'admin'
-  if (isStudent(input.person.roles)) return 'student'
-  return undefined
+  }
+  return input.allowDemo === true ? findDemoWebProfile(input.email) : undefined
 }
 
 /** Perfil de quien se registra desde la web. */

@@ -29,6 +29,7 @@ export function RegisteredScreen({ sessionId }: { sessionId?: string }): React.J
 
 function RegisteredView({ sessionId }: { sessionId?: string }): React.JSX.Element | null {
   const t = useText()
+  const demoStudent = useSessionStore((state) => state.demoStudent)
   const history = useStudentAttendanceHistory()
   const status = useStudentAttendancesStore((state) => state.status)
   const loadAttendances = useStudentAttendancesStore((state) => state.loadAttendances)
@@ -36,7 +37,7 @@ function RegisteredView({ sessionId }: { sessionId?: string }): React.JSX.Elemen
   const legacySessionId = useStudentAttendancesStore((state) => state.legacyConfirmation?.sessionId)
   const targetId = sessionId ?? legacySessionId ?? null
   const matchingReceipt = receipt?.sessionId === targetId ? receipt : null
-  const demo = usesStudentDemoPreview()
+  const demo = demoStudent || usesStudentDemoPreview()
   const today = demo ? dateKey(new Date()) : null
   const saved = history.find((entry) => {
     if (entry.arrival === null) return false

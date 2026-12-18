@@ -1,14 +1,22 @@
 import { INestApplication, Logger, UnauthorizedException } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
-import { createSdk } from 'atempo-sdk'
+import {
+  createSdk,
+  ok,
+  type AdminDirectoryState,
+  type AdminDirectoryStore,
+} from 'atempo-sdk'
 import request from 'supertest'
 import type { App } from 'supertest/types'
 import { IdentityProvider } from '../src/auth/identity-provider'
 import { configureApp } from '../src/configure-app'
+import { CourseModule } from '../src/course/course.module'
 import { MockApiModule } from '../src/mock-api/mock-api.module'
 import { ATEMPO_SDK } from '../src/shared/atempo-sdk.token'
+import { MOCK_ATTENDANCE_SDK } from '../src/attendance/mock-roster.token'
 import { configuredWebOrigin } from '../src/shared/cookies'
 import { createTestClassNoticeRepository } from './support/class-notice-repository'
+import { createTestTeacherSessionRepository } from './support/teacher-session-repository'
 
 const now = Date.parse('2026-11-30T08:05:00Z')
 const nextDay = '2026-12-01'
@@ -57,9 +65,11 @@ describe('Student notices (e2e)', () => {
       ...input,
     })
     const moduleRef = await Test.createTestingModule({
-      imports: [MockApiModule],
+      imports: [MockApiModule, CourseModule],
     })
       .overrideProvider(ATEMPO_SDK)
+      .useValue(sdk)
+      .overrideProvider(MOCK_ATTENDANCE_SDK)
       .useValue(sdk)
       .overrideProvider(IdentityProvider)
       .useValue({
@@ -95,6 +105,320 @@ describe('Student notices (e2e)', () => {
     app = undefined
     jest.restoreAllMocks()
   })
+
+  it('retains a notice after the last session is removed until the student is unenrolled', async () => {
+    const organizationId = '00000000-0000-4000-8000-000000000001'
+    const studentId = '00000000-0000-4000-8000-000000000002'
+    const teacherId = '00000000-0000-4000-8000-000000000003'
+    const courseId = '00000000-0000-4000-8000-000000000004'
+    const otherCourseId = '00000000-0000-4000-8000-000000000005'
+    const foreignOrganizationId = '00000000-0000-4000-8000-000000000012'
+    const foreignCourseId = '00000000-0000-4000-8000-000000000009'
+    const otherStudentId = '00000000-0000-4000-8000-000000000011'
+    const sessionId = '00000000-0000-4000-8000-000000000006'
+    const person = {
+      organizationId,
+      identificationDocument: '11223344C',
+      firstName: 'Ada',
+      lastName: 'López',
+      birthDate: null,
+      phone: null,
+      invitationStatus: 'active' as const,
+    }
+    let state: AdminDirectoryState = {
+      version: 2,
+      organizations: [
+        { id: organizationId, name: 'Academia', taxId: 'B87654321' },
+        {
+          id: foreignOrganizationId,
+          name: 'Otra academia',
+          taxId: 'B12345678',
+        },
+      ],
+      people: [
+        {
+          ...person,
+          id: studentId,
+          email: 'ada.lopez@clase.test',
+          roles: ['student'],
+        },
+        {
+          ...person,
+          id: teacherId,
+          email: 'profesor@atempo.test',
+          roles: ['teacher', 'organization_admin'],
+        },
+        {
+          ...person,
+          id: otherStudentId,
+          email: 'victor-chang@atempo.test',
+          roles: ['student'],
+        },
+      ],
+      courses: [],
+      enrollments: [],
+      planningCourseReceipts: [],
+      planningCourses: [
+        {
+          id: courseId,
+          organizationId,
+          name: 'Álgebra',
+          teacherId,
+          studentIds: [studentId],
+          version: 1,
+        },
+        {
+          id: otherCourseId,
+          organizationId,
+          name: 'Historia',
+          teacherId,
+          studentIds: [studentId],
+          version: 1,
+        },
+        {
+          id: foreignCourseId,
+          organizationId: foreignOrganizationId,
+          name: 'Curso ajeno',
+          teacherId,
+          studentIds: [studentId],
+          version: 1,
+        },
+      ],
+      sessions: [
+        {
+          id: sessionId,
+          organizationId,
+          courseId,
+          date: nextDay,
+          startsAt: '09:00',
+          endsAt: '10:00',
+          room: 'Aula',
+          version: 1,
+        },
+        {
+          id: '00000000-0000-4000-8000-000000000007',
+          organizationId,
+          courseId: otherCourseId,
+          date: '2026-12-02',
+          startsAt: '09:00',
+          endsAt: '10:00',
+          room: 'Aula',
+          version: 1,
+        },
+      ],
+    }
+    let revision = 1
+    const adminState: AdminDirectoryStore = {
+      read: async () => ok({ revision, state }),
+      save: async ({ changes }) => {
+        state = {
+          ...state,
+          sessions: state.sessions.filter(
+            ({ id }) => !changes.deletes?.sessions?.includes(id),
+          ),
+          planningCourses: state.planningCourses.map(
+            (course) =>
+              changes.upserts?.planningCourses?.find(
+                ({ id }) => id === course.id,
+              ) ?? course,
+          ),
+        }
+        revision += 1
+        return ok(true)
+      },
+    }
+    const notices = createTestClassNoticeRepository()
+    await notices.add({
+      id: '00000000-0000-4000-8000-000000000008',
+      courseId: foreignCourseId,
+      studentId,
+      kind: 'absence',
+      date: nextDay,
+      arrivalTime: null,
+      reason: null,
+      createdAt: new Date(now).toISOString(),
+    })
+    await notices.add({
+      id: '00000000-0000-4000-8000-000000000010',
+      courseId,
+      studentId: otherStudentId,
+      kind: 'absence',
+      date: nextDay,
+      arrivalTime: null,
+      reason: null,
+      createdAt: new Date(now).toISOString(),
+    })
+    const router = await startRouter({
+      adminState,
+      classNoticeRepository: notices,
+      teacherSessionRepository: createTestTeacherSessionRepository(),
+    })
+    await router
+      .post('/students/me/notices')
+      .set(ada)
+      .send(lateNotice)
+      .expect(201)
+    const path = `/organizations/${organizationId}/courses/${courseId}`
+    await router
+      .delete(`${path}/sessions/${sessionId}`)
+      .set(teacher)
+      .expect(204)
+    const afterRemoval = await router
+      .get('/students/me/notices')
+      .set(ada)
+      .expect(200)
+    const otherStudentNotices = await router
+      .get('/students/me/notices')
+      .set(victor)
+      .expect(200)
+    expect(otherStudentNotices.body).toEqual([])
+    expect(afterRemoval.body).toEqual([
+      expect.objectContaining({ id: adaNoticeId, courseName: 'Álgebra' }),
+    ])
+    await router
+      .post('/students/me/notices')
+      .set(ada)
+      .send({ ...lateNotice, id: victorNoticeId })
+      .expect(403)
+    await router
+      .patch(`${path}?view=planning`)
+      .set(teacher)
+      .send({ version: 1, student_ids: [] })
+      .expect(200)
+    const afterUnenrollment = await router
+      .get('/students/me/notices')
+      .set(ada)
+      .expect(200)
+    expect(afterUnenrollment.body).toEqual([])
+    await router
+      .patch(
+        `/organizations/${organizationId}/courses/${otherCourseId}?view=planning`,
+      )
+      .set(teacher)
+      .send({ version: 1, student_ids: [] })
+      .expect(200)
+    const noCourses = await router
+      .get('/students/me/notices')
+      .set(ada)
+      .expect(200)
+    expect(noCourses.body).toEqual([])
+
+    // Real weekend classes follow the authenticated student's planning, not the demo calendar.
+    state = {
+      ...state,
+      planningCourses: state.planningCourses.map((course) =>
+        course.id === courseId
+          ? { ...course, studentIds: [studentId] }
+          : course,
+      ),
+      sessions: ['2026-12-05', '2026-12-06'].map((date, index) => ({
+        id: `00000000-0000-4000-8000-00000000002${index}`,
+        organizationId,
+        courseId,
+        date,
+        startsAt: '09:00',
+        endsAt: '10:00',
+        room: 'Aula',
+        version: 1,
+      })),
+    }
+    revision += 1
+    await router
+      .post('/students/me/notices')
+      .set(ada)
+      .send({
+        id: '00000000-0000-4000-8000-000000000030',
+        kind: 'absence',
+        date: '2026-12-05',
+        reason: 'Viaje',
+      })
+      .expect(201)
+    await router
+      .post('/students/me/notices')
+      .set(ada)
+      .send({
+        id: '00000000-0000-4000-8000-000000000031',
+        kind: 'late',
+        date: '2026-12-06',
+        arrivalTime: '09:30',
+      })
+      .expect(201)
+    await router
+      .post('/students/me/notices')
+      .set(ada)
+      .send({
+        id: '00000000-0000-4000-8000-000000000032',
+        kind: 'absence',
+        date: '2026-12-12',
+        allowWeekendClasses: true,
+      })
+      .expect(403)
+    await router
+      .post('/students/me/notices')
+      .set(victor)
+      .send({
+        id: '00000000-0000-4000-8000-000000000033',
+        kind: 'absence',
+        date: '2026-12-05',
+      })
+      .expect(403)
+    state = {
+      ...state,
+      sessions: [
+        ...state.sessions,
+        {
+          ...state.sessions[0],
+          id: '00000000-0000-4000-8000-000000000034',
+        },
+      ],
+    }
+    revision += 1
+    await router
+      .post('/students/me/notices')
+      .set(ada)
+      .send({
+        id: '00000000-0000-4000-8000-000000000035',
+        kind: 'absence',
+        date: '2026-12-05',
+      })
+      .expect(403)
+    state = {
+      ...state,
+      sessions: [
+        {
+          ...state.sessions[0],
+          id: '00000000-0000-4000-8000-000000000036',
+          organizationId: foreignOrganizationId,
+          courseId: foreignCourseId,
+        },
+      ],
+    }
+    revision += 1
+    await router
+      .post('/students/me/notices')
+      .set(ada)
+      .send({
+        id: '00000000-0000-4000-8000-000000000037',
+        kind: 'absence',
+        date: '2026-12-05',
+      })
+      .expect(403)
+  })
+
+  it.each(['2026-12-05', '2026-12-06'])(
+    'rejects demo notices on %s',
+    async (date) => {
+      const router = await startWithMemoryStore()
+      await router
+        .post('/students/me/notices')
+        .set(ada)
+        .send({
+          ...lateNotice,
+          date,
+        })
+        .expect(400)
+    },
+  )
 
   it('keeps one notice when the same id is sent twice', async () => {
     const router = await startWithMemoryStore()

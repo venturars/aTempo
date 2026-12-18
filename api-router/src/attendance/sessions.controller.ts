@@ -21,11 +21,13 @@ import {
   SessionDto,
   SessionsQueryDto,
 } from './dto'
+import { BearerGuard } from '../shared/bearer.guard'
+import { ScopedTeacherAttendanceGuard } from './demo-attendance.guard'
 import { AttendanceService } from './attendance.service'
 
 @ApiTags('sessions')
 @ApiBearerAuth()
-@UseGuards(TeacherAttendanceGuard)
+@UseGuards(BearerGuard, ScopedTeacherAttendanceGuard, TeacherAttendanceGuard)
 @Controller('sessions')
 export class SessionsController {
   constructor(private readonly attendance: AttendanceService) {}

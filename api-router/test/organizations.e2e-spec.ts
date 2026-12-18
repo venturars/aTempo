@@ -38,16 +38,21 @@ describe('Organizations HTTP (e2e)', () => {
       .overrideProvider(IdentityProvider)
       .useValue({
         verifyAccountId: async (token: string) => {
-          if (token === 'other-token') return 'auth0|other'
+          if (token === 'other-token' || token === 'same-email-other-token')
+            return 'auth0|other'
           if (token === 'test-token' || token === 'web-token')
             return 'auth0|owner'
           throw new UnauthorizedException({ code: 'INVALID_TOKEN' })
         },
         verifyAccessToken: async (token: string) => {
+          if (token === 'unverified-token')
+            return { email: 'profesor@atempo.test', emailVerified: false }
+          if (token === 'other-token')
+            return { email: 'otro@atempo.test', emailVerified: true }
           if (
             token === 'test-token' ||
             token === 'web-token' ||
-            token === 'other-token'
+            token === 'same-email-other-token'
           )
             return { email: 'profesor@atempo.test', emailVerified: true }
           throw new UnauthorizedException({ code: 'INVALID_TOKEN' })
@@ -69,6 +74,24 @@ describe('Organizations HTTP (e2e)', () => {
       .post('/organizations')
       .send(adminBody)
       .expect(401)
+  })
+
+  it('requires verified email ownership before creating the first organization', async () => {
+    await request(app.getHttpServer())
+      .post('/organizations')
+      .set('Authorization', 'Bearer unverified-token')
+      .send(adminBody)
+      .expect(403)
+    await request(app.getHttpServer())
+      .post('/organizations')
+      .set('Authorization', 'Bearer other-token')
+      .send(adminBody)
+      .expect(403)
+    await request(app.getHttpServer())
+      .post('/organizations')
+      .set(auth)
+      .send(adminBody)
+      .expect(201)
   })
 
   it('accepts the web access cookie', async () => {
@@ -99,10 +122,15 @@ describe('Organizations HTTP (e2e)', () => {
   })
 
   it('accepts a same-origin cookie read without Origin', async () => {
+    const created = await request(app.getHttpServer())
+      .post('/organizations')
+      .set(auth)
+      .send(adminBody)
+      .expect(201)
     await request(app.getHttpServer())
-      .get('/organizations/00000000-0000-4000-8000-000000000000')
+      .get(`/organizations/${created.body.organization.id}`)
       .set('Cookie', 'atempo_access=web-token')
-      .expect(404)
+      .expect(200)
   })
 
   it('rejects requests without credentials', async () => {
@@ -173,9 +201,18 @@ describe('Organizations HTTP (e2e)', () => {
     const replay = await create('test-token').expect(201)
     expect(replay.body).toEqual(first.body)
     await create('test-token', { ...adminBody, name: 'Altered' }).expect(409)
-    const other = await create('other-token').expect(409)
+    const other = await create('same-email-other-token').expect(409)
     expect(JSON.stringify(other.body)).not.toContain(first.body.organization.id)
     await create('invalid-token').expect(401)
+  })
+
+  it('rejects an invalid idempotency key before creating an organization', async () => {
+    await request(app.getHttpServer())
+      .post('/organizations')
+      .set(auth)
+      .set('Idempotency-Key', 'not-a-uuid')
+      .send(adminBody)
+      .expect(400)
   })
 
   it('rejects duplicate tax_id on second organization', async () => {
@@ -187,7 +224,7 @@ describe('Organizations HTTP (e2e)', () => {
 
     const response = await request(app.getHttpServer())
       .post('/organizations')
-      .set(auth)
+      .set({ Authorization: 'Bearer other-token' })
       .send({
         ...adminBody,
         name: 'Otra',

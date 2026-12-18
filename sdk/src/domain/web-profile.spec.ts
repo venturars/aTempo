@@ -10,14 +10,30 @@ function person(roles: PersonRole[]) {
 }
 
 describe('findWebProfile', () => {
-  it('gives the demo profile over the person role', () => {
+  it('does not grant a demo profile when demo access is disabled', () => {
+    expect(
+      findWebProfile({
+        email: 'profesor@atempo.test',
+        person: null,
+        allowDemo: false,
+      }),
+    ).toBeUndefined()
+    expect(
+      findWebProfile({
+        email: 'profesor@atempo.test',
+        person: person(['teacher']),
+        allowDemo: false,
+      }),
+    ).toBe('teacher')
+  })
+  it('gives the active person role over the demo profile', () => {
     expect(
       findWebProfile({
         email: 'ada.lopez@clase.test',
         allowDemo: true,
         person: person(['organization_admin']),
       }),
-    ).toBe('student')
+    ).toBe('admin')
     expect(
       findWebProfile({
         email: 'profesor@atempo.test',
@@ -36,6 +52,9 @@ describe('findWebProfile', () => {
       findWebProfile({ email, person: person(['student']), allowDemo: false }),
     ).toBe('student')
     expect(
+      findWebProfile({ email, person: person(['teacher']), allowDemo: false }),
+    ).toBe('teacher')
+    expect(
       findWebProfile({
         email,
         person: person(['organization_admin']),
@@ -53,13 +72,19 @@ describe('findWebProfile', () => {
     ).toBe('admin')
   })
 
-  it('gives no profile outside the demo without the admin role', () => {
-    expect(
-      findWebProfile({
-        email: 'teacher@example.test',
-        person: person(['teacher']),
-      }),
-    ).toBeUndefined()
+  it.each(['teacher', 'student'] as const)(
+    'gives %s to the corresponding person',
+    (role) => {
+      expect(
+        findWebProfile({
+          email: `${role}@example.test`,
+          person: person([role]),
+        }),
+      ).toBe(role)
+    },
+  )
+
+  it('gives no profile when the directory supplies no active person', () => {
     expect(
       findWebProfile({ email: 'nobody@example.test', person: null }),
     ).toBeUndefined()

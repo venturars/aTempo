@@ -80,6 +80,49 @@ function errorReason(result: Result<unknown>): string | undefined {
 }
 
 describe('submitNotice', () => {
+  it.each(['2026-12-19', '2026-12-20'])(
+    'allows a weekend class only when the trusted composition enables it: %s',
+    async (date) => {
+      const submission = { ...adaLate, date }
+      const normal = await submitAs(
+        memoryNotices(),
+        'ada@clase.test',
+        submission,
+      )
+      expect(errorReason(normal)).toBe('NOTICE_NO_CLASS_THAT_DAY')
+      const submit = createSubmitNotice({
+        notices: memoryNotices(),
+        allowWeekendClasses: true,
+      })
+      const real = await submit({
+        email: 'ada@clase.test',
+        students,
+        course,
+        submission,
+        today,
+        createdAt,
+      })
+      expect(real.ok).toBe(true)
+      const outsider = await submit({
+        email: 'nobody@clase.test',
+        students,
+        course,
+        submission,
+        today,
+        createdAt,
+      })
+      expect(errorReason(outsider)).toBe('STUDENT_NOT_ENROLLED')
+      const invalidTime = await submit({
+        email: 'ada@clase.test',
+        students,
+        course,
+        submission: { ...submission, arrivalTime: '22:00' },
+        today,
+        createdAt,
+      })
+      expect(errorReason(invalidTime)).toBe('NOTICE_ARRIVAL_OUT_OF_CLASS')
+    },
+  )
   it('stores a late arrival with the student, class and trimmed reason', async () => {
     const notices = memoryNotices()
 

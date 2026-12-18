@@ -13,12 +13,17 @@ import type { ClassEntry } from '../studentExample'
 import { listStudentAttendances, type StudentAttendance } from './studentAttendancesApi'
 
 type CheckInReceipt = {
+  classId: string | null
   sessionId: string | null
   date: string
   arrival: string
   status: 'presente' | 'tarde'
 }
-type ConfirmedClassSession = { sessionId: string; date: string }
+type ConfirmedClassSession = {
+  classId: string | null
+  sessionId: string
+  date: string
+}
 type LegacyConfirmation = { sessionId: string; entryKey: string | null }
 
 type StudentAttendancesState = {
@@ -150,10 +155,10 @@ export const useStudentAttendancesStore = create<StudentAttendancesState>((set, 
     cancelPendingRequest()
     if (receipt !== null) {
       checkInRevision = webSessionRevision()
-      const { date, sessionId } = receipt
+      const { date, sessionId, classId } = receipt
       set({
         checkInReceipt: receipt,
-        confirmedClassSession: sessionId === null ? null : { date, sessionId }
+        confirmedClassSession: sessionId === null ? null : { date, sessionId, classId }
       })
     }
     void get().loadAttendances()

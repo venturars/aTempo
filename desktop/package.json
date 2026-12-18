@@ -19,10 +19,10 @@
     "test:ci": "playwright test tests/preload.spec.ts --workers=1",
     "test:visual": "electron-vite build && pnpm --dir ../web run build && node tests/helpers/hidden-preflight.cjs && node --test tests/hidden-*.test.cjs && node tests/helpers/run-guarded-visual.cjs",
     "postinstall": "install-electron && electron-builder install-app-deps",
-    "build:unpack": "pnpm run build && electron-builder --dir",
-    "build:win": "pnpm run build && electron-builder --win",
-    "build:mac": "electron-vite build && electron-builder --mac",
-    "build:linux": "electron-vite build && electron-builder --linux"
+    "build:unpack": "node scripts/check-release-config.mjs && pnpm run build && electron-builder --dir",
+    "build:win": "node scripts/check-release-config.mjs && pnpm run build && electron-builder --win",
+    "build:mac": "node scripts/check-release-config.mjs && electron-vite build && electron-builder --mac",
+    "build:linux": "node scripts/check-release-config.mjs && electron-vite build && electron-builder --linux"
   },
   "dependencies": {
     "@electron-toolkit/preload": "3.0.2",

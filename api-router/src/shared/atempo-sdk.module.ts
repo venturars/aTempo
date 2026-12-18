@@ -6,6 +6,16 @@ import {
   requireProductionEnvironment,
 } from '../config/persistence.config'
 import { ATEMPO_SDK } from './atempo-sdk.token'
+import { createDemoClassNoticeRepository } from './demo-class-notice-repository'
+import { createDemoTeacherSessionRepository } from './demo-teacher-session-repository'
+
+export function createDemoAttendanceSdk() {
+  return createSdk({
+    persistence: 'development',
+    teacherSessionRepository: createDemoTeacherSessionRepository(),
+    classNoticeRepository: createDemoClassNoticeRepository(),
+  })
+}
 
 @Global()
 @Module({
@@ -17,10 +27,17 @@ import { ATEMPO_SDK } from './atempo-sdk.token'
         const production = isProductionPersistence()
         const readApiUrl = () => process.env.API_POSTGRESQL_URL
         const readToken = () => process.env.ATEMPO_ADMIN_STATE_TOKEN
-        const adminState =
-          !production && process.env.NODE_ENV === 'test' && !readToken()
-            ? undefined
-            : createPostgresAdminDirectoryStore({ readApiUrl, readToken })
+        const isLocalDemo =
+          !production &&
+          process.env.API_MOCK === 'true' &&
+          (process.env.ATEMPO_PERSISTENCE ?? 'development') === 'development'
+        const useMemoryDirectory =
+          !production &&
+          (isLocalDemo || process.env.NODE_ENV === 'test') &&
+          !readToken()?.trim()
+        const adminState = useMemoryDirectory
+          ? undefined
+          : createPostgresAdminDirectoryStore({ readApiUrl, readToken })
         return createSdk({
           readGroqConfig,
           attendanceTimeZone:

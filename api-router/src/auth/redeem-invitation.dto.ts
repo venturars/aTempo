@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger'
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
 import { ContractException } from '../contract/contract-exception'
 
 const tokenLength = 43
@@ -13,15 +13,24 @@ export class RedeemInvitationDto {
     pattern: tokenPattern,
   })
   token!: string
+
+  @ApiPropertyOptional({ type: String, example: 'alumna@example.test' })
+  expected_email?: string
 }
 
-export function readInvitationToken(body: unknown): string {
+export function readInvitationRedemption(body: unknown): {
+  token: string
+  expectedEmail?: string
+} {
   if (
     typeof body !== 'object' ||
     body === null ||
     !('token' in body) ||
     !Object.hasOwn(body, 'token') ||
-    Object.keys(body).length !== 1 ||
+    Object.keys(body).some(
+      (key) => key !== 'token' && key !== 'expected_email',
+    ) ||
+    ('expected_email' in body && typeof body.expected_email !== 'string') ||
     typeof body.token !== 'string' ||
     body.token.length !== tokenLength ||
     !invitationTokenPattern.test(body.token)
@@ -33,5 +42,11 @@ export function readInvitationToken(body: unknown): string {
       'La petición debe contener un token de invitación válido.',
     )
   }
-  return body.token
+  return {
+    token: body.token,
+    expectedEmail:
+      'expected_email' in body && typeof body.expected_email === 'string'
+        ? body.expected_email
+        : undefined,
+  }
 }
