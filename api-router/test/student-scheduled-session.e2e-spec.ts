@@ -521,6 +521,74 @@ describe('Next scheduled student session (HTTP)', () => {
     },
   )
 
+  it('rechecks the student role while reusing userinfo', async () => {
+    fetchAuth0.mockImplementation(async (input) => {
+      if (input === auth0UserInfoUrl) {
+        return Response.json({
+          sub: firstStudent.subject,
+          email: firstStudent.email,
+          email_verified: true,
+        })
+      }
+      return auth0JwksResponse(signingKeyId)
+    })
+    const token = auth0AccessToken(signingKeyId, {
+      sub: firstStudent.subject,
+      exp: tokenExpiresAt,
+    })
+    await getNext(token).expect(200)
+    const student = state.people.find(
+      (person) => person.id === firstStudent.id,
+    )!
+    student.roles = []
+    await getNext(token).expect(403)
+    expect(
+      fetchAuth0.mock.calls.filter(([input]) => input === auth0UserInfoUrl),
+    ).toHaveLength(1)
+  })
+
+  it.each(['course', 'organization'])(
+    'rechecks %s access while reusing userinfo',
+    async (change) => {
+      fetchAuth0.mockImplementation(async (input) => {
+        if (input === auth0UserInfoUrl)
+          return Response.json({
+            sub: firstStudent.subject,
+            email: firstStudent.email,
+            email_verified: true,
+          })
+        return auth0JwksResponse(signingKeyId)
+      })
+      const token = auth0AccessToken(signingKeyId, {
+        sub: firstStudent.subject,
+        exp: tokenExpiresAt,
+      })
+      await getNext(token).expect(200)
+      if (change === 'course') {
+        state.planningCourses = state.planningCourses.map((course) => ({
+          ...course,
+          studentIds: course.studentIds.filter((id) => id !== firstStudent.id),
+        }))
+      } else {
+        state.people = state.people.map((person) =>
+          person.id === firstStudent.id
+            ? { ...person, organizationId: state.organizations[1].id }
+            : person,
+        )
+      }
+      revision += 1
+      const { body } = await getNext(token).expect(200)
+      if (change === 'course') {
+        expect(body.session).toBeNull()
+      } else {
+        expect(body.session.course_name).toBe('Curso de otra organización')
+      }
+      expect(
+        fetchAuth0.mock.calls.filter(([input]) => input === auth0UserInfoUrl),
+      ).toHaveLength(1)
+    },
+  )
+
   it('forbids an authenticated person without a student role', async () => {
     const { body } = await getNext(teacher.token).expect(403)
     expect(body.code).toBe('FORBIDDEN')
