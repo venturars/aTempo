@@ -59,6 +59,14 @@ test('production validates and builds the exact commit before contacting the VM'
   assert.match(source, /if ! git cat-file -e '\$COMMIT\^\{commit\}'; then[\s\S]+?exit 1\s+fi\s+git checkout --detach '\$COMMIT'\s+git reset --hard '\$COMMIT'/);
 });
 
+test('release uses its commit while manual deployment uses the requested ref', () => {
+  const source = readFileSync(workflow, 'utf8');
+  assert.match(source, /COMMIT_RELEASE: \$\{\{ github\.sha \}\}/);
+  assert.match(source, /REF_MANUAL: \$\{\{ inputs\.ref \}\}/);
+  assert.match(source, /if \[ "\$EVENTO" = "release" \]; then\s+REF="\$COMMIT_RELEASE"\s+else\s+REF="\$REF_MANUAL"\s+fi/);
+  assert.match(source, /ref: \$\{\{ steps\.destino\.outputs\.ref \}\}/);
+});
+
 test('desktop-gui remains the default Docker image', () => {
   const source = readFileSync(new URL('../../Dockerfile', import.meta.url), 'utf8');
   const stages = [...source.matchAll(/^FROM\s+.+?\s+AS\s+([\w-]+)/gmi)];

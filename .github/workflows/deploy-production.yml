@@ -1,7 +1,7 @@
 name: "Deploy: producción"
 
 # Despliega una referencia concreta en producción. Se lanza de dos formas:
-#   1. Al publicar una release: despliega el tag de esa release.
+#   1. Al publicar una release: despliega el commit de esa release.
 #   2. A mano, en Actions → "Deploy: producción" → "Run workflow": elige la rama,
 #      tag o commit que quieres desplegar.
 # Antes del primer despliegue hay que añadir estos secretos al repositorio:
@@ -38,16 +38,16 @@ jobs:
   desplegar:
     runs-on: ubuntu-latest
     steps:
-      # La release aporta el tag; la ejecución Manual aporta el campo ref.
+      # La release aporta el commit; la ejecución manual aporta el campo ref.
       - name: Resolver la referencia a desplegar
         id: destino
         env:
           EVENTO: ${{ github.event_name }}
-          TAG_RELEASE: ${{ github.event.release.tag_name }}
+          COMMIT_RELEASE: ${{ github.sha }}
           REF_MANUAL: ${{ inputs.ref }}
         run: |
           if [ "$EVENTO" = "release" ]; then
-            REF="$TAG_RELEASE"
+            REF="$COMMIT_RELEASE"
           else
             REF="$REF_MANUAL"
           fi
