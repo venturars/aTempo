@@ -62,7 +62,7 @@ test('las rutas de asistencia siguen declaradas con sus caminos del contrato', (
 
 test('el roster de la asistencia sale del directorio y el de ejemplo solo con el mock', () => {
   const service = readFileSync(new URL('../../api-router/src/attendance/attendance.service.ts', import.meta.url), 'utf8');
-  assert.match(service, /listRosterStudents\(undefined\)/, 'El roster no sale del directorio persistente.');
+  assert.match(service, /this\.sdk\.plannedAttendance\.listCourseStudents\(\{\s*courseId,\s*actorEmail: this\.actorEmail\(email\)/, 'El roster no está acotado al curso y a la identidad del docente.');
   assert.match(service, /@Optional\(\)\s*\n\s*@Inject\(MOCK_ROSTER\)/, 'El roster de ejemplo no es opcional.');
 });
 
@@ -73,15 +73,21 @@ test('isProductionPersistence solo es verdadero con ATEMPO_PERSISTENCE=productio
 });
 
 test('la configuración de producción exige los almacenes reales al arrancar', () => {
-  const env = { ATEMPO_PERSISTENCE: 'production' };
-  assert.throws(() => persistenceConfig.requireProductionEnvironment(env));
+  const env = {
+    ATEMPO_PERSISTENCE: 'production',
+    API_POSTGRESQL_URL: 'http://api-postgresql:3001',
+    ATEMPO_ADMIN_STATE_TOKEN: 'token-de-prueba',
+    API_SQLITE_URL: 'http://api-sqlite:3002',
+    ATEMPO_WEB_ORIGIN: 'https://atempo-web.example.workers.dev',
+  };
+  assert.throws(
+    () => persistenceConfig.requireProductionEnvironment(env),
+    /ATEMPO_SQLITE_SERVICE_TOKEN/,
+  );
   assert.doesNotThrow(() =>
     persistenceConfig.requireProductionEnvironment({
-      ATEMPO_PERSISTENCE: 'production',
-      API_POSTGRESQL_URL: 'http://api-postgresql:3001',
-      ATEMPO_ADMIN_STATE_TOKEN: 'token-de-prueba',
-      API_SQLITE_URL: 'http://api-sqlite:3002',
-      ATEMPO_WEB_ORIGIN: 'https://atempo-web.example.workers.dev',
+      ...env,
+      ATEMPO_SQLITE_SERVICE_TOKEN: 'token-sqlite-de-prueba',
     }),
   );
 });

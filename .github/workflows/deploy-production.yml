@@ -1,7 +1,7 @@
 name: "Deploy: producción"
 
 # Despliega una referencia concreta en producción. Se lanza de dos formas:
-#   1. Al publicar una release: despliega el tag de esa release.
+#   1. Al publicar una release: despliega el commit de esa release.
 #   2. A mano, en Actions → "Deploy: producción" → "Run workflow": elige la rama,
 #      tag o commit que quieres desplegar.
 # Antes del primer despliegue hay que añadir estos secretos al repositorio:
@@ -38,16 +38,16 @@ jobs:
   desplegar:
     runs-on: ubuntu-latest
     steps:
-      # La release aporta el tag; la ejecución Manual aporta el campo ref.
+      # La release aporta el commit; la ejecución manual aporta el campo ref.
       - name: Resolver la referencia a desplegar
         id: destino
         env:
           EVENTO: ${{ github.event_name }}
-          TAG_RELEASE: ${{ github.event.release.tag_name }}
+          COMMIT_RELEASE: ${{ github.sha }}
           REF_MANUAL: ${{ inputs.ref }}
         run: |
           if [ "$EVENTO" = "release" ]; then
-            REF="$TAG_RELEASE"
+            REF="$COMMIT_RELEASE"
           else
             REF="$REF_MANUAL"
           fi
@@ -59,6 +59,34 @@ jobs:
           esac
           echo "ref=$REF" >> "$GITHUB_OUTPUT"
           echo "Referencia a desplegar: $REF"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.destino.outputs.ref }}
+
+      - name: Fijar el commit a desplegar
+        id: checkout-commit
+        run: |
+          COMMIT=$(git rev-parse --verify HEAD)
+          echo "sha=$COMMIT" >> "$GITHUB_OUTPUT"
+
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      # Las pruebas y el build deben pasar antes de contactar con producción.
+      - name: Comprobar la configuración del despliegue
+        run: node --test tests/deployment/*.test.mjs
+
+      - run: pnpm install --frozen-lockfile
+        working-directory: web
+      - run: pnpm build
+        working-directory: web
 
       - name: Preparar SSH
         env:
@@ -79,59 +107,35 @@ jobs:
             ssh-keyscan -H "$ATEMPO_VM_HOST" >> "$HOME/.ssh/known_hosts"
           fi
 
-      # La VM descarga la referencia, reconstruye las cuatro imágenes y comprueba su salud.
+      # La VM usa el mismo commit que pasó las pruebas y el build de la web.
       - name: Desplegar las APIs en la VM
         env:
-          REF: ${{ steps.destino.outputs.ref }}
+          COMMIT: ${{ steps.checkout-commit.outputs.sha }}
           ATEMPO_VM_HOST: ${{ secrets.ATEMPO_VM_HOST }}
           ATEMPO_VM_USER: ${{ vars.ATEMPO_VM_USER || 'ubuntu' }}
           ATEMPO_VM_DIR: ${{ vars.ATEMPO_VM_DIR || '/home/ubuntu/aTempo' }}
         run: |
+          if [[ ! "$COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::El commit a desplegar no es válido."
+            exit 1
+          fi
           ssh -i "$HOME/.ssh/id_ed25519" -o StrictHostKeyChecking=yes \
             "$ATEMPO_VM_USER@$ATEMPO_VM_HOST" "
               set -eu
               cd '$ATEMPO_VM_DIR'
               git fetch origin --prune --tags
-              if git rev-parse --verify -q 'refs/tags/$REF' >/dev/null; then
-                DESTINO='refs/tags/$REF'
-              elif git rev-parse --verify -q 'refs/remotes/origin/$REF' >/dev/null; then
-                DESTINO='refs/remotes/origin/$REF'
-              elif git rev-parse --verify -q '$REF^{commit}' >/dev/null; then
-                DESTINO='$REF'
-              else
-                echo 'No existe la referencia $REF en la VM.' >&2
+              if ! git cat-file -e '$COMMIT^{commit}'; then
+                echo 'No existe el commit $COMMIT en la VM.' >&2
                 exit 1
               fi
-              git checkout --detach \"\$DESTINO\"
-              git reset --hard \"\$DESTINO\"
+              git checkout --detach '$COMMIT'
+              git reset --hard '$COMMIT'
               sudo docker compose --env-file .env.production -f docker-compose.production.yml build neon-schema
               sudo docker compose --env-file .env.production -f docker-compose.production.yml run --rm --no-deps neon-schema
               sudo docker compose --env-file .env.production -f docker-compose.production.yml build
               sudo docker compose --env-file .env.production -f docker-compose.production.yml up -d
               SMOKE_PUBLIC_URL='https://92-6-189-227.sslip.io/health' bash scripts/smoke-deploy.sh
             "
-
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ steps.destino.outputs.ref }}
-
-      - uses: pnpm/action-setup@v4
-        with:
-          package_json_file: web/package.json
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24.22.3
-          cache: pnpm
-          cache-dependency-path: web/pnpm-lock.yaml
-
-      # CI mínima antes de publicar la web: las comprobaciones del despliegue no necesitan cuentas.
-      - name: Comprobar la configuración del despliegue
-        run: node --test tests/deployment/
-
-      - run: pnpm install --frozen-lockfile
-        working-directory: web
-      - run: pnpm build
-        working-directory: web
 
       # El origen de la API ya es un secreto del Worker: el deploy no necesita --var.
       - name: Desplegar el Worker de la web

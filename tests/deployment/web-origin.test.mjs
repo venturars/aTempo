@@ -21,11 +21,14 @@ function withWebOrigin(value, run) {
 
 test('CORS con credenciales solo para el origen configurado', () => {
   const source = readFileSync(CONFIGURE_APP_PATH, 'utf8');
+  const options = /app\.enableCors\(\{([^}]*)\}\)/.exec(source)?.[1];
+  assert.ok(options, 'configureApp no configura CORS.');
   assert.match(
-    source,
-    /app\.enableCors\(\{ origin: configuredWebOrigin\(\), credentials: true \}\)/,
+    options,
+    /\borigin:\s*configuredWebOrigin\(\)\s*,/,
     'configureApp no limita CORS al origen configurado con credenciales.',
   );
+  assert.match(options, /\bcredentials:\s*true\b/, 'CORS no permite credenciales.');
   assert.doesNotMatch(source, /enableCors\(\)/, 'Queda un enableCors() sin origen.');
   assert.doesNotMatch(source, /origin: true|origin: '\*'|origin: \/\.\*/, 'CORS acepta cualquier origen.');
 });

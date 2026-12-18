@@ -187,7 +187,7 @@ Variables del script de copia: `ATEMPO_ENV_FILE` (opcional, por defecto `.env.pr
 
 ### Despliegue desde GitHub Actions
 
-`.github/workflows/deploy-production.yml` despliega producción de dos formas: al publicar una release (despliega el tag de esa release) y a mano desde Actions → «Deploy: producción» → «Run workflow», eligiendo la rama, el tag o el commit. En la VM descarga esa referencia, aplica el esquema de Neon y solo si pasa reconstruye y levanta las cuatro imágenes y ejecuta `scripts/smoke-deploy.sh`. Después comprueba la configuración con `node --test tests/deployment/`, compila la web y despliega el Worker sin `--var`, y comprueba `/api/health` a través de él. No imprime secretos ni los guarda en el repositorio.
+`.github/workflows/deploy-production.yml` usa el tag de la release publicada o la rama, el tag o el commit que elijas en Actions → «Deploy: producción» → «Run workflow». El workflow guarda el SHA del checkout, ejecuta `node --test tests/deployment/*.test.mjs` y compila la web antes de conectarse a la VM. En la VM selecciona ese mismo commit y aplica el esquema de Neon. Si la migración pasa, reconstruye y levanta las cuatro imágenes y ejecuta `scripts/smoke-deploy.sh`. Después publica la web ya compilada en el Worker sin `--var` y comprueba `/api/health` a través de él.
 
 Antes del primer despliegue, añade en Settings → Secrets and variables → Actions:
 
@@ -200,7 +200,7 @@ Las plantillas de DNS, TLS y la aplicación de Auth0 están en `deploy/templates
 - DNS: un registro A de `ATEMPO_PUBLIC_HOST` a la IP pública de la VM, en un servicio de nombres gratuito. Caddy pide el certificado de Let's Encrypt para ese nombre, así que los puertos 80 y 443 tienen que estar abiertos en la VM.
 - Auth0: la aplicación usa los grants `password` y `refresh_token`. Sus URLs de callback, de cierre de sesión y de origen web son el origen HTTPS del Worker, el mismo que `ATEMPO_WEB_ORIGIN`.
 
-Las comprobaciones que no necesitan VM ni cuentas están en `tests/deployment/`, con `node --test tests/deployment/`. Cubren la imagen, el Compose, el origen de la web, la ausencia de estado en memoria y que no haya secretos en el repositorio.
+Ejecuta `node --test tests/deployment/*.test.mjs` desde la raíz con Node 24.22.3 y pnpm. La suite funciona sin acceso a la VM ni a cuentas de despliegue. Cubre el orden del workflow, la imagen, el Compose, el origen de la web, la ausencia de estado en memoria y la detección de secretos en el repositorio.
 
 ## Proyectos
 
