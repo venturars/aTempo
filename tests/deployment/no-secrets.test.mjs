@@ -10,6 +10,7 @@ const GITIGNORE_PATH = new URL('../../.gitignore', import.meta.url);
 // Claves que llevan una credencial: en la plantilla van vacías, nunca con valor.
 const SECRET_KEYS = [
   'ATEMPO_ADMIN_STATE_TOKEN',
+  'ATEMPO_SQLITE_SERVICE_TOKEN',
   'AUTH0_CLIENT_SECRET',
   'GROQ_API_KEY',
   'TURSO_AUTH_TOKEN',
