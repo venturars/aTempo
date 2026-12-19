@@ -191,7 +191,7 @@ Variables del script de copia: `ATEMPO_ENV_FILE` (opcional, por defecto `.env.pr
 
 Antes del primer despliegue, añade en Settings → Secrets and variables → Actions:
 
-- Secretos: `ATEMPO_SSH_KEY` (clave privada SSH de la VM), `ATEMPO_VM_HOST` (host o IP pública de la VM) y `CLOUDFLARE_API_TOKEN` (token con permiso de edición en Workers).
+- Secretos: `ATEMPO_SSH_KEY` (clave privada SSH de la VM), `ATEMPO_VM_HOST` (host o IP pública de la VM), `ATEMPO_SQLITE_SERVICE_TOKEN` (credencial compartida por `api-router` y `api-sqlite`) y `CLOUDFLARE_API_TOKEN` (token con permiso de edición en Workers). El workflow copia esa credencial a `.env.production` en la VM antes de levantar las APIs; no la escribe en el repositorio ni en los logs.
 - Variables: `CLOUDFLARE_ACCOUNT_ID` (account ID de Cloudflare). Opcionales: `ATEMPO_VM_USER` (por defecto `ubuntu`) y `ATEMPO_VM_DIR` (por defecto `/home/ubuntu/aTempo`).
 - Opcional: el secreto `ATEMPO_VM_KNOWN_HOSTS` fija la huella SSH de la VM. Si falta, el workflow obtiene la huella con `ssh-keyscan`.
 
