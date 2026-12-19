@@ -38,12 +38,21 @@ const sendErrors: Record<Exclude<SubmitNoticeResult, 'saved' | 'signed-out'>, Te
   error: 'student.notice.errors.sendFailed'
 }
 
-// El mismo horario que aplica el servidor. Las horas «HH:MM» se comparan como texto.
-function findFormError(kind: NoticeKind, day: Date, arrival: string): TextKey | '' {
+// Los días y el horario son los de la clase de demo; los de un curso real los valida el servidor.
+// Las horas «HH:MM» se comparan como texto.
+function findFormError(
+  kind: NoticeKind,
+  day: Date,
+  arrival: string,
+  isDemoAccount: boolean
+): TextKey | '' {
   const weekday = day.getDay()
-  if (weekday === 0 || weekday === 6) return 'student.notice.errors.noClassThatDay'
+  if (isDemoAccount && (weekday === 0 || weekday === 6)) {
+    return 'student.notice.errors.noClassThatDay'
+  }
   if (kind === 'absence') return ''
   if (arrival === '') return 'student.notice.errors.arrivalMissing'
+  if (!isDemoAccount) return ''
   if (arrival <= noticeHours.start) return 'student.notice.errors.beforeStart'
   if (arrival >= noticeHours.end) return 'student.notice.errors.afterEnd'
   return ''
@@ -89,6 +98,8 @@ function NoticeForm(): React.JSX.Element {
   const t = useText()
   const navigate = useNavigate()
   const noticeIdFor = useNoticeId()
+  // Solo la sesión de una ficha real trae nombre.
+  const isDemoAccount = useSessionStore((state) => state.name === null)
   const [kind, setKind] = useState<NoticeKind>('late')
   const [day, setDay] = useState(() => new Date())
   const [arrival, setArrival] = useState('')
@@ -115,7 +126,7 @@ function NoticeForm(): React.JSX.Element {
   async function onSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
     if (isSending) return
-    const formError = findFormError(kind, day, arrival)
+    const formError = findFormError(kind, day, arrival, isDemoAccount)
     setError(formError)
     if (formError !== '') return
 

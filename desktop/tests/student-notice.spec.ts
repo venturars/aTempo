@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { launchHiddenElectron } from './helpers/electron'
 import {
+  noticeStudentEmail,
   startRouterStub,
   withRouterUrl,
   type RouterReply,
@@ -34,11 +35,35 @@ function savedNotice(request: RouterRequest): RouterReply {
   }
 }
 
-async function openNoticeForm(window: Page): Promise<void> {
-  await window.getByLabel(es.login.form.email, { exact: true }).fill(exampleStudent.email)
+// Fechas fijas: el formulario toma «hoy» de la fecha del renderer.
+const saturday = new Date(2026, 11, 19, 12, 0)
+const saturdayDay = '2026-12-19'
+// Miércoles a mediodía: día lectivo para las pruebas de la cuenta de demo.
+const weekday = new Date(2026, 11, 16, 12, 0)
+
+// Sustituye «ahora» en el renderer, antes de abrir el formulario, para fijar el día del aviso.
+async function fixRendererNow(window: Page, now: Date): Promise<void> {
+  await window.evaluate((time) => {
+    const RealDate = Date
+    class FixedDate extends RealDate {
+      constructor(...args: ConstructorParameters<typeof Date>) {
+        if (args.length === 0) super(time)
+        else super(...args)
+      }
+      static now(): number {
+        return time
+      }
+    }
+    window.Date = FixedDate as DateConstructor
+  }, now.getTime())
+}
+
+async function openNoticeForm(window: Page, email: string, now: Date): Promise<void> {
+  await window.getByLabel(es.login.form.email, { exact: true }).fill(email)
   await window.getByLabel(es.login.form.password, { exact: true }).fill('auth0-test-password')
   await window.getByRole('button', { name: es.login.form.submit, exact: true }).click()
   await expect(window).toHaveURL(/#\/student\/dashboard$/)
+  await fixRendererNow(window, now)
   await window.locator('#avisar-retrasos-ausencias').click()
   await expect(window).toHaveURL(/#\/student\/notice$/)
   await expect(
@@ -46,9 +71,12 @@ async function openNoticeForm(window: Page): Promise<void> {
   ).toBeVisible()
 }
 
+type NoticeAppOptions = { email?: string; now?: Date }
+
 async function withNoticeApp(
   reply: (request: RouterRequest, attempt: number) => RouterReply,
-  run: (window: Page, requests: RouterRequest[]) => Promise<void>
+  run: (window: Page, requests: RouterRequest[]) => Promise<void>,
+  options: NoticeAppOptions = {}
 ): Promise<void> {
   const stub = await startRouterStub(reply)
   try {
@@ -56,7 +84,7 @@ async function withNoticeApp(
       const app = await launchHiddenElectron(['--api-transport=http'])
       try {
         const window = await app.firstWindow()
-        await openNoticeForm(window)
+        await openNoticeForm(window, options.email ?? exampleStudent.email, options.now ?? weekday)
         await run(window, stub.requests)
       } finally {
         await app.close()
@@ -141,5 +169,55 @@ test('keeps the form when the router does not answer', async () => {
       await expect(window.getByRole('alert')).toHaveText(failed)
       await expect(window.getByRole('status')).toHaveCount(0)
     }
+  )
+})
+
+test('sends a late notice from a real account on a Saturday outside the demo hours', async () => {
+  await withNoticeApp(
+    (request) => (request.path === noticePath ? savedNotice(request) : null),
+    async (window, requests) => {
+      await window.getByRole('button', { name: es.student.notice.kind.late, exact: true }).click()
+      await window.locator('#notice-arrival').fill('19:46')
+      await window.getByRole('button', { name: es.student.notice.send, exact: true }).click()
+
+      await expect(window.getByRole('status')).toHaveText(sent)
+      const [notice] = requests.filter((request) => request.path === noticePath)
+      expect(notice).toMatchObject({
+        method: 'POST',
+        body: { kind: 'late', date: saturdayDay, arrivalTime: '19:46' }
+      })
+    },
+    { email: noticeStudentEmail, now: saturday }
+  )
+})
+
+test('blocks the demo account outside 09:00-18:00 and sends nothing', async () => {
+  await withNoticeApp(
+    (request) => (request.path === noticePath ? savedNotice(request) : null),
+    async (window, requests) => {
+      await window.getByRole('button', { name: es.student.notice.kind.late, exact: true }).click()
+      await window.locator('#notice-arrival').fill('19:46')
+      await window.getByRole('button', { name: es.student.notice.send, exact: true }).click()
+
+      await expect(window.getByRole('alert')).toHaveText(es.student.notice.errors.afterEnd)
+      expect(requests.filter((request) => request.path === noticePath)).toHaveLength(0)
+    }
+  )
+})
+
+test('blocks the demo account on a Saturday and sends nothing', async () => {
+  await withNoticeApp(
+    (request) => (request.path === noticePath ? savedNotice(request) : null),
+    async (window, requests) => {
+      await window.getByRole('button', { name: es.student.notice.kind.late, exact: true }).click()
+      await window.locator('#notice-arrival').fill('10:15')
+      await window.getByRole('button', { name: es.student.notice.send, exact: true }).click()
+
+      await expect(window.getByRole('alert')).toHaveText(
+        es.student.notice.errors.noClassThatDay
+      )
+      expect(requests.filter((request) => request.path === noticePath)).toHaveLength(0)
+    },
+    { now: saturday }
   )
 })
