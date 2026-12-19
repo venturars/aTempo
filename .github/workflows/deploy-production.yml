@@ -171,7 +171,7 @@ jobs:
               sudo docker compose --env-file .env.production -f docker-compose.production.yml run --rm --no-deps neon-schema
               sudo docker compose --env-file .env.production -f docker-compose.production.yml build
               sudo docker compose --env-file .env.production -f docker-compose.production.yml up -d
-              SMOKE_PUBLIC_URL='https://92-6-189-227.sslip.io/health' bash scripts/smoke-deploy.sh
+              sudo env SMOKE_PUBLIC_URL='https://92-6-189-227.sslip.io/health' bash scripts/smoke-deploy.sh
             "
 
       # El origen de la API ya es un secreto del Worker: el deploy no necesita --var.

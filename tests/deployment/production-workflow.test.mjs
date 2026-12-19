@@ -56,3 +56,11 @@ test('el workflow escribe la credencial en .env.production de la VM y borra el t
     'El paso va después del despliegue.',
   );
 });
+
+test('el smoke se ejecuta con sudo para poder consultar los contenedores', () => {
+  assert.match(
+    workflow,
+    /sudo env SMOKE_PUBLIC_URL='[^']+' bash scripts\/smoke-deploy\.sh/,
+    'El smoke no usa sudo para docker compose.',
+  );
+});
