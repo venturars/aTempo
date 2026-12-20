@@ -63,6 +63,7 @@ const sessions: ClassSession[] = ids.map((id) => ({ ...sampleSession, id }))
 const history: HistoryEntry[] = ids.map((id) => ({
   ...sampleRow,
   sessionId: id,
+  date: id,
   sessionTime: sampleSession.time
 }))
 

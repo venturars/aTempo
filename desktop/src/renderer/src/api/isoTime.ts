@@ -20,6 +20,16 @@ export function clockTimeAtSessionOffset(instant: string, startsAt: string): str
   return clockTime(new Date(arrival + civilStartAsUtc - start).toISOString())
 }
 
+// Hora de reloj en la zona de la sesión. Sin zona, se usa el desfase de su inicio.
+export function clockTimeInSession(
+  instant: string,
+  session: { startsAt: string; timeZone?: string }
+): string {
+  return session.timeZone
+    ? clockTimeInZone(instant, session.timeZone)
+    : clockTimeAtSessionOffset(instant, session.startsAt)
+}
+
 export function dayOf(iso: string): string {
   return iso.slice(0, 10)
 }

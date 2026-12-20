@@ -106,6 +106,8 @@ export function sessionTitle(id: string): string {
 
 export function timeRangeLabel(range: string): string {
   const [start, end] = range.split('–')
+  // Las sesiones del servidor solo traen la hora de inicio.
+  if (end === undefined) return formatTime(start)
   return `${formatTime(start)}–${formatTime(end)}`
 }
 
@@ -177,6 +179,7 @@ const defaultSessionCourse: SessionCourse = {
 
 export type HistoryEntry = RosterRow & {
   sessionId: string
+  date: string
   sessionTime: string
 }
 
@@ -459,6 +462,7 @@ export function studentHistory(name: string, book: SessionMarkBook = {}): Histor
         ...row,
         mark: book[session.id]?.[name] ?? row.mark,
         sessionId: session.id,
+        date: session.id,
         sessionTime: session.time
       }
     ]

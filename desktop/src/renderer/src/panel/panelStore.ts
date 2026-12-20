@@ -13,9 +13,8 @@ import { arrivalStatus, checkedInByStudent } from '../api/attendanceRules'
 import {
   atSessionTime,
   atSessionTimeInZone,
-  clockTimeInZone,
+  clockTimeInSession,
   clockTime,
-  clockTimeAtSessionOffset,
   dayOf,
   isClockTime,
   localDay
@@ -95,6 +94,10 @@ type PanelState = {
   changes: MarkChange[]
   classId: string | null
   studentName: string | null
+  // Ficha abierta desde las estadísticas con conexión.
+  statsStudentId: string | null
+  openStatsStudent: (studentId: string) => void
+  clearStatsSelection: () => void
   confirmClose: boolean
   statsDateMode: 'range' | 'days'
   statsDates: string[] | null
@@ -159,9 +162,7 @@ export function todayArrival(
   if (!checkedInAt) return '—'
   return session === null || !usesHttpTransport()
     ? clockTime(checkedInAt)
-    : session.timeZone
-      ? clockTimeInZone(checkedInAt, session.timeZone)
-      : clockTimeAtSessionOffset(checkedInAt, session.startsAt)
+    : clockTimeInSession(checkedInAt, session)
 }
 
 const errorMessages: Partial<Record<ErrorCode, TextKey>> = {
@@ -182,7 +183,7 @@ const errorMessages: Partial<Record<ErrorCode, TextKey>> = {
 
 const genericMessage: TextKey = 'panel.errors.generic'
 
-function errorMessage(error: unknown): TextKey {
+export function errorMessage(error: unknown): TextKey {
   if (error instanceof ApiError) {
     return errorMessages[error.code] ?? genericMessage
   }
@@ -534,6 +535,10 @@ export const usePanelStore = create<PanelState>((set, get) => {
     changes: [],
     classId: null,
     studentName: null,
+    statsStudentId: null,
+    openStatsStudent: (studentId) => set({ statsStudentId: studentId }),
+    clearStatsSelection: () =>
+      set({ statsDates: null, statsScroll: 0, statsStudentId: null, trendsStudent: null }),
     confirmClose: false,
     statsDateMode: 'range',
     statsDates: null,
@@ -548,7 +553,7 @@ export const usePanelStore = create<PanelState>((set, get) => {
     setStatsDates: (dates) => set({ statsDates: dates, statsScroll: 0 }),
     setStatsScroll: (scroll) => set({ statsScroll: scroll }),
     setTab: (tab) => {
-      set({ tab, studentName: null, classId: null, confirmClose: false })
+      set({ tab, studentName: null, statsStudentId: null, classId: null, confirmClose: false })
     },
     loadToday: () => todayRequest ?? loadSessionRequest(),
     selectSession: (sessionId) => {
@@ -841,6 +846,10 @@ export const usePanelStore = create<PanelState>((set, get) => {
       set({ studentName: name })
     },
     goBack: () => {
+      if (get().statsStudentId !== null) {
+        set({ statsStudentId: null })
+        return
+      }
       if (get().studentName !== null) {
         set({ studentName: null })
         return

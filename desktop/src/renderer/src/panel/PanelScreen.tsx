@@ -35,7 +35,11 @@ import { SettingsView } from './SettingsView'
 import { SessionQr } from './sessionQr'
 import { PlannedSessionPicker, SessionsListView } from './SessionsListView'
 import { StatsView } from './StatsView'
+import { ConnectedStatsView } from './ConnectedStatsView'
 import { StudentHistory } from './StudentHistory'
+import { StatWell } from './StatWell'
+import { ConnectedStudentFile } from './ConnectedStudentFile'
+import { useCourseStatsStore } from './courseStatsStore'
 import { StudentJustifications } from './StudentJustifications'
 import { RiskHint } from './riskHint'
 import {
@@ -90,6 +94,11 @@ export function PanelScreen({ demoMode = true }: { demoMode?: boolean }): React.
   const tab = usePanelStore((state) => state.tab)
   const classId = usePanelStore((state) => state.classId)
   const studentName = usePanelStore((state) => (connected ? null : state.studentName))
+  const statsStudentId = usePanelStore((state) => (connected ? state.statsStudentId : null))
+  const courseStats = useCourseStatsStore((state) => state.stats)
+  const statsStudent = courseStats?.students.find(({ id }) => id === statsStudentId) ?? null
+  // Nombre de la ficha abierta: el de la demo o el del curso del servidor.
+  const fileName = studentName ?? statsStudent?.name ?? null
   const todayLoad = usePanelStore((state) => state.todayLoad)
   const courseId = usePanelStore((state) => state.session?.courseId ?? null)
   const noticesCourseId = demoMode ? demoNoticesCourseId : todayLoad === 'ready' ? courseId : null
@@ -100,7 +109,7 @@ export function PanelScreen({ demoMode = true }: { demoMode?: boolean }): React.
     ? null
     : (sessionsListDemo.find((session) => session.id === classId) ?? null)
   const title = connected && tab === 0 ? t('roster.today') : pageTitle(tab, selected)
-  const back = backLabel(tab, selected, studentName)
+  const back = backLabel(tab, selected, fileName)
   const teacherName = useTeacherName()
   const signedIn = useSessionStore((state) => state.profile === 'teacher')
   const canOpenAdministration = useSessionStore(
@@ -158,7 +167,7 @@ export function PanelScreen({ demoMode = true }: { demoMode?: boolean }): React.
         <nav aria-label={t('panel.nav.sections')}>
           <ul className="menu w-full px-2">
             {sections
-              .filter((item) => !connected || (item.id !== 1 && item.id !== 2))
+              .filter((item) => !connected || item.id !== 1)
               .map((item) => (
                 <li key={item.id}>
                   <button
@@ -194,17 +203,19 @@ export function PanelScreen({ demoMode = true }: { demoMode?: boolean }): React.
       </aside>
       <main
         className={`mx-auto flex w-full min-w-0 justify-self-center flex-col gap-5 px-8 py-8 ${
-          tab === 2 && studentName === null ? 'max-w-6xl' : 'max-w-4xl'
+          tab === 2 && fileName === null ? 'max-w-6xl' : 'max-w-4xl'
         }`}
       >
         <header className="flex flex-col gap-3">
           {back !== null ? <BackButton to={back} onClick={goBack} /> : null}
-          {studentName !== null ? (
+          {fileName !== null ? (
             <div className="flex items-center gap-3">
-              <Avatar name={studentName} tall />
+              <Avatar name={fileName} tall />
               <div>
-                <h1 className="text-xl font-medium">{studentName}</h1>
-                <p className="text-sm text-base-content/60">{course.name}</p>
+                <h1 className="text-xl font-medium">{fileName}</h1>
+                <p className="text-sm text-base-content/60">
+                  {statsStudent === null ? course.name : courseStats?.courseName}
+                </p>
               </div>
             </div>
           ) : (
@@ -242,8 +253,21 @@ export function PanelScreen({ demoMode = true }: { demoMode?: boolean }): React.
           <TodayView leavingPanelRef={leavingPanelRef} />
         ) : tab === 1 ? (
           <ClassesView selected={selected} />
-        ) : tab === 2 && !connected ? (
-          <StatsView />
+        ) : tab === 2 ? (
+          connected ? (
+            courseStats !== null && statsStudent !== null ? (
+              <ConnectedStudentFile
+                key={statsStudent.id}
+                stats={courseStats}
+                studentId={statsStudent.id}
+                onSignedOut={leaveSignedOutPanel}
+              />
+            ) : (
+              <ConnectedStatsView onSignedOut={leaveSignedOutPanel} />
+            )
+          ) : (
+            <StatsView />
+          )
         ) : (
           <SettingsView />
         )}
@@ -904,41 +928,6 @@ function CloseDialog(): React.JSX.Element | null {
           </Button>
         </div>
       </div>
-    </div>
-  )
-}
-
-function StatWell({
-  value,
-  label,
-  tone = 'plain',
-  card = false,
-  muteZero = true
-}: {
-  value: string
-  label: string
-  tone?: 'plain' | 'warning' | 'error'
-  card?: boolean
-  muteZero?: boolean
-}): React.JSX.Element {
-  const amount = Number(value.replace('%', '').trim())
-  const quiet = muteZero && amount === 0
-  const color = quiet
-    ? 'text-base-content/30'
-    : tone === 'warning'
-      ? 'text-warning'
-      : tone === 'error'
-        ? 'font-semibold text-error'
-        : 'text-base-content'
-
-  return (
-    <div
-      className={
-        card ? 'rounded-box bg-base-100 px-4 py-3 shadow-sm' : 'rounded-box bg-base-200 px-3 py-2'
-      }
-    >
-      <p className={`text-base font-medium tabular-nums ${color}`}>{value}</p>
-      <p className="text-xs text-base-content/60">{label}</p>
     </div>
   )
 }

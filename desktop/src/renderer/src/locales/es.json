@@ -436,6 +436,11 @@
     }
   },
   "stats": {
+    "course": "Curso",
+    "loading": "Cargando las estadísticas…",
+    "retry": "Reintentar",
+    "noCourses": "No tienes sesiones asignadas.",
+    "noStudents": "Este curso no tiene alumnos.",
     "cancelled": "Cancelada",
     "noRecord": "Sin registro",
     "noEntry": "Sin entrada",

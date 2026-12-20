@@ -148,6 +148,14 @@ La demo local de Electron sin router abre el formulario, pero el envío falla. *
 
 El formulario de Electron aplica los días de lunes a viernes y el horario de 09:00 a 18:00 solo a la cuenta de demo. A una cuenta real le exige la hora de llegada en un retraso; el día y la hora los valida el servidor.
 
+## Probar Estadísticas
+
+Con `--api-transport=http`, **Estadísticas** usa los cursos, alumnos y sesiones que el router devuelve al docente, con la asistencia de las sesiones abiertas y cerradas. Sin router muestra los datos de ejemplo. Prepara un curso asignado al docente, con matrículas y alguna sesión con la lista cerrada, y arranca `pnpm run atempo` desde la raíz.
+
+1. Entra con el docente y abre **Estadísticas**. En **Tabla**, elige el curso y compara las marcas con las de **Hoy**. El porcentaje y los reconocimientos cuentan solo las sesiones cerradas. El filtro de fechas cambia la tabla sin volver a consultar el router.
+2. Pulsa el nombre de un alumno. La ficha enseña su porcentaje, tardes, ausencias, historial de sesiones abiertas y cerradas y los avisos que ha enviado en ese curso.
+3. Abre **Tendencias** y pide los patrones de la clase o de un alumno. Usa todo el histórico de sesiones cerradas, sin el filtro de fechas, y necesita al menos 4 sesiones con registros (clase) o 4 registros (alumno). El router necesita la [configuración de Groq](../api-router/README.md#tendencias-con-groq).
+
 ## Probar el QR, el historial y las correcciones
 
 1. Arranca `pnpm run atempo` desde la raíz. Entra en Electron con un docente activo asignado a un curso de prueba que tenga una sesión programada para hoy. En **Hoy**, selecciona esa sesión y pulsa **Abrir lista**. El QR lleva su UUID y el código de seis cifras cambia cada 30 segundos.

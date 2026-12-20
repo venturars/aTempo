@@ -3,11 +3,13 @@ import { formatTime } from '../lang/format'
 import { useText } from '../lang/useText'
 import { Avatar } from './avatar'
 import { markBadge, markLabel } from './marks'
-import { percentLabel, sessionDateLabel, type ClassSession } from './roster'
+import type { StatsSession } from './courseStats'
+import { percentLabel } from './roster'
 
 type StudentSummary = {
+  id: string
   name: string
-  attended: number
+  percent: number | null
   absent: number
   late: number
 }
@@ -15,11 +17,13 @@ type StudentSummary = {
 export function MobileAttendance({
   students,
   sessions,
+  sessionLabel,
   onOpenStudent
 }: {
   students: StudentSummary[]
-  sessions: ClassSession[]
-  onOpenStudent: (name: string) => void
+  sessions: StatsSession[]
+  sessionLabel: (session: StatsSession) => string
+  onOpenStudent: (studentId: string) => void
 }): React.JSX.Element {
   const t = useText()
   return (
@@ -29,7 +33,7 @@ export function MobileAttendance({
     >
       {students.map((student) => (
         <details
-          key={student.name}
+          key={student.id}
           className="group border-b border-base-content/4 px-5 last:border-b-0"
         >
           <summary className="flex cursor-pointer list-none items-center gap-3 py-3">
@@ -44,7 +48,7 @@ export function MobileAttendance({
               </span>
             </span>
             <span className="text-sm font-medium tabular-nums text-base-content/50">
-              {percentLabel(Math.round((student.attended / sessions.length) * 100))}
+              {student.percent === null ? '—' : percentLabel(student.percent)}
             </span>
             <svg
               aria-hidden="true"
@@ -63,10 +67,10 @@ export function MobileAttendance({
               aria-label={t('history.mobile.sessionsOf', { name: student.name })}
             >
               {[...sessions].reverse().map((session) => {
-                const row = session.rows?.find((record) => record.name === student.name)
+                const row = session.rows[student.id]
                 return (
                   <li key={session.id} className="flex items-center justify-between gap-3 py-2.5">
-                    <span className="text-sm">{sessionDateLabel(session.id)}</span>
+                    <span className="text-sm">{sessionLabel(session)}</span>
                     <span className="inline-flex items-center gap-2">
                       {row && row.time !== '—' ? (
                         <time className="text-sm tabular-nums text-base-content/60">
@@ -85,7 +89,7 @@ export function MobileAttendance({
               type="button"
               size="sm"
               className="w-fit"
-              onClick={() => onOpenStudent(student.name)}
+              onClick={() => onOpenStudent(student.id)}
             >
               {t('history.mobile.viewProfile')}
             </Button>

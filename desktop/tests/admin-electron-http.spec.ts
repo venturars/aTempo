@@ -437,6 +437,7 @@ test('real teacher uses assigned session and roster without demo controls', asyn
         {
           id: 'real-notice',
           courseName: 'Curso propio',
+          studentId: 'real-student',
           studentName: 'Alumna Propia',
           kind: 'absence',
           date: new Date().toISOString().slice(0, 10),
@@ -527,6 +528,7 @@ test('teacher switches between assigned sessions and their course data', async (
           {
             id: name,
             courseName: session.courseName,
+            studentId: `student-${name}`,
             studentName: `Alumno ${name}`,
             kind: 'absence',
             date: new Date().toISOString().slice(0, 10),
@@ -610,6 +612,7 @@ test('switching sessions discards a late notice and retries the selected session
         {
           id: name,
           courseName: `Curso ${name}`,
+          studentId: `student-${name}`,
           studentName: 'Alumna',
           kind: 'absence',
           date: new Date().toISOString().slice(0, 10),
@@ -748,6 +751,7 @@ test('a late notice from the previous teacher is not displayed after sign out', 
         {
           id: 'old-notice',
           courseName: 'Curso anterior',
+          studentId: 'old-student',
           studentName: 'Alumna anterior',
           kind: 'absence',
           date: new Date().toISOString().slice(0, 10),
@@ -821,6 +825,7 @@ test('discards late notices when the selected course changes', async ({ page }) 
         {
           id: path,
           courseName: 'Curso',
+          studentId: 'student-of-course',
           studentName: 'Alumno',
           kind: 'absence',
           date: new Date().toISOString().slice(0, 10),

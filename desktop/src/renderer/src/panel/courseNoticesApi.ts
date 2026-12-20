@@ -3,6 +3,7 @@ export const demoNoticesCourseId = 'course-ai-engineering'
 export type CourseNotice = {
   id: string
   courseName: string
+  studentId: string
   studentName: string
   kind: 'late' | 'absence'
   date: string
@@ -19,11 +20,12 @@ type CourseNoticesResult =
 
 function isCourseNotice(value: unknown): value is CourseNotice {
   if (typeof value !== 'object' || value === null) return false
-  const { id, courseName, studentName, kind, date, arrivalTime, reason, createdAt } =
+  const { id, courseName, studentId, studentName, kind, date, arrivalTime, reason, createdAt } =
     value as Record<string, unknown>
   return (
     typeof id === 'string' &&
     typeof courseName === 'string' &&
+    typeof studentId === 'string' &&
     typeof studentName === 'string' &&
     typeof date === 'string' &&
     /^\d{4}-\d{2}-\d{2}$/.test(date) &&

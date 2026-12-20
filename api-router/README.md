@@ -205,6 +205,8 @@ Para repetir la prueba de reinicio con SQLite en disco, arranca una instancia de
 
 `POST /trends` usa `GROQ_API_KEY` para detectar tendencias de asistencia y responde `502 AI_UNAVAILABLE` si falta la clave. Cuando `GROQ_MODEL` está vacío, el router usa el modelo de `src/config/groq.config.ts`. Las variables de Groq figuran en [`.env.example`](.env.example). La clave solo vive en el servidor.
 
+El router admite cuerpos JSON de hasta 1 MB en todas sus rutas, para que quepa el histórico de un curso en `POST /trends`. Un cuerpo mayor responde `500`.
+
 ## Auth0
 
 Configura `AUTH0_DOMAIN`, `AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET` y `AUTH0_AUDIENCE` en el `.env` local de la raíz antes de iniciar Compose. `AUTH0_DOMAIN` es el dominio HTTPS del tenant y `AUTH0_AUDIENCE` es el API Identifier configurado en Auth0. Compose solo pasa estas variables al servicio `api-router`; el secreto no entra en los frontends ni se versiona. La aplicación Auth0 debe tener Password Grant y acceso a la conexión de usuarios. En la demo aislada, las cuentas `profesor@atempo.test` y `ada.lopez@clase.test` entran con el perfil de demo. Con directorio persistente, el login web admite a personas activas con rol `organization_admin`, `student` o `teacher`. Esas reglas y la lista de correos de la demo viven en la SDK (`sdk/src/domain/web-profile.ts`).
