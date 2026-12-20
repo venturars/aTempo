@@ -436,6 +436,11 @@
     }
   },
   "stats": {
+    "course": "Course",
+    "loading": "Loading statistics…",
+    "retry": "Retry",
+    "noCourses": "You have no assigned sessions.",
+    "noStudents": "This course has no students.",
     "cancelled": "Cancelled",
     "noRecord": "No record",
     "noEntry": "No check-in",

@@ -91,7 +91,7 @@ export function CourseNotices({
   )
 }
 
-function NoticeList({ notices }: { notices: CourseNotice[] }): React.JSX.Element {
+export function NoticeList({ notices }: { notices: CourseNotice[] }): React.JSX.Element {
   const t = useText()
   const pages = usePagination(notices, pageSize)
 

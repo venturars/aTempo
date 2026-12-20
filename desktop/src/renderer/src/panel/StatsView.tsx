@@ -5,43 +5,34 @@ import { formatTime } from '../lang/format'
 import { useText } from '../lang/useText'
 import { MobileAttendance } from './MobileAttendance'
 import { AttendanceStatus } from './AttendanceStatus'
+import {
+  buildDemoCourseStats,
+  getStudentStats,
+  listSessionDates,
+  sharesDate,
+  type CourseStats,
+  type StatsSession
+} from './courseStats'
 import { Avatar } from './avatar'
 import { DateFilter } from './DateFilter'
 import { markBadge, markLabel } from './marks'
 import { RecognitionAward } from './RecognitionAward'
 import { usePanelStore, type StatsSection } from './panelStore'
 import { TrendsView } from './TrendsView'
-import {
-  classSessions,
-  compareByName,
-  course,
-  percentLabel,
-  rosterNames,
-  sessionDate,
-  sessionDateLabel,
-  sessionShortWeekday,
-  type RosterRow,
-  type ClassSession
-} from './roster'
+import { course, percentLabel, sessionDate, sessionDateLabel, sessionShortWeekday } from './roster'
 
-type Selection = { name: string; session: ClassSession; row: RosterRow | undefined }
+type Selection = { studentId: string; sessionId: string }
 
-function AttendanceTableView(): React.JSX.Element {
+// La tabla de la demo y la conectada son la misma: cambia de dónde sale `stats`.
+export function AttendanceTable({
+  stats,
+  onOpenStudent
+}: {
+  stats: CourseStats
+  onOpenStudent: (studentId: string) => void
+}): React.JSX.Element {
   const t = useText()
-  const sessionMarks = usePanelStore((state) => state.sessionMarks)
-  const sessions = [...classSessions].reverse().map((session) => {
-    if (session.rows === null) {
-      return session
-    }
-    return {
-      ...session,
-      rows: session.rows.map((row) => {
-        const saved = sessionMarks[session.id]?.[row.name]
-        return saved === undefined ? row : { ...row, mark: saved }
-      })
-    }
-  })
-  const available = sessions.map((session) => session.id)
+  const available = listSessionDates(stats)
   const savedDates = usePanelStore((state) => state.statsDates)
   const setDates = usePanelStore((state) => state.setStatsDates)
   const savedScroll = usePanelStore((state) => state.statsScroll)
@@ -70,43 +61,40 @@ function AttendanceTableView(): React.JSX.Element {
   }, [savedScroll, dates.length])
   const [selected, setSelected] = useState<Selection | null>(null)
   const [timeTip, setTimeTip] = useState<{ text: string; top: number; left: number } | null>(null)
-  const openStudent = usePanelStore((state) => state.openStudent)
-  const visible = sessions.filter((session) => dates.includes(session.id))
-  const held = visible.filter((session) => session.rows !== null && !session.cancel)
-  const records = [...rosterNames].sort(compareByName).map((name) => {
-    const rows = held.flatMap((session) => {
-      const row = session.rows?.find((item) => item.name === name)
-      return row ? [row] : []
-    })
-    return {
-      name,
-      attended: rows.filter((row) => row.mark === 'presente' || row.mark === 'retraso').length,
-      punctual: rows.filter((row) => row.mark === 'presente').length,
-      absent: rows.filter((row) => row.mark === 'ausente').length,
-      late: rows.filter((row) => row.mark === 'retraso').length,
-      complete: held.length > 0 && rows.length === held.length
-    }
-  })
+  const visible = stats.sessions.filter((session) => dates.includes(session.date))
+  const listed = visible.filter((session) => session.held || session.open)
+  const records = stats.students.map((student) => ({
+    ...student,
+    ...getStudentStats(stats, student.id, dates)
+  }))
+  const heldCount = visible.filter((session) => session.held).length
+  const complete = records.filter((person) => heldCount > 0 && person.recorded === heldCount)
   const awards = [
     {
       title: t('stats.awards.neverAbsent.title'),
       icon: 'trophy' as const,
       description: t('stats.awards.neverAbsent.description'),
-      names: records
-        .filter((person) => person.complete && person.attended === held.length)
-        .map((person) => person.name)
+      people: complete.filter((person) => person.attended === heldCount)
     },
     {
       title: t('stats.awards.alwaysOnTime.title'),
       icon: 'clock' as const,
       description: t('stats.awards.alwaysOnTime.description'),
-      names: records
-        .filter(
-          (person) => person.complete && person.attended > 0 && person.punctual === person.attended
-        )
-        .map((person) => person.name)
+      people: complete.filter(
+        (person) => person.attended > 0 && person.punctual === person.attended
+      )
     }
   ]
+  const selectedStudent = stats.students.find((student) => student.id === selected?.studentId)
+  const selectedSession = stats.sessions.find((session) => session.id === selected?.sessionId)
+
+  const selectedRow =
+    selectedStudent && selectedSession ? selectedSession.rows[selectedStudent.id] : undefined
+
+  function sessionLabel(session: StatsSession): string {
+    const date = sessionDateLabel(session.date)
+    return sharesDate(stats, session) ? `${date} ${formatTime(session.time)}` : date
+  }
 
   function moveCellFocus(event: KeyboardEvent<HTMLButtonElement>, index: number): void {
     const columns = visible.length
@@ -136,7 +124,7 @@ function AttendanceTableView(): React.JSX.Element {
         <section className="card overflow-hidden bg-base-100 shadow-sm">
           <div className="card-body gap-4">
             <div className="flex flex-wrap items-center justify-between gap-4">
-              <h2 className="text-lg font-medium">{course.name}</h2>
+              <h2 className="text-lg font-medium">{stats.courseName}</h2>
               <DateFilter
                 dates={dates}
                 available={available}
@@ -156,12 +144,13 @@ function AttendanceTableView(): React.JSX.Element {
               ))}
             </div>
           </div>
-          {held.length > 0 ? (
+          {listed.length > 0 ? (
             <MobileAttendance
               key={dates.join(',')}
               students={records}
-              sessions={held}
-              onOpenStudent={openStudent}
+              sessions={listed}
+              sessionLabel={sessionLabel}
+              onOpenStudent={onOpenStudent}
             />
           ) : null}
           {visible.length > 0 ? (
@@ -185,14 +174,19 @@ function AttendanceTableView(): React.JSX.Element {
                         <th
                           key={session.id}
                           scope="col"
-                          className={`attendance-date ${session.cancel ? 'cancelled-column' : ''}`}
+                          className={`attendance-date ${session.cancelled ? 'cancelled-column' : ''}`}
                         >
                           <span className="block font-medium normal-case tracking-normal">
-                            {sessionShortWeekday(session.id)}
+                            {sessionShortWeekday(session.date)}
                           </span>
                           <span className="block font-medium normal-case tracking-normal tabular-nums text-base-content">
-                            {sessionDate(session.id).getDate()}
+                            {sessionDate(session.date).getDate()}
                           </span>
+                          {sharesDate(stats, session) ? (
+                            <span className="block font-normal normal-case tracking-normal tabular-nums">
+                              {formatTime(session.time)}
+                            </span>
+                          ) : null}
                         </th>
                       ))}
                       <th scope="col" className="attendance-total">
@@ -202,21 +196,23 @@ function AttendanceTableView(): React.JSX.Element {
                   </thead>
                   <tbody>
                     {records.map((person, personIndex) => (
-                      <tr key={person.name} className="attendance-row">
+                      <tr key={person.id} className="attendance-row">
                         <th scope="row" className="attendance-name">
                           <button
                             type="button"
                             aria-label={person.name}
                             className="block w-full cursor-pointer truncate border-0 bg-transparent p-0 text-left text-sm font-medium normal-case tracking-normal text-base-content"
-                            onClick={() => openStudent(person.name)}
+                            onClick={() => onOpenStudent(person.id)}
                           >
                             {person.name}
                           </button>
                         </th>
                         {visible.map((session, sessionIndex) => {
-                          const row = session.rows?.find((item) => item.name === person.name)
-                          const mark = session.cancel ? 'cancelada' : (row?.mark ?? 'sin-registro')
-                          const status = session.cancel
+                          const row = session.rows[person.id]
+                          const mark = session.cancelled
+                            ? 'cancelada'
+                            : (row?.mark ?? 'sin-registro')
+                          const status = session.cancelled
                             ? t('stats.cancelled')
                             : row
                               ? markLabel(row.mark)
@@ -224,7 +220,7 @@ function AttendanceTableView(): React.JSX.Element {
                           const arrival = row && row.time !== '—' ? formatTime(row.time) : null
                           const cell = {
                             name: person.name,
-                            date: sessionDateLabel(session.id),
+                            date: sessionLabel(session),
                             status
                           }
                           const title =
@@ -235,7 +231,7 @@ function AttendanceTableView(): React.JSX.Element {
                           return (
                             <td
                               key={session.id}
-                              className={`attendance-day ${session.cancel ? 'cancelled-column' : ''}`}
+                              className={`attendance-day ${session.cancelled ? 'cancelled-column' : ''}`}
                             >
                               <button
                                 type="button"
@@ -254,7 +250,9 @@ function AttendanceTableView(): React.JSX.Element {
                                 }
                                 onMouseEnter={(event) => showTime(event, time)}
                                 onMouseLeave={() => setTimeTip(null)}
-                                onClick={() => setSelected({ name: person.name, session, row })}
+                                onClick={() =>
+                                  setSelected({ studentId: person.id, sessionId: session.id })
+                                }
                               >
                                 <AttendanceStatus mark={mark} />
                               </button>
@@ -263,9 +261,7 @@ function AttendanceTableView(): React.JSX.Element {
                         })}
                         <td className="attendance-total tabular-nums text-base-content/50">
                           <span>
-                            {held.length
-                              ? percentLabel(Math.round((person.attended / held.length) * 100))
-                              : '—'}
+                            {person.percent === null ? '—' : percentLabel(person.percent)}
                           </span>
                         </td>
                       </tr>
@@ -297,7 +293,15 @@ function AttendanceTableView(): React.JSX.Element {
               ) : null}
             </div>
           ) : null}
-          {!held.length ? (
+          {stats.students.length === 0 ? (
+            <p
+              role="status"
+              className="border-t border-base-content/4 px-5 py-4 text-sm text-base-content/60"
+            >
+              {t('stats.noStudents')}
+            </p>
+          ) : null}
+          {heldCount === 0 && !visible.some((session) => session.open) ? (
             <p
               role="status"
               className="border-t border-base-content/4 px-5 py-4 text-sm text-base-content/60"
@@ -306,20 +310,20 @@ function AttendanceTableView(): React.JSX.Element {
             </p>
           ) : null}
         </section>
-        {selected ? (
+        {selectedStudent && selectedSession ? (
           <div
             className="flex items-center justify-between gap-4 rounded-box bg-base-100 px-5 py-3 shadow-sm"
             role="status"
           >
             <div className="flex min-w-0 items-center gap-3">
-              <Avatar name={selected.name} />
+              <Avatar name={selectedStudent.name} />
               <div className="min-w-0">
                 <p className="text-sm font-medium">
-                  {selected.name} · {sessionDateLabel(selected.session.id)}
+                  {selectedStudent.name} · {sessionLabel(selectedSession)}
                 </p>
                 <p className="text-sm text-base-content/60">
-                  {selected.row && selected.row.time !== '—'
-                    ? t('stats.entry', { time: formatTime(selected.row.time) })
+                  {selectedRow && selectedRow.time !== '—'
+                    ? t('stats.entry', { time: formatTime(selectedRow.time) })
                     : t('stats.noEntry')}
                 </p>
               </div>
@@ -327,13 +331,13 @@ function AttendanceTableView(): React.JSX.Element {
             <div className="flex shrink-0 items-center gap-3">
               <Badge
                 {...markBadge[
-                  selected.session.cancel ? 'cancelada' : (selected.row?.mark ?? 'sin-registro')
+                  selectedSession.cancelled ? 'cancelada' : (selectedRow?.mark ?? 'sin-registro')
                 ]}
               >
-                {selected.session.cancel
+                {selectedSession.cancelled
                   ? t('stats.cancelled')
-                  : selected.row
-                    ? markLabel(selected.row.mark)
+                  : selectedRow
+                    ? markLabel(selectedRow.mark)
                     : t('stats.noRecord')}
               </Badge>
               <Button type="button" size="sm" onClick={() => setSelected(null)}>
@@ -354,8 +358,8 @@ function AttendanceTableView(): React.JSX.Element {
               title={award.title}
               kind={award.icon}
               description={award.description}
-              names={award.names}
-              onSelect={openStudent}
+              people={award.people}
+              onSelect={onOpenStudent}
             />
           ))}
         </div>
@@ -375,28 +379,46 @@ function AttendanceTableView(): React.JSX.Element {
   )
 }
 
-export function StatsView(): React.JSX.Element {
+function DemoAttendanceTable(): React.JSX.Element {
+  const sessionMarks = usePanelStore((state) => state.sessionMarks)
+  const openStudent = usePanelStore((state) => state.openStudent)
+  return (
+    <AttendanceTable
+      stats={buildDemoCourseStats(course.name, sessionMarks)}
+      onOpenStudent={openStudent}
+    />
+  )
+}
+
+export function StatsSectionTabs(): React.JSX.Element {
   const t = useText()
   const section = usePanelStore((state) => state.statsSection)
   const setSection = usePanelStore((state) => state.setStatsSection)
   const sections: StatsSection[] = ['table', 'trends']
   return (
+    <div role="tablist" aria-label={t('trends.sections.label')} className="tabs tabs-box w-fit">
+      {sections.map((option) => (
+        <button
+          key={option}
+          type="button"
+          role="tab"
+          aria-selected={section === option}
+          className={`tab ${section === option ? 'tab-active' : ''}`}
+          onClick={() => setSection(option)}
+        >
+          {t(`trends.sections.${option}`)}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+export function StatsView(): React.JSX.Element {
+  const section = usePanelStore((state) => state.statsSection)
+  return (
     <div className="flex flex-col gap-5">
-      <div role="tablist" aria-label={t('trends.sections.label')} className="tabs tabs-box w-fit">
-        {sections.map((option) => (
-          <button
-            key={option}
-            type="button"
-            role="tab"
-            aria-selected={section === option}
-            className={`tab ${section === option ? 'tab-active' : ''}`}
-            onClick={() => setSection(option)}
-          >
-            {t(`trends.sections.${option}`)}
-          </button>
-        ))}
-      </div>
-      {section === 'table' ? <AttendanceTableView /> : <TrendsView />}
+      <StatsSectionTabs />
+      {section === 'table' ? <DemoAttendanceTable /> : <TrendsView />}
     </div>
   )
 }

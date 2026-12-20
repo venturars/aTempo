@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Alert, Button, ButtonGroup } from 'atempo-ui'
 import { useText } from '../lang/useText'
+import { useSessionStore } from '../session/sessionStore'
 import { usePanelStore } from './panelStore'
 import { compareByName, rosterNames, sessionDateLabel } from './roster'
 import {
@@ -8,8 +9,10 @@ import {
   detectTrends,
   hasEnoughData,
   MIN_TREND_RECORDS,
+  namesByAlias,
   pseudonymizeInput,
   revealAliases,
+  TrendsSignedOutError,
   type DetectTrends,
   type TrendInput,
   type Trends
@@ -18,12 +21,21 @@ import {
 // El resultado se guarda con el input que lo pidió: si el input cambia, vuelve a cargar.
 type Outcome = { input: TrendInput; trends: Trends | null }
 
-const students = [...rosterNames].sort(compareByName)
+const demoStudents = [...rosterNames].sort(compareByName).map((name) => ({ id: name, name }))
 
+// Sin props, los datos de la demo. `studentKeys` es la lista que numera los alias.
 export function TrendsView({
-  detect = detectTrends
+  students = demoStudents,
+  studentKeys = rosterNames,
+  buildInput = buildTrendInput,
+  detect = detectTrends,
+  onSignedOut
 }: {
+  students?: { id: string; name: string }[]
+  studentKeys?: readonly string[]
+  buildInput?: typeof buildTrendInput
   detect?: DetectTrends
+  onSignedOut?: () => void
 }): React.JSX.Element {
   const t = useText()
   const scope = usePanelStore((state) => state.trendsScope)
@@ -31,17 +43,17 @@ export function TrendsView({
   const chosen = usePanelStore((state) => state.trendsStudent)
   const setStudent = usePanelStore((state) => state.setTrendsStudent)
   const sessionMarks = usePanelStore((state) => state.sessionMarks)
-  const student = chosen ?? students[0]
+  const student = students.find(({ id }) => id === chosen)?.id ?? students[0]?.id ?? ''
   const [outcome, setOutcome] = useState<Outcome | null>(null)
   const [attempt, setAttempt] = useState(0)
 
   // `attempt` crea un input nuevo para reintentar con los mismos datos.
   const input = useMemo(
     () => ({
-      ...buildTrendInput(scope === 'class' ? { scope } : { scope, student }, sessionMarks),
+      ...buildInput(scope === 'class' ? { scope } : { scope, student }, sessionMarks),
       attempt
     }),
-    [scope, student, sessionMarks, attempt]
+    [buildInput, scope, student, sessionMarks, attempt]
   )
   const isInsufficient = !hasEnoughData(input)
 
@@ -49,15 +61,26 @@ export function TrendsView({
     if (isInsufficient) return
     let current = true
     // A la IA solo viajan alias; los nombres vuelven aquí, tras la respuesta.
-    const { input: aliasedInput, aliasMap } = pseudonymizeInput(input)
+    const { input: aliasedInput, aliasMap } = pseudonymizeInput(input, studentKeys)
+    const sentSession = useSessionStore.getState().sessionVersion
     detect(aliasedInput).then(
-      (trends) => current && setOutcome({ input, trends: revealAliases(trends, aliasMap) }),
-      () => current && setOutcome({ input, trends: null })
+      (trends) =>
+        current &&
+        setOutcome({ input, trends: revealAliases(trends, namesByAlias(aliasMap, students)) }),
+      (error: unknown) => {
+        // Main avisa del 401 a una sola petición: vale aunque otra más nueva la haya sustituido.
+        const sameSession = useSessionStore.getState().sessionVersion === sentSession
+        if (error instanceof TrendsSignedOutError && onSignedOut && sameSession) {
+          onSignedOut()
+          return
+        }
+        if (current) setOutcome({ input, trends: null })
+      }
     )
     return () => {
       current = false
     }
-  }, [detect, input, isInsufficient])
+  }, [detect, input, isInsufficient, students, studentKeys, onSignedOut])
 
   const answered = outcome?.input === input ? outcome : null
   const trends = answered?.trends ?? null
@@ -98,8 +121,8 @@ export function TrendsView({
                 value={student}
                 onChange={(event) => setStudent(event.target.value)}
               >
-                {students.map((name) => (
-                  <option key={name} value={name}>
+                {students.map(({ id, name }) => (
+                  <option key={id} value={id}>
                     {name}
                   </option>
                 ))}

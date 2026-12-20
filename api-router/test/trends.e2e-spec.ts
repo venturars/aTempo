@@ -96,6 +96,28 @@ describe('Trends HTTP (e2e)', () => {
     expect(groqFetch).toHaveBeenCalledTimes(1)
   })
 
+  it('POST /trends accepts the history of a class with 30 students and 100 sessions', async () => {
+    const groqFetch = groqAnswering(JSON.stringify({ patterns: [] }))
+    await startAppWith(groqFetch)
+    const statuses = ['present', 'late', 'absent']
+    const records = Array.from({ length: 30 * 100 }, (_, index) => {
+      const day = new Date(Date.UTC(2026, 0, 1 + (index % 100)))
+      return {
+        student: `alumno ${(index % 30) + 1}`,
+        date: day.toISOString().slice(0, 10),
+        status: statuses[index % statuses.length],
+      }
+    })
+
+    await request(app.getHttpServer())
+      .post('/trends')
+      .set(auth)
+      .send({ scope: 'class', records })
+      .expect(200)
+
+    expect(groqFetch).toHaveBeenCalledTimes(1)
+  })
+
   it('POST /trends without Bearer returns 401 and does not call Groq', async () => {
     const groqFetch = groqAnswering('{"patterns":[]}')
     await startAppWith(groqFetch)

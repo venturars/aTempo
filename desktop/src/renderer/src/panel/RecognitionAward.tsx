@@ -5,14 +5,14 @@ export function RecognitionAward({
   title,
   kind,
   description,
-  names,
+  people,
   onSelect
 }: {
   title: string
   kind: 'trophy' | 'clock'
   description: string
-  names: string[]
-  onSelect: (name: string) => void
+  people: { id: string; name: string }[]
+  onSelect: (studentId: string) => void
 }): React.JSX.Element {
   const t = useText()
   return (
@@ -31,14 +31,14 @@ export function RecognitionAward({
             <p className="text-sm text-base-content/60">{description}</p>
           </div>
         </div>
-        {names.length ? (
+        {people.length ? (
           <ul className="grid grid-cols-2 gap-x-4 gap-y-1 md:grid-cols-1">
-            {names.map((name) => (
-              <li key={name}>
+            {people.map(({ id, name }) => (
+              <li key={id}>
                 <button
                   type="button"
                   className="block w-full cursor-pointer truncate text-left text-sm font-medium text-base-content/45"
-                  onClick={() => onSelect(name)}
+                  onClick={() => onSelect(id)}
                 >
                   {name}
                 </button>

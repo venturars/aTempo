@@ -1,4 +1,5 @@
 import { INestApplication } from '@nestjs/common'
+import type { NestExpressApplication } from '@nestjs/platform-express'
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger'
 import { createContractValidationPipe } from './contract/contract-validation.pipe'
 import { ContractExceptionFilter } from './contract/contract-exception.filter'
@@ -11,6 +12,9 @@ export function configureApp(app: INestApplication): void {
     credentials: true,
     exposedHeaders: ['X-Signup-Recovery-Proof'],
   })
+  // El histórico de una clase que envía POST /trends pasa de los 100 kB por defecto.
+  const expressApp = app as NestExpressApplication
+  expressApp.useBodyParser('json', { limit: '1mb' })
   app.useGlobalPipes(createContractValidationPipe())
   app.useGlobalFilters(new ContractExceptionFilter(app.getHttpAdapter()))
 

@@ -17,6 +17,7 @@ import { useText } from './lang/useText'
 import { startAuthenticatedSession } from './login/authenticatedSession'
 import { AuthInvitationScreen } from './login/AuthInvitationScreen'
 import type { AuthUser, InvitationPrompt } from '../../preload/auth'
+import { useCourseStatsStore } from './panel/courseStatsStore'
 import { usePanelStore } from './panel/panelStore'
 import { dashboardPathForProfile, useSessionStore } from './session/sessionStore'
 import { applySavedTheme } from './theme'
@@ -39,6 +40,7 @@ useSessionStore.subscribe((session, previous) => {
   // Cualquier cambio de sesión descarta Hoy, también desde Administración.
   if (session.sessionVersion !== previous.sessionVersion) {
     usePanelStore.getState().resetToday()
+    useCourseStatsStore.getState().reset()
   }
   if (
     previous.canOpenAdministration &&

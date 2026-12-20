@@ -7,6 +7,13 @@ import { pageSize } from '../navigation/pageSize'
 import { markBadge, markLabel } from './marks'
 import { sessionDateLabel, sessionWeekday, timeRangeLabel, type HistoryEntry } from './roster'
 
+// Una sesión pasada sin marca se muestra sin registro, como en la tabla.
+function shownMark({
+  mark
+}: HistoryEntry): Exclude<HistoryEntry['mark'], 'pendiente'> | 'sin-registro' {
+  return mark === 'pendiente' ? 'sin-registro' : mark
+}
+
 export function StudentHistory({ entries }: { entries: HistoryEntry[] }): React.JSX.Element {
   const t = useText()
   const dialog = useRef<HTMLDialogElement>(null)
@@ -22,9 +29,9 @@ export function StudentHistory({ entries }: { entries: HistoryEntry[] }): React.
           <li key={entry.sessionId} className="flex flex-col gap-2 py-3">
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0">
-                <p className="text-sm font-medium">{sessionDateLabel(entry.sessionId)}</p>
+                <p className="text-sm font-medium">{sessionDateLabel(entry.date)}</p>
                 <p className="text-sm text-base-content/60">
-                  {sessionWeekday(entry.sessionId)} · {timeRangeLabel(entry.sessionTime)}
+                  {sessionWeekday(entry.date)} · {timeRangeLabel(entry.sessionTime)}
                 </p>
               </div>
               <div className="flex shrink-0 items-center gap-3">
@@ -33,7 +40,7 @@ export function StudentHistory({ entries }: { entries: HistoryEntry[] }): React.
                     {formatTime(entry.time)}
                   </time>
                 ) : null}
-                <Badge {...markBadge[entry.mark]}>{markLabel(entry.mark)}</Badge>
+                <Badge {...markBadge[shownMark(entry)]}>{markLabel(shownMark(entry))}</Badge>
               </div>
             </div>
             {entry.just === 'pend' || entry.just === 'ok' ? (
@@ -68,7 +75,7 @@ export function StudentHistory({ entries }: { entries: HistoryEntry[] }): React.
           </h2>
           {document ? (
             <p className="mt-2 text-sm text-base-content/70">
-              {sessionDateLabel(document.sessionId)} ·{' '}
+              {sessionDateLabel(document.date)} ·{' '}
               {document.just === 'ok' ? t('history.approved') : t('history.pendingReview')}
             </p>
           ) : null}

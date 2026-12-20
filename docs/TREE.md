@@ -926,12 +926,18 @@ desktop/
           JustificationAccess.tsx
           MobileAttendance.tsx
           PanelScreen.tsx
+          ConnectedStatsView.tsx   # Estadísticas con los datos del router
+          ConnectedStudentFile.tsx # ficha del alumno con los datos del router
+          courseStats.ts     # modelo de la tabla, la ficha y los reconocimientos
+          courseStatsApi.ts  # lee sesiones, alumnos y asistencias del curso
+          courseStatsStore.ts # curso elegido y datos cargados, en memoria
           CourseNotices.tsx  # avisos de la clase en Hoy
           courseNoticesApi.ts # consulta los avisos de la clase por IPC
           RecognitionAward.tsx
           RecognitionIcon.tsx
           SettingsView.tsx
           StatsView.tsx
+          StatWell.tsx       # cifra con etiqueta de la ficha del alumno
           StudentHistory.tsx
           TrendsView.tsx     # sección Tendencias de Estadísticas
           StudentJustifications.tsx   # justificantes del alumno en su ficha, paginados
@@ -996,6 +1002,8 @@ desktop/
     panel.spec.ts
     panel-api.spec.ts   # pestaña Hoy con el cliente mock: reglas y fixtures
     teacher-qr.spec.ts  # QR legible, código de 6 cifras, periodos del reloj, llegadas y dos temas a 390/1280 px
+    course-stats.spec.ts # modelo de las estadísticas y datos que salen hacia Tendencias
+    teacher-stats.spec.ts # Estadísticas conectada en Electron
     organization-dashboard.spec.ts
     organization-dashboard-router.spec.ts # el Resumen con datos del router: estados, cambio de cuenta, enlaces y textos
     dashboard.spec.ts
