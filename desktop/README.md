@@ -146,7 +146,7 @@ Con una ficha docente real, **Hoy** muestra los avisos del curso de la sesión s
 
 La demo local de Electron sin router abre el formulario, pero el envío falla. **Avisos de la clase** solo aparece con `--api-transport=http`. La app mantiene los avisos cargados en memoria. Los avisos de ejemplo se guardan en memoria del router, separada de SQLite, se pierden al reiniciarlo y no se comparten entre instancias.
 
-En esta primera versión, el formulario de avisos de Electron aplica el calendario y horario de la demo también a alumnos de cursos reales: rechaza los fines de semana y algunas horas de llegada válidas para su clase. El formulario web admite las fechas y horas de la sesión real.
+El formulario de Electron aplica los días de lunes a viernes y el horario de 09:00 a 18:00 solo a la cuenta de demo. A una cuenta real le exige la hora de llegada en un retraso; el día y la hora los valida el servidor.
 
 ## Probar el QR, el historial y las correcciones
 
