@@ -166,22 +166,24 @@ export function PanelScreen({ demoMode = true }: { demoMode?: boolean }): React.
         </button>
         <nav aria-label={t('panel.nav.sections')}>
           <ul className="menu w-full px-2">
-            {sections.map((item) => (
-              <li key={item.id}>
-                <button
-                  type="button"
-                  className={
-                    tab === item.id
-                      ? 'cursor-pointer bg-primary/10 font-medium text-primary'
-                      : 'cursor-pointer font-normal text-base-content/70'
-                  }
-                  aria-current={tab === item.id ? 'page' : undefined}
-                  onClick={() => setTab(item.id)}
-                >
-                  {t(item.label)}
-                </button>
-              </li>
-            ))}
+            {sections
+              .filter((item) => !connected || item.id !== 1)
+              .map((item) => (
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    className={
+                      tab === item.id
+                        ? 'cursor-pointer bg-primary/10 font-medium text-primary'
+                        : 'cursor-pointer font-normal text-base-content/70'
+                    }
+                    aria-current={tab === item.id ? 'page' : undefined}
+                    onClick={() => setTab(item.id)}
+                  >
+                    {t(item.label)}
+                  </button>
+                </li>
+              ))}
           </ul>
         </nav>
         <AccountMenu
