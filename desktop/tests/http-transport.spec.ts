@@ -1140,6 +1140,42 @@ test('runs the Today tab through main with --api-transport=http', async () => {
   }
 })
 
+test('connected panel hides Sesiones and keeps the Dashboard selector and actions', async () => {
+  const session = sampleSession(localDay())
+  const students = sampleStudents()
+  const stub = await startStub((request) => {
+    const path = request.url.split('?')[0]
+    if (path === '/auth/login') return { status: 200, body: { accessToken: 'teacher-token' } }
+    if (path === '/auth/me') return { status: 200, body: teacherIdentity }
+    if (path === '/sessions') return { status: 200, body: [session] }
+    if (path === `/sessions/${session.id}`) return { status: 200, body: session }
+    if (path === `/sessions/${session.id}/attendances`) return { status: 200, body: [] }
+    if (path === `/courses/${session.courseId}/students`) return { status: 200, body: students }
+    if (path === '/courses/course-ai-engineering/notices') return { status: 200, body: [] }
+    return { status: 503, body: { statusCode: 503, error: 'Service Unavailable', code: 'SERVICE_UNAVAILABLE', message: 'El servicio no está disponible.' } }
+  })
+  const originalUrl = process.env.ATEMPO_API_ROUTER_URL
+  process.env.ATEMPO_API_ROUTER_URL = stub.url
+  const app = await launchHiddenElectron(['--api-transport=http'])
+  try {
+    const window = await app.firstWindow()
+    await expect(window.getByRole('button', { name: 'Entrar' })).toBeVisible()
+    await logInTeacher(window)
+    await expect(window.getByRole('heading', { level: 1, name: 'Hoy' })).toBeVisible()
+    const sections = window.getByRole('navigation', { name: es.panel.nav.sections })
+    await expect(sections.getByRole('button', { name: 'Dashboard', exact: true })).toBeVisible()
+    await expect(sections.getByRole('button', { name: 'Sesiones', exact: true })).toHaveCount(0)
+    await expect(window.getByRole('combobox', { name: es.panel.sessions.course, exact: true })).toBeVisible()
+    await expect(window.getByRole('combobox', { name: es.panel.sessions.date, exact: true })).toBeVisible()
+    await expect(window.getByRole('button', { name: es.panel.today.openList, exact: true })).toBeVisible()
+  } finally {
+    await app.close()
+    await stub.close()
+    if (originalUrl === undefined) delete process.env.ATEMPO_API_ROUTER_URL
+    else process.env.ATEMPO_API_ROUTER_URL = originalUrl
+  }
+})
+
 test('the open list shows a student arrival registered on the router without reloading', async () => {
   const session = { ...sampleSession(localDay()), state: 'open' }
   const students = sampleStudents()
