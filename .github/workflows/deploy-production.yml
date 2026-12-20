@@ -7,6 +7,7 @@ name: "Deploy: producción"
 # Antes del primer despliegue hay que añadir estos secretos al repositorio:
 #   ATEMPO_SSH_KEY           clave privada SSH para entrar en la VM
 #   ATEMPO_VM_HOST           host o IP pública de la VM
+#   ATEMPO_SQLITE_SERVICE_TOKEN  credencial compartida por api-router y api-sqlite
 #   CLOUDFLARE_API_TOKEN     token con permiso de edición en Workers
 # Y estas variables del repositorio:
 #   CLOUDFLARE_ACCOUNT_ID    account ID de Cloudflare
@@ -107,6 +108,42 @@ jobs:
             ssh-keyscan -H "$ATEMPO_VM_HOST" >> "$HOME/.ssh/known_hosts"
           fi
 
+      # La credencial de servicio viaja como secreto y solo se escribe en .env.production de la VM.
+      - name: Asegurar la credencial de servicio SQLite en la VM
+        env:
+          ATEMPO_VM_HOST: ${{ secrets.ATEMPO_VM_HOST }}
+          ATEMPO_VM_USER: ${{ vars.ATEMPO_VM_USER || 'ubuntu' }}
+          ATEMPO_VM_DIR: ${{ vars.ATEMPO_VM_DIR || '/home/ubuntu/aTempo' }}
+          ATEMPO_SQLITE_SERVICE_TOKEN: ${{ secrets.ATEMPO_SQLITE_SERVICE_TOKEN }}
+        run: |
+          if [ -z "${ATEMPO_SQLITE_SERVICE_TOKEN:-}" ]; then
+            echo "::error::Falta el secreto ATEMPO_SQLITE_SERVICE_TOKEN."
+            exit 1
+          fi
+          case "$ATEMPO_SQLITE_SERVICE_TOKEN" in
+            *[!A-Za-z0-9._~-]*)
+              echo "::error::El secreto ATEMPO_SQLITE_SERVICE_TOKEN contiene caracteres no permitidos."
+              exit 1
+              ;;
+          esac
+          token_file="$(mktemp)"
+          printf '%s\n' "$ATEMPO_SQLITE_SERVICE_TOKEN" > "$token_file"
+          scp -i "$HOME/.ssh/id_ed25519" -o StrictHostKeyChecking=yes \
+            "$token_file" "$ATEMPO_VM_USER@$ATEMPO_VM_HOST:$ATEMPO_VM_DIR/.env.sqlite-service.tmp"
+          rm -f "$token_file"
+          ssh -i "$HOME/.ssh/id_ed25519" -o StrictHostKeyChecking=yes \
+            "$ATEMPO_VM_USER@$ATEMPO_VM_HOST" "
+              set -eu
+              cd '$ATEMPO_VM_DIR'
+              token=\$(cat .env.sqlite-service.tmp)
+              if grep -q '^ATEMPO_SQLITE_SERVICE_TOKEN=' .env.production; then
+                sed -i \"s|^ATEMPO_SQLITE_SERVICE_TOKEN=.*|ATEMPO_SQLITE_SERVICE_TOKEN=\$token|\" .env.production
+              else
+                printf 'ATEMPO_SQLITE_SERVICE_TOKEN=%s\n' \"\$token\" >> .env.production
+              fi
+              rm -f .env.sqlite-service.tmp
+            "
+
       # La VM usa el mismo commit que pasó las pruebas y el build de la web.
       - name: Desplegar las APIs en la VM
         env:
@@ -134,7 +171,7 @@ jobs:
               sudo docker compose --env-file .env.production -f docker-compose.production.yml run --rm --no-deps neon-schema
               sudo docker compose --env-file .env.production -f docker-compose.production.yml build
               sudo docker compose --env-file .env.production -f docker-compose.production.yml up -d
-              SMOKE_PUBLIC_URL='https://92-6-189-227.sslip.io/health' bash scripts/smoke-deploy.sh
+              sudo env SMOKE_PUBLIC_URL='https://92-6-189-227.sslip.io/health' bash scripts/smoke-deploy.sh
             "
 
       # El origen de la API ya es un secreto del Worker: el deploy no necesita --var.
