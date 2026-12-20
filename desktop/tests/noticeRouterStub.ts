@@ -1,9 +1,11 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { exampleStudent } from '../src/renderer/src/student/studentExample'
 
 // Router simulado para las pruebas Electron de avisos: responde por HTTP a main.
 export const noticeStudentToken = 'test-student-access'
-export const noticeStudentEmail = 'ada.lopez@clase.test'
+// Distinto de la cuenta de demo (exampleStudent), que el stub responde sin ficha.
+export const noticeStudentEmail = 'ada.real@clase.test'
 
 export type RouterRequest = { method: string; path: string; body: Record<string, unknown> }
 // null corta la conexión sin respuesta, como un router caído.
@@ -44,6 +46,11 @@ export async function startRouterStub(
         return
       }
       if (path === '/auth/me') {
+        // La cuenta de demo llega sin ficha: demoAccount y sin person, como en authenticatedSession.
+        if (signedInEmail === exampleStudent.email) {
+          send(outgoing, { status: 200, body: { email: signedInEmail, demoAccount: true } })
+          return
+        }
         send(outgoing, {
           status: 200,
           body: {
