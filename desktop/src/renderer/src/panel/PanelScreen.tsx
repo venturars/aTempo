@@ -158,7 +158,7 @@ export function PanelScreen({ demoMode = true }: { demoMode?: boolean }): React.
         <nav aria-label={t('panel.nav.sections')}>
           <ul className="menu w-full px-2">
             {sections
-              .filter((item) => !connected || item.id !== 2)
+              .filter((item) => !connected || (item.id !== 1 && item.id !== 2))
               .map((item) => (
                 <li key={item.id}>
                   <button
