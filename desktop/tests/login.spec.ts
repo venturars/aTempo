@@ -334,6 +334,38 @@ test('remembers the theme chosen in Ajustes after reloading', async () => {
   })
 })
 
+test('login shows the theme switch next to the language picker and toggles data-theme', async () => {
+  await withApp(async (window) => {
+    const toggle = window.getByRole('switch', { name: 'Tema oscuro', exact: true })
+    const language = window.getByRole('group', { name: 'Idioma', exact: true })
+    await expect(toggle).toBeVisible()
+    await expect(toggle).toHaveAttribute('aria-checked', 'true')
+    await expect(window.locator('html')).toHaveAttribute('data-theme', 'atempo-oscuro')
+
+    const toggleBox = await readBox(toggle)
+    const languageBox = await readBox(language)
+    expect(Math.abs(toggleBox.y - languageBox.y)).toBeLessThan(languageBox.height)
+
+    await toggle.click()
+    await expect(window.locator('html')).toHaveAttribute('data-theme', 'atempo-claro')
+    await expect(toggle).toHaveAttribute('aria-checked', 'false')
+  })
+})
+
+test('login stores the chosen theme in localStorage', async () => {
+  await withApp(async (window) => {
+    const toggle = window.getByRole('switch', { name: 'Tema oscuro', exact: true })
+    const readStoredTheme = (): Promise<string | null> =>
+      window.evaluate(() => localStorage.getItem('atempo-theme'))
+
+    await toggle.click()
+    await expect.poll(readStoredTheme).toBe('atempo-claro')
+
+    await toggle.click()
+    await expect.poll(readStoredTheme).toBe('atempo-oscuro')
+  })
+})
+
 test('stacks the panel and the form when the window is narrow', async () => {
   await withApp(async (window) => {
     await window.setViewportSize({ width: 390, height: 844 })

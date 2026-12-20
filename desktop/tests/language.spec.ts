@@ -121,6 +121,18 @@ test('changes the language in Ajustes, keeps it and goes back to the system', as
   })
 })
 
+test('theme switch is named in the chosen language', async () => {
+  await withApp('en-GB', async (window) => {
+    await expect(window.getByRole('switch', { name: 'Dark theme', exact: true })).toBeVisible()
+    await window
+      .getByRole('group', { name: 'Language', exact: true })
+      .getByRole('button', { name: 'Español', exact: true })
+      .click()
+    await expect(window.locator('html')).toHaveAttribute('lang', 'es')
+    await expect(window.getByRole('switch', { name: 'Tema oscuro', exact: true })).toBeVisible()
+  })
+})
+
 test('writes arrival times in the 12-hour format of a US system', async () => {
   await withApp('en-US', async (window) => {
     await logIn(window, 'profesor@atempo.test', 'Profesor123!', 'Log in')

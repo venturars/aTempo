@@ -75,6 +75,21 @@ test('invites a person from Electron', async () => {
   }
 })
 
+test('admin header theme switch toggles and saves the theme', async () => {
+  const { app, window } = await openAdmin()
+  try {
+    const toggle = window.getByRole('switch', { name: 'Tema oscuro', exact: true })
+    await expect(toggle).toHaveAttribute('aria-checked', 'true')
+
+    await toggle.click()
+    await expect(window.locator('html')).toHaveAttribute('data-theme', 'atempo-claro')
+    await expect(toggle).toHaveAttribute('aria-checked', 'false')
+    expect(await window.evaluate(() => localStorage.getItem('atempo-theme'))).toBe('atempo-claro')
+  } finally {
+    await app.close()
+  }
+})
+
 test('creates a course and schedules a session from Electron', async () => {
   const { app, window } = await openAdmin()
   try {

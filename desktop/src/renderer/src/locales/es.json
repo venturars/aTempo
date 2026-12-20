@@ -566,6 +566,9 @@
       "close": "Cerrar notificación"
     }
   },
+  "theme": {
+    "dark": "Tema oscuro"
+  },
   "trends": {
     "title": "Tendencias",
     "sections": {

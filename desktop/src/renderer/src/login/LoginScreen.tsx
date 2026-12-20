@@ -16,6 +16,7 @@ import {
   type TrimesterDay
 } from './trimesterExample'
 import { weekDays, weekPresencePercent } from './weekExample'
+import { DesktopThemeToggle } from '../DesktopThemeToggle'
 import { LanguagePicker } from '../lang/LanguagePicker'
 import { formatNumber } from '../lang/format'
 import type { TextKey } from '../lang/messages'
@@ -191,8 +192,9 @@ function LoginForm({ notice }: { notice: TextKey | '' }): React.JSX.Element {
 
   return (
     <section className="flex w-full max-w-md flex-col gap-8 rounded-box bg-base-100 p-4 md:p-8">
-      <div className="flex justify-end">
+      <div className="flex items-center justify-end gap-3">
         <LanguagePicker size="xs" />
+        <DesktopThemeToggle />
       </div>
       {notice !== '' ? (
         <Alert role="status">
@@ -259,8 +261,9 @@ function ActivateForm({ invitation }: { invitation: Invitation }): React.JSX.Ele
 
   return (
     <section className="flex w-full max-w-md flex-col gap-8 rounded-box bg-base-100 p-4 md:p-8">
-      <div className="flex justify-end">
+      <div className="flex items-center justify-end gap-3">
         <LanguagePicker size="xs" />
+        <DesktopThemeToggle />
       </div>
       <div className="flex flex-col gap-2">
         <h1 className="text-2xl font-medium">

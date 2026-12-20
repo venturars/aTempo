@@ -38,6 +38,33 @@ async function openNativeLink(app: ElectronApplication): Promise<void> {
   expect(handled).toBe(true)
 }
 
+test('invitation screen shows the theme switch next to the language picker', async () => {
+  test.skip(process.platform !== 'darwin', 'The hidden Electron harness runs on macOS.')
+  const stub = await startStub(() => ({ status: 401, body: { code: 'INVALID_CREDENTIALS' } }))
+  const originalUrl = process.env.ATEMPO_API_ROUTER_URL
+  process.env.ATEMPO_API_ROUTER_URL = stub.url
+  try {
+    const app = await launchHiddenElectron([link])
+    try {
+      const page = await app.firstWindow()
+      await expect(
+        page.getByRole('heading', { name: 'Aceptar invitación', exact: true })
+      ).toBeVisible()
+      const toggle = page.getByRole('switch', { name: 'Tema oscuro', exact: true })
+      await expect(toggle).toBeVisible()
+      await toggle.click()
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'atempo-claro')
+      await expect(toggle).toHaveAttribute('aria-checked', 'false')
+    } finally {
+      await app.close()
+    }
+  } finally {
+    if (originalUrl === undefined) delete process.env.ATEMPO_API_ROUTER_URL
+    else process.env.ATEMPO_API_ROUTER_URL = originalUrl
+    await stub.close()
+  }
+})
+
 test('uses the bundled router configuration on a cold invitation launch without an environment URL', async () => {
   test.skip(process.platform !== 'darwin', 'The hidden Electron harness runs on macOS.')
   const stub = await startStub((request) => {
